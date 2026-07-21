@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControl, Grid, InputLabel, MenuItem, Select, Skeleton, Snackbar, Stack, Switch, TextField, Typography } from '@mui/material';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { Alert, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControl, Grid, MenuItem, Select, Skeleton, Snackbar, Stack, Switch, TextField, Typography } from '@mui/material';
+import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowBack as ArrowBackIcon, Person as PersonIcon } from '@mui/icons-material';
 import { useQueryClient } from '@tanstack/react-query';
 import { SectionCard } from '../../../shared/design-system';
@@ -17,6 +17,7 @@ import { Role } from '../../../shared/types/rbac';
 import type { UserStatus } from '../../../shared/types';
 import type { UpdateUserRequest } from '../types/user-management.types';
 import { usersApi } from '../api/users-api';
+import { roleAssignmentApi } from '../../roles/api/roleAssignmentApi';
 import { getUserDisplayName, getUserInitials } from '../../../shared/utils/userHelpers';
 
 const InfoRow: React.FC<{ label: string; value: React.ReactNode; compact?: boolean }> = ({ label, value, compact }) => (
@@ -35,11 +36,6 @@ const ActionButton: React.FC<{ label: string; color?: 'primary' | 'error'; disab
   }}>{label}</Button>
 );
 
-function resolveWorkspace(pathname: string): string {
-  const match = pathname.match(/^\/(system|admin|content|teacher|student|parent)/);
-  return match?.[1] ?? 'admin';
-}
-
 const ROLE_STYLES: Record<string, { color: string; border: string }> = {
   [Role.SYSTEM_ADMIN]: { color: 'primary.main', border: 'primary.main' },
   [Role.ADMINISTRATOR]: { color: 'text.secondary', border: 'divider' },
@@ -50,8 +46,6 @@ export const UserDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   console.log('[TRACE] params', id);
   const navigate = useNavigate();
-  const location = useLocation();
-  const workspace = resolveWorkspace(location.pathname);
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { hasPermission } = usePermissions();
@@ -63,7 +57,7 @@ export const UserDetailsPage: React.FC = () => {
   const [resetPwOpen, setResetPwOpen] = useState(false);
   const [lockDialogOpen, setLockDialogOpen] = useState(false);
   const [lockReason, setLockReason] = useState('');
-  const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({ open: false, message: '', severity: 'success' });
+  const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' | 'warning' }>({ open: false, message: '', severity: 'success' });
   const [editMode, setEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -108,14 +102,50 @@ export const UserDetailsPage: React.FC = () => {
 
   const handleSave = async () => {
     if (!user) return;
-    console.log('[USER_DETAILS] save');
     setSaving(true);
     try {
-      const updated = await usersApi.updateUser(userId, form);
-      queryClient.setQueryData(userKeys.details(userId), updated);
-      setSnackbar({ open: true, message: t('users.actions.editSuccess'), severity: 'success' });
+      const { role: newRole } = form;
+      const currentRole = user.role ?? (user.roles ? user.roles[0] : undefined);
+      const roleChanged = newRole && currentRole && newRole !== currentRole;
+
+      const personalChanged = (
+        form.email !== user.email ||
+        form.displayName !== user.displayName ||
+        form.firstName !== user.firstName ||
+        form.lastName !== user.lastName
+      );
+
+      if (!personalChanged && !roleChanged) {
+        setEditMode(false);
+        return;
+      }
+
+      if (personalChanged) {
+        await usersApi.updateUser(userId, { ...form, role: undefined });
+      }
+
+      if (roleChanged) {
+        try {
+          await roleAssignmentApi.assignRole(userId, newRole);
+        } catch {
+          queryClient.invalidateQueries({ queryKey: userKeys.details(userId) });
+          setSnackbar({ open: true, message: t('users.actions.roleChangeFailed'), severity: 'warning' });
+          return;
+        }
+      }
+
+      queryClient.invalidateQueries({ queryKey: userKeys.details(userId) });
+
+      if (roleChanged) {
+        const roleMeta = getRoleMetadata(newRole);
+        const roleName = t(roleMeta.translationKey);
+        setSnackbar({ open: true, message: t('users.actions.roleAssigned', { role: roleName }), severity: 'success' });
+      } else {
+        setSnackbar({ open: true, message: t('users.actions.editSuccess'), severity: 'success' });
+      }
       setEditMode(false);
-    } catch {
+    } catch (error) {
+      console.error("[SAVE] error", error);
       setSnackbar({ open: true, message: t('users.actions.editError'), severity: 'error' });
     } finally {
       setSaving(false);

@@ -9,3 +9,6 @@ logging:
     org.hibernate.SQL: ${LOG_LEVEL_SQL:WARN}
     org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_SQL_BIND:OFF}
     org.springframework.security: ${LOG_LEVEL_SECURITY:WARN}
+    org.springframework.mail: ERROR
+    com.sun.mail: ERROR
+    jakarta.mail: ERROR

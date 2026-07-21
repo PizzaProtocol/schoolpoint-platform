@@ -9,7 +9,7 @@ import java.util.Objects;
 @JsonIgnoreProperties(ignoreUnknown = false)
 public record RoleAssignmentDelta(
     @JsonProperty("schema") String schema,
-    @JsonProperty("oldRole") String oldRole,
+    @JsonProperty("previousRole") String previousRole,
     @JsonProperty("newRole") String newRole
 ) implements AuditDetails {
 
@@ -17,7 +17,7 @@ public record RoleAssignmentDelta(
 
     @JsonCreator
     public RoleAssignmentDelta {
-        Objects.requireNonNull(oldRole, "oldRole must not be null");
+        Objects.requireNonNull(previousRole, "previousRole must not be null");
         Objects.requireNonNull(newRole, "newRole must not be null");
     }
 
@@ -31,7 +31,7 @@ public record RoleAssignmentDelta(
         return 1;
     }
 
-    public static RoleAssignmentDelta of(String oldRole, String newRole) {
-        return new RoleAssignmentDelta(SCHEMA, oldRole, newRole);
+    public static RoleAssignmentDelta of(String previousRole, String newRole) {
+        return new RoleAssignmentDelta(SCHEMA, previousRole, newRole);
     }
 }

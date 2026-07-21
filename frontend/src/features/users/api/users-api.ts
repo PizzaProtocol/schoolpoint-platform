@@ -4,7 +4,9 @@ import type { UpdateUserRequest, UserDetailsResponse, UserStatisticsResponse } f
 import type { UserId } from '../../../shared/types';
 
 function assertValidId(id: UserId, label = 'id'): asserts id is number {
+  console.log("[ASSERT]", id);
   if (!Number.isFinite(id)) {
+    console.error("[ASSERT] invalid id", id);
     throw new Error(`Invalid user ${label}: ${id}`);
   }
 }
@@ -32,8 +34,12 @@ export const usersApi = {
   },
 
   updateUser: async (id: UserId, data: UpdateUserRequest): Promise<UserDetailsResponse> => {
+    console.log("[API] before assertValidId", id);
     assertValidId(id);
+    console.log("[API] after assertValidId");
+    console.log("[API] before PUT", id, data);
     const response = await axiosClient.put<UserDetailsResponse>(`${ENDPOINT}/${id}`, data);
+    console.log("[API] response", response.status);
     return response.data;
   },
 

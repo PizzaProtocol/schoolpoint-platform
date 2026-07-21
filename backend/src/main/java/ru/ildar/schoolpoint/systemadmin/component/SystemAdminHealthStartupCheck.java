@@ -78,7 +78,7 @@ public class SystemAdminHealthStartupCheck {
                         "No active SYSTEM_ADMIN accounts detected. Recovery mode is active.");
             }
             case WARNING -> {
-                log.warn("[SYSTEM_HEALTH] WARNING: only one active SYSTEM_ADMIN account detected");
+                log.info("[SYSTEM_HEALTH] Only one active SYSTEM_ADMIN account detected");
                 safeAudit(AuditEventType.SYSTEM_HEALTH_WARNING,
                         "Only one active SYSTEM_ADMIN account detected.");
             }

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Box, Button, Chip, Stack, Typography, alpha } from '@mui/material';
 import { MaterialSymbol } from '../../../shared/design-system/components/MaterialSymbol';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { roleDisplayName } from '../../../shared/utils/roleDisplay';
 import { parseDetails } from '../config/roleAuditLabels';
 
 const INITIAL = 8;
@@ -85,7 +86,7 @@ function PermissionDiff({ details }: { details: Record<string, unknown> }) {
 
 function AssignmentDiff({ details }: { details: Record<string, string | null> }) {
   const { t } = useTranslation();
-  const prev = details.previousRole;
+  const prev = details.previousRole ?? details.oldRole ?? null;
   const next = details.newRole;
   if (!prev && !next) return null;
 
@@ -93,12 +94,12 @@ function AssignmentDiff({ details }: { details: Record<string, string | null> })
     <Stack spacing={0.75}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Typography variant="caption" sx={{ fontSize: '0.7rem', color: 'text.secondary', fontWeight: 500 }}>{t('roleAudit.previousRole')}</Typography>
-        <Chip label={prev ?? '—'} size="small" variant="outlined" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} />
+        <Chip label={prev ? roleDisplayName(prev, t) : '—'} size="small" variant="outlined" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} />
       </Box>
       <MaterialSymbol name="arrow_downward" size={14} style={{ color: alpha('#000', 0.25), marginLeft: 88 }} aria-hidden />
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Typography variant="caption" sx={{ fontSize: '0.7rem', color: 'text.secondary', fontWeight: 500 }}>{t('roleAudit.newRole')}</Typography>
-        <Chip label={next ?? '—'} size="small" color="primary" variant="outlined" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} />
+        <Chip label={next ? roleDisplayName(next, t) : '—'} size="small" color="primary" variant="outlined" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} />
       </Box>
     </Stack>
   );

@@ -18,6 +18,7 @@ import {
   ChevronRight as ChevronRightIcon,
   OpenInNew as OpenInNewIcon,
 } from '@mui/icons-material';
+import { ArrowRightLeft } from '@/shared/ui/icons';
 import { useQuery } from '@tanstack/react-query';
 import { auditApi } from '../api/audit.api';
 import { auditAnalyticsApi } from '../api/auditAnalytics.api';
@@ -113,7 +114,7 @@ function formatTargetTypeLabel(targetType: string | null, t: (key: string) => st
 }
 
 interface DetailLine {
-  text: string;
+  text: React.ReactNode;
   variant?: 'added' | 'removed' | 'changed' | 'error' | 'created' | 'deleted' | 'header-added' | 'header-removed' | 'header-changed' | 'default';
 }
 
@@ -174,7 +175,7 @@ function buildDetailSummary(event: AuditEvent, t: (key: string) => string): Deta
   const added = d.added as string[] | undefined;
   const removed = d.removed as string[] | undefined;
   const changes = d.changes as Record<string, { from: unknown; to: unknown }> | undefined;
-  const previousRole = d.previousRole as string | null | undefined;
+  const previousRole = (d.previousRole ?? d.oldRole) as string | null | undefined;
   const newRole = d.newRole as string | null | undefined;
 
   const hasAdded = added && added.length > 0;
@@ -210,9 +211,12 @@ function buildDetailSummary(event: AuditEvent, t: (key: string) => string): Deta
   // 3. Role assignment
   if (previousRole !== undefined || newRole !== undefined) {
     if (previousRole && newRole && previousRole !== newRole) {
-      lines.push({ text: `${previousRole} → ${newRole}`, variant: 'changed' });
+      lines.push({
+        text: <>{roleDisplayName(previousRole, t)} <Box component="span" sx={{ color: 'text.secondary', display: 'inline-flex', verticalAlign: 'middle', mx: 0.5 }}><ArrowRightLeft size={16} /></Box> {roleDisplayName(newRole, t)}</>,
+        variant: 'changed',
+      });
     } else if (newRole && !previousRole) {
-      lines.push({ text: `→ ${newRole}`, variant: 'changed' });
+      lines.push({ text: roleDisplayName(newRole, t), variant: 'changed' });
     }
   }
 
@@ -250,7 +254,7 @@ const DrawerDetailContent: React.FC<{ event: AuditEvent; t: (key: string) => str
   const added = d?.added as string[] | undefined;
   const removed = d?.removed as string[] | undefined;
   const changes = d?.changes as Record<string, { from: unknown; to: unknown }> | undefined;
-  const previousRole = d?.previousRole as string | null | undefined;
+  const previousRole = (d?.previousRole ?? d?.oldRole) as string | null | undefined;
   const newRole = d?.newRole as string | null | undefined;
   const schema = d?.schema as string | undefined;
   const message = d?.message as string | undefined;
@@ -381,10 +385,12 @@ const DrawerDetailContent: React.FC<{ event: AuditEvent; t: (key: string) => str
 
       {hasRoleAssignment && (
         <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: 'action.hover', border: '1px solid', borderColor: 'divider' }}>
-          <Typography variant="body2" sx={{ fontSize: '0.82rem', fontFamily: 'monospace', textAlign: 'center', fontWeight: 500 }}>
-            <Box component="span" sx={{ color: 'error.main' }}>{previousRole || '—'}</Box>
-            {' → '}
-            <Box component="span" sx={{ color: 'success.main' }}>{newRole || '—'}</Box>
+          <Typography variant="body2" sx={{ fontSize: '0.82rem', textAlign: 'center', fontWeight: 500 }}>
+            {previousRole ? roleDisplayName(previousRole, t) : '—'}
+            {' '}
+            <Box component="span" sx={{ color: 'text.secondary', display: 'inline-flex', verticalAlign: 'middle' }}><ArrowRightLeft size={16} /></Box>
+            {' '}
+            {newRole ? roleDisplayName(newRole, t) : '—'}
           </Typography>
         </Box>
       )}

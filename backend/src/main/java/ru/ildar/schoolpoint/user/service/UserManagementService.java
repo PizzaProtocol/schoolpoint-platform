@@ -85,14 +85,16 @@ public class UserManagementService {
             request.lastName()
         );
 
-        Map<String, Object> changedFieldMap = new HashMap<>();
-        for (String field : result.changedFields()) {
-            changedFieldMap.put(field, true);
+        if (result.hasChanges()) {
+            Map<String, Object> changedFieldMap = new HashMap<>();
+            for (String field : result.changedFields()) {
+                changedFieldMap.put(field, true);
+            }
+            audit.record()
+                .custom(AuditEventType.USER_UPDATED_BY_ADMIN, "USER", id.toString(), user.getUsername(),
+                        UserManagementDetails.updated(id, user.getUsername(), changedFieldMap))
+                .commit();
         }
-        audit.record()
-            .custom(AuditEventType.USER_UPDATED_BY_ADMIN, "USER", id.toString(), user.getUsername(),
-                    UserManagementDetails.updated(id, user.getUsername(), changedFieldMap))
-            .commit();
         return userMapper.toDetails(user);
     }
 

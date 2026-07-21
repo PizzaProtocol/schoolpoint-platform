@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Chip, Stack, Typography, alpha } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { roleDisplayName } from '../../../shared/utils/roleDisplay';
 import type { RoleAuditEvent } from '../types/roleAudit.types';
 import { parseDetails } from '../config/roleAuditLabels';
 
@@ -91,8 +92,8 @@ function PermissionDiff({ details }: { details: Record<string, string[]> }) {
 
 function AssignmentDiff({ details }: { details: Record<string, string | null> }) {
   const { t } = useTranslation();
-  const prev = details.previousRole ?? '—';
-  const next = details.newRole ?? '—';
+  const prev = details.previousRole ?? details.oldRole ?? null;
+  const next = details.newRole;
 
   return (
     <Box sx={{ py: 1 }}>
@@ -101,14 +102,14 @@ function AssignmentDiff({ details }: { details: Record<string, string | null> })
           <Typography variant="caption" sx={{ fontSize: '0.65rem', color: 'text.secondary', minWidth: 80, fontWeight: 500 }}>
             {t('roleAudit.previousRole')}
           </Typography>
-          <Chip label={prev} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} variant="outlined" />
+          <Chip label={prev ? roleDisplayName(prev, t) : '—'} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} variant="outlined" />
         </Box>
         <Typography variant="caption" sx={{ fontSize: '0.6rem', color: alpha('#000', 0.25), pl: 11 }}>↓</Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Typography variant="caption" sx={{ fontSize: '0.65rem', color: 'text.secondary', minWidth: 80, fontWeight: 500 }}>
             {t('roleAudit.newRole')}
           </Typography>
-          <Chip label={next} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} color="primary" variant="outlined" />
+          <Chip label={next ? roleDisplayName(next, t) : '—'} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} color="primary" variant="outlined" />
         </Box>
       </Stack>
     </Box>
