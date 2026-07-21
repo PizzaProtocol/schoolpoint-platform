@@ -1,29 +1,38 @@
 # SchoolPoint
 
-SchoolPoint is a modern educational platform designed to simplify school management, academic performance tracking, and digital learning processes.
+> Modern educational platform for school management, academic performance tracking, gamification, and digital learning.
 
-> **Status:** Active Development 🚧
+> **Status:** 🚧 Active Development
 
 ---
 
 ## Overview
 
-SchoolPoint provides a unified platform for:
+SchoolPoint is a modern educational platform designed to simplify school management and improve the educational experience for students, teachers, parents, and administrators.
 
-- Student performance tracking
-- Electronic journals and gradebooks
-- Curriculum management
-- Gamification and achievements
-- User and role management
-- Audit logging
-- Administrative dashboard
-- REST API for frontend applications
+The platform combines traditional school management with modern digital tools, including academic performance tracking, role-based access control, audit logging, and gamification.
 
 ---
 
-## Technology Stack
+## Key Features
 
-### Backend
+- 📚 Academic performance tracking
+- 📝 Electronic journals and gradebooks
+- 🏆 Gamification and achievements
+- 👨‍🏫 Teacher workspace
+- 👨‍🎓 Student portal
+- 👨‍👩‍👧 Parent portal
+- 🔐 Authentication & Authorization
+- 🛡 Role-Based Access Control (RBAC)
+- 📋 Audit logging
+- ⚙️ Administration dashboard
+- 🌐 REST API
+
+---
+
+# Technology Stack
+
+## Backend
 
 - Java 21
 - Spring Boot 3
@@ -34,32 +43,38 @@ SchoolPoint provides a unified platform for:
 - MapStruct
 - Maven
 
-### Frontend
+## Frontend
 
 - React
 - TypeScript
 - Material UI
 
-### Infrastructure
+## Infrastructure
 
 - Docker
 - Docker Compose
+- GitHub
 
 ---
 
-## Project Structure
+# Project Structure
 
-```
+```text
 SchoolPoint-Monorepo
 │
-├── backend/      # Spring Boot API
-├── frontend/     # React application
-└── README.md
+├── backend/              # Spring Boot backend
+├── frontend/             # React application
+├── README.md
+└── .gitignore
 ```
 
 ---
 
-## Current Modules
+# Architecture
+
+SchoolPoint follows a modular architecture.
+
+Current modules include:
 
 - Authentication
 - User Management
@@ -69,19 +84,32 @@ SchoolPoint-Monorepo
 - Grade Scales
 - Audit System
 - Administration
+- Navigation
+- Workspace Management
 
 ---
 
-## Getting Started
+# Getting Started
 
-### Backend
+## Requirements
+
+- Java 21
+- Node.js 22+
+- PostgreSQL
+- Docker (optional)
+
+---
+
+## Backend
 
 ```bash
 cd backend
 ./mvnw spring-boot:run
 ```
 
-### Frontend
+---
+
+## Frontend
 
 ```bash
 cd frontend
@@ -91,20 +119,49 @@ npm run dev
 
 ---
 
-## Roadmap
+# Roadmap
+
+## Core Platform
 
 - [x] Authentication
-- [x] RBAC
+- [x] Authorization (RBAC)
+- [x] User Management
 - [x] Audit System
 - [x] Grade Management
+- [x] Subject Management
+- [x] Administration Panel
+
+## In Progress
+
 - [ ] Learning Content
+- [ ] Curriculum Management
 - [ ] Notifications
+- [ ] Achievement System improvements
+
+## Planned
+
 - [ ] Parent Portal
 - [ ] Teacher Workspace
 - [ ] Student Dashboard
+- [ ] Mobile Application
+- [ ] Analytics & Reports
 
 ---
 
-## License
+# Documentation
+
+Project documentation will be available in the `docs/` directory.
+
+---
+
+# Development Status
+
+SchoolPoint is currently under active development.
+
+The architecture, APIs, and user experience continue to evolve as new functionality is implemented.
+
+---
+
+# License
 
 Private repository.
