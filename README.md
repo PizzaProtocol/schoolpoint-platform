@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="SchoolPoint Logo" width="180">
+  <img src="docs/images/Logo.png" alt="SchoolPoint Logo" width="180">
 </p>
 
 <h1 align="center">SchoolPoint</h1>
