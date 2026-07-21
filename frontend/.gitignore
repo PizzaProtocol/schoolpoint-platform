@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+*.tsbuildinfo
 
 # Editor directories and files
 .vscode/*
@@ -22,3 +23,21 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Sensitive
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.cert
+secrets/
+
+# Build & test artifacts
+coverage/
+.vite/
+cypress/videos/
+cypress/screenshots/
+test-results/
+playwright/
