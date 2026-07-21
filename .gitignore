@@ -31,11 +31,46 @@ AGENTS.md
 skills-lock.json
 
 # ============================
-# Environment
+# Environment & Secrets
 # ============================
 .env
 .env.local
 .env.*.local
+.env.*.secret
+
+# Sensitive application configs (local secrets, per-dev overrides)
+application-local.yml
+application-local.yaml
+application-secret.yml
+application-secret.yaml
+application-dev-local.yml
+application-dev-local.yaml
+application-*.local.yml
+*-secret.yml
+*-secret.yaml
+!application.yml
+!application.yaml
+
+# Secrets / Credentials
+*.secret
+*.credentials
+*.p12
+*.jks
+*.key
+*.pem
+*.cer
+*.crt
+*.keystore
+*.truststore
+service-account.json
+service-account.key
+credentials.json
+secrets/
+private/
+
+# Docker env
+docker-compose.override.yml
+docker-compose.local.yml
 
 # ============================
 # Logs
