@@ -1,0 +1,36 @@
+####################################################
+# ACTUATOR
+####################################################
+management:
+  endpoints:
+    web:
+      exposure:
+        include: ${MANAGEMENT_ENDPOINTS:health,info,metrics,prometheus}
+    enabled-by-default: true
+  endpoint:
+    health:
+      show-details: ${MANAGEMENT_HEALTH_DETAILS:never}
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+    info:
+      enabled: true
+    metrics:
+      enabled: true
+    prometheus:
+      enabled: ${MANAGEMENT_PROMETHEUS_ENABLED:false}
+    startup:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: ${MANAGEMENT_PROMETHEUS_ENABLED:false}
+  info:
+    env:
+      enabled: true
+  server:
+    port: ${MANAGEMENT_PORT:9091}

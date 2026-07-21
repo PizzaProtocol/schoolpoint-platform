@@ -1,0 +1,11 @@
+####################################################
+# BOOTSTRAP ADMIN
+####################################################
+# Settings for initial administrator creation.
+# Not general admin settings — this file is about admin account bootstrap only.
+app:
+  admin:
+    username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:admin@schoolpoint.local}
+    sync-on-startup: false
+    strict-password-policy: ${STRICT_PASSWORD_POLICY:true}

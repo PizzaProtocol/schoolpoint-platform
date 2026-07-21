@@ -1,0 +1,122 @@
+package ru.ildar.schoolpoint.assessment.application.validation;
+
+import org.springframework.stereotype.Component;
+import ru.ildar.schoolpoint.assessment.application.dto.CreateOptionRequest;
+import ru.ildar.schoolpoint.assessment.application.dto.UpdateOptionRequest;
+import ru.ildar.schoolpoint.assessment.domain.QuestionOptionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
+import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
+
+import java.util.List;
+
+/**
+ * Validates question content consistency based on question type.
+ *
+ * <p>Business rules:
+ * <ul>
+ *   <li>SINGLE_CHOICE — options required, ≥2, exactly 1 correct, correctAnswer forbidden</li>
+ *   <li>MULTIPLE_CHOICE — options required, ≥2, at least 1 correct, correctAnswer forbidden</li>
+ *   <li>TRUE_FALSE — options required, exactly 2, exactly 1 correct, correctAnswer forbidden</li>
+ *   <li>SHORT_TEXT — correctAnswer required, options forbidden</li>
+ *   <li>NUMBER — correctAnswer required, options forbidden</li>
+ *   <li>MATCHING/ORDERING — not supported</li>
+ * </ul>
+ */
+@Component
+public class QuestionContentValidator {
+
+    public void validate(QuestionType type, List<?> options, String correctAnswer) {
+        switch (type) {
+            case SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE -> {
+                if (correctAnswer != null) {
+                    throw new BusinessException(
+                            type + " question must not have correctAnswer. Use options instead.");
+                }
+                if (options == null || options.isEmpty()) {
+                    throw new BusinessException(
+                            type + " question must have at least 1 option");
+                }
+            }
+            case SHORT_TEXT, NUMBER -> {
+                if (options != null && !options.isEmpty()) {
+                    throw new BusinessException(
+                            type + " question must not have options. Use correctAnswer instead.");
+                }
+                if (correctAnswer == null || correctAnswer.isBlank()) {
+                    throw new BusinessException(
+                            type + " question must have a correctAnswer");
+                }
+                return;
+            }
+            case MATCHING, ORDERING ->
+                throw new BusinessException(type + " questions are not supported yet");
+        }
+
+        if (options == null) {
+            throw new BusinessException(type + " question must have options");
+        }
+
+        long correctCount = options.stream()
+                .filter(opt -> {
+                    if (opt instanceof CreateOptionRequest create) return create.correct();
+                    if (opt instanceof UpdateOptionRequest update) return update.correct();
+                    if (opt instanceof QuestionOptionEntity entity) return entity.isCorrect();
+                    return false;
+                })
+                .count();
+
+        switch (type) {
+            case SINGLE_CHOICE -> {
+                if (options.size() < 2) {
+                    throw new BusinessException(
+                            type + " question must have at least 2 options, but got " + options.size());
+                }
+                if (correctCount != 1) {
+                    throw new BusinessException(
+                            type + " question must have exactly 1 correct answer, but got " + correctCount);
+                }
+            }
+            case MULTIPLE_CHOICE -> {
+                if (options.size() < 2) {
+                    throw new BusinessException(
+                            type + " question must have at least 2 options, but got " + options.size());
+                }
+                if (correctCount < 1) {
+                    throw new BusinessException(
+                            type + " question must have at least 1 correct answer, but got " + correctCount);
+                }
+            }
+            case TRUE_FALSE -> {
+                if (options.size() != 2) {
+                    throw new BusinessException(
+                            "TRUE_FALSE question must have exactly 2 options, but got " + options.size());
+                }
+                if (correctCount != 1) {
+                    throw new BusinessException(
+                            "TRUE_FALSE question must have exactly 1 correct answer, but got " + correctCount);
+                }
+            }
+            default -> { }
+        }
+    }
+
+    public void applyContent(QuestionVersionEntity version, QuestionType type,
+                              List<?> options, String correctAnswer) {
+        switch (type) {
+            case SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE -> {
+                for (Object opt : options) {
+                    if (opt instanceof CreateOptionRequest create) {
+                        version.addOption(create.text(), create.correct(), create.orderNumber());
+                    } else if (opt instanceof UpdateOptionRequest update) {
+                        version.addOption(update.text(), update.correct(), update.orderNumber());
+                    }
+                }
+            }
+            case SHORT_TEXT, NUMBER -> {
+                version.addOption(correctAnswer, true, 1);
+            }
+            default -> { }
+        }
+    }
+}

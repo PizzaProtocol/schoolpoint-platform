@@ -1,0 +1,16 @@
+export const student = {
+  dashboardTitle: 'Student Workspace',
+  dashboardDesc: 'Access your lessons, exercises, and track your progress.',
+  learning: 'Learning',
+  dashboard: 'Dashboard',
+  myLessons: 'My Lessons',
+  exercises: 'Exercises',
+  tests: 'Tests',
+  courses: 'Courses',
+  questions: 'Questions',
+  progress: 'Progress',
+  myGrades: 'My Grades',
+  myProgress: 'My Progress',
+  achievements: 'Achievements',
+  recommendations: 'Recommendations',
+};

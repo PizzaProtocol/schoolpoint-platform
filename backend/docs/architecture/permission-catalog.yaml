@@ -1,0 +1,4171 @@
+# =============================================================================
+# Owner Field — Semantic Definition
+# =============================================================================
+#
+# The `owner` field identifies the logical bounded context (functional module)
+# that owns the resource. It corresponds to the bounded context from
+# Domain-Driven Design (DDD).
+#
+# Owner is used for documentation, search, and analysis purposes only.
+#
+# Owner is NOT:
+#   - a development team name
+#   - a GitHub repository
+#   - a Java package or Maven module
+#   - a microservice name
+#   - an RBAC dimension
+#
+# Owner IS:
+#   - a logical bounded context (DDD)
+#   - a navigation key for the permission catalog
+#   - a filter for documentation generation
+#   - a grouping key for architecture diagrams
+#
+# Owner does NOT affect:
+#   - permission evaluation
+#   - authorization decisions
+#   - role assignment
+#   - access control
+#
+# Owner examples:
+#   authorization   — user, role, permission management
+#   organization    — schools, memberships, invitations
+#   curriculum      — subjects, topics, chapters, lessons, courses
+#   assessment      — quizzes, questions, grades
+#   gamification    — achievements, rewards, titles
+#   reporting       — reports and analytics
+#   audit           — audit log
+#   settings        — platform configuration
+#   dashboard       — dashboard widgets
+#   infrastructure  — system health
+#
+# =============================================================================
+# domain vs category
+# =============================================================================
+#
+# domain:
+#   Business bounded context (DDD). Identifies which part of the domain
+#   the resource belongs to. Examples: CURRICULUM, ASSESSMENT, SECURITY.
+#
+# category:
+#   Documentation/UI grouping. Determines where the resource appears in
+#   admin panel navigation. Examples: CURRICULUM, REPORTS, USERS, SETTINGS.
+#
+# domain and category often have the same value, but they serve different
+# purposes: domain identifies business ownership, category identifies
+# UI placement. A resource can belong to one domain but be displayed in
+# a different category (e.g., SYSTEM_ADMIN has domain=SYSTEM,
+# category=SECURITY).
+#
+# =============================================================================
+# Course Domain
+# =============================================================================
+#
+# COURSE is placed in the CURRICULUM domain (not ASSESSMENT) because:
+#   - COURSE represents an educational program (topics, chapters, lessons)
+#   - Assessment domain is reserved for evaluation entities (quiz, question, grade)
+#   - Course is a learning container, not an assessment container
+#
+# Accordingly, COURSE has domain=CURRICULUM and category=CURRICULUM.
+#
+# =============================================================================
+catalogVersion: 5
+schemaVersion: 3
+compatibility:
+  forbidPermissionIdReuse: true
+  forbidResourceIdReuse: true
+  forbidPermissionRenameWithoutAlias: true
+  deprecatedRetentionVersions: 3
+  requireLifecycle: true
+  defaultFieldInheritance: true
+generation:
+  java: true
+  typescript: true
+  documentation: true
+constraints:
+  displayNameMaxLength: 120
+  shortDescriptionMaxLength: 200
+  longDescriptionMaxLength: 2000
+  technicalDescriptionMaxLength: 500
+resources:
+  DASHBOARD:
+    resourceId: R-0001
+    owner: dashboard
+    resourceType: SYSTEM
+    resourceLayer: CONFIGURATION
+    domain: DASHBOARD
+    category: DASHBOARD
+    ui:
+      icon: dashboard
+      order: 10
+      navigationGroup: DASHBOARD
+    defaultRequires:
+      - DASHBOARD_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1001
+        kind: CRUD
+        displayName: "Просмотр панели управления"
+        shortDescription: "Просмотр панели управления и её данных."
+        longDescription: |
+          Позволяет открывать панель управления и просматривать её содержимое: виджеты, графики, сводки.
+          Не позволяет изменять или настраивать панель.
+        technicalDescription: "View dashboards and dashboard data"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1002
+        kind: CRUD
+        displayName: "Создание панелей управления"
+        shortDescription: "Создание новых панелей управления."
+        longDescription: |
+          Позволяет создавать новые панели управления, добавлять виджеты и настраивать их расположение.
+          Не позволяет изменять или удалять существующие панели.
+        technicalDescription: "Create new dashboards"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1003
+        kind: CRUD
+        displayName: "Редактирование панелей управления"
+        shortDescription: "Редактирование существующих панелей управления."
+        longDescription: |
+          Позволяет изменять настройки, расположение виджетов и параметры панелей управления.
+          Не позволяет создавать новые панели или удалять существующие.
+        technicalDescription: "Edit existing dashboards"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1004
+        kind: CRUD
+        displayName: "Удаление панелей управления"
+        shortDescription: "Удаление панелей управления."
+        longDescription: |
+          Позволяет удалять панели управления. Действие необратимо: удалённая панель не может быть восстановлена.
+        technicalDescription: "Delete dashboards"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: SHARE
+        id: 1005
+        kind: ACTION
+        displayName: "Обмен панелями управления"
+        shortDescription: "Обмен панелями управления с другими пользователями."
+        longDescription: |
+          Позволяет предоставлять доступ к панелям управления другим пользователям платформы.
+          Не позволяет изменять или удалять панели.
+        technicalDescription: "Share dashboard with other users"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: OPTIONAL
+        tags:
+          - sharing
+  USER:
+    resourceId: R-0002
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: ADMIN
+    domain: USERS
+    category: USERS
+    ui:
+      icon: users
+      order: 20
+      navigationGroup: SECURITY
+    defaultRequires:
+      - USER_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1010
+        kind: CRUD
+        displayName: "Просмотр пользователей"
+        shortDescription: "Просмотр списка пользователей и их данных."
+        longDescription: |
+          Позволяет открывать раздел пользователей, просматривать учётные записи, профили и основную информацию.
+          Не позволяет изменять данные.
+        technicalDescription: "View user list and details"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1011
+        kind: CRUD
+        displayName: "Создание пользователей"
+        shortDescription: "Создание новых учётных записей пользователей."
+        longDescription: |
+          Позволяет создавать новые учётные записи пользователей, заполнять данные и назначать первоначальные роли.
+          Не позволяет изменять или удалять существующие учётные записи.
+        technicalDescription: "Create new user accounts"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1012
+        kind: CRUD
+        displayName: "Редактирование пользователей"
+        shortDescription: "Редактирование данных существующих пользователей."
+        longDescription: |
+          Позволяет изменять личные данные, контактную информацию и настройки пользователей.
+          Не позволяет создавать новых пользователей или удалять существующих.
+        technicalDescription: "Modify existing user accounts"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1013
+        kind: CRUD
+        displayName: "Удаление пользователей"
+        shortDescription: "Удаление учётных записей пользователей."
+        longDescription: |
+          Позволяет деактивировать учётные записи пользователей (мягкое удаление). Пользователи переводятся в неактивное состояние.
+          Не позволяет восстанавливать удалённые записи.
+        technicalDescription: "Soft-delete user accounts"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: ACTIVATE
+        id: 1014
+        kind: LIFECYCLE
+        displayName: "Активация пользователей"
+        shortDescription: "Активация заблокированных учётных записей."
+        longDescription: |
+          Позволяет разблокировать и активировать ранее деактивированные учётные записи пользователей.
+          Не позволяет деактивировать учётные записи.
+        technicalDescription: "Unblock or restore user accounts"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DEACTIVATE
+        id: 1015
+        kind: LIFECYCLE
+        displayName: "Деактивация пользователей"
+        shortDescription: "Деактивация учётных записей пользователей."
+        longDescription: |
+          Позволяет деактивировать (заблокировать) учётные записи пользователей, прекращая их доступ к системе.
+          Не позволяет активировать заблокированные учётные записи.
+        technicalDescription: "Block or deactivate user accounts"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESET_PASSWORD
+        id: 1016
+        kind: ACTION
+        displayName: "Сброс пароля пользователя"
+        shortDescription: "Сброс пароля пользователя."
+        longDescription: |
+          Позволяет сбрасывать пароль любого пользователя и устанавливать новый. Используется при утрате доступа.
+          Не позволяет изменять другие данные пользователя.
+        technicalDescription: "Reset user password"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+      - action: FORCE_LOGOUT
+        id: 1017
+        kind: ACTION
+        displayName: "Принудительный выход пользователя"
+        shortDescription: "Принудительный выход пользователя из системы."
+        longDescription: |
+          Позволяет принудительно завершить все активные сессии пользователя. Потребуется повторная авторизация.
+          Не позволяет изменять данные или пароль пользователя.
+        technicalDescription: "Force user logout"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+      - action: VERIFY_EMAIL
+        id: 1018
+        kind: ACTION
+        displayName: "Подтверждение email"
+        shortDescription: "Подтверждение адреса электронной почты."
+        longDescription: |
+          Это разрешение устарело. Используйте USER_EMAIL_VERIFY.
+        technicalDescription: "Verify user email address"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: USER_EMAIL_VERIFY
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+        audit: OPTIONAL
+        tags:
+          - security
+      - action: EMAIL_VERIFY
+        id: 1019
+        kind: ACTION
+        displayName: "Подтверждение электронной почты"
+        shortDescription: "Подтверждение адреса электронной почты пользователя."
+        longDescription: |
+          Позволяет подтвердить адрес электронной почты пользователя без отправки письма.
+          Используется при необходимости ускорить активацию учётной записи.
+        technicalDescription: "Verify user email address"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: OPTIONAL
+        tags:
+          - security
+        aliases:
+          - USER_VERIFY_EMAIL
+  ROLE:
+    resourceId: R-0003
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: ADMIN
+    domain: SECURITY
+    category: SECURITY
+    ui:
+      icon: shield
+      order: 25
+      navigationGroup: SECURITY
+    defaultRequires:
+      - ROLE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1021
+        kind: CRUD
+        displayName: "Просмотр ролей"
+        shortDescription: "Просмотр списка ролей и их назначений."
+        longDescription: |
+          Позволяет открывать раздел ролей, просматривать существующие роли и их состав.
+          Не позволяет изменять роли или их назначение.
+        technicalDescription: "View roles and role assignments"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1025
+        kind: CRUD
+        displayName: "Создание ролей"
+        shortDescription: "Создание новых ролей пользователей."
+        longDescription: |
+          Позволяет создавать новые роли пользователей, задавать их название и описание.
+          Не позволяет изменять или удалять существующие роли.
+        technicalDescription: "Create new roles"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1026
+        kind: CRUD
+        displayName: "Редактирование ролей"
+        shortDescription: "Редактирование существующих ролей."
+        longDescription: |
+          Позволяет изменять название, описание и набор разрешений существующих ролей.
+          Не позволяет создавать новые роли или удалять существующие.
+        technicalDescription: "Modify existing roles"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1027
+        kind: CRUD
+        displayName: "Удаление ролей"
+        shortDescription: "Удаление ролей пользователей."
+        longDescription: |
+          Позволяет удалять роли пользователей. Удаление роли автоматически отзывает её у всех пользователей.
+          Действие необратимо.
+        technicalDescription: "Delete roles"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: ASSIGN
+        id: 1022
+        kind: CRUD
+        displayName: "Назначение ролей"
+        shortDescription: "Назначение ролей пользователям."
+        longDescription: |
+          Позволяет назначать и отзывать роли у пользователей.
+          Не позволяет изменять состав разрешений внутри роли — для этого используется ROLE_ASSIGN_PERMISSION.
+        technicalDescription: "Assign and revoke system roles to users"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+        breaking: true
+      - action: PERMISSION_ASSIGN
+        id: 1023
+        kind: ACTION
+        displayName: "Назначение разрешений роли"
+        shortDescription: "Назначение разрешений роли."
+        longDescription: |
+          Это разрешение устарело. Используйте ROLE_ASSIGN_PERMISSION.
+        technicalDescription: "Add or remove permissions from roles"
+        risk: CRITICAL
+        lifecycle:
+          status: DEPRECATED
+          replacement: ROLE_ASSIGN_PERMISSION
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+        audit: REQUIRED
+        tags:
+          - security
+        requires:
+          - ROLE_VIEW
+          - ROLE_ASSIGN_PERMISSION
+        breaking: true
+        migrationRequired: true
+      - action: ASSIGN_PERMISSION
+        id: 1024
+        kind: ACTION
+        displayName: "Управление разрешениями роли"
+        shortDescription: "Управление набором разрешений в роли."
+        longDescription: |
+          Позволяет добавлять и удалять разрешения в составе роли. Даёт полный контроль над набором прав.
+          Не позволяет назначать роли пользователям — для этого используется ROLE_ASSIGN.
+        technicalDescription: "Add or remove permissions from roles"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+        breaking: true
+        migrationRequired: true
+        aliases:
+          - ROLE_PERMISSION_ASSIGN
+  PERMISSION:
+    resourceId: R-0004
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: ADMIN
+    domain: SECURITY
+    category: SECURITY
+    ui:
+      icon: lock
+      order: 26
+      navigationGroup: SECURITY
+    defaultRequires:
+      - PERMISSION_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1031
+        kind: CRUD
+        displayName: "Просмотр разрешений"
+        shortDescription: "Просмотр справочника разрешений."
+        longDescription: |
+          Позволяет просматривать каталог всех разрешений системы, их описание и категорию.
+          Не позволяет изменять, создавать или удалять разрешения.
+        technicalDescription: "View permission assignments"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1034
+        kind: CRUD
+        displayName: "Создание разрешений"
+        shortDescription: "Создание новых разрешений."
+        longDescription: |
+          Позволяет создавать новые записи разрешений в системе.
+          Не позволяет изменять или удалять существующие разрешения.
+        technicalDescription: "Create new permissions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1035
+        kind: CRUD
+        displayName: "Редактирование разрешений"
+        shortDescription: "Редактирование существующих разрешений."
+        longDescription: |
+          Позволяет изменять свойства существующих разрешений.
+          Не позволяет создавать новые разрешения или удалять существующие.
+        technicalDescription: "Modify existing permissions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1036
+        kind: CRUD
+        displayName: "Удаление разрешений"
+        shortDescription: "Удаление разрешений."
+        longDescription: |
+          Позволяет удалять записи разрешений. Перед удалением необходимо убедиться, что разрешение не назначено ни одной роли.
+          Действие необратимо.
+        technicalDescription: "Delete permission records"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: GRANT
+        id: 1032
+        kind: ACTION
+        displayName: "Предоставление разрешений"
+        shortDescription: "Временное предоставление разрешений пользователям."
+        longDescription: |
+          Позволяет выдавать пользователям временные разрешения, действующие в указанный период.
+          Не позволяет отзывать разрешения — для этого используется PERMISSION_REVOKE.
+        technicalDescription: "Grant temporary permissions to users"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+        breaking: true
+      - action: REVOKE
+        id: 1033
+        kind: ACTION
+        displayName: "Отзыв разрешений"
+        shortDescription: "Отзыв временных разрешений у пользователей."
+        longDescription: |
+          Позволяет отменять ранее выданные временные разрешения.
+          Не позволяет выдавать новые разрешения — для этого используется PERMISSION_GRANT.
+        technicalDescription: "Revoke temporary permissions from users"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+        breaking: true
+  AUDIT:
+    resourceId: R-0005
+    owner: audit
+    resourceType: SYSTEM
+    resourceLayer: INFRASTRUCTURE
+    domain: AUDIT
+    category: AUDIT
+    ui:
+      icon: activity
+      order: 30
+      navigationGroup: SECURITY
+    defaultRequires:
+      - AUDIT_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1041
+        kind: CRUD
+        displayName: "Просмотр журнала аудита"
+        shortDescription: "Просмотр журнала аудита."
+        longDescription: |
+          Позволяет открывать журнал аудита и просматривать записи о действиях пользователей в системе.
+          Не позволяет экспортировать данные или изменять записи журнала.
+        technicalDescription: "View audit event logs"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: EXPORT
+        id: 1042
+        kind: ACTION
+        displayName: "Экспорт журнала аудита"
+        shortDescription: "Экспорт записей журнала аудита."
+        longDescription: |
+          Позволяет выгружать записи журнала аудита в файл для анализа или передачи во внешние системы.
+          Не позволяет изменять или удалять записи журнала.
+        technicalDescription: "Export audit events for external systems"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - export
+  SETTINGS:
+    resourceId: R-0006
+    owner: settings
+    resourceType: SYSTEM
+    resourceLayer: CONFIGURATION
+    domain: SETTINGS
+    category: SETTINGS
+    ui:
+      icon: settings
+      order: 40
+      navigationGroup: SETTINGS
+    defaultRequires:
+      - SETTINGS_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1051
+        kind: CRUD
+        displayName: "Просмотр настроек"
+        shortDescription: "Просмотр настроек системы."
+        longDescription: |
+          Позволяет открывать раздел настроек и просматривать параметры конфигурации платформы.
+          Не позволяет изменять настройки.
+        technicalDescription: "View system configuration settings"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+        aliases:
+          - SETTINGS_MANAGE
+      - action: EDIT
+        id: 1052
+        kind: CRUD
+        displayName: "Редактирование настроек"
+        shortDescription: "Редактирование настроек системы."
+        longDescription: |
+          Позволяет изменять параметры конфигурации платформы: общие настройки, уведомления, интеграции.
+          Не позволяет создавать или удалять настройки.
+        technicalDescription: "Modify system configuration settings"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: MANAGE
+        id: 1053
+        kind: CRUD
+        displayName: "Управление настройками"
+        shortDescription: "Управление настройками системы."
+        longDescription: |
+          Это разрешение устарело. Используйте SETTINGS_VIEW и SETTINGS_EDIT.
+        technicalDescription: "Manage system settings (legacy)"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: SETTINGS_VIEW
+          deprecatedSinceVersion: 3
+        sinceVersion: 1
+        visibility: HIDDEN
+        implies:
+          - SETTINGS_VIEW
+  SYSTEM_HEALTH:
+    resourceId: R-0007
+    owner: infrastructure
+    resourceType: SYSTEM
+    resourceLayer: INFRASTRUCTURE
+    domain: INFRASTRUCTURE
+    category: INFRASTRUCTURE
+    ui:
+      icon: activity
+      order: 50
+      navigationGroup: INFRASTRUCTURE
+    defaultRequires:
+      - SYSTEM_HEALTH_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1061
+        kind: CRUD
+        displayName: "Просмотр состояния системы"
+        shortDescription: "Просмотр состояния здоровья системы."
+        longDescription: |
+          Позволяет просматривать статус служб платформы: база данных, кэш, очереди, внешние интеграции.
+          Не позволяет управлять состоянием служб.
+        technicalDescription: "View platform health status and monitoring data"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  SYSTEM_ADMIN:
+    resourceId: R-0008
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: CONFIGURATION
+    domain: SYSTEM
+    category: SECURITY
+    ui:
+      icon: shield
+      order: 21
+      navigationGroup: SECURITY
+    defaultRequires:
+      - SYSTEM_ADMIN_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1060
+        kind: CRUD
+        displayName: "Просмотр системного администрирования"
+        shortDescription: "Просмотр раздела системного администрирования."
+        longDescription: |
+          Позволяет открывать раздел системного администрирования и просматривать его содержимое.
+          Не предоставляет прав на изменение данных.
+        technicalDescription: "View system administrators"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1062
+        kind: CRUD
+        displayName: "Создание системных администраторов"
+        shortDescription: "Создание учётных записей системных администраторов."
+        longDescription: |
+          Позволяет создавать новые учётные записи системных администраторов.
+          Не позволяет изменять или удалять существующие учётные записи.
+        technicalDescription: "Create new SYSTEM_ADMIN accounts"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1065
+        kind: CRUD
+        displayName: "Редактирование системных администраторов"
+        shortDescription: "Редактирование данных системных администраторов."
+        longDescription: |
+          Позволяет изменять данные учётных записей системных администраторов.
+          Не позволяет создавать новых или удалять существующих.
+        technicalDescription: "Modify existing system admin accounts"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1066
+        kind: CRUD
+        displayName: "Удаление системных администраторов"
+        shortDescription: "Удаление учётных записей системных администраторов."
+        longDescription: |
+          Позволяет удалять учётные записи системных администраторов.
+          Действие необратимо.
+        technicalDescription: "Delete system administrator accounts"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: RESEND_INVITATION
+        id: 1063
+        kind: ACTION
+        displayName: "Повторная отправка приглашения"
+        shortDescription: "Повторная отправка приглашения системному администратору."
+        longDescription: |
+          Позволяет повторно отправить приглашение системному администратору, если первичное приглашение было утеряно или истекло.
+          Не позволяет изменять данные администратора.
+        technicalDescription: "Resend system admin invitation"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: OPTIONAL
+        tags:
+          - notification
+  ACCESS_RECOVERY:
+    resourceId: R-0009
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INFRASTRUCTURE
+    domain: SYSTEM
+    category: SECURITY
+    ui:
+      icon: unlock
+      order: 27
+      navigationGroup: SECURITY
+    defaultRequires:
+      - ACCESS_RECOVERY_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1071
+        kind: CRUD
+        displayName: "Управление восстановлением доступа"
+        shortDescription: "Управление восстановлением доступа."
+        longDescription: |
+          Это разрешение устарело. Используйте ACCESS_RECOVERY_VIEW и ACCESS_RECOVERY_RESET_PASSWORD.
+        technicalDescription: "Bulk password reset and access recovery operations"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: ACCESS_RECOVERY_RESET_PASSWORD
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+        implies:
+          - ACCESS_RECOVERY_VIEW
+      - action: VIEW
+        id: 1072
+        kind: CRUD
+        displayName: "Просмотр восстановления доступа"
+        shortDescription: "Просмотр операций восстановления доступа."
+        longDescription: |
+          Позволяет просматривать журнал операций восстановления доступа: сбросы паролей, разблокировки.
+          Не позволяет выполнять операции восстановления.
+        technicalDescription: "View access recovery operations"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: RESET_PASSWORD
+        id: 1073
+        kind: ACTION
+        displayName: "Сброс пароля через восстановление доступа"
+        shortDescription: "Сброс пароля пользователя через восстановление доступа."
+        longDescription: |
+          Позволяет выполнять массовый или точечный сброс паролей пользователей через механизм восстановления доступа.
+          Используется при утрате доступа к учётным записям.
+        technicalDescription: "Bulk password reset and access recovery operations"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+        aliases:
+          - ACCESS_RECOVERY_MANAGE
+  ORGANIZATION:
+    resourceId: R-0010
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ORGANIZATION
+    category: ORGANIZATION
+    ui:
+      icon: building
+      order: 60
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - ORGANIZATION_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1081
+        kind: CRUD
+        displayName: "Просмотр организаций"
+        shortDescription: "Просмотр списка организаций."
+        longDescription: |
+          Позволяет открывать раздел организаций и просматривать информацию о школах и учреждениях.
+          Не позволяет изменять данные организаций.
+        technicalDescription: "View organization information"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1082
+        kind: CRUD
+        displayName: "Создание организаций"
+        shortDescription: "Создание новых организаций."
+        longDescription: |
+          Позволяет создавать новые организации (школы, образовательные учреждения).
+          Не позволяет изменять или удалять существующие организации.
+        technicalDescription: "Create new organizations"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1083
+        kind: CRUD
+        displayName: "Редактирование организаций"
+        shortDescription: "Редактирование данных организаций."
+        longDescription: |
+          Позволяет изменять настройки и данные существующих организаций.
+          Не позволяет создавать новые организации или удалять существующие.
+        technicalDescription: "Modify existing organizations"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1084
+        kind: CRUD
+        displayName: "Удаление организаций"
+        shortDescription: "Удаление организаций."
+        longDescription: |
+          Позволяет удалять организации. Все связанные данные (учётные записи, курсы, оценки) также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete organizations"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+  MEMBERSHIP:
+    resourceId: R-0011
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ORGANIZATION
+    category: ORGANIZATION
+    ui:
+      icon: users
+      order: 61
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - MEMBERSHIP_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1085
+        kind: CRUD
+        displayName: "Просмотр участников организации"
+        shortDescription: "Просмотр участников организации."
+        longDescription: |
+          Позволяет просматривать список участников организации и их роли.
+          Не позволяет добавлять или удалять участников.
+        technicalDescription: "View organization memberships"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1086
+        kind: CRUD
+        displayName: "Добавление участников"
+        shortDescription: "Добавление участников в организацию."
+        longDescription: |
+          Позволяет добавлять новых участников в организацию и назначать им роли.
+          Не позволяет удалять участников или изменять их роли.
+        technicalDescription: "Add members to organizations"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1087
+        kind: CRUD
+        displayName: "Редактирование участников"
+        shortDescription: "Редактирование ролей участников организации."
+        longDescription: |
+          Позволяет изменять роли участников в организации.
+          Не позволяет добавлять новых участников или удалять существующих.
+        technicalDescription: "Modify organization membership roles"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1088
+        kind: CRUD
+        displayName: "Удаление участников"
+        shortDescription: "Удаление участников из организации."
+        longDescription: |
+          Позволяет удалять участников из организации. Участник теряет доступ к ресурсам организации.
+          Не позволяет добавлять участников.
+        technicalDescription: "Remove members from organizations"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+  INVITATION:
+    resourceId: R-0012
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ORGANIZATION
+    category: ORGANIZATION
+    ui:
+      icon: mail
+      order: 62
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - INVITATION_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1091
+        kind: CRUD
+        displayName: "Просмотр приглашений"
+        shortDescription: "Просмотр списка приглашений."
+        longDescription: |
+          Позволяет просматривать список отправленных приглашений и их статус.
+          Не позволяет отправлять новые приглашения или отменять существующие.
+        technicalDescription: "View invitations"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1092
+        kind: CRUD
+        displayName: "Отправка приглашений"
+        shortDescription: "Отправка приглашений пользователям."
+        longDescription: |
+          Позволяет отправлять приглашения новым пользователям для регистрации в системе.
+          Не позволяет отменять отправленные приглашения.
+        technicalDescription: "Send invitations to new users"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: REVOKE
+        id: 1093
+        kind: ACTION
+        displayName: "Отзыв приглашений"
+        shortDescription: "Отмена приглашений."
+        longDescription: |
+          Позволяет отменять ранее отправленные приглашения. Приглашённый пользователь не сможет зарегистрироваться.
+          Не позволяет отправлять новые приглашения.
+        technicalDescription: "Revoke pending invitations"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - security
+        breaking: true
+  TEACHER_PROFILE:
+    resourceId: R-0013
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: IDENTITY
+    category: USERS
+    ui:
+      icon: users
+      order: 63
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - TEACHER_PROFILE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1101
+        kind: CRUD
+        displayName: "Просмотр профилей преподавателей"
+        shortDescription: "Просмотр профилей преподавателей."
+        longDescription: |
+          Позволяет просматривать профили преподавателей: квалификацию, предметы, классы.
+          Не позволяет изменять данные профилей.
+        technicalDescription: "View teacher profile information"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: EDIT
+        id: 1102
+        kind: CRUD
+        displayName: "Редактирование профилей преподавателей"
+        shortDescription: "Редактирование профилей преподавателей."
+        longDescription: |
+          Позволяет изменять данные профилей преподавателей: квалификацию, предметы, классы.
+          Не позволяет просматривать профили других преподавателей.
+        technicalDescription: "Edit teacher profile information"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        ownership: SELF
+  STUDENT_PROFILE:
+    resourceId: R-0014
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: IDENTITY
+    category: USERS
+    ui:
+      icon: users
+      order: 64
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - STUDENT_PROFILE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1103
+        kind: CRUD
+        displayName: "Просмотр профилей обучающихся"
+        shortDescription: "Просмотр профилей обучающихся."
+        longDescription: |
+          Позволяет просматривать профили обучающихся: класс, родители, успеваемость.
+          Не позволяет изменять данные профилей.
+        technicalDescription: "View student profile information"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: EDIT
+        id: 1104
+        kind: CRUD
+        displayName: "Редактирование профилей обучающихся"
+        shortDescription: "Редактирование профилей обучающихся."
+        longDescription: |
+          Позволяет изменять данные профилей обучающихся: класс, контактную информацию.
+          Не позволяет просматривать профили других обучающихся.
+        technicalDescription: "Edit student profile information"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        ownership: SELF
+  PARENT_PROFILE:
+    resourceId: R-0015
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: IDENTITY
+    category: USERS
+    ui:
+      icon: users
+      order: 65
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - PARENT_PROFILE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1105
+        kind: CRUD
+        displayName: "Просмотр профилей родителей"
+        shortDescription: "Просмотр профилей родителей."
+        longDescription: |
+          Позволяет просматривать профили родителей: связанные учётные записи детей, контактную информацию.
+          Не позволяет изменять данные профилей.
+        technicalDescription: "View parent profile information"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: EDIT
+        id: 1106
+        kind: CRUD
+        displayName: "Редактирование профилей родителей"
+        shortDescription: "Редактирование профилей родителей."
+        longDescription: |
+          Позволяет изменять данные профилей родителей: контактную информацию.
+          Не позволяет просматривать профили других родителей.
+        technicalDescription: "Edit parent profile information"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        ownership: SELF
+  ONBOARDING:
+    resourceId: R-0016
+    owner: organization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ONBOARDING
+    category: SETTINGS
+    ui:
+      icon: compass
+      order: 66
+      navigationGroup: SETTINGS
+    defaultRequires:
+      - ONBOARDING_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1111
+        kind: CRUD
+        displayName: "Просмотр онбординга"
+        shortDescription: "Просмотр процесса онбординга."
+        longDescription: |
+          Позволяет просматривать текущий этап онбординга и его прогресс.
+          Не позволяет отвечать на вопросы или изменять настройки.
+        technicalDescription: "View onboarding process and progress"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: ANSWER
+        id: 1112
+        kind: LIFECYCLE
+        displayName: "Ответы на вопросы онбординга"
+        shortDescription: "Ответы на вопросы онбординга."
+        longDescription: |
+          Позволяет отвечать на вопросы онбординга и проходить первичную настройку платформы.
+          Не позволяет изменять уже данные ответы.
+        technicalDescription: "Submit answers to onboarding questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+        scope:
+          - SELF
+        tags:
+          - assessment
+  SUBJECT:
+    resourceId: R-0017
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book-open
+      order: 70
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - SUBJECT_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1121
+        kind: CRUD
+        displayName: "Управление предметами"
+        shortDescription: "Управление учебными предметами."
+        longDescription: |
+          Позволяет создавать, изменять и удалять учебные предметы.
+          Не позволяет управлять типами предметов или тегами — для этого используются отдельные разрешения.
+        technicalDescription: "Create, update, and delete school subjects"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - SUBJECT_VIEW
+      - action: VIEW
+        id: 1128
+        kind: CRUD
+        displayName: "Просмотр предметов"
+        shortDescription: "Просмотр списка учебных предметов."
+        longDescription: |
+          Позволяет просматривать справочник учебных предметов.
+          Не позволяет изменять, добавлять или удалять предметы.
+        technicalDescription: "View subjects"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  SUBJECT_TYPE:
+    resourceId: R-0018
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: tag
+      order: 71
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - SUBJECT_TYPE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1122
+        kind: CRUD
+        displayName: "Управление типами предметов"
+        shortDescription: "Управление типами предметов."
+        longDescription: |
+          Позволяет создавать, изменять и удалять типы предметов.
+          Не позволяет управлять самими предметами — для этого используется отдельное разрешение.
+        technicalDescription: "Create, update, and delete subject types"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - SUBJECT_TYPE_VIEW
+      - action: VIEW
+        id: 1159
+        kind: CRUD
+        displayName: "Просмотр типов предметов"
+        shortDescription: "Просмотр списка типов предметов."
+        longDescription: |
+          Позволяет просматривать справочник типов предметов.
+          Не позволяет изменять, добавлять или удалять типы.
+        technicalDescription: "View subject types"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  LEARNING_AREA:
+    resourceId: R-0055
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: layers
+      order: 72
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - LEARNING_AREA_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1453
+        kind: CRUD
+        displayName: "Управление областями знаний"
+        shortDescription: "Управление областями знаний."
+        longDescription: |
+          Позволяет создавать, изменять и удалять области знаний (Learning Areas).
+          Не позволяет управлять предметами или типами предметов — для этого используются отдельные разрешения.
+        technicalDescription: "Create, update, and delete learning areas"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - LEARNING_AREA_VIEW
+      - action: VIEW
+        id: 1454
+        kind: CRUD
+        displayName: "Просмотр областей знаний"
+        shortDescription: "Просмотр списка областей знаний."
+        longDescription: |
+          Позволяет просматривать справочник областей знаний (Learning Areas).
+          Не позволяет изменять, добавлять или удалять области знаний.
+        technicalDescription: "View learning areas"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  TAG:
+    resourceId: R-0019
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: tag
+      order: 72
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - TAG_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1123
+        kind: CRUD
+        displayName: "Управление тегами"
+        shortDescription: "Управление тегами."
+        longDescription: |
+          Позволяет создавать, изменять и удалять теги для классификации учебных материалов.
+          Не позволяет изменять предметы или другие справочники.
+        technicalDescription: "Create, update, and delete tags"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - TAG_VIEW
+      - action: VIEW
+        id: 1160
+        kind: CRUD
+        displayName: "Просмотр тегов"
+        shortDescription: "Просмотр списка тегов."
+        longDescription: |
+          Позволяет просматривать справочник тегов.
+          Не позволяет изменять, добавлять или удалять теги.
+        technicalDescription: "View tags"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  GRADE_SCALE:
+    resourceId: R-0020
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: bar-chart
+      order: 73
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - GRADE_SCALE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1124
+        kind: CRUD
+        displayName: "Управление шкалами оценивания"
+        shortDescription: "Управление шкалами оценивания."
+        longDescription: |
+          Позволяет создавать, изменять и удалять шкалы оценивания.
+          Не позволяет управлять значениями оценок или правилами — для этого используются отдельные разрешения.
+        technicalDescription: "Create, update, and delete grade scales"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - GRADE_SCALE_VIEW
+      - action: VIEW
+        id: 1156
+        kind: CRUD
+        displayName: "Просмотр шкал оценивания"
+        shortDescription: "Просмотр шкал оценивания."
+        longDescription: |
+          Позволяет просматривать справочник шкал оценивания.
+          Не позволяет изменять, добавлять или удалять шкалы.
+        technicalDescription: "View grade scales"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  GRADE_VALUE:
+    resourceId: R-0021
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: list
+      order: 74
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - GRADE_VALUE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1125
+        kind: CRUD
+        displayName: "Управление значениями оценок"
+        shortDescription: "Управление значениями оценок."
+        longDescription: |
+          Позволяет создавать, изменять и удалять значения оценок в рамках шкал оценивания.
+          Не позволяет изменять сами шкалы.
+        technicalDescription: "Create, update, and delete grade values within scales"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - GRADE_VALUE_VIEW
+      - action: VIEW
+        id: 1157
+        kind: CRUD
+        displayName: "Просмотр значений оценок"
+        shortDescription: "Просмотр значений оценок."
+        longDescription: |
+          Позволяет просматривать справочник значений оценок.
+          Не позволяет изменять значения.
+        technicalDescription: "View grade values"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  GRADE_RULE:
+    resourceId: R-0022
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: settings
+      order: 75
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - GRADE_RULE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1126
+        kind: CRUD
+        displayName: "Управление правилами оценивания"
+        shortDescription: "Управление правилами оценивания."
+        longDescription: |
+          Позволяет создавать, изменять и удалять правила пересчёта и округления оценок.
+          Не позволяет управлять шкалами или значениями оценок.
+        technicalDescription: "Create, update, and delete grade rules"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - GRADE_RULE_VIEW
+      - action: VIEW
+        id: 1158
+        kind: CRUD
+        displayName: "Просмотр правил оценивания"
+        shortDescription: "Просмотр правил оценивания."
+        longDescription: |
+          Позволяет просматривать справочник правил пересчёта и округления оценок.
+          Не позволяет изменять правила.
+        technicalDescription: "View grade rules"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  GRADE_LEVEL:
+    resourceId: R-0023
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: layers
+      order: 76
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - GRADE_LEVEL_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1127
+        kind: CRUD
+        displayName: "Управление классами"
+        shortDescription: "Управление классами (уровнями обучения)."
+        longDescription: |
+          Позволяет создавать, изменять и удалять классы (уровни обучения).
+          Не позволяет управлять буквами классов или шаблонами — для этого используются отдельные разрешения.
+        technicalDescription: "Create, update, and delete school grade levels"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - GRADE_LEVEL_VIEW
+      - action: VIEW
+        id: 1129
+        kind: CRUD
+        displayName: "Просмотр классов"
+        shortDescription: "Просмотр списка классов."
+        longDescription: |
+          Позволяет просматривать справочник классов (1–11).
+          Не позволяет изменять, добавлять или удалять классы.
+        technicalDescription: "View grade levels"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  CLASS_TEMPLATE:
+    resourceId: R-0024
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: file-text
+      order: 77
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - CLASS_TEMPLATE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1131
+        kind: CRUD
+        displayName: "Управление шаблонами классов"
+        shortDescription: "Управление шаблонами классов."
+        longDescription: |
+          Позволяет создавать, изменять и удалять шаблоны классов.
+          Не позволяет управлять буквами классов или самими классами.
+        technicalDescription: "Create, update, and delete class templates"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - CLASS_TEMPLATE_VIEW
+      - action: VIEW
+        id: 1161
+        kind: CRUD
+        displayName: "Просмотр шаблонов классов"
+        shortDescription: "Просмотр шаблонов классов."
+        longDescription: |
+          Позволяет просматривать справочник шаблонов классов.
+          Не позволяет изменять шаблоны.
+        technicalDescription: "View class templates"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  CLASS_LETTER:
+    resourceId: R-0025
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: type
+      order: 78
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - CLASS_LETTER_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1132
+        kind: CRUD
+        displayName: "Управление буквами классов"
+        shortDescription: "Управление буквами классов."
+        longDescription: |
+          Позволяет создавать, изменять и удалять буквенные обозначения классов.
+          Не позволяет управлять шаблонами классов или самими классами.
+        technicalDescription: "Create, update, and delete class letter designations"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - CLASS_LETTER_VIEW
+      - action: VIEW
+        id: 1162
+        kind: CRUD
+        displayName: "Просмотр букв классов"
+        shortDescription: "Просмотр списка букв классов."
+        longDescription: |
+          Позволяет просматривать справочник буквенных обозначений классов.
+          Не позволяет изменять буквы.
+        technicalDescription: "View class letters"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  SCHOOL:
+    resourceId: R-0026
+    owner: organization
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: ORGANIZATION
+    category: ORGANIZATION
+    ui:
+      icon: building
+      order: 67
+      navigationGroup: ORGANIZATION
+    defaultRequires:
+      - SCHOOL_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1137
+        kind: CRUD
+        displayName: "Просмотр школ"
+        shortDescription: "Просмотр списка школ."
+        longDescription: |
+          Позволяет просматривать справочник школ и образовательных учреждений.
+          Не позволяет изменять, добавлять или удалять школы.
+        technicalDescription: "View schools"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1138
+        kind: CRUD
+        displayName: "Создание школ"
+        shortDescription: "Создание новых школ."
+        longDescription: |
+          Это разрешение устарело. Используйте SCHOOL_MANAGE.
+        technicalDescription: "Create schools"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: SCHOOL_MANAGE
+          deprecatedSinceVersion: 5
+        sinceVersion: 3
+        visibility: HIDDEN
+      - action: EDIT
+        id: 1139
+        kind: CRUD
+        displayName: "Редактирование школ"
+        shortDescription: "Редактирование данных школ."
+        longDescription: |
+          Это разрешение устарело. Используйте SCHOOL_MANAGE.
+        technicalDescription: "Edit schools"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: SCHOOL_MANAGE
+          deprecatedSinceVersion: 5
+        sinceVersion: 3
+        visibility: HIDDEN
+      - action: DELETE
+        id: 1140
+        kind: CRUD
+        displayName: "Удаление школ"
+        shortDescription: "Удаление школ."
+        longDescription: |
+          Это разрешение устарело. Используйте SCHOOL_MANAGE.
+        technicalDescription: "Delete schools"
+        risk: HIGH
+        lifecycle:
+          status: DEPRECATED
+          replacement: SCHOOL_MANAGE
+          deprecatedSinceVersion: 5
+        sinceVersion: 3
+        visibility: HIDDEN
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: MANAGE
+        id: 1168
+        kind: CRUD
+        displayName: "Управление школами"
+        shortDescription: "Управление школами."
+        longDescription: |
+          Позволяет создавать, изменять и удалять школы и образовательные учреждения.
+          Не позволяет управлять классами школ — для этого используется SCHOOL_CLASS_MANAGE.
+        technicalDescription: "Create, update, and delete schools"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - SCHOOL_VIEW
+        aliases:
+          - SCHOOL_CREATE
+          - SCHOOL_EDIT
+          - SCHOOL_DELETE
+  SCHOOL_CLASS:
+    resourceId: R-0027
+    owner: curriculum
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: grid
+      order: 79
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - SCHOOL_CLASS_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1133
+        kind: CRUD
+        displayName: "Просмотр классов школы"
+        shortDescription: "Просмотр списка классов школы."
+        longDescription: |
+          Позволяет просматривать справочник классов школы.
+          Не позволяет изменять, добавлять или удалять классы.
+        technicalDescription: "View school class instances"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1134
+        kind: CRUD
+        displayName: "Создание классов школы"
+        shortDescription: "Создание новых классов школы."
+        longDescription: |
+          Это разрешение устарело. Используйте SCHOOL_CLASS_MANAGE.
+        technicalDescription: "Create new school class instances"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: SCHOOL_CLASS_MANAGE
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: EDIT
+        id: 1135
+        kind: CRUD
+        displayName: "Редактирование классов школы"
+        shortDescription: "Редактирование классов школы."
+        longDescription: |
+          Это разрешение устарело. Используйте SCHOOL_CLASS_MANAGE.
+        technicalDescription: "Modify school class instances"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: SCHOOL_CLASS_MANAGE
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: DELETE
+        id: 1136
+        kind: CRUD
+        displayName: "Удаление классов школы"
+        shortDescription: "Удаление классов школы."
+        longDescription: |
+          Это разрешение устарело. Используйте SCHOOL_CLASS_MANAGE.
+        technicalDescription: "Delete school class instances"
+        risk: HIGH
+        lifecycle:
+          status: DEPRECATED
+          replacement: SCHOOL_CLASS_MANAGE
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: MANAGE
+        id: 1169
+        kind: CRUD
+        displayName: "Управление классами школы"
+        shortDescription: "Управление классами школы."
+        longDescription: |
+          Позволяет создавать, изменять и удалять классы школы.
+          Не позволяет управлять шаблонами классов или буквами.
+        technicalDescription: "Create, update, and delete school classes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - SCHOOL_CLASS_VIEW
+        aliases:
+          - SCHOOL_CLASS_CREATE
+          - SCHOOL_CLASS_EDIT
+          - SCHOOL_CLASS_DELETE
+  COURSE:
+    resourceId: R-0028
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book-open
+      order: 80
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - COURSE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1141
+        kind: CRUD
+        displayName: "Просмотр курсов"
+        shortDescription: "Просмотр списка курсов."
+        longDescription: |
+          Позволяет просматривать список учебных курсов и их содержимое.
+          Не позволяет изменять, добавлять или удалять курсы.
+        technicalDescription: "View courses"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1142
+        kind: CRUD
+        displayName: "Создание курсов"
+        shortDescription: "Создание новых курсов."
+        longDescription: |
+          Позволяет создавать новые учебные курсы.
+          Не позволяет изменять или удалять существующие курсы.
+        technicalDescription: "Create new courses"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1143
+        kind: CRUD
+        displayName: "Редактирование курсов"
+        shortDescription: "Редактирование существующих курсов."
+        longDescription: |
+          Позволяет изменять настройки и содержание существующих курсов.
+          Не позволяет создавать новые курсы или удалять существующие.
+        technicalDescription: "Modify existing courses"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1144
+        kind: CRUD
+        displayName: "Удаление курсов"
+        shortDescription: "Удаление курсов."
+        longDescription: |
+          Позволяет удалять учебные курсы. Все связанные материалы и оценки также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete courses"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+  GRADE:
+    resourceId: R-0029
+    owner: assessment
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ASSESSMENT
+    category: ASSESSMENT
+    ui:
+      icon: award
+      order: 90
+      navigationGroup: ASSESSMENT
+    defaultRequires:
+      - GRADE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1151
+        kind: CRUD
+        displayName: "Просмотр оценок"
+        shortDescription: "Просмотр оценок."
+        longDescription: |
+          Это разрешение устарело. Используйте STUDENT_GRADE_VIEW.
+        technicalDescription: "View student grades"
+        risk: LOW
+        lifecycle:
+          status: DEPRECATED
+          replacement: STUDENT_GRADE_VIEW
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+        audit: NONE
+      - action: CREATE
+        id: 1152
+        kind: CRUD
+        displayName: "Создание оценок"
+        shortDescription: "Создание оценок."
+        longDescription: |
+          Это разрешение устарело. Используйте STUDENT_GRADE_CREATE.
+        technicalDescription: "Create grade entries for students"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: STUDENT_GRADE_CREATE
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: EDIT
+        id: 1153
+        kind: CRUD
+        displayName: "Редактирование оценок"
+        shortDescription: "Редактирование оценок."
+        longDescription: |
+          Это разрешение устарело. Используйте STUDENT_GRADE_EDIT.
+        technicalDescription: "Modify existing grade entries"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: STUDENT_GRADE_EDIT
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: APPROVE
+        id: 1154
+        kind: LIFECYCLE
+        displayName: "Подтверждение оценок"
+        shortDescription: "Подтверждение оценок."
+        longDescription: |
+          Это разрешение устарело. Используйте STUDENT_GRADE_APPROVE.
+        technicalDescription: "Approve pending grade entries"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: STUDENT_GRADE_APPROVE
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: REJECT
+        id: 1155
+        kind: LIFECYCLE
+        displayName: "Отклонение оценок"
+        shortDescription: "Отклонение оценок."
+        longDescription: |
+          Это разрешение устарело. Используйте STUDENT_GRADE_REJECT.
+        technicalDescription: "Reject pending grade entries"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: STUDENT_GRADE_REJECT
+          deprecatedSinceVersion: 5
+        sinceVersion: 1
+        visibility: HIDDEN
+  STUDENT_GRADE:
+    resourceId: R-0030
+    owner: assessment
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ASSESSMENT
+    category: ASSESSMENT
+    ui:
+      icon: award
+      order: 91
+      navigationGroup: ASSESSMENT
+    defaultRequires:
+      - STUDENT_GRADE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1171
+        kind: CRUD
+        displayName: "Просмотр оценок обучающихся"
+        shortDescription: "Просмотр оценок обучающихся."
+        longDescription: |
+          Позволяет просматривать оценки обучающихся: текущие, архивные, в ожидании подтверждения.
+          Не позволяет изменять, создавать или удалять оценки.
+        technicalDescription: "View student grades"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+        aliases:
+          - GRADE_VIEW
+      - action: CREATE
+        id: 1172
+        kind: CRUD
+        displayName: "Создание оценок обучающихся"
+        shortDescription: "Создание новых оценок обучающихся."
+        longDescription: |
+          Позволяет выставлять новые оценки обучающимся.
+          Не позволяет изменять или удалять существующие оценки.
+        technicalDescription: "Create new student grades"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_CREATE
+      - action: EDIT
+        id: 1173
+        kind: CRUD
+        displayName: "Редактирование оценок обучающихся"
+        shortDescription: "Редактирование существующих оценок обучающихся."
+        longDescription: |
+          Позволяет изменять выставленные оценки обучающихся.
+          Не позволяет создавать новые оценки или удалять существующие.
+        technicalDescription: "Modify existing student grades"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_EDIT
+      - action: APPROVE
+        id: 1174
+        kind: LIFECYCLE
+        displayName: "Подтверждение оценок обучающихся"
+        shortDescription: "Подтверждение оценок обучающихся."
+        longDescription: |
+          Позволяет подтверждать оценки в статусе «ожидает подтверждения». После подтверждения оценка становится окончательной.
+          Не позволяет отклонять оценки.
+        technicalDescription: "Approve pending student grades"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_APPROVE
+      - action: REJECT
+        id: 1175
+        kind: LIFECYCLE
+        displayName: "Отклонение оценок обучающихся"
+        shortDescription: "Отклонение оценок обучающихся."
+        longDescription: |
+          Позволяет отклонять оценки в статусе «ожидает подтверждения». Оценка возвращается на доработку.
+          Не позволяет подтверждать оценки.
+        technicalDescription: "Reject pending student grades"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_REJECT
+  TOPIC:
+    resourceId: R-0031
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: file
+      order: 100
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - TOPIC_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1201
+        kind: CRUD
+        displayName: "Просмотр тем"
+        shortDescription: "Просмотр списка тем."
+        longDescription: |
+          Позволяет просматривать учебные темы и их содержимое.
+          Не позволяет изменять, добавлять или удалять темы.
+        technicalDescription: "View topics"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1202
+        kind: CRUD
+        displayName: "Создание тем"
+        shortDescription: "Создание новых тем."
+        longDescription: |
+          Позволяет создавать новые учебные темы.
+          Не позволяет изменять или удалять существующие темы.
+        technicalDescription: "Create new topics"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1203
+        kind: CRUD
+        displayName: "Редактирование тем"
+        shortDescription: "Редактирование существующих тем."
+        longDescription: |
+          Позволяет изменять содержание и настройки существующих тем.
+          Не позволяет создавать новые темы или удалять существующие.
+        technicalDescription: "Modify existing topics"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1204
+        kind: CRUD
+        displayName: "Удаление тем"
+        shortDescription: "Удаление тем."
+        longDescription: |
+          Позволяет удалять учебные темы. Все связанные материалы также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete topics"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1205
+        kind: LIFECYCLE
+        displayName: "Публикация тем"
+        shortDescription: "Публикация тем для обучающихся."
+        longDescription: |
+          Позволяет публиковать черновики тем, делая их доступными для обучающихся.
+          Не позволяет возвращать темы в черновик.
+        technicalDescription: "Publish topics"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - TOPIC_VIEW
+          - TOPIC_EDIT
+      - action: ARCHIVE
+        id: 1206
+        kind: LIFECYCLE
+        displayName: "Архивация тем"
+        shortDescription: "Архивация тем."
+        longDescription: |
+          Позволяет переводить опубликованные темы в архив. Тема становится недоступной.
+          Не позволяет восстанавливать темы из архива.
+        technicalDescription: "Archive topics"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESTORE
+        id: 1207
+        kind: LIFECYCLE
+        displayName: "Восстановление тем"
+        shortDescription: "Восстановление тем из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные темы.
+          Не позволяет архивировать темы.
+        technicalDescription: "Restore archived topics"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  CHAPTER:
+    resourceId: R-0032
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book
+      order: 101
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - CHAPTER_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1211
+        kind: CRUD
+        displayName: "Просмотр глав"
+        shortDescription: "Просмотр списка глав."
+        longDescription: |
+          Позволяет просматривать главы учебных тем и их содержимое.
+          Не позволяет изменять, добавлять или удалять главы.
+        technicalDescription: "View chapters"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1212
+        kind: CRUD
+        displayName: "Создание глав"
+        shortDescription: "Создание новых глав."
+        longDescription: |
+          Позволяет создавать новые главы в рамках учебных тем.
+          Не позволяет изменять или удалять существующие главы.
+        technicalDescription: "Create new chapters"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1213
+        kind: CRUD
+        displayName: "Редактирование глав"
+        shortDescription: "Редактирование существующих глав."
+        longDescription: |
+          Позволяет изменять содержание и настройки существующих глав.
+          Не позволяет создавать новые главы или удалять существующие.
+        technicalDescription: "Modify existing chapters"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1214
+        kind: CRUD
+        displayName: "Удаление глав"
+        shortDescription: "Удаление глав."
+        longDescription: |
+          Позволяет удалять главы. Все связанные материалы также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete chapters"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1215
+        kind: LIFECYCLE
+        displayName: "Публикация глав"
+        shortDescription: "Публикация глав для обучающихся."
+        longDescription: |
+          Позволяет публиковать черновики глав, делая их доступными для обучающихся.
+          Не позволяет возвращать главы в черновик.
+        technicalDescription: "Publish chapters"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - CHAPTER_VIEW
+          - CHAPTER_EDIT
+      - action: ARCHIVE
+        id: 1216
+        kind: LIFECYCLE
+        displayName: "Архивация глав"
+        shortDescription: "Архивация глав."
+        longDescription: |
+          Позволяет переводить опубликованные главы в архив. Глава становится недоступной.
+          Не позволяет восстанавливать главы из архива.
+        technicalDescription: "Archive chapters"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESTORE
+        id: 1217
+        kind: LIFECYCLE
+        displayName: "Восстановление глав"
+        shortDescription: "Восстановление глав из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные главы.
+          Не позволяет архивировать главы.
+        technicalDescription: "Restore archived chapters"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  LESSON:
+    resourceId: R-0033
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: file-text
+      order: 102
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - LESSON_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1221
+        kind: CRUD
+        displayName: "Просмотр уроков"
+        shortDescription: "Просмотр списка уроков."
+        longDescription: |
+          Позволяет просматривать уроки и их содержимое.
+          Не позволяет изменять, добавлять или удалять уроки.
+        technicalDescription: "View lessons"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1222
+        kind: CRUD
+        displayName: "Создание уроков"
+        shortDescription: "Создание новых уроков."
+        longDescription: |
+          Позволяет создавать новые уроки в рамках глав.
+          Не позволяет изменять или удалять существующие уроки.
+        technicalDescription: "Create new lessons"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1223
+        kind: CRUD
+        displayName: "Редактирование уроков"
+        shortDescription: "Редактирование существующих уроков."
+        longDescription: |
+          Позволяет изменять содержание и настройки существующих уроков.
+          Не позволяет создавать новые уроки или удалять существующие.
+        technicalDescription: "Modify existing lessons"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1224
+        kind: CRUD
+        displayName: "Удаление уроков"
+        shortDescription: "Удаление уроков."
+        longDescription: |
+          Позволяет удалять уроки. Все связанные материалы также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete lessons"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1225
+        kind: LIFECYCLE
+        displayName: "Публикация уроков"
+        shortDescription: "Публикация уроков для обучающихся."
+        longDescription: |
+          Позволяет публиковать черновики уроков, делая их доступными для обучающихся.
+          Не позволяет возвращать уроки в черновик.
+        technicalDescription: "Publish lessons"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - LESSON_VIEW
+          - LESSON_EDIT
+      - action: ARCHIVE
+        id: 1226
+        kind: LIFECYCLE
+        displayName: "Архивация уроков"
+        shortDescription: "Архивация уроков."
+        longDescription: |
+          Позволяет переводить опубликованные уроки в архив. Урок становится недоступным.
+          Не позволяет восстанавливать уроки из архива.
+        technicalDescription: "Archive lessons"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESTORE
+        id: 1227
+        kind: LIFECYCLE
+        displayName: "Восстановление уроков"
+        shortDescription: "Восстановление уроков из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные уроки.
+          Не позволяет архивировать уроки.
+        technicalDescription: "Restore archived lessons"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  ACTIVITY:
+    resourceId: R-0034
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: edit
+      order: 103
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - ACTIVITY_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1231
+        kind: CRUD
+        displayName: "Просмотр активностей"
+        shortDescription: "Просмотр списка активностей."
+        longDescription: |
+          Позволяет просматривать учебные активности (задания, упражнения) и их содержимое.
+          Не позволяет изменять, добавлять или удалять активности.
+        technicalDescription: "View activities"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1232
+        kind: CRUD
+        displayName: "Создание активностей"
+        shortDescription: "Создание новых активностей."
+        longDescription: |
+          Позволяет создавать новые учебные активности (задания, упражнения).
+          Не позволяет изменять или удалять существующие активности.
+        technicalDescription: "Create new activities"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1233
+        kind: CRUD
+        displayName: "Редактирование активностей"
+        shortDescription: "Редактирование существующих активностей."
+        longDescription: |
+          Позволяет изменять содержание и настройки существующих активностей.
+          Не позволяет создавать новые активности или удалять существующие.
+        technicalDescription: "Modify existing activities"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1234
+        kind: CRUD
+        displayName: "Удаление активностей"
+        shortDescription: "Удаление активностей."
+        longDescription: |
+          Позволяет удалять учебные активности. Все связанные данные также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete activities"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1235
+        kind: LIFECYCLE
+        displayName: "Публикация активностей"
+        shortDescription: "Публикация активностей для обучающихся."
+        longDescription: |
+          Позволяет публиковать черновики активностей, делая их доступными для обучающихся.
+          Не позволяет возвращать активности в черновик.
+        technicalDescription: "Publish activities"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - ACTIVITY_VIEW
+          - ACTIVITY_EDIT
+      - action: ARCHIVE
+        id: 1236
+        kind: LIFECYCLE
+        displayName: "Архивация активностей"
+        shortDescription: "Архивация активностей."
+        longDescription: |
+          Позволяет переводить опубликованные активности в архив. Активность становится недоступной.
+          Не позволяет восстанавливать активности из архива.
+        technicalDescription: "Archive activities"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESTORE
+        id: 1237
+        kind: LIFECYCLE
+        displayName: "Восстановление активностей"
+        shortDescription: "Восстановление активностей из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные активности.
+          Не позволяет архивировать активности.
+        technicalDescription: "Restore archived activities"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  QUIZ:
+    resourceId: R-0035
+    owner: assessment
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ASSESSMENT
+    category: ASSESSMENT
+    ui:
+      icon: help-circle
+      order: 110
+      navigationGroup: ASSESSMENT
+    defaultRequires:
+      - QUIZ_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1241
+        kind: CRUD
+        displayName: "Просмотр тестов"
+        shortDescription: "Просмотр списка тестов."
+        longDescription: |
+          Позволяет просматривать тесты и их содержимое.
+          Не позволяет изменять, добавлять или удалять тесты.
+        technicalDescription: "View quizzes"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1242
+        kind: CRUD
+        displayName: "Создание тестов"
+        shortDescription: "Создание новых тестов."
+        longDescription: |
+          Позволяет создавать новые тесты.
+          Не позволяет изменять или удалять существующие тесты.
+        technicalDescription: "Create new quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1243
+        kind: CRUD
+        displayName: "Редактирование тестов"
+        shortDescription: "Редактирование существующих тестов."
+        longDescription: |
+          Позволяет изменять содержание и настройки существующих тестов.
+          Не позволяет создавать новые тесты или удалять существующие.
+        technicalDescription: "Modify existing quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1244
+        kind: CRUD
+        displayName: "Удаление тестов"
+        shortDescription: "Удаление тестов."
+        longDescription: |
+          Позволяет удалять тесты. Все связанные вопросы и результаты также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete quizzes"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1245
+        kind: LIFECYCLE
+        displayName: "Публикация тестов"
+        shortDescription: "Публикация тестов для обучающихся."
+        longDescription: |
+          Позволяет публиковать черновики тестов, делая их доступными для обучающихся.
+          Не позволяет возвращать тесты в черновик.
+        technicalDescription: "Publish quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - QUIZ_VIEW
+          - QUIZ_EDIT
+      - action: ARCHIVE
+        id: 1246
+        kind: LIFECYCLE
+        displayName: "Архивация тестов"
+        shortDescription: "Архивация тестов."
+        longDescription: |
+          Позволяет переводить опубликованные тесты в архив. Тест становится недоступным.
+          Не позволяет восстанавливать тесты из архива.
+        technicalDescription: "Archive quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: REVIEW
+        id: 1247
+        kind: LIFECYCLE
+        displayName: "Проверка тестов"
+        shortDescription: "Проверка тестов перед публикацией."
+        longDescription: |
+          Позволяет отправлять тесты на проверку перед публикацией.
+          Не позволяет публиковать тесты напрямую.
+        technicalDescription: "Review quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: ASSIGN
+        id: 1248
+        kind: LIFECYCLE
+        displayName: "Назначение тестов"
+        shortDescription: "Назначение тестов обучающимся."
+        longDescription: |
+          Позволяет назначать тесты конкретным обучающимся или группам.
+          Не позволяет изменять содержание тестов.
+        technicalDescription: "Assign quizzes"
+        risk: CRITICAL
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - assignment
+      - action: ATTEMPT
+        id: 1249
+        kind: LIFECYCLE
+        displayName: "Прохождение тестов"
+        shortDescription: "Прохождение тестов обучающимися."
+        longDescription: |
+          Позволяет обучающимся проходить назначенные тесты и отправлять ответы.
+          Не позволяет изменять результаты тестов.
+        technicalDescription: "Attempt quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+        scope:
+          - SELF
+        tags:
+          - assessment
+      - action: RESTORE
+        id: 1277
+        kind: LIFECYCLE
+        displayName: "Восстановление тестов"
+        shortDescription: "Восстановление тестов из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные тесты.
+          Не позволяет архивировать тесты.
+        technicalDescription: "Restore archived quizzes"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  QUESTION:
+    resourceId: R-0036
+    owner: assessment
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: ASSESSMENT
+    category: ASSESSMENT
+    ui:
+      icon: help-circle
+      order: 111
+      navigationGroup: ASSESSMENT
+    defaultRequires:
+      - QUESTION_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1251
+        kind: CRUD
+        displayName: "Просмотр вопросов"
+        shortDescription: "Просмотр списка вопросов."
+        longDescription: |
+          Позволяет просматривать вопросы тестов и их содержимое.
+          Не позволяет изменять, добавлять или удалять вопросы.
+        technicalDescription: "View questions"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1252
+        kind: CRUD
+        displayName: "Создание вопросов"
+        shortDescription: "Создание новых вопросов."
+        longDescription: |
+          Позволяет создавать новые вопросы для тестов.
+          Не позволяет изменять или удалять существующие вопросы.
+        technicalDescription: "Create new questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1253
+        kind: CRUD
+        displayName: "Редактирование вопросов"
+        shortDescription: "Редактирование существующих вопросов."
+        longDescription: |
+          Позволяет изменять содержание и настройки существующих вопросов.
+          Не позволяет создавать новые вопросы или удалять существующие.
+        technicalDescription: "Modify existing questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1254
+        kind: CRUD
+        displayName: "Удаление вопросов"
+        shortDescription: "Удаление вопросов."
+        longDescription: |
+          Позволяет удалять вопросы из тестов. Все связанные ответы и результаты также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete questions"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1255
+        kind: LIFECYCLE
+        displayName: "Публикация вопросов"
+        shortDescription: "Публикация вопросов."
+        longDescription: |
+          Позволяет публиковать черновики вопросов, делая их доступными для использования в тестах.
+          Не позволяет возвращать вопросы в черновик.
+        technicalDescription: "Publish questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - QUESTION_VIEW
+          - QUESTION_EDIT
+      - action: ARCHIVE
+        id: 1256
+        kind: LIFECYCLE
+        displayName: "Архивация вопросов"
+        shortDescription: "Архивация вопросов."
+        longDescription: |
+          Позволяет переводить опубликованные вопросы в архив. Вопрос становится недоступным.
+          Не позволяет восстанавливать вопросы из архива.
+        technicalDescription: "Archive questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: REVIEW
+        id: 1257
+        kind: LIFECYCLE
+        displayName: "Проверка вопросов"
+        shortDescription: "Проверка вопросов перед публикацией."
+        longDescription: |
+          Позволяет отправлять вопросы на проверку перед публикацией.
+          Не позволяет публиковать вопросы напрямую.
+        technicalDescription: "Review questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: ANSWER
+        id: 1258
+        kind: LIFECYCLE
+        displayName: "Ответы на вопросы"
+        shortDescription: "Ответы на вопросы тестов."
+        longDescription: |
+          Позволяет обучающимся отвечать на вопросы тестов и отправлять ответы.
+          Не позволяет изменять ответы других участников.
+        technicalDescription: "Answer questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+        scope:
+          - SELF
+        tags:
+          - assessment
+      - action: RESTORE
+        id: 1278
+        kind: LIFECYCLE
+        displayName: "Восстановление вопросов"
+        shortDescription: "Восстановление вопросов из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные вопросы.
+          Не позволяет архивировать вопросы.
+        technicalDescription: "Restore archived questions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  PROGRAM:
+    resourceId: R-0037
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book
+      order: 120
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - PROGRAM_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1261
+        kind: CRUD
+        displayName: "Просмотр учебных программ"
+        shortDescription: "Просмотр списка учебных программ."
+        longDescription: |
+          Позволяет просматривать учебные программы и их структуру.
+          Не позволяет изменять, добавлять или удалять программы.
+        technicalDescription: "View programs"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1262
+        kind: CRUD
+        displayName: "Создание учебных программ"
+        shortDescription: "Создание новых учебных программ."
+        longDescription: |
+          Позволяет создавать новые учебные программы.
+          Не позволяет изменять или удалять существующие программы.
+        technicalDescription: "Create new programs"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1263
+        kind: CRUD
+        displayName: "Редактирование учебных программ"
+        shortDescription: "Редактирование существующих учебных программ."
+        longDescription: |
+          Позволяет изменять настройки и содержание существующих учебных программ.
+          Не позволяет создавать новые программы или удалять существующие.
+        technicalDescription: "Modify existing programs"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1264
+        kind: CRUD
+        displayName: "Удаление учебных программ"
+        shortDescription: "Удаление учебных программ."
+        longDescription: |
+          Позволяет удалять учебные программы. Все связанные данные также будут удалены.
+          Действие необратимо.
+        technicalDescription: "Delete programs"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: ACTIVATE
+        id: 1265
+        kind: LIFECYCLE
+        displayName: "Активация учебных программ"
+        shortDescription: "Активация учебных программ."
+        longDescription: |
+          Позволяет активировать неактивные учебные программы, делая их доступными.
+          Не позволяет деактивировать программы.
+        technicalDescription: "Activate programs"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DEACTIVATE
+        id: 1266
+        kind: LIFECYCLE
+        displayName: "Деактивация учебных программ"
+        shortDescription: "Деактивация учебных программ."
+        longDescription: |
+          Позволяет деактивировать учебные программы, прекращая их использование.
+          Не позволяет активировать программы.
+        technicalDescription: "Deactivate programs"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  CURRICULUM:
+    resourceId: R-0038
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book
+      order: 121
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - CURRICULUM_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1271
+        kind: CRUD
+        displayName: "Просмотр учебного плана"
+        shortDescription: "Просмотр учебного плана."
+        longDescription: |
+          Позволяет просматривать структуру учебного плана: предметы, часы, распределение по классам.
+          Не позволяет изменять учебный план.
+        technicalDescription: "View curriculum structure"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1272
+        kind: CRUD
+        displayName: "Создание учебного плана"
+        shortDescription: "Создание нового учебного плана."
+        longDescription: |
+          Позволяет создавать новые учебные планы.
+          Не позволяет изменять или удалять существующие планы.
+        technicalDescription: "Create curriculum entries"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1273
+        kind: CRUD
+        displayName: "Редактирование учебного плана"
+        shortDescription: "Редактирование существующего учебного плана."
+        longDescription: |
+          Позволяет изменять структуру и содержание существующего учебного плана.
+          Не позволяет создавать новые планы или удалять существующие.
+        technicalDescription: "Edit curriculum entries"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: PUBLISH
+        id: 1274
+        kind: LIFECYCLE
+        displayName: "Публикация учебного плана"
+        shortDescription: "Публикация учебного плана."
+        longDescription: |
+          Позволяет публиковать черновики учебных планов, делая их доступными.
+          Не позволяет возвращать планы в черновик.
+        technicalDescription: "Publish curriculum entries"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        requires:
+          - CURRICULUM_VIEW
+          - CURRICULUM_EDIT
+      - action: ARCHIVE
+        id: 1275
+        kind: LIFECYCLE
+        displayName: "Архивация учебного плана"
+        shortDescription: "Архивация учебного плана."
+        longDescription: |
+          Позволяет переводить опубликованные учебные планы в архив.
+          Не позволяет восстанавливать планы из архива.
+        technicalDescription: "Archive curriculum entries"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESTORE
+        id: 1276
+        kind: LIFECYCLE
+        displayName: "Восстановление учебного плана"
+        shortDescription: "Восстановление учебного плана из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные учебные планы.
+          Не позволяет архивировать планы.
+        technicalDescription: "Restore archived curriculum entries"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  GRADE_SUBJECT:
+    resourceId: R-0039
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book
+      order: 122
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - GRADE_SUBJECT_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1281
+        kind: CRUD
+        displayName: "Просмотр предметов по классам"
+        shortDescription: "Просмотр предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_VIEW.
+        technicalDescription: "View subject-grade combinations"
+        risk: LOW
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_VIEW
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+        audit: NONE
+      - action: CREATE
+        id: 1282
+        kind: CRUD
+        displayName: "Создание предметов по классам"
+        shortDescription: "Создание предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_CREATE.
+        technicalDescription: "Create new subject-grade combinations"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_CREATE
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: EDIT
+        id: 1283
+        kind: CRUD
+        displayName: "Редактирование предметов по классам"
+        shortDescription: "Редактирование предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_EDIT.
+        technicalDescription: "Modify existing subject-grade combinations"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_EDIT
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: DELETE
+        id: 1284
+        kind: CRUD
+        displayName: "Удаление предметов по классам"
+        shortDescription: "Удаление предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_DELETE.
+        technicalDescription: "Delete subject-grade combinations"
+        risk: HIGH
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_DELETE
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: PUBLISH
+        id: 1285
+        kind: LIFECYCLE
+        displayName: "Публикация предметов по классам"
+        shortDescription: "Публикация предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_ACTIVATE.
+        technicalDescription: "Publish subject-grade combinations"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_ACTIVATE
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+        requires:
+          - GRADE_SUBJECT_VIEW
+          - GRADE_SUBJECT_EDIT
+      - action: ARCHIVE
+        id: 1286
+        kind: LIFECYCLE
+        displayName: "Архивация предметов по классам"
+        shortDescription: "Архивация предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_DEACTIVATE.
+        technicalDescription: "Archive subject-grade combinations"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_DEACTIVATE
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+      - action: RESTORE
+        id: 1287
+        kind: LIFECYCLE
+        displayName: "Восстановление предметов по классам"
+        shortDescription: "Восстановление предметов по классам."
+        longDescription: |
+          Это разрешение устарело. Используйте CURRICULUM_GRADE_SUBJECT_ACTIVATE.
+        technicalDescription: "Restore archived subject-grade combinations"
+        risk: MEDIUM
+        lifecycle:
+          status: DEPRECATED
+          replacement: CURRICULUM_GRADE_SUBJECT_ACTIVATE
+          deprecatedSinceVersion: 2
+        sinceVersion: 1
+        visibility: HIDDEN
+  PROGRAM_CURRICULUM:
+    resourceId: R-0040
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book
+      order: 123
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - PROGRAM_CURRICULUM_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1291
+        kind: CRUD
+        displayName: "Просмотр версий учебных планов"
+        shortDescription: "Просмотр версий учебных планов программ."
+        longDescription: |
+          Позволяет просматривать версии учебных планов, привязанных к программам.
+          Не позволяет изменять версии.
+        technicalDescription: "View curriculum versions"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1292
+        kind: CRUD
+        displayName: "Создание версий учебных планов"
+        shortDescription: "Создание новых версий учебных планов."
+        longDescription: |
+          Позволяет создавать новые версии учебных планов для программ.
+          Не позволяет изменять или удалять существующие версии.
+        technicalDescription: "Create curriculum versions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1293
+        kind: CRUD
+        displayName: "Редактирование версий учебных планов"
+        shortDescription: "Редактирование существующих версий учебных планов."
+        longDescription: |
+          Позволяет изменять содержание существующих версий учебных планов.
+          Не позволяет создавать новые версии или удалять существующие.
+        technicalDescription: "Modify existing curriculum versions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1294
+        kind: CRUD
+        displayName: "Удаление версий учебных планов"
+        shortDescription: "Удаление версий учебных планов."
+        longDescription: |
+          Позволяет удалять версии учебных планов.
+          Действие необратимо.
+        technicalDescription: "Delete curriculum versions"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+      - action: ACTIVATE
+        id: 1295
+        kind: LIFECYCLE
+        displayName: "Активация версий учебных планов"
+        shortDescription: "Активация версий учебных планов."
+        longDescription: |
+          Позволяет активировать неактивные версии учебных планов.
+          Не позволяет деактивировать версии.
+        technicalDescription: "Activate curriculum versions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DEACTIVATE
+        id: 1296
+        kind: LIFECYCLE
+        displayName: "Деактивация версий учебных планов"
+        shortDescription: "Деактивация версий учебных планов."
+        longDescription: |
+          Позволяет деактивировать версии учебных планов.
+          Не позволяет активировать версии.
+        technicalDescription: "Deactivate curriculum versions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: ARCHIVE
+        id: 1297
+        kind: LIFECYCLE
+        displayName: "Архивация версий учебных планов"
+        shortDescription: "Архивация версий учебных планов."
+        longDescription: |
+          Позволяет переводить версии учебных планов в архив.
+          Не позволяет восстанавливать версии из архива.
+        technicalDescription: "Archive curriculum versions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: RESTORE
+        id: 1298
+        kind: LIFECYCLE
+        displayName: "Восстановление версий учебных планов"
+        shortDescription: "Восстановление версий учебных планов из архива."
+        longDescription: |
+          Позволяет восстанавливать ранее заархивированные версии учебных планов.
+          Не позволяет архивировать версии.
+        technicalDescription: "Restore archived curriculum versions"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  CURRICULUM_GRADE_SUBJECT:
+    resourceId: R-0041
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: book
+      order: 124
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - CURRICULUM_GRADE_SUBJECT_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1301
+        kind: CRUD
+        displayName: "Просмотр предметов в учебном плане"
+        shortDescription: "Просмотр предметов в учебном плане по классам."
+        longDescription: |
+          Позволяет просматривать распределение предметов по классам в рамках учебного плана.
+          Не позволяет изменять распределение.
+        technicalDescription: "View curriculum grade subjects"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+        aliases:
+          - GRADE_SUBJECT_VIEW
+      - action: CREATE
+        id: 1302
+        kind: CRUD
+        displayName: "Добавление предметов в учебный план"
+        shortDescription: "Добавление предметов в учебный план по классам."
+        longDescription: |
+          Позволяет добавлять предметы в учебный план для конкретных классов.
+          Не позволяет удалять предметы из плана.
+        technicalDescription: "Create curriculum grade subjects"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_SUBJECT_CREATE
+      - action: EDIT
+        id: 1303
+        kind: CRUD
+        displayName: "Редактирование предметов в учебном плане"
+        shortDescription: "Редактирование предметов в учебном плане по классам."
+        longDescription: |
+          Позволяет изменять параметры предметов в учебном плане.
+          Не позволяет добавлять или удалять предметы.
+        technicalDescription: "Edit curriculum grade subjects"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_SUBJECT_EDIT
+      - action: DELETE
+        id: 1304
+        kind: CRUD
+        displayName: "Удаление предметов из учебного плана"
+        shortDescription: "Удаление предметов из учебного плана по классам."
+        longDescription: |
+          Позволяет удалять предметы из учебного плана для конкретных классов.
+          Действие необратимо.
+        technicalDescription: "Delete curriculum grade subjects"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+        aliases:
+          - GRADE_SUBJECT_DELETE
+      - action: ACTIVATE
+        id: 1305
+        kind: LIFECYCLE
+        displayName: "Активация предметов в учебном плане"
+        shortDescription: "Активация предметов в учебном плане."
+        longDescription: |
+          Позволяет активировать неактивные предметы в учебном плане.
+          Не позволяет деактивировать предметы.
+        technicalDescription: "Activate curriculum grade subjects"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_SUBJECT_PUBLISH
+          - GRADE_SUBJECT_RESTORE
+      - action: DEACTIVATE
+        id: 1306
+        kind: LIFECYCLE
+        displayName: "Деактивация предметов в учебном плане"
+        shortDescription: "Деактивация предметов в учебном плане."
+        longDescription: |
+          Позволяет деактивировать предметы в учебном плане.
+          Не позволяет активировать предметы.
+        technicalDescription: "Deactivate curriculum grade subjects"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        aliases:
+          - GRADE_SUBJECT_ARCHIVE
+  TOPIC_PROPOSAL:
+    resourceId: R-0042
+    owner: curriculum
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: CURRICULUM
+    category: CURRICULUM
+    ui:
+      icon: file-plus
+      order: 125
+      navigationGroup: CURRICULUM
+    defaultRequires:
+      - TOPIC_PROPOSAL_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1311
+        kind: CRUD
+        displayName: "Просмотр предложений тем"
+        shortDescription: "Просмотр предложений тем."
+        longDescription: |
+          Позволяет просматривать предложения новых тем от преподавателей.
+          Не позволяет создавать предложения или модерировать их.
+        technicalDescription: "View topic proposals"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1312
+        kind: CRUD
+        displayName: "Создание предложений тем"
+        shortDescription: "Создание предложений новых тем."
+        longDescription: |
+          Позволяет преподавателям предлагать новые темы для добавления в учебный план.
+          Не позволяет модерировать предложения.
+        technicalDescription: "Create new topic proposals"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: MODERATE
+        id: 1313
+        kind: LIFECYCLE
+        displayName: "Модерация предложений тем"
+        shortDescription: "Модерация предложений тем."
+        longDescription: |
+          Позволяет одобрять или отклонять предложения новых тем.
+          Не позволяет создавать собственные предложения.
+        technicalDescription: "Moderate topic proposals"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+  DELEGATION_RULE:
+    resourceId: R-0043
+    owner: authorization
+    resourceType: BUSINESS
+    resourceLayer: PUBLIC
+    domain: SECURITY
+    category: SECURITY
+    ui:
+      icon: share-2
+      order: 28
+      navigationGroup: SECURITY
+    defaultRequires:
+      - DELEGATION_RULE_VIEW
+    defaultScope:
+      - SCHOOL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1321
+        kind: CRUD
+        displayName: "Просмотр правил делегирования"
+        shortDescription: "Просмотр правил делегирования разрешений."
+        longDescription: |
+          Позволяет просматривать правила делегирования: кто и кому может делегировать доступ.
+          Не позволяет изменять правила.
+        technicalDescription: "View delegation rules"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: CREATE
+        id: 1322
+        kind: CRUD
+        displayName: "Создание правил делегирования"
+        shortDescription: "Создание правил делегирования разрешений."
+        longDescription: |
+          Позволяет создавать новые правила делегирования разрешений.
+          Не позволяет изменять или удалять существующие правила.
+        technicalDescription: "Create new delegation rules"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: EDIT
+        id: 1323
+        kind: CRUD
+        displayName: "Редактирование правил делегирования"
+        shortDescription: "Редактирование правил делегирования разрешений."
+        longDescription: |
+          Позволяет изменять параметры существующих правил делегирования.
+          Не позволяет создавать новые правила или удалять существующие.
+        technicalDescription: "Modify existing delegation rules"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+      - action: DELETE
+        id: 1324
+        kind: CRUD
+        displayName: "Удаление правил делегирования"
+        shortDescription: "Удаление правил делегирования разрешений."
+        longDescription: |
+          Позволяет удалять правила делегирования разрешений.
+          Действие необратимо.
+        technicalDescription: "Delete delegation rules"
+        risk: HIGH
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        breaking: true
+        migrationRequired: true
+  SYSTEM_WORKSPACE:
+    resourceId: R-0044
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INTERNAL
+    domain: WORKSPACE
+    category: WORKSPACE
+    kind: WORKSPACE
+    ui:
+      icon: grid
+      order: 130
+      navigationGroup: WORKSPACE
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: NONE
+    defaultVisibility: INTERNAL
+    permissions:
+      - action: ACCESS
+        id: 1351
+        kind: WORKSPACE_ACCESS
+        displayName: "Доступ к рабочему пространству системного администратора"
+        shortDescription: "Доступ к рабочему пространству системного администратора."
+        longDescription: |
+          Позволяет открывать и использовать рабочее пространство системного администрирования.
+          Без этого разрешения раздел недоступен в интерфейсе.
+        technicalDescription: "Access to the system workspace"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        visibility: INTERNAL
+  ADMIN_WORKSPACE:
+    resourceId: R-0045
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INTERNAL
+    domain: WORKSPACE
+    category: WORKSPACE
+    kind: WORKSPACE
+    ui:
+      icon: grid
+      order: 131
+      navigationGroup: WORKSPACE
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: NONE
+    defaultVisibility: INTERNAL
+    permissions:
+      - action: ACCESS
+        id: 1352
+        kind: WORKSPACE_ACCESS
+        displayName: "Доступ к рабочему пространству администратора"
+        shortDescription: "Доступ к рабочему пространству администратора."
+        longDescription: |
+          Позволяет открывать и использовать рабочее пространство администрирования.
+          Без этого разрешения раздел недоступен в интерфейсе.
+        technicalDescription: "Access to the admin workspace"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        visibility: INTERNAL
+  CONTENT_WORKSPACE:
+    resourceId: R-0046
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INTERNAL
+    domain: WORKSPACE
+    category: WORKSPACE
+    kind: WORKSPACE
+    ui:
+      icon: grid
+      order: 132
+      navigationGroup: WORKSPACE
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: NONE
+    defaultVisibility: INTERNAL
+    permissions:
+      - action: ACCESS
+        id: 1353
+        kind: WORKSPACE_ACCESS
+        displayName: "Доступ к рабочему пространству контент-менеджера"
+        shortDescription: "Доступ к рабочему пространству контент-менеджера."
+        longDescription: |
+          Позволяет открывать и использовать рабочее пространство управления контентом.
+          Без этого разрешения раздел недоступен в интерфейсе.
+        technicalDescription: "Access to the content workspace"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        visibility: INTERNAL
+  TEACHER_WORKSPACE:
+    resourceId: R-0047
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INTERNAL
+    domain: WORKSPACE
+    category: WORKSPACE
+    kind: WORKSPACE
+    ui:
+      icon: grid
+      order: 133
+      navigationGroup: WORKSPACE
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: NONE
+    defaultVisibility: INTERNAL
+    permissions:
+      - action: ACCESS
+        id: 1354
+        kind: WORKSPACE_ACCESS
+        displayName: "Доступ к рабочему пространству преподавателя"
+        shortDescription: "Доступ к рабочему пространству преподавателя."
+        longDescription: |
+          Позволяет открывать и использовать рабочее пространство преподавателя.
+          Без этого разрешения раздел недоступен в интерфейсе.
+        technicalDescription: "Access to the teacher workspace"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        visibility: INTERNAL
+  STUDENT_WORKSPACE:
+    resourceId: R-0048
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INTERNAL
+    domain: WORKSPACE
+    category: WORKSPACE
+    kind: WORKSPACE
+    ui:
+      icon: grid
+      order: 134
+      navigationGroup: WORKSPACE
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: NONE
+    defaultVisibility: INTERNAL
+    permissions:
+      - action: ACCESS
+        id: 1355
+        kind: WORKSPACE_ACCESS
+        displayName: "Доступ к рабочему пространству обучающегося"
+        shortDescription: "Доступ к рабочему пространству обучающегося."
+        longDescription: |
+          Позволяет открывать и использовать рабочее пространство обучающегося.
+          Без этого разрешения раздел недоступен в интерфейсе.
+        technicalDescription: "Access to the student workspace"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        visibility: INTERNAL
+  PARENT_WORKSPACE:
+    resourceId: R-0049
+    owner: authorization
+    resourceType: SYSTEM
+    resourceLayer: INTERNAL
+    domain: WORKSPACE
+    category: WORKSPACE
+    kind: WORKSPACE
+    ui:
+      icon: grid
+      order: 135
+      navigationGroup: WORKSPACE
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: NONE
+    defaultVisibility: INTERNAL
+    permissions:
+      - action: ACCESS
+        id: 1356
+        kind: WORKSPACE_ACCESS
+        displayName: "Доступ к рабочему пространству родителя"
+        shortDescription: "Доступ к рабочему пространству родителя."
+        longDescription: |
+          Позволяет открывать и использовать рабочее пространство родителя.
+          Без этого разрешения раздел недоступен в интерфейсе.
+        technicalDescription: "Access to the parent workspace"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        visibility: INTERNAL
+  ACHIEVEMENT:
+    resourceId: R-0050
+    owner: gamification
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: GAMIFICATION
+    category: GAMIFICATION
+    ui:
+      icon: award
+      order: 140
+      navigationGroup: GAMIFICATION
+    defaultRequires:
+      - ACHIEVEMENT_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1401
+        kind: CRUD
+        displayName: "Управление достижениями"
+        shortDescription: "Управление достижениями."
+        longDescription: |
+          Позволяет создавать, изменять и удалять достижения.
+          Не позволяет управлять наградами, званиями или правилами геймификации.
+        technicalDescription: "Create, update, and delete achievements"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - ACHIEVEMENT_VIEW
+      - action: VIEW
+        id: 1461
+        kind: CRUD
+        displayName: "Просмотр достижений"
+        shortDescription: "Просмотр списка достижений."
+        longDescription: |
+          Позволяет просматривать справочник достижений.
+          Не позволяет изменять, добавлять или удалять достижения.
+        technicalDescription: "View achievements"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  REWARD:
+    resourceId: R-0051
+    owner: gamification
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: GAMIFICATION
+    category: GAMIFICATION
+    ui:
+      icon: gift
+      order: 141
+      navigationGroup: GAMIFICATION
+    defaultRequires:
+      - REWARD_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1402
+        kind: CRUD
+        displayName: "Управление наградами"
+        shortDescription: "Управление наградами."
+        longDescription: |
+          Позволяет создавать, изменять и удалять награды.
+          Не позволяет управлять достижениями, званиями или правилами геймификации.
+        technicalDescription: "Create, update, and delete rewards"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - REWARD_VIEW
+      - action: VIEW
+        id: 1462
+        kind: CRUD
+        displayName: "Просмотр наград"
+        shortDescription: "Просмотр списка наград."
+        longDescription: |
+          Позволяет просматривать справочник наград.
+          Не позволяет изменять, добавлять или удалять награды.
+        technicalDescription: "View rewards"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  TITLE:
+    resourceId: R-0052
+    owner: gamification
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: GAMIFICATION
+    category: GAMIFICATION
+    ui:
+      icon: star
+      order: 142
+      navigationGroup: GAMIFICATION
+    defaultRequires:
+      - TITLE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1403
+        kind: CRUD
+        displayName: "Управление званиями"
+        shortDescription: "Управление званиями."
+        longDescription: |
+          Позволяет создавать, изменять и удалять звания.
+          Не позволяет управлять достижениями, наградами или правилами геймификации.
+        technicalDescription: "Create, update, and delete titles"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - TITLE_VIEW
+      - action: VIEW
+        id: 1463
+        kind: CRUD
+        displayName: "Просмотр званий"
+        shortDescription: "Просмотр списка званий."
+        longDescription: |
+          Позволяет просматривать справочник званий.
+          Не позволяет изменять, добавлять или удалять звания.
+        technicalDescription: "View titles"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  GAMIFICATION_RULE:
+    resourceId: R-0053
+    owner: gamification
+    resourceType: DICTIONARY
+    resourceLayer: PUBLIC
+    domain: GAMIFICATION
+    category: GAMIFICATION
+    ui:
+      icon: settings
+      order: 143
+      navigationGroup: GAMIFICATION
+    defaultRequires:
+      - GAMIFICATION_RULE_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: MANAGE
+        id: 1404
+        kind: CRUD
+        displayName: "Управление правилами геймификации"
+        shortDescription: "Управление правилами геймификации."
+        longDescription: |
+          Позволяет создавать, изменять и удалять правила геймификации.
+          Не позволяет управлять достижениями, наградами или званиями.
+        technicalDescription: "Create, update, and delete gamification rules"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        implies:
+          - GAMIFICATION_RULE_VIEW
+      - action: VIEW
+        id: 1464
+        kind: CRUD
+        displayName: "Просмотр правил геймификации"
+        shortDescription: "Просмотр правил геймификации."
+        longDescription: |
+          Позволяет просматривать справочник правил геймификации.
+          Не позволяет изменять правила.
+        technicalDescription: "View gamification rules"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+  REPORT:
+    resourceId: R-0054
+    owner: reporting
+    resourceType: SYSTEM
+    resourceLayer: INFRASTRUCTURE
+    domain: REPORTING
+    category: REPORTS
+    ui:
+      icon: bar-chart
+      order: 150
+      navigationGroup: REPORTS
+    defaultRequires:
+      - REPORT_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1451
+        kind: CRUD
+        displayName: "Просмотр отчётов"
+        shortDescription: "Просмотр системных отчётов."
+        longDescription: |
+          Позволяет открывать раздел отчётов и просматривать готовые отчёты.
+          Не позволяет создавать новые отчёты.
+        technicalDescription: "View reports"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
+      - action: GENERATE
+        id: 1452
+        kind: ACTION
+        displayName: "Генерация отчётов"
+        shortDescription: "Генерация системных отчётов."
+        longDescription: |
+          Позволяет создавать новые отчёты и обновлять данные в существующих.
+          Не позволяет удалять отчёты.
+        technicalDescription: "Generate reports"
+        risk: MEDIUM
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: REQUIRED
+        tags:
+          - export
+catalogHash: 93eb797a38d6dd2c4a3b8ddfb6ae30bee98fd7a357102d1b065df86360033400

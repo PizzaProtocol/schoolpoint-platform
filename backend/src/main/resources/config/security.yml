@@ -1,0 +1,20 @@
+####################################################
+# SECURITY
+####################################################
+
+####################################################
+# JWT
+####################################################
+security:
+  jwt:
+    secret: ${JWT_SECRET:dGVzdC1zZWNyZXQtZm9yLWRldmVsb3BtZW50LW9ubHktMzItYnl0ZXMh}
+    expiration: ${JWT_EXPIRATION:7d}
+    issuer: ${JWT_ISSUER:SchoolPoint}
+    audience: ${JWT_AUDIENCE:schoolpoint-api}
+
+####################################################
+# TOKEN INVALIDATION
+####################################################
+schoolpoint:
+  security:
+    batch-invalidation-threshold: ${SECURITY_BATCH_INVALIDATION_THRESHOLD:1000}

@@ -1,0 +1,5 @@
+####################################################
+# CACHE
+####################################################
+# Reserved for future caching configuration.
+# Expected: Caffeine, Redis, or JCache settings.

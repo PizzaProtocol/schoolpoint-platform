@@ -1,0 +1,11 @@
+package ru.ildar.schoolpoint.assessment.domain;
+
+public enum QuestionType {
+    SINGLE_CHOICE,
+    MULTIPLE_CHOICE,
+    TRUE_FALSE,
+    SHORT_TEXT,
+    NUMBER,
+    MATCHING,
+    ORDERING
+}

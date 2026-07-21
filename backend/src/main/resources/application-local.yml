@@ -1,0 +1,68 @@
+####################################################
+# SCHOOLPOINT — Local Development Profile
+####################################################
+# Activate: SPRING_PROFILES_ACTIVE=local
+####################################################
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/schoolpoint
+    username: postgres
+    password: root
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+  mail:
+    host: localhost
+    port: 1025
+    username: ''
+    password: ''
+    properties:
+      mail:
+        smtp:
+          auth: false
+          ssl:
+            enable: false
+          starttls:
+            enable: false
+
+security:
+  jwt:
+    secret: bG9jYWwtZGV2LWp3dC1zZWNyZXQtMzItYnl0ZXMtbWluLWZvci1oczI1NiEh
+    expiration: 7d
+    issuer: SchoolPoint
+    audience: schoolpoint-api
+
+app:
+  frontend-url: http://localhost:3000
+  cors:
+    allowed-origins:
+      - http://localhost:3000
+      - http://localhost:3001
+      - http://localhost:5173
+  swagger:
+    enabled: true
+  admin:
+    username: admin
+    email: admin@schoolpoint.local
+    display-name: System Administrator
+    password: Qwerty123123!
+  mail:
+    from-email: noreply@schoolpoint.local
+    from-name: SchoolPoint
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+schoolpoint:
+  development:
+    enabled: true
+    session-timeout: 15m
+
+logging:
+  level:
+    ru.ildar.schoolpoint: DEBUG

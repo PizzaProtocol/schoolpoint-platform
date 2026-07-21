@@ -1,0 +1,12 @@
+####################################################
+# SCHOOLPOINT — Debug Profile (SQL + verbose logging)
+####################################################
+# Activate with: SPRING_PROFILES_ACTIVE=local,debug
+# or: LOG_LEVEL_SQL=DEBUG LOG_LEVEL_SQL_BIND=TRACE
+####################################################
+
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: TRACE
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE

@@ -1,0 +1,9 @@
+####################################################
+# OPENAPI / API DOCUMENTATION
+####################################################
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}

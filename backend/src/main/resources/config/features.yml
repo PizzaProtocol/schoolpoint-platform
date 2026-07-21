@@ -1,0 +1,6 @@
+####################################################
+# FEATURE FLAGS
+####################################################
+# Reserved for future feature toggle / feature flag configuration.
+# Expected: feature-specific enable/disable flags, rollout percentages,
+# experimental features, A/B testing parameters.

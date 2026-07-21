@@ -1,0 +1,99 @@
+import { menu } from './menu';
+import { navigation } from './navigation';
+import { workspace } from './workspace';
+import { workspaceError } from './workspaceError';
+import { breadcrumbs } from './breadcrumbs';
+import { common } from './common';
+import { emailSettings } from './emailSettings';
+import { profileMenu } from './profileMenu';
+import { profile } from './profile';
+import { systemHealth } from './systemHealth';
+import { audit } from './audit';
+import { staff } from './staff';
+import { auth } from './auth';
+import { account } from './account';
+import { settings } from './settings';
+import { preferences } from './preferences';
+import { platformSettings } from './platformSettings';
+import { systemAdminDashboard } from './systemAdminDashboard';
+import { dashboard } from './dashboard';
+import { dashboardAdmin } from './dashboardAdmin';
+import { users } from './users';
+import { roles } from './roles';
+import { status } from './status';
+import { notifications } from './notifications';
+import { permissions } from './permissions';
+import { rolePermissions } from './rolePermissions';
+import { onboarding } from './onboarding';
+import { roleAssignment } from './roleAssignment';
+import { accessRecovery } from './accessRecovery';
+import { questions } from './questions';
+import { assessment } from './assessment';
+import { classReference } from './classReference';
+import { subjectTypes } from './subjectTypes';
+import { subjects } from './subjects';
+import { adminDashboard } from './adminDashboard';
+import { adminSections } from './adminSections';
+import { curriculum } from './curriculum';
+import { programs } from './programs';
+import { reference } from './reference';
+import { teacher } from './teacher';
+import { student } from './student';
+import { parent } from './parent';
+import { topicProposal } from './topicProposal';
+import { topics } from './topics';
+import { administrators } from './administrators';
+import { categories } from './categories';
+import { roleAudit } from './roleAudit';
+import { learningAreas } from './learningAreas';
+
+export const en = {
+  menu,
+  navigation,
+  workspace,
+  workspaceError,
+  breadcrumbs,
+  common,
+  emailSettings,
+  profileMenu,
+  profile,
+  systemHealth,
+  audit,
+  staff,
+  auth,
+  account,
+  settings,
+  preferences,
+  platformSettings,
+  systemAdminDashboard,
+  dashboard,
+  dashboardAdmin,
+  users,
+  roles,
+  status,
+  notifications,
+  permissions,
+  rolePermissions,
+  onboarding,
+  roleAssignment,
+  accessRecovery,
+  questions,
+  assessment,
+  classReference,
+  subjectTypes,
+  subjects,
+  adminDashboard,
+  adminSections,
+  curriculum,
+  programs,
+  reference,
+  teacher,
+  student,
+  parent,
+  topicProposal,
+  topics,
+  administrators,
+  categories,
+  roleAudit,
+  learningAreas,
+};

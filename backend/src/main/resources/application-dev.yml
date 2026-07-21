@@ -1,0 +1,42 @@
+####################################################
+# SCHOOLPOINT — Development Environment Profile
+####################################################
+# Activate with: SPRING_PROFILES_ACTIVE=dev
+# Settings for shared development/staging environment.
+####################################################
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:bG9jYWwtZGV2LWp3dC1zZWNyZXQtMzItYnl0ZXMtbWluLWZvci1oczI1NiEh}
+    expiration: ${JWT_EXPIRATION:7d}
+    issuer: ${JWT_ISSUER:SchoolPoint}
+    audience: ${JWT_AUDIENCE:schoolpoint-api}
+
+app:
+  frontend-url: ${FRONTEND_URL}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  swagger:
+    enabled: ${SWAGGER_ENABLED:false}
+  admin:
+    username: ${BOOTSTRAP_ADMIN_USERNAME}
+    email: ${BOOTSTRAP_ADMIN_EMAIL}
+    password: ${BOOTSTRAP_ADMIN_INITIAL_PASSWORD}
+  mail:
+    from-email: ${MAIL_FROM_EMAIL}
+    from-name: ${MAIL_FROM_NAME}
+
+logging:
+  level:
+    ru.ildar.schoolpoint: DEBUG
+
+schoolpoint:
+  development:
+    enabled: ${SCHOOLPOINT_DEV_ENABLED:true}
+    session-timeout: ${SCHOOLPOINT_DEV_SESSION_TIMEOUT:15m}

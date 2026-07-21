@@ -1,0 +1,422 @@
+package ru.ildar.schoolpoint.assessment.domain;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+@Entity
+@Table(name = "question_version")
+@EntityListeners(AuditingEntityListener.class)
+public class QuestionVersionEntity {
+
+    @Id
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "question_id", nullable = false)
+    private QuestionEntity question;
+
+    @Column(name = "version_number", nullable = false)
+    private int versionNumber;
+
+    @Column(nullable = false)
+    private String title;
+
+    @Column(name = "question_text", nullable = false, columnDefinition = "TEXT")
+    private String questionText;
+
+    @Column(columnDefinition = "TEXT")
+    private String explanation;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "question_type", nullable = false, length = 30)
+    private QuestionType questionType;
+
+    @Column(name = "subject_id")
+    private Long subjectId;
+
+    @Column(name = "topic_id")
+    private Long topicId;
+
+    @Column(name = "chapter_id")
+    private Long chapterId;
+
+    @Column(name = "difficulty_level", nullable = false)
+    private int difficultyLevel;
+
+    @Column(nullable = false)
+    private int points = 10;
+
+    @Column(name = "xp_reward")
+    private Integer xpReward;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private QuestionStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "content_scope", nullable = false, length = 10)
+    private ContentScope contentScope;
+
+    @ManyToMany
+    @JoinTable(
+            name = "question_version_tag",
+            joinColumns = @JoinColumn(name = "question_version_id"),
+            inverseJoinColumns = @JoinColumn(name = "tag_id")
+    )
+    private Set<TagEntity> tags = new HashSet<>();
+
+    @OneToMany(mappedBy = "questionVersion", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("orderNumber ASC")
+    private List<QuestionOptionEntity> options = new ArrayList<>();
+
+    @CreatedDate
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
+    protected QuestionVersionEntity() {
+    }
+
+    public QuestionVersionEntity(QuestionEntity question, int versionNumber, String title, String questionText,
+                                  String explanation, QuestionType questionType, int difficultyLevel,
+                                  int points, Integer xpReward,
+                                  Long subjectId, Long topicId, Long chapterId,
+                                  QuestionStatus status, ContentScope contentScope) {
+        Objects.requireNonNull(question, "question must not be null");
+        Objects.requireNonNull(questionType, "questionType must not be null");
+        Objects.requireNonNull(status, "status must not be null");
+        Objects.requireNonNull(contentScope, "contentScope must not be null");
+
+        if (versionNumber <= 0) {
+            throw new IllegalArgumentException("versionNumber must be greater than 0, but was: " + versionNumber);
+        }
+        validateFields(title, questionText, questionType, difficultyLevel, points, subjectId, topicId, chapterId);
+
+        this.id = UUID.randomUUID();
+        this.question = question;
+        this.versionNumber = versionNumber;
+        this.title = title;
+        this.questionText = questionText;
+        this.explanation = explanation;
+        this.questionType = questionType;
+        this.difficultyLevel = difficultyLevel;
+        this.points = points;
+        this.xpReward = xpReward;
+        this.subjectId = subjectId;
+        this.topicId = topicId;
+        this.chapterId = chapterId;
+        this.status = status;
+        this.contentScope = contentScope;
+    }
+
+    public QuestionVersionEntity copyAsDraft(QuestionEntity newQuestion, int versionNumber) {
+        QuestionVersionEntity draft = new QuestionVersionEntity(
+                newQuestion, versionNumber,
+                this.title, this.questionText, this.explanation, this.questionType,
+                this.difficultyLevel, this.points, this.xpReward,
+                this.subjectId, this.topicId, this.chapterId,
+                QuestionStatus.DRAFT, this.contentScope);
+
+        draft.copyOptionsFrom(this);
+        draft.copyTagsFrom(this);
+
+        return draft;
+    }
+
+    private void copyOptionsFrom(QuestionVersionEntity source) {
+        for (QuestionOptionEntity option : source.options) {
+            this.options.add(
+                    new QuestionOptionEntity(this, option.getText(), option.isCorrect(), option.getOrderNumber()));
+        }
+    }
+
+    private void copyTagsFrom(QuestionVersionEntity source) {
+        this.tags.addAll(source.tags);
+    }
+
+    private static void validateFields(String title, String questionText, QuestionType questionType,
+                                       int difficultyLevel, int points,
+                                       Long subjectId, Long topicId, Long chapterId) {
+        Objects.requireNonNull(questionType, "questionType must not be null");
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException("title must not be blank");
+        }
+        if (questionText == null || questionText.isBlank()) {
+            throw new IllegalArgumentException("questionText must not be blank");
+        }
+        if (questionType == QuestionType.MATCHING) {
+            throw new IllegalArgumentException("MATCHING questions are not supported yet");
+        }
+        if (questionType == QuestionType.ORDERING) {
+            throw new IllegalArgumentException("ORDERING questions are not supported yet");
+        }
+        if (difficultyLevel < 1 || difficultyLevel > 5) {
+            throw new IllegalArgumentException("difficultyLevel must be between 1 and 5, but was: " + difficultyLevel);
+        }
+        if (points <= 0) {
+            throw new IllegalArgumentException("points must be positive, but was: " + points);
+        }
+        if (subjectId == null) {
+            throw new IllegalArgumentException("Subject must be specified");
+        }
+        if (topicId == null) {
+            throw new IllegalArgumentException("Topic must be specified");
+        }
+        if (chapterId == null) {
+            throw new IllegalArgumentException("Chapter must be specified");
+        }
+    }
+
+    private void requireDraft() {
+        if (status != QuestionStatus.DRAFT) {
+            throw new IllegalStateException(
+                    "Operation requires DRAFT status, but current status is " + status);
+        }
+    }
+
+    public QuestionOptionEntity addOption(String text, boolean isCorrect, int orderNumber) {
+        requireDraft();
+        if (orderNumber <= 0) {
+            throw new IllegalArgumentException("orderNumber must be greater than 0, but was: " + orderNumber);
+        }
+        boolean orderExists = options.stream()
+                .anyMatch(o -> o.getOrderNumber() == orderNumber);
+        if (orderExists) {
+            throw new IllegalArgumentException(
+                    "Option with orderNumber " + orderNumber + " already exists in this version");
+        }
+
+        QuestionOptionEntity option = new QuestionOptionEntity(this, text, isCorrect, orderNumber);
+        options.add(option);
+        return option;
+    }
+
+    public void applyUpdate(String title, String questionText, String explanation,
+                             QuestionType questionType, int difficultyLevel, int points,
+                             Integer xpReward, Long subjectId, Long topicId, Long chapterId,
+                             ContentScope contentScope) {
+        requireDraft();
+        Objects.requireNonNull(contentScope, "contentScope must not be null");
+        validateFields(title, questionText, questionType, difficultyLevel, points, subjectId, topicId, chapterId);
+
+        this.title = title;
+        this.questionText = questionText;
+        this.explanation = explanation;
+        this.questionType = questionType;
+        this.difficultyLevel = difficultyLevel;
+        this.points = points;
+        this.xpReward = xpReward;
+        this.subjectId = subjectId;
+        this.topicId = topicId;
+        this.chapterId = chapterId;
+        this.contentScope = contentScope;
+    }
+
+    public void replaceTags(Set<TagEntity> newTags) {
+        requireDraft();
+        tags.clear();
+        if (newTags != null) {
+            tags.addAll(newTags);
+        }
+    }
+
+    /**
+     * Updates legacy subjectId/topicId/chapterId fields from the current Activity hierarchy.
+     *
+     * <p>Legacy subject/topic/chapter fields are maintained only during Stage 2
+     * for backward compatibility. They will be removed in Stage 3 after full
+     * migration to Activity.
+     */
+    public void updateLegacyHierarchy(Long subjectId, Long topicId, Long chapterId) {
+        this.subjectId = subjectId;
+        this.topicId = topicId;
+        this.chapterId = chapterId;
+    }
+
+    public void clearOptions() {
+        requireDraft();
+        options.clear();
+    }
+
+    public void publish() {
+        if (status != QuestionStatus.IN_REVIEW && status != QuestionStatus.DRAFT) {
+            throw new IllegalStateException(
+                    "Cannot publish: current status is " + status + ", expected DRAFT or IN_REVIEW");
+        }
+        validateBeforePublish();
+        this.status = QuestionStatus.PUBLISHED;
+    }
+
+    public void archive() {
+        if (status != QuestionStatus.PUBLISHED) {
+            throw new IllegalStateException(
+                    "Cannot archive: current status is " + status + ", expected PUBLISHED");
+        }
+        this.status = QuestionStatus.ARCHIVED;
+    }
+
+    private void validateBeforePublish() {
+        switch (questionType) {
+            case SINGLE_CHOICE -> validateSingleChoice();
+            case MULTIPLE_CHOICE -> validateMultipleChoice();
+            case TRUE_FALSE -> validateTrueFalse();
+            case SHORT_TEXT -> { }
+            case NUMBER -> { }
+            case MATCHING ->
+                throw new IllegalStateException("MATCHING questions are not supported yet");
+            case ORDERING ->
+                throw new IllegalStateException("ORDERING questions are not supported yet");
+        }
+    }
+
+    private void validateSingleChoice() {
+        if (options.size() < 2) {
+            throw new IllegalStateException(
+                    "SINGLE_CHOICE question must have at least 2 options, but has " + options.size());
+        }
+        long correctCount = options.stream().filter(QuestionOptionEntity::isCorrect).count();
+        if (correctCount != 1) {
+            throw new IllegalStateException(
+                    "SINGLE_CHOICE question must have exactly 1 correct answer, but has " + correctCount);
+        }
+    }
+
+    private void validateMultipleChoice() {
+        if (options.size() < 2) {
+            throw new IllegalStateException(
+                    "MULTIPLE_CHOICE question must have at least 2 options, but has " + options.size());
+        }
+        long correctCount = options.stream().filter(QuestionOptionEntity::isCorrect).count();
+        if (correctCount < 1) {
+            throw new IllegalStateException(
+                    "MULTIPLE_CHOICE question must have at least 1 correct answer, but has " + correctCount);
+        }
+    }
+
+    private void validateTrueFalse() {
+        if (options.size() != 2) {
+            throw new IllegalStateException(
+                    "TRUE_FALSE question must have exactly 2 options, but has " + options.size());
+        }
+        long correctCount = options.stream().filter(QuestionOptionEntity::isCorrect).count();
+        if (correctCount != 1) {
+            throw new IllegalStateException(
+                    "TRUE_FALSE question must have exactly 1 correct answer, but has " + correctCount);
+        }
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public QuestionEntity getQuestion() {
+        return question;
+    }
+
+    public int getVersionNumber() {
+        return versionNumber;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public String getQuestionText() {
+        return questionText;
+    }
+
+    public String getExplanation() {
+        return explanation;
+    }
+
+    public QuestionType getQuestionType() {
+        return questionType;
+    }
+
+    public int getDifficultyLevel() {
+        return difficultyLevel;
+    }
+
+    public int getPoints() {
+        return points;
+    }
+
+    public Integer getXpReward() {
+        return xpReward;
+    }
+
+    public Long getSubjectId() {
+        return subjectId;
+    }
+
+    public Long getTopicId() {
+        return topicId;
+    }
+
+    public Long getChapterId() {
+        return chapterId;
+    }
+
+    public QuestionStatus getStatus() {
+        return status;
+    }
+
+    public ContentScope getContentScope() {
+        return contentScope;
+    }
+
+    public Set<TagEntity> getTags() {
+        return Collections.unmodifiableSet(tags);
+    }
+
+    public List<QuestionOptionEntity> getOptions() {
+        return Collections.unmodifiableList(options);
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof QuestionVersionEntity that)) return false;
+        return id != null && id.equals(that.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return id != null ? id.hashCode() : 0;
+    }
+}

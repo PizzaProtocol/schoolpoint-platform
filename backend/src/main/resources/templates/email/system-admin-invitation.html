@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<h2>Welcome to SchoolPoint, <span th:text="${displayName}"></span>!</h2>
+<p>You have been granted System Administrator access to SchoolPoint.</p>
+<p>Your login credentials:</p>
+<ul>
+    <li><strong>Username:</strong> <span th:text="${username}"></span></li>
+    <li><strong>Temporary password:</strong> <span th:text="${tempPassword}"></span></li>
+</ul>
+<p>Please log in at: <a th:href="${loginUrl}" th:text="${loginUrl}">Login page</a></p>
+<p>Or set your password here: <a th:href="${loginUrl}" th:text="${loginUrl}">Set Password</a></p>
+<p><strong>Important:</strong> You will be required to change your password upon first login.</p>
+</body>
+</html>

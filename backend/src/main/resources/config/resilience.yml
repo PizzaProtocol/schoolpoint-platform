@@ -1,0 +1,39 @@
+####################################################
+# EXTERNAL INTEGRATIONS — RESILIENCE
+####################################################
+# Circuit breaker + retry policies for external service integrations.
+# Add new integration instances here as the system grows.
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      resend:
+        failureRateThreshold: ${CB_RESEND_FAILURE_THRESHOLD:50}
+        waitDurationInOpenState: ${CB_RESEND_WAIT_DURATION:30s}
+        slidingWindowSize: ${CB_RESEND_WINDOW_SIZE:20}
+        slidingWindowType: COUNT_BASED
+        minimumNumberOfCalls: ${CB_RESEND_MIN_CALLS:10}
+        permittedNumberOfCallsInHalfOpenState: ${CB_RESEND_HALF_OPEN_CALLS:5}
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+      smtp:
+        failureRateThreshold: ${CB_SMTP_FAILURE_THRESHOLD:50}
+        waitDurationInOpenState: ${CB_SMTP_WAIT_DURATION:30s}
+        slidingWindowSize: ${CB_SMTP_WINDOW_SIZE:20}
+        slidingWindowType: COUNT_BASED
+        minimumNumberOfCalls: ${CB_SMTP_MIN_CALLS:10}
+        permittedNumberOfCallsInHalfOpenState: ${CB_SMTP_HALF_OPEN_CALLS:5}
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+  retry:
+    instances:
+      resend:
+        maxAttempts: ${RETRY_RESEND_MAX_ATTEMPTS:3}
+        waitDuration: ${RETRY_RESEND_WAIT_DURATION:200ms}
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        exponentialMaxWaitDuration: ${RETRY_RESEND_MAX_WAIT:2s}
+      smtp:
+        maxAttempts: ${RETRY_SMTP_MAX_ATTEMPTS:3}
+        waitDuration: ${RETRY_SMTP_WAIT_DURATION:1s}
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        exponentialMaxWaitDuration: ${RETRY_SMTP_MAX_WAIT:10s}

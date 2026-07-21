@@ -1,0 +1,12 @@
+####################################################
+# OUTBOX
+####################################################
+outbox:
+  retry:
+    max-retries: ${OUTBOX_MAX_RETRIES:5}
+    base-delay-seconds: ${OUTBOX_BASE_DELAY_SECONDS:1}
+    enable-jitter: ${OUTBOX_ENABLE_JITTER:true}
+    jitter-factor: ${OUTBOX_JITTER_FACTOR:0.2}
+  recovery:
+    stale-threshold: ${OUTBOX_STALE_THRESHOLD:5m}
+    batch-size: ${OUTBOX_RECOVERY_BATCH_SIZE:200}

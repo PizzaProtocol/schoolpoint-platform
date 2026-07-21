@@ -1,0 +1,56 @@
+####################################################
+# DATABASE
+####################################################
+
+####################################################
+# DATASOURCE
+####################################################
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/schoolpoint}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:root}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT:300000}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME:1800000}
+      connection-timeout: ${DB_POOL_CONNECT_TIMEOUT:30000}
+      pool-name: SchoolPointHikariCP
+
+####################################################
+# HIBERNATE / JPA
+####################################################
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      ddl-auto: none
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: ${HIBERNATE_BATCH_SIZE:50}
+        default_batch_fetch_size: ${HIBERNATE_BATCH_FETCH_SIZE:32}
+        order_inserts: true
+        order_updates: true
+        batch_versioned_data: true
+
+####################################################
+# FLYWAY
+####################################################
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: false
+    locations: classpath:db/migration
+
+####################################################
+# PAGINATION
+####################################################
+  data:
+    web:
+      pageable:
+        max-page-size: 100

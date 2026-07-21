@@ -1,0 +1,29 @@
+####################################################
+# SCHOOLPOINT — Common Configuration (Entry Point)
+####################################################
+# Environment-specific overrides:
+#   application-local.yml   — local development
+#   application-dev.yml     — dev/staging
+#   application-stage.yml   — pre-production
+#   application-prod.yml    — production
+#
+# Active profile set externally:
+#   SPRING_PROFILES_ACTIVE  (env)
+#   -Dspring.profiles.active (JVM arg)
+####################################################
+
+spring:
+  config:
+    import:
+      - classpath:config/database.yml
+      - classpath:config/security.yml
+      - classpath:config/mail.yml
+      - classpath:config/bootstrap.yml
+      - classpath:config/web.yml
+      - classpath:config/openapi.yml
+      - classpath:config/logging.yml
+      - classpath:config/actuator.yml
+      - classpath:config/cache.yml
+      - classpath:config/features.yml
+      - classpath:config/outbox.yml
+      - classpath:config/resilience.yml

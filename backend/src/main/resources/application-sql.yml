@@ -1,0 +1,13 @@
+####################################################
+# SCHOOLPOINT — SQL Debug Profile
+####################################################
+# Activate with: SPRING_PROFILES_ACTIVE=local,sql
+# Enables full Hibernate SQL logging (queries + params)
+####################################################
+
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: TRACE
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.hibernate.stat: DEBUG

@@ -1,0 +1,18 @@
+export const breadcrumbs = {
+administration: 'Administration',
+    dashboard: 'Dashboard',
+    users: 'Users',
+    settings: 'Platform settings',
+    profile: 'My profile',
+    general: 'General',
+    contacts: 'Contacts',
+    security: 'Security',
+    preferences: 'Preferences',
+    notifications: 'Notifications',
+    smtp: 'SMTP',
+    integrations: 'Integrations',
+    'feature-flags': 'Feature flags',
+    organization: 'Organization',
+    staff: 'Platform Staff',
+    'system-health': 'System Health',
+};

@@ -1,0 +1,309 @@
+package ru.ildar.schoolpoint.user.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
+import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
+import ru.ildar.schoolpoint.authorization.security.repository.RoleRepository;
+import ru.ildar.schoolpoint.config.JwtService;
+import ru.ildar.schoolpoint.support.BaseIntegrationTest;
+import ru.ildar.schoolpoint.user.dto.UpdateUserSettingsRequest;
+import ru.ildar.schoolpoint.user.entity.CreateUserCommand;
+import ru.ildar.schoolpoint.user.entity.UserCreationPolicy;
+import ru.ildar.schoolpoint.user.entity.UserCreationSpec;
+import ru.ildar.schoolpoint.user.entity.UserEntity;
+import ru.ildar.schoolpoint.user.entity.UserFactory;
+import ru.ildar.schoolpoint.user.entity.UserSettingsEntity;
+import ru.ildar.schoolpoint.user.repository.UserRepository;
+import ru.ildar.schoolpoint.user.repository.UserSettingsRepository;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@Import(UserSettingsControllerIntegrationTest.RolesTestConfig.class)
+class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
+
+    @TestConfiguration
+    static class RolesTestConfig {
+        @Autowired
+        private RoleRepository roleRepository;
+
+        @PostConstruct
+        void seedRoles() {
+            if (roleRepository.findByCode(RoleCode.ADMINISTRATOR).isEmpty()) {
+                roleRepository.save(RoleEntity.builder()
+                        .code(RoleCode.ADMINISTRATOR)
+                        .build());
+            }
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private UserSettingsRepository userSettingsRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtService jwtService;
+
+    @Autowired
+    private UserFactory userFactory;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private UserEntity testUser;
+    private String jwtToken;
+
+    @BeforeEach
+    void setUp() {
+        CreateUserCommand command = new CreateUserCommand(
+                "settingsuser",
+                "settingsuser@schoolpoint.local",
+                passwordEncoder.encode("SettingsPassword123!"),
+                "Settings Display Name",
+                null,
+                "https://cdn.example.com/avatars/settingsuser.png"
+        );
+        UserCreationPolicy policy = UserCreationPolicy.activeUser();
+        UserCreationSpec spec = new UserCreationSpec(
+                command.username(),
+                command.email(),
+                command.passwordHash(),
+                command.displayName(),
+                command.gender(),
+                command.avatarUrl()
+        );
+        testUser = userFactory.create(spec, policy);
+        testUser = userRepository.save(testUser);
+
+        jwtToken = jwtService.generateAccessToken(testUser);
+    }
+
+    @AfterEach
+    void cleanup() {
+        userSettingsRepository.deleteAll();
+        userRepository.deleteAll();
+    }
+
+    @Test
+    void getCurrentUserSettings_returnsDatabaseDefaults_whenNoRecordExists() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value(UserSettingsEntity.DEFAULT_LANGUAGE))
+                .andExpect(jsonPath("$.theme").value(UserSettingsEntity.DEFAULT_THEME))
+                .andExpect(jsonPath("$.timezone").value(UserSettingsEntity.DEFAULT_TIMEZONE))
+                .andExpect(jsonPath("$.emailNotificationsEnabled").value(UserSettingsEntity.DEFAULT_EMAIL_NOTIFICATIONS_ENABLED))
+                .andExpect(jsonPath("$.pushNotificationsEnabled").value(UserSettingsEntity.DEFAULT_PUSH_NOTIFICATIONS_ENABLED));
+    }
+
+    @Test
+    void getCurrentUserSettings_createsSettingsRowOnFirstRead() throws Exception {
+        assertThat(userSettingsRepository.findByUserId(testUser.getId())).isEmpty();
+
+        mockMvc.perform(get("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk());
+
+        assertThat(userSettingsRepository.findByUserId(testUser.getId()))
+                .isPresent()
+                .get()
+                .satisfies(settings -> {
+                    assertThat(settings.getLanguage()).isEqualTo(UserSettingsEntity.DEFAULT_LANGUAGE);
+                    assertThat(settings.getTheme()).isEqualTo(UserSettingsEntity.DEFAULT_THEME);
+                    assertThat(settings.getTimezone()).isEqualTo(UserSettingsEntity.DEFAULT_TIMEZONE);
+                });
+    }
+
+    @Test
+    void getCurrentUserSettings_doesNotOverwriteExistingRow() throws Exception {
+        UserSettingsEntity preExisting = UserSettingsEntity.createDefaultFor(testUser);
+        preExisting.changeLanguage("en");
+        preExisting.changeTheme("light");
+        preExisting.changeTimezone("Europe/Moscow");
+        preExisting.setEmailNotificationsEnabled(false);
+        preExisting.setPushNotificationsEnabled(true);
+        userSettingsRepository.saveAndFlush(preExisting);
+
+        mockMvc.perform(get("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value("en"))
+                .andExpect(jsonPath("$.theme").value("light"))
+                .andExpect(jsonPath("$.timezone").value("Europe/Moscow"))
+                .andExpect(jsonPath("$.emailNotificationsEnabled").value(false))
+                .andExpect(jsonPath("$.pushNotificationsEnabled").value(true));
+
+        assertThat(userSettingsRepository.findAll())
+                .hasSize(1)
+                .first()
+                .satisfies(s -> {
+                    assertThat(s.getLanguage()).isEqualTo("en");
+                    assertThat(s.getTheme()).isEqualTo("light");
+                });
+    }
+
+    @Test
+    void updateCurrentUserSettings_doesNotOverwriteWithDefaults_whenRowAlreadyExists() throws Exception {
+        UserSettingsEntity preExisting = UserSettingsEntity.createDefaultFor(testUser);
+        preExisting.changeLanguage("en");
+        UserSettingsEntity persistedPreExisting = userSettingsRepository.saveAndFlush(preExisting);
+
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "ru", "dark", "UTC", true, false
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value("ru"))
+                .andExpect(jsonPath("$.theme").value("dark"));
+
+        assertThat(userSettingsRepository.findAll())
+                .hasSize(1)
+                .first()
+                .satisfies(s -> {
+                    assertThat(s.getId()).isEqualTo(persistedPreExisting.getId());
+                    assertThat(s.getLanguage()).isEqualTo("ru");
+                });
+    }
+
+    @Test
+    void getCurrentUserSettings_withoutAuth_returns401or403() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me/settings"))
+                .andExpect(result -> {
+                    int status = result.getResponse().getStatus();
+                    if (status != 401 && status != 403) {
+                        throw new AssertionError("Expected 401 or 403 without auth, got " + status);
+                    }
+                });
+    }
+
+    @Test
+    void updateCurrentUserSettings_persistsValues() throws Exception {
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "en", "light", "Europe/Moscow", false, true
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value("en"))
+                .andExpect(jsonPath("$.theme").value("light"))
+                .andExpect(jsonPath("$.timezone").value("Europe/Moscow"))
+                .andExpect(jsonPath("$.emailNotificationsEnabled").value(false))
+                .andExpect(jsonPath("$.pushNotificationsEnabled").value(true));
+
+        UserSettingsEntity persisted = userSettingsRepository.findByUserId(testUser.getId())
+                .orElseThrow(() -> new AssertionError("Settings row not created"));
+        assertThat(persisted.getLanguage()).isEqualTo("en");
+        assertThat(persisted.getTheme()).isEqualTo("light");
+        assertThat(persisted.getTimezone()).isEqualTo("Europe/Moscow");
+        assertThat(persisted.isEmailNotificationsEnabled()).isFalse();
+        assertThat(persisted.isPushNotificationsEnabled()).isTrue();
+    }
+
+    @Test
+    void updateCurrentUserSettings_isIdempotentAndPersistsAcrossReads() throws Exception {
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "en", "system", "Asia/Tokyo", true, false
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value("en"))
+                .andExpect(jsonPath("$.theme").value("system"))
+                .andExpect(jsonPath("$.timezone").value("Asia/Tokyo"))
+                .andExpect(jsonPath("$.emailNotificationsEnabled").value(true))
+                .andExpect(jsonPath("$.pushNotificationsEnabled").value(false));
+    }
+
+    @Test
+    void updateCurrentUserSettings_invalidLanguage_returns400() throws Exception {
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "fr", "dark", "UTC", true, false
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void updateCurrentUserSettings_invalidTheme_returns400() throws Exception {
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "ru", "neon", "UTC", true, false
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void updateCurrentUserSettings_blankTimezone_returns400() throws Exception {
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "ru", "dark", "   ", true, false
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void updateCurrentUserSettings_withoutAuth_returns401or403() throws Exception {
+        UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
+                "ru", "dark", "UTC", true, false
+        );
+
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(result -> {
+                    int status = result.getResponse().getStatus();
+                    if (status != 401 && status != 403) {
+                        throw new AssertionError("Expected 401 or 403 without auth, got " + status);
+                    }
+                });
+    }
+}

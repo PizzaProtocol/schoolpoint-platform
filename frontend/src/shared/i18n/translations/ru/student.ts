@@ -1,0 +1,16 @@
+export const student = {
+  dashboardTitle: 'Рабочее пространство ученика',
+  dashboardDesc: 'Доступ к урокам, упражнениям и отслеживание прогресса.',
+  learning: 'Обучение',
+  dashboard: 'Дашборд',
+  myLessons: 'Мои уроки',
+  exercises: 'Упражнения',
+  tests: 'Тесты',
+  courses: 'Курсы',
+  questions: 'Вопросы',
+  progress: 'Прогресс',
+  myGrades: 'Мои оценки',
+  myProgress: 'Мой прогресс',
+  achievements: 'Достижения',
+  recommendations: 'Рекомендации',
+};

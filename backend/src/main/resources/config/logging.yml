@@ -1,0 +1,11 @@
+####################################################
+# LOGGING
+# Console pattern and appenders are in logback-spring.xml.
+# This file only configures log levels.
+####################################################
+logging:
+  level:
+    ru.ildar.schoolpoint: ${LOG_LEVEL:INFO}
+    org.hibernate.SQL: ${LOG_LEVEL_SQL:WARN}
+    org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_SQL_BIND:OFF}
+    org.springframework.security: ${LOG_LEVEL_SECURITY:WARN}

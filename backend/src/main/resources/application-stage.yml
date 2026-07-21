@@ -1,0 +1,53 @@
+####################################################
+# SCHOOLPOINT — Staging / Pre-Production Profile
+####################################################
+# Activate with: SPRING_PROFILES_ACTIVE=stage
+# Mirrors production configuration but allows debugging.
+####################################################
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  mail:
+    host: ${MAIL_HOST}
+    port: ${MAIL_PORT}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:bG9jYWwtZGV2LWp3dC1zZWNyZXQtMzItYnl0ZXMtbWluLWZvci1oczI1NiEh}
+    expiration: ${JWT_EXPIRATION:7d}
+    issuer: ${JWT_ISSUER:SchoolPoint}
+    audience: ${JWT_AUDIENCE:schoolpoint-api}
+
+app:
+  frontend-url: ${FRONTEND_URL}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  swagger:
+    enabled: ${SWAGGER_ENABLED:false}
+  admin:
+    username: ${BOOTSTRAP_ADMIN_USERNAME}
+    email: ${BOOTSTRAP_ADMIN_EMAIL}
+    password: ${BOOTSTRAP_ADMIN_INITIAL_PASSWORD}
+    strict-password-policy: true
+  mail:
+    from-email: ${MAIL_FROM_EMAIL}
+    from-name: ${MAIL_FROM_NAME}
+    resend-api-key: ${RESEND_API_KEY}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    export:
+      prometheus:
+        enabled: true

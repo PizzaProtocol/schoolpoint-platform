@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="true" scanPeriod="30 seconds">
+
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="schoolpoint"/>
+
+    <!-- Register custom masking converter -->
+    <conversionRule conversionWord="maskedMsg"
+                    converterClass="ru.ildar.schoolpoint.config.logging.MaskingMessageConverter"/>
+
+    <!-- ============================================================ -->
+    <!-- Variables                                                     -->
+    <!-- ============================================================ -->
+    <property name="LOG_DIR" value="logs"/>
+    <property name="LOG_FILE" value="${LOG_DIR}/${APP_NAME}"/>
+    <property name="JSON_LOG_FILE" value="${LOG_DIR}/${APP_NAME}-json"/>
+    <property name="MAX_FILE_SIZE" value="50MB"/>
+    <property name="MAX_HISTORY" value="30"/>
+    <property name="TOTAL_SIZE_CAP" value="1GB"/>
+
+    <!-- ============================================================ -->
+    <!-- Console Appender — dev/local: ANSI colored, modern format     -->
+    <!-- ============================================================ -->
+    <springProfile name="dev,local">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+                <layout class="ru.ildar.schoolpoint.config.logging.ConsoleLayout"/>
+            </encoder>
+        </appender>
+    </springProfile>
+
+    <!-- ============================================================ -->
+    <!-- Console Appender — prod/stage: plain text, no colors           -->
+    <!-- ============================================================ -->
+    <springProfile name="prod,stage">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %5level [%logger{36}] : %maskedMsg [rid=%X{requestId:-} uid=%X{userId:-}]%n</pattern>
+            </encoder>
+        </appender>
+    </springProfile>
+
+    <!-- ============================================================ -->
+    <!-- Rolling File Appender — structured text                      -->
+    <!-- ============================================================ -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_FILE}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_FILE}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %5level [%thread] [%logger{36}] [%X{correlationId:-}] [%X{requestId:-}] [%X{userId:-}] : %maskedMsg%exception%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- ============================================================ -->
+    <!-- JSON File Appender — ready for ELK / Grafana Loki            -->
+    <!-- ============================================================ -->
+    <appender name="JSON_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${JSON_LOG_FILE}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${JSON_LOG_FILE}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <customFields>{"application":"${APP_NAME}"}</customFields>
+            <fieldNames>
+                <timestamp>timestamp</timestamp>
+                <level>level</level>
+                <logger>logger</logger>
+                <thread>thread</thread>
+                <message>message</message>
+                <stackTrace>stack_trace</stackTrace>
+            </fieldNames>
+            <includeMdcKeyName>correlationId</includeMdcKeyName>
+            <includeMdcKeyName>requestId</includeMdcKeyName>
+            <includeMdcKeyName>userId</includeMdcKeyName>
+            <includeMdcKeyName>username</includeMdcKeyName>
+            <includeMdcKeyName>method</includeMdcKeyName>
+            <includeMdcKeyName>uri</includeMdcKeyName>
+            <includeMdcKeyName>ip</includeMdcKeyName>
+            <includeMdcKeyName>event</includeMdcKeyName>
+            <includeMdcKeyName>exceptionCategory</includeMdcKeyName>
+            <includeMdcKeyName>durationMs</includeMdcKeyName>
+            <includeMdcKeyName>operation</includeMdcKeyName>
+            <includeMdcKeyName>scheduler</includeMdcKeyName>
+        </encoder>
+    </appender>
+
+    <!-- ============================================================ -->
+    <!-- Package-level loggers                                         -->
+    <!-- ============================================================ -->
+
+    <!-- Application -->
+    <logger name="ru.ildar.schoolpoint" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+        <appender-ref ref="JSON_FILE"/>
+    </logger>
+
+    <!-- Spring Framework -->
+    <logger name="org.springframework" level="INFO"/>
+
+    <!-- Security -->
+    <logger name="org.springframework.security" level="WARN"/>
+
+    <!-- Hibernate SQL — suppressed by default, enable via profile or env var -->
+    <logger name="org.hibernate.SQL" level="${LOG_LEVEL_SQL:WARN}"/>
+    <logger name="org.hibernate.orm.jdbc.bind" level="${LOG_LEVEL_SQL_BIND:OFF}"/>
+    <logger name="org.hibernate.type.descriptor.sql.BasicBinder" level="${LOG_LEVEL_SQL_BIND:OFF}"/>
+
+    <!-- Hibernate general -->
+    <logger name="org.hibernate" level="WARN"/>
+
+    <!-- HikariCP connection pool -->
+    <logger name="com.zaxxer.hikari" level="INFO"/>
+
+    <!-- Flyway migrations -->
+    <logger name="org.flywaydb" level="INFO"/>
+
+    <!-- Jackson serialization warnings -->
+    <logger name="com.fasterxml.jackson" level="WARN"/>
+
+    <!-- Tomcat access logs suppressed (we handle via filter) -->
+    <logger name="org.apache.catalina" level="WARN"/>
+    <logger name="org.apache.coyote" level="WARN"/>
+
+    <!-- Root logger -->
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+        <appender-ref ref="JSON_FILE"/>
+    </root>
+
+</configuration>

@@ -1,0 +1,15 @@
+export const topics = {
+tabTitle: 'Topics',
+    title: 'Topics',
+    description: 'Manage curriculum topics.',
+    createButton: 'Create Topic',
+    program: 'Program',
+    curriculum: 'Curriculum',
+    grade: 'Grade',
+    subject: 'Subject',
+    searchPlaceholder: 'Search by topic name...',
+    selectSubject: 'Select program, curriculum, grade, and subject to view topics.',
+    notFound: 'No Topics Found',
+    notFoundHint: 'No topics matched your search. Try adjusting your query.',
+    clearSearch: 'Clear Search',
+};

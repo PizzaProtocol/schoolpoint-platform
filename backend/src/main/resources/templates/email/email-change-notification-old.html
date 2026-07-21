@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Уведомление о смене Email</title>
+</head>
+<body style="font-family: Arial, sans-serif; padding: 20px; background-color: #f5f5f5;">
+    <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; padding: 30px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+        <h2 style="color: #333;">⚠️ Уведомление о смене Email</h2>
+        <p>Для вашей учетной записи SchoolPoint был создан запрос на смену email.</p>
+        <p><strong>Текущий email:</strong> <span th:text="${currentEmail}">old@example.com</span></p>
+        <p><strong>Новый email:</strong> <span th:text="${newEmail}">new@example.com</span></p>
+        <p><strong>Время запроса:</strong> <span th:text="${requestTime}">01.01.2024 12:00</span></p>
+        <div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 15px; margin: 20px 0;">
+            <p style="color: #856404; margin: 0;">
+                <strong>Если это были не вы:</strong> кто-то мог получить доступ к вашей учетной записи.
+                Немедленно свяжитесь со службой поддержки и измените пароль.
+            </p>
+        </div>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+        <p style="color: #999; font-size: 12px;">SchoolPoint — образовательная платформа</p>
+    </div>
+</body>
+</html>

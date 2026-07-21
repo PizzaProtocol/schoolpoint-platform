@@ -1,0 +1,17 @@
+export const parent = {
+  dashboardTitle: 'Parent Workspace',
+  dashboardDesc: 'Monitor your children\'s progress and school activities.',
+  children: 'Children',
+  dashboard: 'Dashboard',
+  lessons: 'Lessons',
+  tests: 'Tests',
+  courses: 'Courses',
+  achievements: 'Achievements',
+  progress: 'Progress',
+  grades: 'Grades',
+  myProgress: 'Progress',
+  averageGrade: 'Average Grade',
+  attendance: 'Attendance',
+  upcomingEvents: 'Upcoming Events',
+  recommendations: 'Recommendations',
+};
