@@ -27,7 +27,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = React.memo(({ t
           opacity: 0.7,
         }}
       >
-        {NavigationLabelResolver.resolveRaw(titleKey, t)}
+        {NavigationLabelResolver.resolveRaw(titleKey ?? '', t as (key: string) => string)}
       </Typography>
     </Box>
   );

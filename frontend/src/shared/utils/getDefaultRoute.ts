@@ -2,6 +2,7 @@ import { ROUTES, WORKSPACE_HOME_ROUTES } from '../../app/router/routes';
 import type { User } from '../types';
 import { ROLE_WORKSPACE } from '../navigation/workspaces/RoleWorkspaceMap';
 import { Role } from '../types/rbac';
+import type { WorkspaceId } from '../navigation/workspaces/WorkspaceId';
 
 const ROLE_PRIORITY: readonly Role[] = [
   Role.SYSTEM_ADMIN,
@@ -20,7 +21,7 @@ function pickHighestPriorityWorkspace(
     if (roles.includes(role)) {
       const ws = ROLE_WORKSPACE[role];
       if (ws && availableWorkspaces && availableWorkspaces.includes(ws)) {
-        const route = WORKSPACE_HOME_ROUTES[ws];
+        const route = WORKSPACE_HOME_ROUTES[ws as WorkspaceId];
         if (route) return route;
       }
     }
@@ -51,7 +52,7 @@ export function getDefaultRoute(
   }
 
   if (user.primaryRole) {
-    const workspaceId = ROLE_WORKSPACE[user.primaryRole];
+    const workspaceId = ROLE_WORKSPACE[user.primaryRole] as WorkspaceId | undefined;
     console.log('[DIAG] getDefaultRoute: by primaryRole', user.primaryRole, '→ workspace', workspaceId);
     if (workspaceId) {
       const route = WORKSPACE_HOME_ROUTES[workspaceId];
@@ -61,7 +62,7 @@ export function getDefaultRoute(
 
   if (userRoles.length > 0) {
     for (const role of userRoles) {
-      const workspaceId = ROLE_WORKSPACE[role];
+      const workspaceId = ROLE_WORKSPACE[role] as WorkspaceId | undefined;
       console.log('[DIAG] getDefaultRoute: checking role', role, '→ workspace', workspaceId);
       if (workspaceId) {
         const route = WORKSPACE_HOME_ROUTES[workspaceId];

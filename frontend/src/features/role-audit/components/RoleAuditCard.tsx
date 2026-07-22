@@ -26,7 +26,7 @@ function localizedRoleName(code: string | null, t: (key: string) => string): str
   if (!code) return '';
   try {
     const meta = getRoleMetadata(code as Role);
-    return t(meta.translationKey as Parameters<typeof t>[0]);
+    return t(meta.translationKey);
   } catch { return code; }
 }
 
@@ -79,14 +79,14 @@ function pluralKey(language: string, n: number): string {
   return rule.select(n);
 }
 
-function buildHeader(event: ReturnType<typeof normalizeAuditEvent>, t: ReturnType<typeof useTranslation>['t'], language: string, contextMode: 'role' | 'global'): string {
+function buildHeader(event: ReturnType<typeof normalizeAuditEvent>, t: ReturnType<typeof useTranslation>['t'], language: string): string {
   if (!event) return '';
   const et = event.eventType;
 
   switch (et) {
     case 'ROLE_PERMISSIONS_REPLACED': {
       const raw = event.details;
-      if (!raw || typeof raw !== 'object') return t('roleAudit.permissionsUpdated' as Parameters<typeof t>[0]);
+      if (!raw || typeof raw !== 'object') return t('roleAudit.permissionsUpdated');
       const d = raw as Record<string, unknown>;
       const added = (d.added as string[]) ?? [];
       const removed = (d.removed as string[]) ?? [];
@@ -95,31 +95,31 @@ function buildHeader(event: ReturnType<typeof normalizeAuditEvent>, t: ReturnTyp
 
       if (aN > 0 && rN === 0) {
         const form = pluralKey(language, aN);
-        return t(`roleAudit.addedPermission_${form}` as Parameters<typeof t>[0], { n: aN } as Record<string, string>);
+        return (t as (key: string, params?: Record<string, string | number>) => string)(`roleAudit.addedPermission_${form}`, { n: aN });
       }
       if (rN > 0 && aN === 0) {
         const form = pluralKey(language, rN);
-        return t(`roleAudit.removedPermission_${form}` as Parameters<typeof t>[0], { n: rN } as Record<string, string>);
+        return (t as (key: string, params?: Record<string, string | number>) => string)(`roleAudit.removedPermission_${form}`, { n: rN });
       }
       if (aN > 0 && rN > 0) {
-        return t('roleAudit.permissionsChanged' as Parameters<typeof t>[0]);
+        return t('roleAudit.permissionsChanged');
       }
-      return t('roleAudit.permissionsUpdated' as Parameters<typeof t>[0]);
+      return t('roleAudit.permissionsUpdated');
     }
     case 'ROLE_ASSIGNED':
-      return t('roleAudit.roleAssigned' as Parameters<typeof t>[0]);
+      return t('roleAudit.roleAssigned');
     case 'ROLE_REMOVED':
-      return t('roleAudit.roleRemoved' as Parameters<typeof t>[0]);
+      return t('roleAudit.roleRemoved');
     case 'ROLE_CREATED':
-      return t('roleAudit.roleCreated' as Parameters<typeof t>[0]);
+      return t('roleAudit.roleCreated');
     case 'ROLE_UPDATED':
-      return t('roleAudit.roleUpdated' as Parameters<typeof t>[0]);
+      return t('roleAudit.roleUpdated');
     case 'ROLE_DELETED':
-      return t('roleAudit.roleDeleted' as Parameters<typeof t>[0]);
+      return t('roleAudit.roleDeleted');
     case 'ROLE_RESTORED':
-      return t('roleAudit.roleRestored' as Parameters<typeof t>[0]);
+      return t('roleAudit.roleRestored');
     default:
-      return t(FALLBACK.labelKey as Parameters<typeof t>[0]);
+      return t(FALLBACK.labelKey);
   }
 }
 
@@ -153,7 +153,7 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
   const actorName = audit?.actor?.username ?? null;
   const actorDisplayName = audit?.actor?.displayName ?? null;
   const actorRoleCode = audit?.actor?.roles?.[0] ?? null;
-  const actorRoleLabel = actorRoleCode ? localizedRoleName(actorRoleCode, t) : null;
+  const actorRoleLabel = actorRoleCode ? localizedRoleName(actorRoleCode, t as (key: string) => string) : null;
 
   const summary = useMemo(() => {
     if (audit?.eventType !== 'ROLE_PERMISSIONS_REPLACED') return null;
@@ -181,8 +181,8 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
 
   if (!audit) return null;
 
-  const header = buildHeader(audit, t, language, contextMode);
-  const roleName = audit.target?.name ? localizedRoleName(audit.target.name, t) : '';
+  const header = buildHeader(audit, t, language);
+  const roleName = audit.target?.name ? localizedRoleName(audit.target.name, t as (key: string) => string) : '';
 
   return (
     <Box
@@ -317,16 +317,16 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
               {/* Actor details */}
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1, p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
                 {actorName && (
-                  <DetailRow icon="person" label={t('roleAudit.username' as Parameters<typeof t>[0])} value={actorName} />
+                  <DetailRow icon="person" label={t('roleAudit.username')} value={actorName} />
                 )}
                 {actorDisplayName && actorDisplayName !== actorName && (
-                  <DetailRow icon="badge" label={t('roleAudit.displayName' as Parameters<typeof t>[0])} value={actorDisplayName} />
+                  <DetailRow icon="badge" label={t('roleAudit.displayName')} value={actorDisplayName} />
                 )}
                 {actorRoleLabel && (
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <MaterialSymbol name="shield" size={14} style={{ color: 'text.disabled', flexShrink: 0 }} aria-hidden />
                     <Typography variant="caption" sx={{ fontSize: '0.7rem', fontWeight: 500, color: 'text.disabled', minWidth: 80 }}>
-                      {t('roleAudit.role' as Parameters<typeof t>[0])}
+                      {t('roleAudit.role')}
                     </Typography>
                     <Chip label={actorRoleLabel} size="small" sx={{ fontSize: '0.65rem', height: 20, fontWeight: 500, color: 'text.secondary', bgcolor: 'action.selected', '& .MuiChip-label': { px: 0.6 } }} />
                   </Box>

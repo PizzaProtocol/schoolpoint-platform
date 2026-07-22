@@ -12,7 +12,7 @@
  * data flows through /api/v1/identity/me.
  */
 import { axiosClient } from './axios-client';
-import type { LoginRequest, LoginResponse, ChangePasswordRequest, ChangePasswordResponse, ConfirmPasswordResetResponse } from '../types';
+import type { LoginRequest, LoginResponse, ChangePasswordRequest, ChangePasswordResponse, ConfirmPasswordResetRequest, ConfirmPasswordResetResponse } from '../types';
 import type { LoginResponseDto } from './auth-dto.types';
 import { mapLoginResponse } from '../auth/AuthMapper';
 import { API_ENDPOINTS } from './endpoints';

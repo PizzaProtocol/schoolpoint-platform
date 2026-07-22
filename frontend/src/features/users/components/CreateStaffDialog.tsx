@@ -25,7 +25,6 @@ export const CreateStaffDialog: React.FC<CreateStaffDialogProps> = ({ open, onCl
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
   const [role, setRole] = useState<Role>(Role.ADMINISTRATOR);
   const [result, setResult] = useState<CreateStaffResponse | null>(null);
   const createMutation = useCreateUser();
@@ -60,7 +59,6 @@ export const CreateStaffDialog: React.FC<CreateStaffDialogProps> = ({ open, onCl
       setUsername('');
       setEmail('');
       setPassword('');
-      setPasswordError('');
       setRole(Role.ADMINISTRATOR);
       setResult(null);
       onClose();
@@ -106,7 +104,7 @@ export const CreateStaffDialog: React.FC<CreateStaffDialogProps> = ({ open, onCl
           <PasswordField
             fullWidth size="small" label={t('users.password')}
             value={password}
-            onChange={(e) => { setPassword(e.target.value); setPasswordError(''); }}
+            onChange={(e) => { setPassword(e.target.value); }}
             required
             error={password.length > 0 && !passwordResult.success}
             helperText={password.length > 0 && !passwordResult.success

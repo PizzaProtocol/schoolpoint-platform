@@ -150,7 +150,7 @@ export const NavigationItem: React.FC<NavigationItemProps> = React.memo(({ item,
           <Chip label={item.badge} size="small" sx={{ height: 18, fontSize: '0.6rem', ml: 0.5, borderRadius: R.inner }} />
         )}
 
-        {item.nodeType === 'beta' && (
+        {item.beta && (
           <Chip label="BETA" size="small" color="info" sx={{ height: 16, fontSize: '0.55rem', ml: 0.5, borderRadius: R.inner }} />
         )}
 

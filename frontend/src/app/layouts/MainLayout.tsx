@@ -16,7 +16,7 @@ import { motion } from 'framer-motion';
 import { UserMenu } from '../../features/account/components/UserMenu';
 import { Sidebar } from '../../features/sidebar/components/Sidebar';
 import { tokens } from '../../shared/design-system';
-import { useTranslation, type TranslationKeys } from '../../shared/i18n/useTranslation';
+import { useTranslation } from '../../shared/i18n/useTranslation';
 import { useSettings } from '../../app/providers/SettingsProvider';
 import { getNavigationIndex } from '../../shared/navigation/services/NavigationIndexService';
 import { NavigationLabelResolver } from '../../shared/navigation/services/NavigationLabelResolver';

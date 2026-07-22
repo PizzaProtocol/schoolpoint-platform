@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, TextField, InputAdornment, useMediaQuery } from '@mui/material';
+import { Box, TextField, InputAdornment } from '@mui/material';
 import { User, Lock } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useForm } from 'react-hook-form';
@@ -96,7 +96,6 @@ const fieldSx = {
 export const LoginPage: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
   const animate = prefersReducedMotion ? false : 'visible';
-  const isSplit = useMediaQuery('(min-width:1024px)');
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation();

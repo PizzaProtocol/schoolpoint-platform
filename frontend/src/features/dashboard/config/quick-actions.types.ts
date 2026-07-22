@@ -1,27 +1,30 @@
-export enum QuickActionGroup {
-  PLATFORM_ADMIN = 'PLATFORM_ADMIN',
-  CONTENT_ADMIN = 'CONTENT_ADMIN',
-  SYSTEM_ADMIN = 'SYSTEM_ADMIN',
-}
+export const QuickActionGroup = {
+  PLATFORM_ADMIN: 'PLATFORM_ADMIN',
+  CONTENT_ADMIN: 'CONTENT_ADMIN',
+  SYSTEM_ADMIN: 'SYSTEM_ADMIN',
+} as const;
+export type QuickActionGroup = (typeof QuickActionGroup)[keyof typeof QuickActionGroup];
 
-export enum PermissionMatchMode {
-  ALL = 'ALL',
-  ANY = 'ANY',
-}
+export const PermissionMatchMode = {
+  ALL: 'ALL',
+  ANY: 'ANY',
+} as const;
+export type PermissionMatchMode = (typeof PermissionMatchMode)[keyof typeof PermissionMatchMode];
 
-export enum QuickActionIcon {
-  SCHOOL = 'SCHOOL',
-  SUBJECT = 'SUBJECT',
-  PROGRAM = 'PROGRAM',
-  USER = 'USER',
-  IMPORT = 'IMPORT',
-  EXPORT = 'EXPORT',
-  ADD = 'ADD',
-  GRADE_LEVEL = 'GRADE_LEVEL',
-  QUIZ = 'QUIZ',
-  QUESTION = 'QUESTION',
-  VERIFIED_USER = 'VERIFIED_USER',
-}
+export const QuickActionIcon = {
+  SCHOOL: 'SCHOOL',
+  SUBJECT: 'SUBJECT',
+  PROGRAM: 'PROGRAM',
+  USER: 'USER',
+  IMPORT: 'IMPORT',
+  EXPORT: 'EXPORT',
+  ADD: 'ADD',
+  GRADE_LEVEL: 'GRADE_LEVEL',
+  QUIZ: 'QUIZ',
+  QUESTION: 'QUESTION',
+  VERIFIED_USER: 'VERIFIED_USER',
+} as const;
+export type QuickActionIcon = (typeof QuickActionIcon)[keyof typeof QuickActionIcon];
 
 /*
  * =============================================================================
@@ -37,20 +40,21 @@ export enum QuickActionIcon {
  *   - Changing RBAC never requires changing this enum
  * =============================================================================
  */
-export enum Capability {
-  ADD_SCHOOL = 'ADD_SCHOOL',
-  ADD_SUBJECT = 'ADD_SUBJECT',
-  ADD_PROGRAM = 'ADD_PROGRAM',
-  ADD_TEACHER = 'ADD_TEACHER',
-  IMPORT_SCHOOLS = 'IMPORT_SCHOOLS',
-  EXPORT_REPORT = 'EXPORT_REPORT',
-  ADD_GRADE_LEVEL = 'ADD_GRADE_LEVEL',
-  CREATE_QUIZ = 'CREATE_QUIZ',
-  IMPORT_QUESTIONS = 'IMPORT_QUESTIONS',
-  ADD_QUESTION = 'ADD_QUESTION',
-  CREATE_USER = 'CREATE_USER',
-  ADD_ADMINISTRATOR = 'ADD_ADMINISTRATOR',
-}
+export const Capability = {
+  ADD_SCHOOL: 'ADD_SCHOOL',
+  ADD_SUBJECT: 'ADD_SUBJECT',
+  ADD_PROGRAM: 'ADD_PROGRAM',
+  ADD_TEACHER: 'ADD_TEACHER',
+  IMPORT_SCHOOLS: 'IMPORT_SCHOOLS',
+  EXPORT_REPORT: 'EXPORT_REPORT',
+  ADD_GRADE_LEVEL: 'ADD_GRADE_LEVEL',
+  CREATE_QUIZ: 'CREATE_QUIZ',
+  IMPORT_QUESTIONS: 'IMPORT_QUESTIONS',
+  ADD_QUESTION: 'ADD_QUESTION',
+  CREATE_USER: 'CREATE_USER',
+  ADD_ADMINISTRATOR: 'ADD_ADMINISTRATOR',
+} as const;
+export type Capability = (typeof Capability)[keyof typeof Capability];
 
 export type QuickActionId =
   | 'add-school'

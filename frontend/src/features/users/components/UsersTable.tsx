@@ -161,7 +161,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({ users, onAction, isSyste
                           anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
                           slotProps={{ paper: { sx: { minWidth: 200, borderRadius: R.inner, mt: 0.5 } } }}
                         >
-                          <MenuItem onClick={() => { const action = { type: 'VIEW', userId: user.id, username: user.username }; console.log('[TRACE] UsersTable before onAction', action); setMenuAnchor(null); onAction(action); console.log('[TRACE] UsersTable after onAction'); }} dense>
+                          <MenuItem onClick={() => { const action = { type: 'VIEW' as const, userId: user.id, username: user.username }; console.log('[TRACE] UsersTable before onAction', action); setMenuAnchor(null); onAction(action); console.log('[TRACE] UsersTable after onAction'); }} dense>
                             <ListItemIcon><ViewIcon sx={{ fontSize: 18 }} /></ListItemIcon>
                             <ListItemText>{t('users.actions.view')}</ListItemText>
                           </MenuItem>

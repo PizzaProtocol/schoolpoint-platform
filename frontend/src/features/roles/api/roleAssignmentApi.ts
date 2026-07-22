@@ -1,4 +1,4 @@
-import type { RoleCode, Role } from '../../../shared/types/rbac';
+import type { RoleCode } from '../../../shared/types/rbac';
 import type { UserStatus } from '../../../shared/types';
 import { axiosClient } from '../../../shared/api/axios-client';
 

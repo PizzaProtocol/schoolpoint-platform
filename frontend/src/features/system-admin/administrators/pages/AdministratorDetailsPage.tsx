@@ -70,7 +70,7 @@ export const AdministratorDetailsPage: React.FC = () => {
           value={
             <Chip
               size="small"
-              label={t(`administrators.filter${admin.status}`)}
+              label={t(`administrators.filter${admin.status.charAt(0)}${admin.status.slice(1).toLowerCase()}` as 'administrators.filterActive')}
               sx={{ bgcolor: `${statusBadge.color}1F`, color: statusBadge.color, fontWeight: 600, border: `1px solid ${statusBadge.color}33` }}
             />
           }

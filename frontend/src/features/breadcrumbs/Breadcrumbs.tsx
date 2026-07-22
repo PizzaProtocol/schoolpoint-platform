@@ -24,15 +24,15 @@ export const Breadcrumbs: React.FC = React.memo(() => {
         {crumbs.map((crumb, i) => {
           const isLast = i === crumbs.length - 1;
 
-          if (isLast || !crumb.route) {
+          if (isLast || !crumb.route || !crumb.titleKey) {
             return (
               <Typography
-                key={crumb.titleKey + i}
+                key={(crumb.titleKey ?? '') + i}
                 variant="body2"
                 color="text.primary"
                 sx={{ fontWeight: isLast ? 600 : 400 }}
               >
-                {NavigationLabelResolver.resolveRaw(crumb.titleKey, t)}
+                {crumb.titleKey ? NavigationLabelResolver.resolveRaw(crumb.titleKey, t as (key: string) => string) : ''}
               </Typography>
             );
           }
@@ -46,7 +46,7 @@ export const Breadcrumbs: React.FC = React.memo(() => {
               sx={{ cursor: 'pointer' }}
               onClick={() => navigate(crumb.route!)}
             >
-              {NavigationLabelResolver.resolveRaw(crumb.titleKey, t)}
+              {NavigationLabelResolver.resolveRaw(crumb.titleKey, t as (key: string) => string)}
             </Link>
           );
         })}

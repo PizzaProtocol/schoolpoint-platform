@@ -2,10 +2,11 @@ import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
 import { ROUTES } from '../../app/router/routes';
+import type { WorkspaceId } from '../../shared/navigation/workspaces/WorkspaceId';
 
-function resolveWorkspaceFromPath(pathname: string): string | undefined {
+function resolveWorkspaceFromPath(pathname: string): WorkspaceId | undefined {
   const match = pathname.match(/^\/(system|admin|content|teacher|student|parent)/);
-  return match?.[1];
+  return match?.[1] as WorkspaceId | undefined;
 }
 
 /**

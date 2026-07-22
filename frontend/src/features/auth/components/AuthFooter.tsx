@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Divider, Link, Stack, Typography } from '@mui/material';
+import { Divider, Link, Stack, Typography } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 
 export const AuthFooter: React.FC = () => {

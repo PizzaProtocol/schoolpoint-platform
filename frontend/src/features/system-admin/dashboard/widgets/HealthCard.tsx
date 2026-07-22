@@ -5,7 +5,7 @@ import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import type { TranslationKeys } from '../../../../shared/i18n/useTranslation';
 import { tokens } from '../../../../shared/design-system/tokens';
 import { MaterialSymbol } from '../../../../shared/design-system/components/MaterialSymbol';
-import type { MaterialSymbolName } from '../../../shared/design-system/components/MaterialSymbol';
+import type { MaterialSymbolName } from '../../../../shared/design-system/components/MaterialSymbol';
 import type { HealthItem, HealthStatus } from '../types/dashboard.types';
 
 const STATUS_KEY: Record<HealthStatus, TranslationKeys> = {

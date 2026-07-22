@@ -5,12 +5,14 @@ import { authStorageService } from '../../../shared/services/auth';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 export class DeveloperSessionUnavailableError extends Error {
+  readonly status: number;
   constructor(
     message: string,
-    public readonly status: number,
+    status: number,
   ) {
     super(message);
     this.name = 'DeveloperSessionUnavailableError';
+    this.status = status;
   }
 }
 

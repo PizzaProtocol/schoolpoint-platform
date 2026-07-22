@@ -29,4 +29,5 @@ export const common = {
     delete: 'Delete',
     underDevelopment: 'Under Development',
     underDevelopmentDesc: 'This section is under development and will be available soon.',
+    rowsPerPage: 'Rows per page',
 };

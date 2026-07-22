@@ -60,11 +60,20 @@ export const tokens = {
     bgPrimary: '#0D0E12',
     bgSecondary: '#161B22',
     bgElevated: '#1C2128',
+    bgApp: '#0D0E12',
+    bgSidebar: '#0D0E12',
+    bgHeader: '#161B22',
+    bgSurface: '#161B22',
+    bgNested: '#0D0E12',
     border: 'rgba(255,255,255,0.06)',
+    borderSubtle: 'rgba(255,255,255,0.06)',
 
     textPrimary: '#F8FAFC',
     textSecondary: '#94A3B8',
     textMuted: '#64748B',
+
+    hover: 'rgba(255,255,255,0.06)',
+    selected: 'rgba(255,255,255,0.08)',
   },
 
   radius: {
@@ -92,6 +101,7 @@ export const tokens = {
     l1: '0 2px 8px rgba(0,0,0,0.15)',
     l2: '0 8px 24px rgba(0,0,0,0.25)',
     l3: '0 16px 40px rgba(0,0,0,0.35)',
+    l4: '0 24px 60px rgba(0,0,0,0.45)',
   },
 
   lightElevation: {

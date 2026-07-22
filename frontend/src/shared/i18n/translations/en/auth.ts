@@ -11,6 +11,7 @@ export const auth = {
   benefit1Title: '📈 Analytics',
   benefit1Desc: 'Track progress and results in real time.',
   benefit2Title: '⭐ Achievements',
+  benefit2Desc: 'Earn rewards and boost your rating.',
   benefit3Title: '👨‍🏫 Unified Space',
   benefit3Desc: 'Teachers, students, and parents together.',
   brandPowered: 'Powered by SchoolPoint ©2026',

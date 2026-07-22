@@ -29,7 +29,7 @@ export const useTranslation = () => {
   const { language } = useLanguage();
   const dictKey = LANGUAGE_TO_DICT[language] || 'en';
   const dictionaries = getDictionaries();
-  const dictionary = dictionaries[dictKey] || dictionaries.en;
+  const dictionary = (dictionaries as Record<string, Record<string, unknown>>)[dictKey] ?? dictionaries.en;
 
   const t = useCallback((key: TranslationKeys, params?: Record<string, string | number>): string => {
     const keys = key.split('.');

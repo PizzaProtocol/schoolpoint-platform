@@ -67,7 +67,6 @@ export const auth = {
   confirmationFailed: 'Ошибка подтверждения',
   backToSignIn: 'Вернуться ко входу',
   brandMission: 'Помогаем каждому ученику раскрыть свой потенциал.',
-  brandPowered: 'Работает на платформе SchoolPoint ©2026',
   showPassword: 'Показать пароль',
   hidePassword: 'Скрыть пароль',
   tokenMissing: 'Токен подтверждения отсутствует.',

@@ -38,11 +38,9 @@ export class NavigationIndexService {
   private childrenOf = new Map<number, IndexedNode[]>();
   private allNodes: IndexedNode[] = [];
   private built = false;
-  private workspaceId: string | undefined;
 
   build(tree: NavigationNode[], workspaceId?: string): void {
     this.clear();
-    this.workspaceId = workspaceId;
     let nextId = 1;
 
     const walk = (nodes: NavigationNode[], parentId: number | null): void => {
@@ -206,7 +204,6 @@ export class NavigationIndexService {
     this.childrenOf.clear();
     this.allNodes = [];
     this.built = false;
-    this.workspaceId = undefined;
   }
 }
 

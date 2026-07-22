@@ -34,10 +34,10 @@ export function getVisibleActions(
     const permissions = resolveCapability(action.capability);
     if (permissions.length === 0) return true;
 
-    const mode = action.permissionMode ?? PermissionMatchMode.ALL;
+    const mode = (action as { permissionMode?: PermissionMatchMode }).permissionMode ?? PermissionMatchMode.ALL;
     return mode === PermissionMatchMode.ANY
-      ? permissions.some(hasPermission)
-      : permissions.every(hasPermission);
+      ? permissions.some((p) => hasPermission(p as PermissionCodeValue))
+      : permissions.every((p) => hasPermission(p as PermissionCodeValue));
   });
 
   return Object.freeze(result);

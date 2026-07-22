@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/generate-translation-keys.mjs && node scripts/navigation-audit.mjs && tsc -b && vite build",
+    "build": "node scripts/generate-audit-types.mjs && node scripts/generate-translation-keys.mjs && node scripts/navigation-audit.mjs && tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "navigation:audit": "node scripts/navigation-audit.mjs"
+    "navigation:audit": "node scripts/navigation-audit.mjs",
+    "generate:audit-types": "node scripts/generate-audit-types.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -46,6 +47,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
+    "js-yaml": "^5.2.1",
     "jsdom": "^29.1.1",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",
