@@ -6,7 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
-import ru.ildar.schoolpoint.dictionary.subject.entity.SubjectEntity;
+import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 
 import java.util.ArrayList;
 import java.util.List;

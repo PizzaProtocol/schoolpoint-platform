@@ -13,14 +13,14 @@ import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
 import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
-import ru.ildar.schoolpoint.dictionary.subject.entity.SubjectEntity;
-import ru.ildar.schoolpoint.dictionary.subject.repository.DictionarySubjectRepository;
 import ru.ildar.schoolpoint.education.application.dto.*;
 import ru.ildar.schoolpoint.education.application.mapper.GradeSubjectMapper;
 import ru.ildar.schoolpoint.education.domain.model.GradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationGradeSubjectRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -30,7 +30,7 @@ public class GradeSubjectService {
 
     private final EducationGradeSubjectRepository gradeSubjectRepository;
     private final EducationProgramRepository programRepository;
-    private final DictionarySubjectRepository subjectRepository;
+    private final SubjectRepository subjectRepository;
     private final GradeLevelRepository gradeRepository;
     private final GradeSubjectMapper gradeSubjectMapper;
     private final Audit audit;
@@ -59,7 +59,7 @@ public class GradeSubjectService {
                     .orElseThrow(() -> new NotFoundException("Program not found: " + request.getProgramId()));
         }
 
-        SubjectEntity subject = subjectRepository.findByIdAndIsDeletedFalse(request.getSubjectId())
+        SubjectEntity subject = subjectRepository.findById(request.getSubjectId())
                 .orElseThrow(() -> new NotFoundException("Subject not found: " + request.getSubjectId()));
 
         GradeLevelEntity grade = gradeRepository.findById(request.getGradeId())
