@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Box, Typography, useTheme } from '@mui/material';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { auditAnalyticsApi } from '../api/auditAnalytics.api';
+import { useTranslation } from '../../../shared/i18n/useTranslation';
 
 interface Props {
   dateFrom?: string;
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export const AuditActivityChart: React.FC<Props> = ({ dateFrom, dateTo }) => {
+  const { t } = useTranslation();
   const theme = useTheme();
   const { data } = useQuery({
     queryKey: ['auditActivityHour', dateFrom, dateTo],
@@ -23,7 +25,7 @@ export const AuditActivityChart: React.FC<Props> = ({ dateFrom, dateTo }) => {
   return (
     <Box sx={{ mt: 1, mb: 2 }}>
       <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
-        Activity by Hour
+        {t('audit.activityByHour' as 'audit.eyebrow')}
       </Typography>
       <ResponsiveContainer width="100%" height={120}>
         <BarChart data={chartData}>

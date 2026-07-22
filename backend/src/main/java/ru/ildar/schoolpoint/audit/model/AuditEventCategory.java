@@ -25,5 +25,6 @@ public enum AuditEventCategory {
     ASSESSMENT,
     GAMIFICATION,
     ORGANIZATION,
-    SYSTEM
+    SYSTEM,
+    REFERENCE_DATA
 }

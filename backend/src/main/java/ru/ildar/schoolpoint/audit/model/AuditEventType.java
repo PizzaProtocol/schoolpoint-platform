@@ -1,18 +1,20 @@
 package ru.ildar.schoolpoint.audit.model;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * Specific audit event types in the system.
  *
  * <p>Each type is assigned to an {@link AuditEventCategory} so that the
  * category does not need to be passed separately when logging events.
  *
- * <p>For every CRUD/mutation event there is a corresponding {@code *_FAILED} variant
- * that is automatically derived via {@link #failedEventType()}.
+ * <p>This enum is generated from
+ * {@code docs/architecture/audit-event-types.yaml} — the single source of truth.
+ * Add new event types to the YAML file first, then regenerate this enum.
+ * Do NOT edit this enum by hand without updating the YAML.
  *
- * <p>Add new types here as new auditable actions are introduced.
+ * <p>Pair caching logic (SUCCESS ↔ FAILED mapping) lives in {@link AuditEventTypes}.
+ *
+ * @see AuditEventTypes
+ * @see <a href="../../../../../../../../docs/architecture/audit-event-types.yaml">audit-event-types.yaml</a>
  */
 public enum AuditEventType {
 
@@ -156,6 +158,10 @@ public enum AuditEventType {
     SUBJECT_RESTORE_FAILED(AuditEventCategory.CONTENT),
     SUBJECT_DELETED(AuditEventCategory.CONTENT),
     SUBJECT_DELETE_FAILED(AuditEventCategory.CONTENT),
+    SUBJECT_ACTIVATED(AuditEventCategory.CONTENT),
+    SUBJECT_ACTIVATE_FAILED(AuditEventCategory.CONTENT),
+    SUBJECT_DEACTIVATED(AuditEventCategory.CONTENT),
+    SUBJECT_DEACTIVATE_FAILED(AuditEventCategory.CONTENT),
     SUBJECT_TYPE_CREATED(AuditEventCategory.CONTENT),
     SUBJECT_TYPE_CREATE_FAILED(AuditEventCategory.CONTENT),
     SUBJECT_TYPE_UPDATED(AuditEventCategory.CONTENT),
@@ -351,11 +357,17 @@ public enum AuditEventType {
     INTEGRATION_CALL_COMPLETED(AuditEventCategory.SYSTEM),
     INTEGRATION_CALL_COMPLETE_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
 
-    OPERATION_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM);
+    // ───────────── REFERENCE DATA ─────────────
+    EDUCATION_SYSTEM_CREATED(AuditEventCategory.REFERENCE_DATA),
+    EDUCATION_SYSTEM_CREATE_FAILED(AuditEventCategory.REFERENCE_DATA),
+    EDUCATION_SYSTEM_UPDATED(AuditEventCategory.REFERENCE_DATA),
+    EDUCATION_SYSTEM_UPDATE_FAILED(AuditEventCategory.REFERENCE_DATA),
+    EDUCATION_SYSTEM_DELETED(AuditEventCategory.REFERENCE_DATA),
+    EDUCATION_SYSTEM_DELETE_FAILED(AuditEventCategory.REFERENCE_DATA),
+    EDUCATION_SYSTEM_DEFAULT_CHANGED(AuditEventCategory.REFERENCE_DATA, RiskLevel.HIGH),
+    EDUCATION_SYSTEM_DEFAULT_CHANGE_FAILED(AuditEventCategory.REFERENCE_DATA, RiskLevel.HIGH),
 
-    private static final Map<AuditEventType, AuditEventType> FAILED_CACHE = buildPairCache();
-    private static final Map<AuditEventType, AuditEventType> SUCCESS_CACHE = buildPairCache().entrySet().stream()
-        .collect(HashMap::new, (m, e) -> m.put(e.getValue(), e.getKey()), HashMap::putAll);
+    OPERATION_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM);
 
     private final AuditEventCategory category;
     private final RiskLevel riskLevel;
@@ -377,97 +389,7 @@ public enum AuditEventType {
         return riskLevel;
     }
 
-    public AuditEventType failedEventType() {
-        if (isFailedType()) return this;
-        AuditEventType failed = FAILED_CACHE.get(this);
-        if (failed == null) {
-            throw new IllegalStateException("No FAILED variant found for " + name());
-        }
-        return failed;
-    }
-
-    public boolean hasFailedEventType() {
-        return isFailedType() || FAILED_CACHE.containsKey(this);
-    }
-
-    public AuditEventType correspondingSuccessType() {
-        if (!isFailedType()) return this;
-        AuditEventType success = SUCCESS_CACHE.get(this);
-        return success != null ? success : this;
-    }
-
     public boolean isFailedType() {
         return name().endsWith("_FAILED");
-    }
-
-    private static Map<AuditEventType, AuditEventType> buildPairCache() {
-        Map<String, String> suffixMap = new HashMap<>();
-        suffixMap.put("_CREATE_BY_ADMIN", "_CREATED_BY_ADMIN");
-        suffixMap.put("_CREATE", "_CREATED");
-        suffixMap.put("_UPDATE_BY_ADMIN", "_UPDATED_BY_ADMIN");
-        suffixMap.put("_UPDATE", "_UPDATED");
-        suffixMap.put("_DELETE", "_DELETED");
-        suffixMap.put("_ARCHIVE", "_ARCHIVED");
-        suffixMap.put("_RESTORE", "_RESTORED");
-        suffixMap.put("_PUBLISH", "_PUBLISHED");
-        suffixMap.put("_ACTIVATE", "_ACTIVATED");
-        suffixMap.put("_DEACTIVATE", "_DEACTIVATED");
-        suffixMap.put("_ASSIGN", "_ASSIGNED");
-        suffixMap.put("_REMOVE", "_REMOVED");
-        suffixMap.put("_GRANT", "_GRANTED");
-        suffixMap.put("_REVOKE", "_REVOKED");
-        suffixMap.put("_REPLACE", "_REPLACED");
-        suffixMap.put("_COMPLETE", "_COMPLETED");
-        suffixMap.put("_START", "_STARTED");
-        suffixMap.put("_RESEND", "_RESENT");
-        suffixMap.put("_SEND", "_SENT");
-        suffixMap.put("_VERIFY", "_VERIFIED");
-        suffixMap.put("_ACCEPT", "_ACCEPTED");
-        suffixMap.put("_DECLINE", "_DECLINED");
-        suffixMap.put("_REGISTER", "_REGISTERED");
-        suffixMap.put("_GENERATE", "_GENERATED");
-        suffixMap.put("_CLEAR", "_CLEARED");
-        suffixMap.put("_LOCK", "_LOCKED");
-        suffixMap.put("_UNLOCK", "_UNLOCKED");
-        suffixMap.put("_ENABLE", "_ENABLED");
-        suffixMap.put("_DISABLE", "_DISABLED");
-        suffixMap.put("_CHANGE", "_CHANGED");
-        suffixMap.put("_MOVE", "_MOVED");
-        suffixMap.put("_APPROVE", "_APPROVED");
-        suffixMap.put("_REJECT", "_REJECTED");
-        suffixMap.put("_RESET", "_RESET");
-
-        Map<AuditEventType, AuditEventType> map = new HashMap<>();
-        for (AuditEventType type : values()) {
-            if (!type.isFailedType()) continue;
-            String base = type.name().substring(0, type.name().length() - 7);
-            AuditEventType success = null;
-            for (Map.Entry<String, String> entry : suffixMap.entrySet()) {
-                if (base.endsWith(entry.getKey())) {
-                    String successName = base.substring(0, base.length() - entry.getKey().length()) + entry.getValue();
-                    try {
-                        success = valueOf(successName);
-                    } catch (IllegalArgumentException ignored) {
-                    }
-                    break;
-                }
-            }
-            if (success == null) {
-                try {
-                    success = valueOf(base + "_SUCCESS");
-                } catch (IllegalArgumentException ignored) {
-                }
-            }
-            if (success == null) {
-                try {
-                    success = valueOf(base);
-                } catch (IllegalArgumentException ignored) {
-                }
-            }
-            if (success != null) {
-                map.put(success, type);
-            }
-        }
-        return Map.copyOf(map);
     }
 }

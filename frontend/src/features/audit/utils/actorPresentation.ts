@@ -1,14 +1,10 @@
-import type { AuditActor, ActorType } from '../types/audit.types';
+import type { ActorType } from '../../../shared/audit/generated/ActorType';
+import type { AuditActorDto } from '../api/models/AuditActorDto';
 import { avatarColor, getInitials } from '../../../shared/utils/avatarColor';
 
 export interface ActorPresentation {
   avatar: string;
   color: string;
-}
-
-function assertNever(value: never): never {
-  console.warn(`[AuditActorCell] Unhandled ActorType: ${value}, falling back to SYSTEM`);
-  throw new Error(`Unhandled ActorType: ${value}`);
 }
 
 /**
@@ -21,16 +17,18 @@ function assertNever(value: never): never {
  */
 export function getActorPresentation(
   actorType: ActorType | null,
-  actor: AuditActor | null,
+  actor: AuditActorDto | null,
 ): ActorPresentation {
   switch (actorType) {
     case 'SYSTEM':
+    case 'SCHEDULER':
+    case 'SERVICE_ACCOUNT':
       return { avatar: 'Settings', color: '#6B7280' };
     case 'SYSTEM_ADMIN':
     case 'ADMINISTRATOR':
     case 'USER':
     case null: {
-      const name = actor?.username || actor?.displayName || 'Пользователь';
+      const name = actor?.username || actor?.displayName || '';
       return {
         avatar: getInitials(name),
         color: actor?.username ? avatarColor(actor.username) : '#6B7280',
@@ -40,36 +38,40 @@ export function getActorPresentation(
       return { avatar: 'PersonOutline', color: '#8B8B8B' };
     case 'UNAUTHORIZED':
       return { avatar: 'LockPerson', color: '#EF4444' };
-    default: {
-      console.warn(`[AuditActorCell] Unhandled ActorType: ${actorType}, falling back to SYSTEM`);
-      return { avatar: 'Settings', color: '#6B7280' };
-    }
   }
 }
 
+export type DisplayNameResult = {
+  display: string;
+  isKey: boolean;
+};
+
 /**
  * Returns the display name for the actor cell.
+ * Returns i18n keys for fallback cases so the caller can translate them.
  */
 export function getActorDisplayName(
   actorType: ActorType | null,
-  actor: AuditActor | null,
+  actor: AuditActorDto | null,
   actorDisplay: string | null,
-): string {
-  if (actorDisplay) return actorDisplay;
+): DisplayNameResult {
+  if (actorDisplay) return { display: actorDisplay, isKey: false };
 
   switch (actorType) {
     case 'SYSTEM':
-      return actorDisplay || 'Система';
+    case 'SCHEDULER':
+    case 'SERVICE_ACCOUNT':
+      return { display: 'audit.system', isKey: true };
     case 'SYSTEM_ADMIN':
     case 'ADMINISTRATOR':
     case 'USER':
     case null:
-      return actorDisplay || actor?.username || actor?.displayName || 'Пользователь';
+      return { display: actor?.username || actor?.displayName || 'audit.unknown', isKey: !(actor?.username || actor?.displayName) };
     case 'ANONYMOUS':
-      return 'Гость';
+      return { display: 'audit.unknown', isKey: true };
     case 'UNAUTHORIZED':
-      return 'Неавторизованный пользователь';
+      return { display: 'audit.unauthorized', isKey: true };
     default:
-      return 'Неизвестно';
+      return { display: 'audit.unknown', isKey: true };
   }
 }

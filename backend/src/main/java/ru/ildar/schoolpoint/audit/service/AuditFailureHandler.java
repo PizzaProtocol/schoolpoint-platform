@@ -11,6 +11,7 @@ import ru.ildar.schoolpoint.audit.event.AuditDomainEvent;
 import ru.ildar.schoolpoint.audit.filter.AuditContextFilter;
 import ru.ildar.schoolpoint.audit.model.AuditContext;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
+import ru.ildar.schoolpoint.audit.model.AuditEventTypes;
 import ru.ildar.schoolpoint.audit.model.AuditResult;
 import ru.ildar.schoolpoint.audit.model.ActorType;
 import ru.ildar.schoolpoint.audit.resolver.AuditContextResolver;
@@ -91,7 +92,7 @@ public class AuditFailureHandler {
             targetId = null;
             targetName = null;
         } else if (attemptContext.hasPendingAttempt()) {
-            eventType = attemptContext.getEventType().failedEventType();
+            eventType = AuditEventTypes.failedEventType(attemptContext.getEventType());
             targetType = attemptContext.getResourceType() != null
                 ? attemptContext.getResourceType() : "ENDPOINT";
             targetId = attemptContext.getResourceId();
@@ -104,7 +105,7 @@ public class AuditFailureHandler {
 
             AuditEventType derived = deriveEventType(request);
             if (derived != null) {
-                eventType = derived.failedEventType();
+                eventType = AuditEventTypes.failedEventType(derived);
             } else {
                 eventType = AuditEventType.OPERATION_FAILED;
                 log.warn("AUDIT_FALLBACK_OPERATION_FAILED uri={} method={} exception={} actor={}",

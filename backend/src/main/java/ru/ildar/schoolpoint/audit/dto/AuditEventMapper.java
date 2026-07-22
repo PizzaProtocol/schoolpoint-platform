@@ -6,7 +6,7 @@ import ru.ildar.schoolpoint.audit.model.ActorType;
 import ru.ildar.schoolpoint.audit.model.AuditDetails;
 import ru.ildar.schoolpoint.audit.model.AuditResult;
 import ru.ildar.schoolpoint.audit.model.ErrorAuditDetails;
-import ru.ildar.schoolpoint.audit.model.ResourceType;
+import ru.ildar.schoolpoint.audit.model.ResourceTypeConverter;
 import ru.ildar.schoolpoint.audit.model.StringAuditDetails;
 import ru.ildar.schoolpoint.audit.service.AuditEventNameResolver;
 import ru.ildar.schoolpoint.audit.service.ResourceTypeFormatter;
@@ -25,7 +25,7 @@ public class AuditEventMapper {
 
     public AuditEventResponse toResponse(AuditEventEntity entity) {
         String targetType = entity.getTargetType() != null
-            ? ResourceType.fromValue(entity.getTargetType()).name()
+            ? ResourceTypeConverter.fromValue(entity.getTargetType()).name()
             : null;
 
         TargetDto target = new TargetDto(

@@ -1,0 +1,1627 @@
+# =============================================================================
+# Audit Event Types — Single Source of Truth
+# =============================================================================
+#
+# This file is the single source of truth for all audit event types.
+# Any change to audit events MUST start here.
+#
+# Each event has:
+#   code        - UPPER_SNAKE_CASE identifier (maps to AuditEventType enum)
+#   category    - logical grouping (maps to AuditEventCategory enum)
+#   risk        - LOW, MEDIUM, HIGH, or CRITICAL (defaults to MEDIUM)
+#   kind        - SUCCESS | FAILED | STANDALONE
+#   description - human-readable explanation
+#
+# SUCCESS events are paired with FAILED events by convention:
+#   OPERATION_CREATED  ↔ OPERATION_CREATE_FAILED
+#   OPERATION_UPDATED  ↔ OPERATION_UPDATE_FAILED
+#   OPERATION_DELETED  ↔ OPERATION_DELETE_FAILED
+#   etc.
+#
+# STANDALONE events have no pair (e.g. LOGOUT, ACCESS_DENIED).
+#
+# =============================================================================
+# schemaVersion: 1
+# =============================================================================
+
+categories:
+
+  # ───────────── AUTHENTICATION ──────────────────────────────────────────────
+
+  - name: AUTHENTICATION
+    events:
+
+      - code: LOGIN_SUCCESS
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Successful user login"
+
+      - code: LOGIN_FAILED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Failed login attempt"
+
+      - code: LOGOUT
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "User logout"
+
+      - code: AUTHENTICATION_REQUIRED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Authentication required for protected resource"
+
+      - code: JWT_TOKEN_EXPIRED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "JWT token has expired"
+
+      - code: JWT_TOKEN_INVALID
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Invalid JWT token presented"
+
+      - code: JWT_TOKEN_MISSING
+        kind: STANDALONE
+        risk: LOW
+        description: "JWT token missing from request"
+
+      - code: REFRESH_TOKEN_INVALID
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Invalid refresh token"
+
+      - code: ACCOUNT_ACTIVATED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Account activated"
+
+      - code: ACCOUNT_ACTIVATE_FAILED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Account activation failed"
+
+      - code: EMAIL_VERIFIED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Email verified"
+
+      - code: EMAIL_VERIFY_FAILED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Email verification failed"
+
+      - code: EMAIL_VERIFICATION_RESENT
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Verification email resent"
+
+      - code: EMAIL_VERIFICATION_RESEND_FAILED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Failed to resend verification email"
+
+  # ───────────── USER MANAGEMENT ─────────────────────────────────────────────
+
+  - name: USER_MANAGEMENT
+    events:
+
+      - code: USER_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User account created"
+
+      - code: USER_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User account creation failed"
+
+      - code: USER_CREATED_BY_ADMIN
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User created by administrator"
+
+      - code: USER_CREATE_BY_ADMIN_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Admin user creation failed"
+
+      - code: USER_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User updated"
+
+      - code: USER_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User update failed"
+
+      - code: USER_UPDATED_BY_ADMIN
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User updated by administrator"
+
+      - code: USER_UPDATE_BY_ADMIN_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Admin user update failed"
+
+      - code: USER_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User deleted"
+
+      - code: USER_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User deletion failed"
+
+      - code: USER_HARD_DELETED
+        kind: SUCCESS
+        risk: HIGH
+        description: "User permanently deleted"
+
+      - code: USER_HARD_DELETE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Permanent user deletion failed"
+
+      - code: USER_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User restored"
+
+      - code: USER_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User restoration failed"
+
+      - code: USER_LOCKED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User locked"
+
+      - code: USER_LOCK_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User lock failed"
+
+      - code: USER_UNLOCKED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User unlocked"
+
+      - code: USER_UNLOCK_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User unlock failed"
+
+      - code: USER_ENABLED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User enabled"
+
+      - code: USER_ENABLE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User enable failed"
+
+      - code: USER_DISABLED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User disabled"
+
+      - code: USER_DISABLE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User disable failed"
+
+      - code: USER_SELF_REGISTERED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User self-registered"
+
+      - code: USER_SELF_REGISTER_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Self-registration failed"
+
+      - code: PASSWORD_RESET
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Password reset"
+
+      - code: PASSWORD_RESET_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Password reset failed"
+
+      - code: PASSWORD_CHANGED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Password changed"
+
+      - code: PASSWORD_CHANGE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Password change failed"
+
+      - code: MFA_ENABLED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "MFA enabled"
+
+      - code: MFA_ENABLE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "MFA enable failed"
+
+      - code: MFA_DISABLED
+        kind: SUCCESS
+        risk: HIGH
+        description: "MFA disabled"
+
+      - code: MFA_DISABLE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "MFA disable failed"
+
+      - code: EMAIL_CHANGED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Email changed"
+
+      - code: EMAIL_CHANGE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Email change failed"
+
+      - code: USERNAME_CHANGED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Username changed"
+
+      - code: USERNAME_CHANGE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Username change failed"
+
+      - code: CLASS_LETTER_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class letter created"
+
+      - code: CLASS_LETTER_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class letter creation failed"
+
+      - code: CLASS_LETTER_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class letter updated"
+
+      - code: CLASS_LETTER_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class letter update failed"
+
+      - code: CLASS_LETTER_ACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class letter activated"
+
+      - code: CLASS_LETTER_ACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class letter activation failed"
+
+      - code: CLASS_LETTER_DEACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class letter deactivated"
+
+      - code: CLASS_LETTER_DEACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class letter deactivation failed"
+
+      - code: CLASS_TEMPLATE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class template created"
+
+      - code: CLASS_TEMPLATE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class template creation failed"
+
+      - code: CLASS_TEMPLATE_ACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class template activated"
+
+      - code: CLASS_TEMPLATE_ACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class template activation failed"
+
+      - code: CLASS_TEMPLATE_DEACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class template deactivated"
+
+      - code: CLASS_TEMPLATE_DEACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class template deactivation failed"
+
+      - code: CLASS_TEMPLATES_GENERATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Class templates generated"
+
+      - code: CLASS_TEMPLATES_GENERATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Class template generation failed"
+
+      - code: USER_SETTINGS_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User settings updated"
+
+      - code: USER_SETTINGS_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User settings update failed"
+
+      - code: INVITATION_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Invitation created"
+
+      - code: INVITATION_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Invitation creation failed"
+
+      - code: INVITATION_ACCEPTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Invitation accepted"
+
+      - code: INVITATION_ACCEPT_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Invitation acceptance failed"
+
+      - code: INVITATION_DECLINED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Invitation declined"
+
+      - code: INVITATION_DECLINE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Invitation decline failed"
+
+      - code: INVITATION_REVOKED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Invitation revoked"
+
+      - code: INVITATION_REVOKE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Invitation revoke failed"
+
+  # ───────────── SECURITY ────────────────────────────────────────────────────
+
+  - name: SECURITY
+    events:
+
+      - code: ACCESS_DENIED
+        kind: STANDALONE
+        risk: HIGH
+        description: "Access denied to protected resource"
+
+      - code: ROLE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Role created"
+
+      - code: ROLE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Role creation failed"
+
+      - code: ROLE_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Role updated"
+
+      - code: ROLE_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Role update failed"
+
+      - code: ROLE_DELETED
+        kind: SUCCESS
+        risk: HIGH
+        description: "Role deleted"
+
+      - code: ROLE_DELETE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Role deletion failed"
+
+      - code: ROLE_ASSIGNED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Role assigned to user"
+
+      - code: ROLE_ASSIGN_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Role assignment failed"
+
+      - code: ROLE_REMOVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Role removed from user"
+
+      - code: ROLE_REMOVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Role removal failed"
+
+      - code: PERMISSION_ASSIGNED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Permission assigned"
+
+      - code: PERMISSION_ASSIGN_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Permission assignment failed"
+
+      - code: PERMISSION_REMOVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Permission removed"
+
+      - code: PERMISSION_REMOVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Permission removal failed"
+
+      - code: PERMISSION_GRANTED
+        kind: SUCCESS
+        risk: HIGH
+        description: "Permission granted"
+
+      - code: PERMISSION_GRANT_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Permission grant failed"
+
+      - code: PERMISSION_REVOKED
+        kind: SUCCESS
+        risk: HIGH
+        description: "Permission revoked"
+
+      - code: PERMISSION_REVOKE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Permission revoke failed"
+
+      - code: ROLE_PERMISSIONS_REPLACED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Role permissions replaced"
+
+      - code: ROLE_PERMISSIONS_REPLACE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Role permissions replace failed"
+
+      - code: USER_PERMISSIONS_REPLACED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User permissions replaced"
+
+      - code: USER_PERMISSIONS_REPLACE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "User permissions replace failed"
+
+      - code: DELEGATION_RULE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Delegation rule created"
+
+      - code: DELEGATION_RULE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Delegation rule creation failed"
+
+      - code: DELEGATION_RULE_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Delegation rule updated"
+
+      - code: DELEGATION_RULE_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Delegation rule update failed"
+
+      - code: DELEGATION_RULE_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Delegation rule deleted"
+
+      - code: DELEGATION_RULE_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Delegation rule deletion failed"
+
+      - code: DELEGATION_RULE_REMOVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Delegation rule removed"
+
+      - code: DELEGATION_RULE_REMOVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Delegation rule removal failed"
+
+      - code: DELEGATION_RULE_CREATE_DENIED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Delegation rule creation denied"
+
+      - code: DELEGATION_RULE_REMOVE_DENIED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Delegation rule removal denied"
+
+      - code: STAFF_PASSWORD_RESET
+        kind: SUCCESS
+        risk: HIGH
+        description: "Staff password reset"
+
+      - code: STAFF_PASSWORD_RESET_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Staff password reset failed"
+
+      - code: SYSTEM_ADMIN_CREATED
+        kind: SUCCESS
+        risk: CRITICAL
+        description: "System administrator created"
+
+      - code: SYSTEM_ADMIN_CREATE_FAILED
+        kind: FAILED
+        risk: CRITICAL
+        description: "System administrator creation failed"
+
+      - code: SYSTEM_BOOTSTRAP_COMPLETED
+        kind: SUCCESS
+        risk: HIGH
+        description: "System bootstrap completed"
+
+      - code: SYSTEM_BOOTSTRAP_COMPLETE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "System bootstrap failed"
+
+      - code: ACCESS_RECOVERY_BULK_RESET
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Bulk access recovery reset"
+
+      - code: ACCESS_RECOVERY_BULK_RESET_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Bulk access recovery reset failed"
+
+      - code: ACCESS_RECOVERY_TEMP_PASSWORD_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Temporary password created"
+
+      - code: ACCESS_RECOVERY_TEMP_PASSWORD_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Temporary password creation failed"
+
+      - code: ACCESS_RECOVERY_RESET_LINK_SENT
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Reset link sent"
+
+      - code: ACCESS_RECOVERY_RESET_LINK_SEND_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Reset link send failed"
+
+      - code: ACCESS_RECOVERY_ACCOUNT_UNLOCKED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Account unlocked"
+
+      - code: ACCESS_RECOVERY_ACCOUNT_UNLOCK_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Account unlock failed"
+
+      - code: ACCESS_RECOVERY_LOGIN_ATTEMPTS_RESET
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Login attempts reset"
+
+      - code: ACCESS_RECOVERY_LOGIN_ATTEMPTS_RESET_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Login attempts reset failed"
+
+  # ───────────── CONTENT ─────────────────────────────────────────────────────
+
+  - name: CONTENT
+    events:
+
+      - code: SUBJECT_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject created"
+
+      - code: SUBJECT_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject creation failed"
+
+      - code: SUBJECT_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject updated"
+
+      - code: SUBJECT_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject update failed"
+
+      - code: SUBJECT_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject archived"
+
+      - code: SUBJECT_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject archive failed"
+
+      - code: SUBJECT_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject restored"
+
+      - code: SUBJECT_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject restore failed"
+
+      - code: SUBJECT_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject deleted"
+
+      - code: SUBJECT_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject deletion failed"
+
+      - code: LEARNING_AREA_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Learning area created"
+
+      - code: LEARNING_AREA_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Learning area creation failed"
+
+      - code: LEARNING_AREA_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Learning area updated"
+
+      - code: LEARNING_AREA_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Learning area update failed"
+
+      - code: LEARNING_AREA_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Learning area deleted"
+
+      - code: LEARNING_AREA_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Learning area deletion failed"
+
+      - code: GRADE_SCALE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Grade scale created"
+
+      - code: GRADE_SCALE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Grade scale creation failed"
+
+      - code: GRADE_SCALE_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Grade scale updated"
+
+      - code: GRADE_SCALE_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Grade scale update failed"
+
+      - code: SUBJECT_TYPE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject type created"
+
+      - code: SUBJECT_TYPE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject type creation failed"
+
+      - code: SUBJECT_TYPE_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject type updated"
+
+      - code: SUBJECT_TYPE_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject type update failed"
+
+      - code: SUBJECT_TYPE_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject type deleted"
+
+      - code: SUBJECT_TYPE_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject type deletion failed"
+
+      - code: TOPIC_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic created"
+
+      - code: TOPIC_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic creation failed"
+
+      - code: TOPIC_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic updated"
+
+      - code: TOPIC_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic update failed"
+
+      - code: TOPIC_MOVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic moved"
+
+      - code: TOPIC_MOVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic move failed"
+
+      - code: TOPIC_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic deleted"
+
+      - code: TOPIC_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic deletion failed"
+
+      - code: SECTION_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Section created"
+
+      - code: SECTION_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Section creation failed"
+
+      - code: SECTION_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Section updated"
+
+      - code: SECTION_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Section update failed"
+
+      - code: SECTION_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Section deleted"
+
+      - code: SECTION_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Section deletion failed"
+
+      - code: LESSON_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Lesson created"
+
+      - code: LESSON_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Lesson creation failed"
+
+      - code: LESSON_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Lesson updated"
+
+      - code: LESSON_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Lesson update failed"
+
+      - code: LESSON_PUBLISHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Lesson published"
+
+      - code: LESSON_PUBLISH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Lesson publish failed"
+
+      - code: LESSON_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Lesson archived"
+
+      - code: LESSON_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Lesson archive failed"
+
+      - code: LESSON_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Lesson deleted"
+
+      - code: LESSON_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Lesson deletion failed"
+
+      - code: PROGRAM_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Program created"
+
+      - code: PROGRAM_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Program creation failed"
+
+      - code: PROGRAM_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Program updated"
+
+      - code: PROGRAM_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Program update failed"
+
+      - code: PROGRAM_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Program archived"
+
+      - code: PROGRAM_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Program archive failed"
+
+      - code: PROGRAM_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Program deleted"
+
+      - code: PROGRAM_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Program deletion failed"
+
+      - code: CURRICULUM_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum created"
+
+      - code: CURRICULUM_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum creation failed"
+
+      - code: CURRICULUM_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum updated"
+
+      - code: CURRICULUM_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum update failed"
+
+      - code: CURRICULUM_PUBLISHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum published"
+
+      - code: CURRICULUM_PUBLISH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum publish failed"
+
+      - code: CURRICULUM_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum archived"
+
+      - code: CURRICULUM_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum archive failed"
+
+      - code: CURRICULUM_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum restored"
+
+      - code: CURRICULUM_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum restore failed"
+
+      - code: CURRICULUM_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum deleted"
+
+      - code: CURRICULUM_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum deletion failed"
+
+      - code: CURRICULUM_GRADE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade created"
+
+      - code: CURRICULUM_GRADE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade creation failed"
+
+      - code: CURRICULUM_GRADE_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade updated"
+
+      - code: CURRICULUM_GRADE_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade update failed"
+
+      - code: CURRICULUM_GRADE_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade deleted"
+
+      - code: CURRICULUM_GRADE_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade deletion failed"
+
+      - code: CURRICULUM_GRADE_SUBJECT_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade subject created"
+
+      - code: CURRICULUM_GRADE_SUBJECT_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade subject creation failed"
+
+      - code: CURRICULUM_GRADE_SUBJECT_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade subject updated"
+
+      - code: CURRICULUM_GRADE_SUBJECT_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade subject update failed"
+
+      - code: CURRICULUM_GRADE_SUBJECT_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade subject archived"
+
+      - code: CURRICULUM_GRADE_SUBJECT_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade subject archive failed"
+
+      - code: CURRICULUM_GRADE_SUBJECT_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade subject restored"
+
+      - code: CURRICULUM_GRADE_SUBJECT_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade subject restore failed"
+
+      - code: CURRICULUM_GRADE_SUBJECT_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Curriculum grade subject deleted"
+
+      - code: CURRICULUM_GRADE_SUBJECT_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Curriculum grade subject deletion failed"
+
+      - code: TOPIC_PROPOSAL_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic proposal created"
+
+      - code: TOPIC_PROPOSAL_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic proposal creation failed"
+
+      - code: TOPIC_PROPOSAL_REVIEW_STARTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic proposal review started"
+
+      - code: TOPIC_PROPOSAL_REVIEW_START_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic proposal review start failed"
+
+      - code: TOPIC_PROPOSAL_APPROVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic proposal approved"
+
+      - code: TOPIC_PROPOSAL_APPROVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic proposal approval failed"
+
+      - code: TOPIC_PROPOSAL_REJECTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic proposal rejected"
+
+      - code: TOPIC_PROPOSAL_REJECT_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic proposal rejection failed"
+
+  # ───────────── ASSESSMENT ──────────────────────────────────────────────────
+
+  - name: ASSESSMENT
+    events:
+
+      - code: QUESTION_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Question created"
+
+      - code: QUESTION_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Question creation failed"
+
+      - code: QUESTION_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Question updated"
+
+      - code: QUESTION_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Question update failed"
+
+      - code: QUESTION_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Question deleted"
+
+      - code: QUESTION_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Question deletion failed"
+
+      - code: QUESTION_PUBLISHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Question published"
+
+      - code: QUESTION_PUBLISH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Question publish failed"
+
+      - code: QUIZ_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Quiz created"
+
+      - code: QUIZ_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Quiz creation failed"
+
+      - code: QUIZ_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Quiz updated"
+
+      - code: QUIZ_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Quiz update failed"
+
+      - code: QUIZ_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Quiz deleted"
+
+      - code: QUIZ_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Quiz deletion failed"
+
+      - code: QUIZ_PUBLISHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Quiz published"
+
+      - code: QUIZ_PUBLISH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Quiz publish failed"
+
+  # ───────────── GAMIFICATION ────────────────────────────────────────────────
+
+  - name: GAMIFICATION
+    events:
+
+      - code: ACHIEVEMENT_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Achievement created"
+
+      - code: ACHIEVEMENT_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Achievement creation failed"
+
+      - code: ACHIEVEMENT_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Achievement updated"
+
+      - code: ACHIEVEMENT_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Achievement update failed"
+
+      - code: ACHIEVEMENT_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Achievement deleted"
+
+      - code: ACHIEVEMENT_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Achievement deletion failed"
+
+  # ───────────── ORGANIZATION ────────────────────────────────────────────────
+
+  - name: ORGANIZATION
+    events:
+
+      - code: SCHOOL_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "School created"
+
+      - code: SCHOOL_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "School creation failed"
+
+      - code: SCHOOL_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "School updated"
+
+      - code: SCHOOL_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "School update failed"
+
+      - code: SCHOOL_DELETED
+        kind: SUCCESS
+        risk: HIGH
+        description: "School deleted"
+
+      - code: SCHOOL_DELETE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "School deletion failed"
+
+      - code: ORGANIZATION_MEMBERSHIP_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Organization membership created"
+
+      - code: ORGANIZATION_MEMBERSHIP_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Organization membership creation failed"
+
+      - code: ORGANIZATION_MEMBERSHIP_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Organization membership updated"
+
+      - code: ORGANIZATION_MEMBERSHIP_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Organization membership update failed"
+
+      - code: ORGANIZATION_MEMBERSHIP_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Organization membership deleted"
+
+      - code: ORGANIZATION_MEMBERSHIP_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Organization membership deletion failed"
+
+  # ───────────── SYSTEM ──────────────────────────────────────────────────────
+
+  - name: SYSTEM
+    events:
+
+      - code: PERMISSION_EXPIRED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Temporary permission expired"
+
+      - code: SYSTEM_SETTING_UPDATED
+        kind: SUCCESS
+        risk: HIGH
+        description: "System setting updated"
+
+      - code: SYSTEM_SETTING_UPDATE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "System setting update failed"
+
+      - code: SMTP_CONFIGURATION_UPDATED
+        kind: SUCCESS
+        risk: CRITICAL
+        description: "SMTP configuration updated"
+
+      - code: SMTP_CONFIGURATION_UPDATE_FAILED
+        kind: FAILED
+        risk: CRITICAL
+        description: "SMTP configuration update failed"
+
+      - code: JWT_CONFIGURATION_UPDATED
+        kind: SUCCESS
+        risk: CRITICAL
+        description: "JWT configuration updated"
+
+      - code: JWT_CONFIGURATION_UPDATE_FAILED
+        kind: FAILED
+        risk: CRITICAL
+        description: "JWT configuration update failed"
+
+      - code: FEATURE_FLAG_CHANGED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Feature flag changed"
+
+      - code: FEATURE_FLAG_CHANGE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Feature flag change failed"
+
+      - code: PLATFORM_CONFIGURATION_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Platform configuration updated"
+
+      - code: PLATFORM_CONFIGURATION_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Platform configuration update failed"
+
+      - code: PLATFORM_FEATURE_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Platform feature created"
+
+      - code: PLATFORM_FEATURE_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Platform feature creation failed"
+
+      - code: PLATFORM_FEATURE_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Platform feature updated"
+
+      - code: PLATFORM_FEATURE_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Platform feature update failed"
+
+      - code: IMPORT_STARTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Import started"
+
+      - code: IMPORT_START_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Import start failed"
+
+      - code: IMPORT_COMPLETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Import completed"
+
+      - code: IMPORT_COMPLETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Import completion failed"
+
+      - code: IMPORT_FAILED
+        kind: STANDALONE
+        risk: HIGH
+        description: "Import failed"
+
+      - code: EXPORT_STARTED
+        kind: SUCCESS
+        risk: LOW
+        description: "Export started"
+
+      - code: EXPORT_START_FAILED
+        kind: FAILED
+        risk: LOW
+        description: "Export start failed"
+
+      - code: EXPORT_COMPLETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Export completed"
+
+      - code: EXPORT_COMPLETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Export completion failed"
+
+      - code: BACKUP_CREATED
+        kind: SUCCESS
+        risk: LOW
+        description: "Backup created"
+
+      - code: BACKUP_CREATE_FAILED
+        kind: FAILED
+        risk: LOW
+        description: "Backup creation failed"
+
+      - code: RESTORE_STARTED
+        kind: SUCCESS
+        risk: CRITICAL
+        description: "Restore started"
+
+      - code: RESTORE_START_FAILED
+        kind: FAILED
+        risk: CRITICAL
+        description: "Restore start failed"
+
+      - code: RESTORE_COMPLETED
+        kind: SUCCESS
+        risk: HIGH
+        description: "Restore completed"
+
+      - code: RESTORE_COMPLETE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Restore completion failed"
+
+      - code: SYSTEM_HEALTH_WARNING
+        kind: STANDALONE
+        risk: HIGH
+        description: "System health warning"
+
+      - code: SYSTEM_HEALTH_CRITICAL
+        kind: STANDALONE
+        risk: CRITICAL
+        description: "System health critical"
+
+      - code: SYSTEM_STARTUP
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "System startup"
+
+      - code: SYSTEM_SHUTDOWN
+        kind: STANDALONE
+        risk: HIGH
+        description: "System shutdown"
+
+      - code: SCHEDULER_TASK_STARTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Scheduler task started"
+
+      - code: SCHEDULER_TASK_START_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Scheduler task start failed"
+
+      - code: SCHEDULER_TASK_COMPLETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Scheduler task completed"
+
+      - code: SCHEDULER_TASK_COMPLETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Scheduler task completion failed"
+
+      - code: EMAIL_SENT
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Email sent"
+
+      - code: EMAIL_SEND_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Email send failed"
+
+      - code: CACHE_CLEARED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Cache cleared"
+
+      - code: CACHE_CLEAR_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Cache clear failed"
+
+      - code: DEVELOPER_SESSION_ENABLED
+        kind: SUCCESS
+        risk: CRITICAL
+        description: "Developer session enabled"
+
+      - code: DEVELOPER_SESSION_ENABLE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Developer session enable failed"
+
+      - code: DEVELOPER_SESSION_DISABLED
+        kind: SUCCESS
+        risk: HIGH
+        description: "Developer session disabled"
+
+      - code: INTEGRATION_CALL_STARTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Integration call started"
+
+      - code: INTEGRATION_CALL_START_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Integration call start failed"
+
+      - code: INTEGRATION_CALL_COMPLETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Integration call completed"
+
+      - code: INTEGRATION_CALL_COMPLETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Integration call completion failed"
+
+      - code: OPERATION_FAILED
+        kind: STANDALONE
+        risk: MEDIUM
+        description: "Generic operation failure"
+
+  # ───────────── REFERENCE DATA ──────────────────────────────────────────────
+
+  - name: REFERENCE_DATA
+    events:
+
+      - code: EDUCATION_SYSTEM_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Education system created"
+
+      - code: EDUCATION_SYSTEM_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Education system creation failed"
+
+      - code: EDUCATION_SYSTEM_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Education system updated"
+
+      - code: EDUCATION_SYSTEM_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Education system update failed"
+
+      - code: EDUCATION_SYSTEM_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Education system deleted"
+
+      - code: EDUCATION_SYSTEM_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Education system deletion failed"
+
+      - code: EDUCATION_SYSTEM_DEFAULT_CHANGED
+        kind: SUCCESS
+        risk: HIGH
+        description: "Default education system changed"
+
+      - code: EDUCATION_SYSTEM_DEFAULT_CHANGE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Default education system change failed"

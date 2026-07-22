@@ -259,6 +259,48 @@ class AuditDetailsRoundTripTest {
         assertEquals(original, restored);
     }
 
+    @Test
+    void deserialize_oldRecord_onlyNewRole() throws Exception {
+        String json = """
+            {"schema":"role_assignment@1","newRole":"TEACHER"}
+            """;
+
+        AuditDetails restored = objectMapper.readValue(json, AuditDetails.class);
+
+        assertInstanceOf(RoleAssignmentDelta.class, restored);
+        RoleAssignmentDelta delta = (RoleAssignmentDelta) restored;
+        assertNull(delta.previousRole());
+        assertEquals("TEACHER", delta.newRole());
+    }
+
+    @Test
+    void deserialize_oldRecord_onlyPreviousRole() throws Exception {
+        String json = """
+            {"schema":"role_assignment@1","previousRole":"STUDENT"}
+            """;
+
+        AuditDetails restored = objectMapper.readValue(json, AuditDetails.class);
+
+        assertInstanceOf(RoleAssignmentDelta.class, restored);
+        RoleAssignmentDelta delta = (RoleAssignmentDelta) restored;
+        assertEquals("STUDENT", delta.previousRole());
+        assertNull(delta.newRole());
+    }
+
+    @Test
+    void deserialize_oldRecord_noRoles() throws Exception {
+        String json = """
+            {"schema":"role_assignment@1"}
+            """;
+
+        AuditDetails restored = objectMapper.readValue(json, AuditDetails.class);
+
+        assertInstanceOf(RoleAssignmentDelta.class, restored);
+        RoleAssignmentDelta delta = (RoleAssignmentDelta) restored;
+        assertNull(delta.previousRole());
+        assertNull(delta.newRole());
+    }
+
     // ──────────────────────────────────────────────
     // RolePermissionDelta
     // ──────────────────────────────────────────────

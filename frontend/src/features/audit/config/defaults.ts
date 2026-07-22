@@ -3,6 +3,7 @@ export const AUDIT_SORT_FIELDS = [
   'eventType',
   'category',
   'result',
+  'riskLevel',
   'actorId',
 ] as const;
 

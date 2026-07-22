@@ -21,6 +21,7 @@ import ru.ildar.schoolpoint.audit.model.AuditEventRecord;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.AuditResult;
 import ru.ildar.schoolpoint.audit.model.ResourceType;
+import ru.ildar.schoolpoint.audit.model.ResourceTypeConverter;
 import ru.ildar.schoolpoint.audit.model.RiskLevel;
 import ru.ildar.schoolpoint.audit.service.AuditCommand;
 import ru.ildar.schoolpoint.audit.service.AuditHashChainService;
@@ -227,14 +228,14 @@ public class AuditEventEntity {
     /**
      * Преобразует строковый targetType в {@link ResourceType}.
      *
-     * <p>Делегирует в {@link ResourceType#fromValue(String)} для поддержки
+     * <p>Делегирует в {@link ResourceTypeConverter#fromValue(String)} для поддержки
      * как UPPERCASE-имён enum, так и legacy PascalCase-значений из AuditTargetType.
      *
      * <p>Если тип не найден, возвращает {@link ResourceType#UNKNOWN}.
      * Логирование неизвестных типов выполняется в {@code AuditPersistenceService}.
      */
     public static ResourceType resolveResourceType(String targetType) {
-        return ResourceType.fromValue(targetType);
+        return ResourceTypeConverter.fromValue(targetType);
     }
 
     private static AuditEventEntity buildEntity(AuditEventRecord record, AuditCommand cmd, AuditContext ctx,
