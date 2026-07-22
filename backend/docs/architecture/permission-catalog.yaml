@@ -3735,6 +3735,39 @@ resources:
         audit: REQUIRED
         breaking: true
         migrationRequired: true
+  EDUCATION_SYSTEM:
+    resourceId: R-0055
+    owner: education
+    resourceType: SYSTEM
+    resourceLayer: CONFIGURATION
+    domain: EDUCATION_SYSTEM
+    category: EDUCATION_SYSTEM
+    ui:
+      icon: school
+      order: 155
+      navigationGroup: EDUCATION_SYSTEM
+    defaultRequires:
+      - EDUCATION_SYSTEM_VIEW
+    defaultScope:
+      - GLOBAL
+    defaultOwnership: ANY
+    defaultAudit: OPTIONAL
+    defaultVisibility: PUBLIC
+    permissions:
+      - action: VIEW
+        id: 1465
+        kind: CRUD
+        displayName: "Просмотр образовательных систем"
+        shortDescription: "Просмотр справочника образовательных систем."
+        longDescription: |
+          Позволяет просматривать справочник образовательных систем.
+          Не позволяет создавать или изменять образовательные системы.
+        technicalDescription: "View education systems"
+        risk: LOW
+        lifecycle:
+          status: ACTIVE
+        sinceVersion: 1
+        audit: NONE
   SYSTEM_WORKSPACE:
     resourceId: R-0044
     owner: authorization

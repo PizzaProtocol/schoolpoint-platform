@@ -58,6 +58,9 @@ public final class PermissionCode {
     public static final String SETTINGS_VIEW = "SETTINGS_VIEW";
     public static final String SETTINGS_EDIT = "SETTINGS_EDIT";
 
+    // ---- EDUCATION_SYSTEM ----
+    public static final String EDUCATION_SYSTEM_VIEW = "EDUCATION_SYSTEM_VIEW";
+
     // ---- SYSTEM_HEALTH ----
     public static final String SYSTEM_HEALTH_VIEW = "SYSTEM_HEALTH_VIEW";
 

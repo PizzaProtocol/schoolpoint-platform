@@ -1,15 +1,29 @@
 package ru.ildar.schoolpoint.authorization.security.model;
 
 /**
- * Permission categories corresponding to bounded contexts.
+ * UI grouping for admin panel navigation.
+ *
+ * <p>Each permission is assigned to a <strong>category</strong> that determines
+ * where it appears in the admin panel and what translation key is used
+ * for its display name ({@link #getTranslationKey()}).
+ *
+ * <p>This is distinct from {@link PermissionDomain}:
+ * <ul>
+ *   <li><strong>Category</strong> — UI placement in the admin panel.
+ *       Used for navigation, filtering, and i18n display names.</li>
+ *   <li><strong>Domain</strong> — business bounded context (DDD).
+ *       Used for authorization logic ({@code permissions.domain} column).</li>
+ * </ul>
+ *
+ * <p>Domain and category often have the same value but serve different purposes.
+ * For example, {@code SYSTEM_ADMIN} has {@code domain=SYSTEM} but
+ * {@code category=SECURITY} — it is a system-level permission displayed
+ * in the Security section of the UI.
  *
  * <p>This enum MUST be kept in sync with permission-catalog.yaml
  * (the single source of truth). Any change must start in the catalog.
  *
- * <p>Categories used by ACTIVE permissions:
- * USERS, SECURITY, AUDIT, SETTINGS, DASHBOARD, CURRICULUM,
- * ORGANIZATION, ASSESSMENT, GAMIFICATION, WORKSPACE, REPORTS,
- * INFRASTRUCTURE
+ * @see PermissionDomain
  */
 public enum PermissionCategory {
     USERS("permission.category.users"),
@@ -23,7 +37,8 @@ public enum PermissionCategory {
     GAMIFICATION("permission.category.gamification"),
     WORKSPACE("permission.category.workspace"),
     REPORTS("permission.category.reports"),
-    INFRASTRUCTURE("permission.category.infrastructure");
+    INFRASTRUCTURE("permission.category.infrastructure"),
+    EDUCATION_SYSTEM("permission.category.education_system");
 
     private final String code;
     private final String translationKey;
