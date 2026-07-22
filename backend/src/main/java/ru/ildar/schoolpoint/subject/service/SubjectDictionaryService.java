@@ -10,26 +10,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
 import ru.ildar.schoolpoint.subject.dto.CreateSubjectRequest;
 import ru.ildar.schoolpoint.subject.dto.PatchSubjectRequest;
 import ru.ildar.schoolpoint.subject.dto.SubjectResponse;
 import ru.ildar.schoolpoint.subject.dto.UpdateSubjectRequest;
-import ru.ildar.schoolpoint.subject.entity.SubjectDictionaryEntity;
-import ru.ildar.schoolpoint.subject.entity.SubjectTypeEntity;
 import ru.ildar.schoolpoint.subject.mapper.SubjectMapper;
-import ru.ildar.schoolpoint.subject.repository.LegacySubjectDictionaryRepository;
-import ru.ildar.schoolpoint.subject.repository.LegacySubjectTypeRepository;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
+import ru.ildar.schoolpoint.subjects.repository.SubjectTypeRepository;
+import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 
 import java.util.Locale;
-import java.util.Objects;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SubjectDictionaryService {
 
-    private final LegacySubjectDictionaryRepository repository;
-    private final LegacySubjectTypeRepository typeRepository;
+    private final SubjectRepository repository;
+    private final SubjectTypeRepository typeRepository;
     private final SubjectMapper mapper;
 
     private String normalizeName(String name) {
@@ -45,7 +44,7 @@ public class SubjectDictionaryService {
 
     @Transactional(readOnly = true)
     public Page<SubjectResponse> search(String query, Pageable pageable) {
-        Page<SubjectDictionaryEntity> page;
+        Page<SubjectEntity> page;
         if (query != null && !query.isBlank()) {
             page = repository.findByNameContainingIgnoreCase(query.trim(), pageable);
         } else {
@@ -56,7 +55,7 @@ public class SubjectDictionaryService {
 
     @Transactional(readOnly = true)
     public SubjectResponse getById(Long id) {
-        SubjectDictionaryEntity entity = repository.findById(id)
+        SubjectEntity entity = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Subject not found"));
         return mapper.toResponse(entity);
     }
@@ -65,7 +64,7 @@ public class SubjectDictionaryService {
         SubjectTypeEntity type = typeRepository.findById(typeId)
                 .orElseThrow(() -> new BusinessException("Subject type not found"));
 
-        if (!type.isActive()) {
+        if (!type.getActive()) {
             throw new BusinessException("Subject type is inactive");
         }
         return type;
@@ -76,11 +75,10 @@ public class SubjectDictionaryService {
         String normalizedName = normalizeName(request.name());
         SubjectTypeEntity type = getActiveSubjectType(request.typeId());
 
-        SubjectDictionaryEntity entity = new SubjectDictionaryEntity(normalizedName, type);
-        entity.setSortOrder(0); // default sort order
+        SubjectEntity entity = SubjectEntity.create(normalizedName, type);
 
         try {
-            SubjectDictionaryEntity saved = repository.save(entity);
+            SubjectEntity saved = repository.save(entity);
             log.info("Created subject: {} (type: {})", normalizedName, type.getCode());
             return mapper.toResponse(saved);
         } catch (DataIntegrityViolationException e) {
@@ -91,7 +89,7 @@ public class SubjectDictionaryService {
 
     @Transactional
     public SubjectResponse update(Long id, UpdateSubjectRequest request) {
-        SubjectDictionaryEntity entity = repository.findById(id)
+        SubjectEntity entity = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Subject not found"));
 
         String normalizedName = normalizeName(request.name());
@@ -101,10 +99,10 @@ public class SubjectDictionaryService {
             return mapper.toResponse(entity);
         }
 
-        entity.setName(normalizedName);
+        entity.rename(normalizedName);
 
         try {
-            SubjectDictionaryEntity saved = repository.save(entity);
+            SubjectEntity saved = repository.save(entity);
             log.debug("Updated subject: {}", id);
             return mapper.toResponse(saved);
         } catch (DataIntegrityViolationException e) {
@@ -114,16 +112,16 @@ public class SubjectDictionaryService {
     }
 
     @Transactional
-    public SubjectDictionaryEntity resolveDictionary(String name, Long typeId) {
+    public SubjectEntity resolveDictionary(String name, Long typeId) {
         SubjectTypeEntity type = getActiveSubjectType(typeId);
         String normalizedName = normalizeName(name);
 
-        var newEntity = new SubjectDictionaryEntity(normalizedName, type);
+        SubjectEntity entity = SubjectEntity.create(normalizedName, type);
         try {
-            return repository.save(newEntity);
+            return repository.save(entity);
         } catch (DataIntegrityViolationException e) {
             log.warn("Race condition detected for subject name '{}' and type '{}'. Retrying find.", normalizedName, typeId);
-            return repository.findByNameAndType(normalizedName, type)
+            return repository.findByNameIgnoreCaseAndType(normalizedName, type)
                     .orElseThrow(() -> new IllegalStateException("Failed to find subject after race condition. This should not happen."));
         }
     }
@@ -131,7 +129,9 @@ public class SubjectDictionaryService {
     @Transactional
     public void delete(Long id) {
         try {
-            repository.deleteById(id);
+            SubjectEntity entity = repository.findById(id)
+                    .orElseThrow(() -> new NotFoundException("Subject not found"));
+            repository.delete(entity);
             repository.flush();
             log.info("Deleted subject: {}", id);
         } catch (EmptyResultDataAccessException e) {
@@ -144,56 +144,33 @@ public class SubjectDictionaryService {
 
     @Transactional
     public SubjectResponse partialUpdate(Long id, PatchSubjectRequest request) {
-        SubjectDictionaryEntity entity = repository.findById(id)
+        SubjectEntity entity = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Subject not found"));
-        boolean hasChanges = false;
-        String targetName = entity.getName();
-        SubjectTypeEntity targetType = entity.getType();
+        boolean changed = false;
 
         if (request.name() != null) {
-            targetName = normalizeName(request.name());
+            changed |= entity.rename(normalizeName(request.name()));
         }
+
         if (request.typeId() != null) {
             SubjectTypeEntity newType = typeRepository.findById(request.typeId())
                     .orElseThrow(() -> new BusinessException("Subject type not found"));
-            if (!newType.isActive()) {
+            if (!newType.getActive()) {
                 throw new BusinessException("Subject type is inactive");
             }
-            targetType = newType;
-        }
-
-        boolean nameChanged = !entity.getName().equals(targetName);
-        boolean typeChanged = !Objects.equals(entity.getType().getId(), targetType.getId());
-
-        if (nameChanged) {
-            entity.setName(targetName);
-            hasChanges = true;
-        }
-        if (typeChanged) {
-            entity.setType(targetType);
-            hasChanges = true;
+            changed |= entity.changeType(newType);
         }
 
         if (request.sortOrder() != null) {
-            if (!Objects.equals(entity.getSortOrder(), request.sortOrder())) {
-                entity.setSortOrder(request.sortOrder());
-                hasChanges = true;
-            }
+            changed |= entity.reorder(request.sortOrder());
         }
 
-        if (request.isActive() != null) {
-            if (!Objects.equals(entity.isActive(), request.isActive())) {
-                entity.setActive(request.isActive());
-                hasChanges = true;
-            }
-        }
-
-        if (!hasChanges) {
+        if (!changed) {
             return mapper.toResponse(entity);
         }
 
         try {
-            SubjectDictionaryEntity saved = repository.save(entity);
+            SubjectEntity saved = repository.save(entity);
             log.debug("Partially updated subject: {}", id);
             return mapper.toResponse(saved);
         } catch (DataIntegrityViolationException e) {

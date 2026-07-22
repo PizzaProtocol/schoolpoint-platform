@@ -27,11 +27,23 @@ public class SubjectTypeController {
 
     private final SubjectTypeService subjectTypeService;
 
-    @Operation(summary = "Get all active subject types", description = "Returns a list of all active subject types sorted by sort order")
+    @Operation(summary = "Get all active subject types", description = "Returns a list of all active subject types sorted by sort order. Optionally filter by educationSystemId or educationSystemCode.")
     @ApiResponse(responseCode = "200", description = "Successful retrieval", content = @Content(schema = @Schema(implementation = SubjectTypeResponse.class)))
     @GetMapping
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).SUBJECT_TYPE_VIEW)")
-    public List<SubjectTypeResponse> getAll() {
+    public List<SubjectTypeResponse> getAll(
+            @RequestParam(required = false)
+            @Parameter(description = "Filter by education system ID")
+            Long educationSystemId,
+            @RequestParam(required = false)
+            @Parameter(description = "Filter by education system code (e.g. RUSSIA)")
+            String educationSystemCode) {
+        if (educationSystemId != null) {
+            return subjectTypeService.getAllActive(educationSystemId);
+        }
+        if (educationSystemCode != null) {
+            return subjectTypeService.getAllActive(educationSystemCode);
+        }
         return subjectTypeService.getAllActive();
     }
 

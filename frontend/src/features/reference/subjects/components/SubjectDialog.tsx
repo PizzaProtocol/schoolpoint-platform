@@ -5,8 +5,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
-  Switch,
   TextField,
   Stack,
   CircularProgress,
@@ -27,7 +25,7 @@ interface SubjectDialogProps {
   subject: Subject | null;
   isPending: boolean;
   onClose: () => void;
-  onSubmit: (data: { name: string; typeId: number; learningAreaId: number; sortOrder: number; active?: boolean }) => void;
+  onSubmit: (data: { name: string; typeId: number; learningAreaId: number; sortOrder: number }) => void;
 }
 
 const schema = z.object({
@@ -37,7 +35,6 @@ const schema = z.object({
   typeId: z.number({ required_error: 'subjects.validationCategoryRequired' }).positive({ message: 'subjects.validationCategoryRequired' }),
   learningAreaId: z.number({ required_error: 'subjects.validationLearningAreaRequired' }).positive({ message: 'subjects.validationLearningAreaRequired' }),
   sortOrder: z.number({ required_error: 'subjects.validationSortOrder' }).min(0, { message: 'subjects.validationSortOrder' }),
-  active: z.boolean().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -52,7 +49,7 @@ export const SubjectDialog: React.FC<SubjectDialogProps> = ({
 
   const { control, handleSubmit, reset, watch, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', typeId: 0, learningAreaId: 0, sortOrder: 0, active: true },
+    defaultValues: { name: '', typeId: 0, learningAreaId: 0, sortOrder: 0 },
     mode: 'onBlur',
     reValidateMode: 'onChange',
   });
@@ -64,10 +61,9 @@ export const SubjectDialog: React.FC<SubjectDialogProps> = ({
         typeId: subject.typeId,
         learningAreaId: subject.learningAreaId ?? 0,
         sortOrder: subject.sortOrder,
-        active: subject.active,
       });
     } else if (open && !subject) {
-      reset({ name: '', typeId: 0, learningAreaId: 0, sortOrder: 0, active: true });
+      reset({ name: '', typeId: 0, learningAreaId: 0, sortOrder: 0 });
     }
   }, [open, subject, reset]);
 
@@ -156,18 +152,6 @@ export const SubjectDialog: React.FC<SubjectDialogProps> = ({
             )}
           />
 
-          {isEdit && (
-            <Controller
-              name="active"
-              control={control}
-              render={({ field }) => (
-                <FormControlLabel
-                  control={<Switch checked={field.value ?? false} onChange={field.onChange} />}
-                  label={t('subjects.fieldActive')}
-                />
-              )}
-            />
-          )}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>

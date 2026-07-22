@@ -60,6 +60,16 @@ export function useActiveLearningAreas(enabled = false) {
   });
 }
 
+export function useChangeSubjectActive() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) => subjectService.changeActive(id, active),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: SUBJECTS_KEY });
+    },
+  });
+}
+
 export function useDeleteSubject() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -8,6 +8,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
+import ru.ildar.schoolpoint.audit.model.AuditEventType;
+import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
@@ -17,6 +19,7 @@ import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
 import ru.ildar.schoolpoint.subjects.dto.CreateSubjectRequest;
 import ru.ildar.schoolpoint.subjects.dto.PatchSubjectRequest;
 import ru.ildar.schoolpoint.subjects.dto.SubjectResponse;
+import ru.ildar.schoolpoint.subjects.dto.UpdateSubjectActiveRequest;
 import ru.ildar.schoolpoint.subjects.dto.UpdateSubjectRequest;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.subjects.mapper.SubjectMapper;
@@ -97,7 +100,6 @@ public class SubjectService {
         changed |= entity.changeType(type);
         changed |= entity.changeLearningArea(learningArea);
         changed |= entity.reorder(request.sortOrder());
-        changed |= entity.setActive(request.isActive());
 
         if (!changed) {
             log.debug("No changes detected for subject with id: {}. Skipping update.", id);
@@ -129,14 +131,33 @@ public class SubjectService {
             changed |= entity.reorder(request.sortOrder());
         }
 
-        if (request.isActive() != null) {
-            changed |= entity.setActive(request.isActive());
-        }
-
         if (!changed) {
             return mapper.toResponse(entity);
         }
         return saveAndAuditUpdate(entity, currentUser);
+    }
+
+    @Transactional
+    public SubjectResponse changeActive(Long id, UpdateSubjectActiveRequest request, CurrentUser currentUser) {
+        SubjectEntity entity = getSubject(id);
+        boolean activating = Boolean.TRUE.equals(request.active());
+
+        if (entity.isActive() == activating) {
+            return mapper.toResponse(entity);
+        }
+
+        entity.setActive(activating);
+        SubjectEntity saved = repository.save(entity);
+
+        AuditEventType eventType = activating ? AuditEventType.SUBJECT_ACTIVATED : AuditEventType.SUBJECT_DEACTIVATED;
+        log.info("{} subject: {} (id={})", activating ? "Activated" : "Deactivated", saved.getName(), saved.getId());
+        audit.record()
+                .custom(eventType, "SUBJECT", String.valueOf(saved.getId()), saved.getName(),
+                        ContentDetails.updated("SUBJECT", String.valueOf(saved.getId()), saved.getName()))
+                .by(currentUser)
+                .commit();
+
+        return mapper.toResponse(saved);
     }
 
     @Transactional
@@ -190,7 +211,7 @@ public class SubjectService {
     private SubjectTypeEntity getActiveSubjectType(Long typeId) {
         SubjectTypeEntity type = typeRepository.findById(typeId)
                 .orElseThrow(() -> new BusinessException("Subject type not found"));
-        if (!type.getIsActive()) {
+        if (!type.getActive()) {
             throw new BusinessException("Subject type is inactive");
         }
         return type;

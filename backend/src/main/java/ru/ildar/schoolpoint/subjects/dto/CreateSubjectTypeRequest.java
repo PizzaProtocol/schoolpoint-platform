@@ -12,5 +12,5 @@ public record CreateSubjectTypeRequest(
     @Min(0)
     Integer sortOrder,
 
-    Boolean isActive
+    Boolean active
 ) {}

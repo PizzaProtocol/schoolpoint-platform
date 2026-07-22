@@ -11,6 +11,7 @@ import ru.ildar.schoolpoint.dictionary.gradescale.entity.GradeScaleEntity;
 import ru.ildar.schoolpoint.dictionary.gradescale.repository.GradeScaleRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
+
 import ru.ildar.schoolpoint.grade.repository.GradeCourseRepository;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import ru.ildar.schoolpoint.subjects.repository.SubjectTypeRepository;
@@ -104,7 +105,7 @@ public class SubjectService {
         SubjectTypeEntity type = subjectTypeRepository.findById(typeId)
                 .orElseThrow(() -> new BusinessException("Subject type not found"));
 
-        if (!type.getIsActive()) {
+        if (!type.getActive()) {
             throw new BusinessException("Subject type is inactive");
         }
 

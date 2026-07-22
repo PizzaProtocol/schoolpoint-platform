@@ -5,7 +5,6 @@ import { usePermissions } from '../../../../auth/permissions/usePermissions';
 import { PermissionCode } from '../../../../auth/permissions/permission-codes';
 import { useSubjectTypesList, useCreateSubjectType } from '../../subject-types/hooks/useSubjectTypes';
 import { SubjectTypeDialog } from '../../subject-types/components/SubjectTypeDialog';
-import { slugify } from '../../../../shared/utils/slugify';
 import { ReferenceSelect } from './ReferenceSelect';
 import type { SubjectType } from '../../subject-types/types/subjectType';
 
@@ -56,13 +55,14 @@ export const SubjectTypeAutocomplete: React.FC<SubjectTypeAutocompleteProps> = (
   }, [createMutation.isPending]);
 
   const handleQuickCreate = useCallback(() => {
-    setDialogPrefill({ id: 0, name: '', sortOrder: 1, active: true });
+    setDialogPrefill({ id: 0, code: '', name: '', sortOrder: 1, active: true });
     setDialogOpen(true);
   }, []);
 
   const handleSelectCreateNew = useCallback((inputValue: string) => {
     setDialogPrefill({
       id: 0,
+      code: '',
       name: inputValue,
       sortOrder: 1,
       active: true,

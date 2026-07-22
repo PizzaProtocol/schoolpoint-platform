@@ -50,5 +50,4 @@ export interface UpdateSubjectRequest {
   typeId: number;
   learningAreaId?: number;
   sortOrder: number;
-  active: boolean;
 }

@@ -14,8 +14,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import com.jayway.jsonpath.JsonPath;
 
-import ru.ildar.schoolpoint.subject.entity.SubjectTypeEntity;
-import ru.ildar.schoolpoint.subject.repository.LegacySubjectTypeRepository;
+import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
+import ru.ildar.schoolpoint.subjects.repository.SubjectTypeRepository;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -27,13 +27,13 @@ class SubjectDictionaryControllerTest {
     private MockMvc mockMvc;
 
     @Autowired
-    private LegacySubjectTypeRepository subjectTypeRepository;
+    private SubjectTypeRepository subjectTypeRepository;
 
     private Long testTypeId;
 
     @BeforeEach
     void setUp() {
-        SubjectTypeEntity type = new SubjectTypeEntity("MAIN", "Main Subject");
+        SubjectTypeEntity type = new SubjectTypeEntity("MAIN", "Main Subject", "subject.type.main.name", 1, 0L);
         subjectTypeRepository.save(type);
         testTypeId = type.getId();
     }

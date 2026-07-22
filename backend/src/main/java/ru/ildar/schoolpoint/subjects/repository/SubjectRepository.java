@@ -7,6 +7,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
 
+import org.springframework.data.jpa.repository.Query;
+import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
+
+import java.util.List;
 import java.util.Optional;
 
 public interface SubjectRepository extends JpaRepository<SubjectEntity, Long> {
@@ -27,4 +31,12 @@ public interface SubjectRepository extends JpaRepository<SubjectEntity, Long> {
 
     @EntityGraph("SubjectEntity.withDetails")
     Optional<SubjectEntity> findById(Long id);
+
+    List<SubjectEntity> findAllByLearningAreaId(Long learningAreaId);
+
+    @Query("SELECT s.learningArea.id, COUNT(s) FROM SubjectEntity s WHERE s.learningArea IS NOT NULL GROUP BY s.learningArea.id")
+    List<Object[]> countByLearningAreaId();
+
+    @Query("SELECT COUNT(s) FROM SubjectEntity s WHERE s.learningArea IS NOT NULL")
+    long countAllWithLearningArea();
 }

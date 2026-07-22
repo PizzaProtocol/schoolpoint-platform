@@ -26,6 +26,7 @@ import {
   useCreateSubject,
   useUpdateSubject,
   useDeleteSubject,
+  useChangeSubjectActive,
 } from '../hooks/useSubjects';
 import { useSubjectTypesList } from '../../subject-types/hooks/useSubjectTypes';
 import type { Subject } from '../types/subject';
@@ -86,6 +87,7 @@ export const SubjectListPage: React.FC = () => {
   const { data: learningAreas = [] } = useActiveLearningAreas(true);
   const createMutation = useCreateSubject();
   const updateMutation = useUpdateSubject();
+  const changeActiveMutation = useChangeSubjectActive();
   const deleteMutation = useDeleteSubject();
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -95,7 +97,7 @@ export const SubjectListPage: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({ open: false, message: '', severity: 'success' });
 
-  const isPending = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
+  const isPending = createMutation.isPending || updateMutation.isPending || changeActiveMutation.isPending || deleteMutation.isPending;
 
   const showSnackbar = useCallback((message: string, severity: 'success' | 'error') => {
     setSnackbar({ open: true, message, severity });
@@ -128,6 +130,21 @@ export const SubjectListPage: React.FC = () => {
     setDialogOpen(true);
   };
 
+  const handleToggleActive = (subject: Subject) => {
+    const newActive = !subject.active;
+    changeActiveMutation.mutate(
+      { id: subject.id, active: newActive },
+      {
+        onSuccess: () => {
+          showSnackbar(newActive ? t('subjects.activateSuccess') : t('subjects.deactivateSuccess'), 'success');
+        },
+        onError: () => {
+          showSnackbar(t('subjects.errorGeneric'), 'error');
+        },
+      },
+    );
+  };
+
   const handleOpenDelete = (subject: Subject) => {
     setSelectedSubject(subject);
     setDeleteError(null);
@@ -142,7 +159,7 @@ export const SubjectListPage: React.FC = () => {
     if (!isPending) setDeleteDialogOpen(false);
   };
 
-  const handleDialogSubmit = (data: { name: string; typeId: number; learningAreaId: number; sortOrder: number; active?: boolean }) => {
+  const handleDialogSubmit = (data: { name: string; typeId: number; learningAreaId: number; sortOrder: number }) => {
     if (dialogMode === 'create') {
       createMutation.mutate(
         { name: data.name, typeId: data.typeId, learningAreaId: data.learningAreaId, sortOrder: data.sortOrder },
@@ -158,7 +175,7 @@ export const SubjectListPage: React.FC = () => {
       );
     } else if (dialogMode === 'edit' && selectedSubject) {
       updateMutation.mutate(
-        { id: selectedSubject.id, data: { name: data.name, typeId: data.typeId, learningAreaId: data.learningAreaId, sortOrder: data.sortOrder, active: data.active ?? true } },
+        { id: selectedSubject.id, data: { name: data.name, typeId: data.typeId, learningAreaId: data.learningAreaId, sortOrder: data.sortOrder } },
         {
           onSuccess: () => {
             setDialogOpen(false);
@@ -286,9 +303,10 @@ export const SubjectListPage: React.FC = () => {
           totalPages={totalPages}
           currentPage={pageParam}
           onPageChange={handlePageChange}
-          onView={handleOpenView}
-          onEdit={handleOpenEdit}
-          onDelete={handleOpenDelete}
+        onView={handleOpenView}
+        onEdit={handleOpenEdit}
+        onDelete={handleOpenDelete}
+        onToggleActive={handleToggleActive}
         />
       )}
 

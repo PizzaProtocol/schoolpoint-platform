@@ -37,7 +37,7 @@ public class SubjectMapper {
             entity.getCode(),
             entity.getName(),
             entity.getSortOrder(),
-            entity.getIsActive()
+            entity.getActive()
         );
     }
 }

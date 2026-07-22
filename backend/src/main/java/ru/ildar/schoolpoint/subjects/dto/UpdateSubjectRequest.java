@@ -17,8 +17,5 @@ public record UpdateSubjectRequest(
 
     @NotNull(message = "{validation.subject.sortOrder.null}")
     @Positive(message = "{validation.subject.sortOrder.positive}")
-    Integer sortOrder,
-
-    @NotNull(message = "{validation.subject.active.null}")
-    Boolean isActive
+    Integer sortOrder
 ) {}

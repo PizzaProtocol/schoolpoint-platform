@@ -53,7 +53,7 @@ export const LearningAreaAutocomplete: React.FC<LearningAreaAutocompleteProps> =
 
   const handleQuickCreate = useCallback(() => {
     setDialogPrefill({
-      id: 0, name: '', description: '', icon: '', color: '',
+      id: 0, code: '', name: '', description: '', icon: '', color: '',
       sortOrder: 1, active: true,
     });
     setDialogOpen(true);
@@ -62,6 +62,7 @@ export const LearningAreaAutocomplete: React.FC<LearningAreaAutocompleteProps> =
   const handleSelectCreateNew = useCallback((inputValue: string) => {
     setDialogPrefill({
       id: 0,
+      code: '',
       name: inputValue,
       description: '',
       icon: '',

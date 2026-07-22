@@ -12,6 +12,5 @@ public record UpdateSubjectTypeRequest(
     @Positive(message = "{validation.subjecttype.sortOrder.positive}")
     Integer sortOrder,
 
-    @NotNull
-    Boolean isActive
+    Boolean active
 ) {}

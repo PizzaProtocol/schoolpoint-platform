@@ -22,5 +22,5 @@ public class SubjectTypeUpdateRequest {
     private Integer sortOrder;
 
     @NotNull
-    private Boolean isActive;
+    private Boolean active;
 }

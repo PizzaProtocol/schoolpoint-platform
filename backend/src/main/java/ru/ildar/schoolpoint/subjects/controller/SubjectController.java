@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import ru.ildar.schoolpoint.subjects.dto.CreateSubjectRequest;
 import ru.ildar.schoolpoint.subjects.dto.PatchSubjectRequest;
 import ru.ildar.schoolpoint.subjects.dto.SubjectResponse;
+import ru.ildar.schoolpoint.subjects.dto.UpdateSubjectActiveRequest;
 import ru.ildar.schoolpoint.subjects.dto.UpdateSubjectRequest;
 import ru.ildar.schoolpoint.subjects.service.SubjectService;
 
@@ -73,6 +74,16 @@ public class SubjectController {
              CurrentUser currentUser
      ) {
          return subjectService.partialUpdate(id, request, currentUser);
+     }
+
+     @PatchMapping("/{id}/active")
+     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).SUBJECT_MANAGE)")
+     public SubjectResponse changeActive(
+             @PathVariable @Positive Long id,
+             @RequestBody @Valid UpdateSubjectActiveRequest request,
+             CurrentUser currentUser
+     ) {
+         return subjectService.changeActive(id, request, currentUser);
      }
 
      @DeleteMapping("/{id}")

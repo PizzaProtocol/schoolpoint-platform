@@ -1,7 +1,7 @@
-import React from 'react';
 import {
   Autocomplete, ListItemText, TextField, createFilterOptions,
   Box, IconButton, Typography, Skeleton,
+  type FilterOptionsState,
 } from '@mui/material';
 import { MaterialSymbol } from '../../../../shared/design-system';
 import { EmptyReferenceState } from './EmptyReferenceState';
@@ -48,7 +48,7 @@ const filter = createFilterOptions<AutocompleteOption<ReferenceItem>>({
   stringify: (option) => ('__isCreate__' in option ? option.inputValue : option.name),
 });
 
-function isCreateOption<T>(option: AutocompleteOption<T>): option is CreateOption {
+function isCreateOption<T extends object>(option: AutocompleteOption<T>): option is CreateOption {
   return '__isCreate__' in option;
 }
 
@@ -144,7 +144,7 @@ export function ReferenceSelect<T extends ReferenceItem>({
           : option.name}
         isOptionEqualToValue={(o, v) => !isCreateOption(o) && !isCreateOption(v) && o.id === v.id}
         filterOptions={(filteredOptions, params) => {
-          const filtered = filter(filteredOptions, params) as AutocompleteOption<T>[];
+          const filtered = filter(filteredOptions as AutocompleteOption<ReferenceItem>[], params as FilterOptionsState<AutocompleteOption<ReferenceItem>>) as AutocompleteOption<T>[];
           if (canCreate && !disabled) {
             const exists = items.some((o) =>
               o.name.toLowerCase() === params.inputValue?.toLowerCase().trim()

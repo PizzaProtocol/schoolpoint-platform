@@ -15,9 +15,9 @@ import ru.ildar.schoolpoint.subject.dto.SubjectTypeResponse;
 import ru.ildar.schoolpoint.subject.dto.CreateSubjectTypeRequest;
 import ru.ildar.schoolpoint.subject.dto.UpdateSubjectTypeRequest;
 import ru.ildar.schoolpoint.subject.dto.PatchSubjectTypeRequest;
-import ru.ildar.schoolpoint.subject.entity.SubjectTypeEntity;
+import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
 import ru.ildar.schoolpoint.subject.mapper.SubjectMapper;
-import ru.ildar.schoolpoint.subject.repository.LegacySubjectTypeRepository;
+import ru.ildar.schoolpoint.subjects.repository.SubjectTypeRepository;
 
 import java.util.List;
 import java.util.Locale;
@@ -27,7 +27,7 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class SubjectTypeService {
     
-    private final LegacySubjectTypeRepository repository;
+    private final SubjectTypeRepository repository;
     private final SubjectMapper mapper;
     private final SubjectTypeCodeNormalizer codeNormalizer;
     
@@ -74,8 +74,8 @@ public class SubjectTypeService {
         
         ensureNameNotExists(normalizedName, null);
 
-        SubjectTypeEntity entity = new SubjectTypeEntity(code, normalizedName);
-        entity.setSortOrder(request.sortOrder() == null ? 0 : request.sortOrder());
+        SubjectTypeEntity entity = new SubjectTypeEntity(code, normalizedName, "subject.type." + code + ".name",
+                request.sortOrder() != null ? request.sortOrder() : 1, 0L);
         
         try {
             SubjectTypeEntity saved = repository.saveAndFlush(entity);
@@ -96,11 +96,17 @@ public class SubjectTypeService {
         
         if (!normalizedName.equals(entity.getName())) {
             ensureNameNotExists(normalizedName, id);
-            entity.setName(normalizedName);
+            entity.update(normalizedName, entity.getNameKey(), entity.getSortOrder(), 0L);
         }
         
-        entity.setSortOrder(request.sortOrder());
-        entity.setActive(request.isActive());
+        entity.update(entity.getName(), entity.getNameKey(), request.sortOrder(), 0L);
+        if (request.active() != null) {
+            if (request.active()) {
+                entity.activate(0L);
+            } else {
+                entity.deactivate(0L);
+            }
+        }
 
         try {
             SubjectTypeResponse response = mapper.toTypeResponse(repository.saveAndFlush(entity));
@@ -123,21 +129,25 @@ public class SubjectTypeService {
             String normalizedName = normalizeName(request.name());
             if (!normalizedName.equals(entity.getName())) {
                 ensureNameNotExists(normalizedName, id);
-                entity.setName(normalizedName);
+                entity.update(normalizedName, entity.getNameKey(), entity.getSortOrder(), 0L);
                 hasChanges = true;
             }
         }
         
         if (request.sortOrder() != null) {
             if (!request.sortOrder().equals(entity.getSortOrder())) {
-                entity.setSortOrder(request.sortOrder());
+                entity.update(entity.getName(), entity.getNameKey(), request.sortOrder(), 0L);
                 hasChanges = true;
             }
         }
         
-        if (request.isActive() != null) {
-            if (!request.isActive().equals(entity.isActive())) {
-                entity.setActive(request.isActive());
+        if (request.active() != null) {
+            if (!request.active().equals(entity.getActive())) {
+                if (request.active()) {
+                    entity.activate(0L);
+                } else {
+                    entity.deactivate(0L);
+                }
                 hasChanges = true;
             }
         }
@@ -159,7 +169,9 @@ public class SubjectTypeService {
     @Transactional
     public void delete(Long id) {
         try {
-            repository.deleteById(id);
+            SubjectTypeEntity entity = repository.findById(id)
+                    .orElseThrow(() -> new NotFoundException("Subject type not found"));
+            repository.delete(entity);
             repository.flush();
             log.info("Deleted subject type: {}", id);
         } catch (EmptyResultDataAccessException e) {

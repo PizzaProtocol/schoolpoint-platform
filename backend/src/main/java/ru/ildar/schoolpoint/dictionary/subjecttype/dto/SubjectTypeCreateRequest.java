@@ -21,5 +21,5 @@ public class SubjectTypeCreateRequest {
     @Positive(message = "{validation.subjecttype.sortOrder.positive}")
     private Integer sortOrder;
 
-    private Boolean isActive;
+    private Boolean active;
 }

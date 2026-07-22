@@ -13,6 +13,6 @@ public class SubjectTypeResponse {
     private String code;
     private String name;
     private Integer sortOrder;
-    private Boolean isActive;
+    private Boolean active;
     private Long version;
 }

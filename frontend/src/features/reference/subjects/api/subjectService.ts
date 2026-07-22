@@ -37,6 +37,11 @@ export const subjectService = {
     return response.data;
   },
 
+  changeActive: async (id: number, active: boolean): Promise<Subject> => {
+    const response = await axiosClient.patch<Subject>(`${ENDPOINT}/${id}/active`, { active });
+    return response.data;
+  },
+
   delete: async (id: number): Promise<void> => {
     await axiosClient.delete(`${ENDPOINT}/${id}`);
   },

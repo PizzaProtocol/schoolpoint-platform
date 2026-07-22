@@ -6,7 +6,9 @@ import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
 import java.util.List;
 
 public interface SubjectTypeRepository extends JpaRepository<SubjectTypeEntity, Long> {
-    List<SubjectTypeEntity> findAllByIsActiveTrueOrderBySortOrderAscIdAsc();
+    List<SubjectTypeEntity> findAllByActiveTrueOrderBySortOrderAscIdAsc();
+
+    List<SubjectTypeEntity> findByEducationSystemIdAndActiveTrueOrderBySortOrderAscIdAsc(Long educationSystemId);
 
     boolean existsByCode(String code);
 

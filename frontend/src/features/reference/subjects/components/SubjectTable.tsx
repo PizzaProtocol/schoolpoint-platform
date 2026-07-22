@@ -4,6 +4,7 @@ import {
   IconButton,
   Pagination,
   Skeleton,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -31,11 +32,12 @@ interface SubjectTableProps {
   onView: (subject: Subject) => void;
   onEdit: (subject: Subject) => void;
   onDelete: (subject: Subject) => void;
+  onToggleActive: (subject: Subject) => void;
 }
 
 export const SubjectTable: React.FC<SubjectTableProps> = ({
   items, isLoading, totalPages, currentPage,
-  onPageChange, onView, onEdit, onDelete,
+  onPageChange, onView, onEdit, onDelete, onToggleActive,
 }) => {
   const { t } = useTranslation();
 
@@ -102,7 +104,14 @@ export const SubjectTable: React.FC<SubjectTableProps> = ({
                   <SubjectStatusChip active={subject.active} />
                 </TableCell>
                 <TableCell>
-                  <Box sx={{ display: 'flex', gap: 0.25 }}>
+                  <Box sx={{ display: 'flex', gap: 0.25, alignItems: 'center' }}>
+                    <Tooltip title={subject.active ? t('subjects.deactivateButton') : t('subjects.activateButton')}>
+                      <Switch
+                        size="small"
+                        checked={subject.active}
+                        onChange={() => onToggleActive(subject)}
+                      />
+                    </Tooltip>
                     <Tooltip title={t('subjects.viewButton')}>
                       <IconButton size="small" onClick={() => onView(subject)}>
                         <ViewIcon fontSize="small" />

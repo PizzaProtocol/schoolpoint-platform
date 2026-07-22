@@ -37,6 +37,6 @@ public interface SubjectTypeMapper {
     @Mapping(target = "updatedBy", ignore = true)
     @Mapping(target = "version", ignore = true)
     @Mapping(target = "deletedAt", ignore = true)
-    @Mapping(target = "isActive", ignore = true)
+    @Mapping(target = "active", ignore = true)
     void updateEntity(SubjectTypeUpdateRequest request, @MappingTarget SubjectTypeEntity entity);
 }

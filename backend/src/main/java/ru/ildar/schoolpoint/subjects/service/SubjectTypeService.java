@@ -19,12 +19,15 @@ import ru.ildar.schoolpoint.subjects.dto.SubjectTypeResponse;
 import ru.ildar.schoolpoint.subjects.dto.CreateSubjectTypeRequest;
 import ru.ildar.schoolpoint.subjects.dto.UpdateSubjectTypeRequest;
 import ru.ildar.schoolpoint.subjects.dto.PatchSubjectTypeRequest;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
+import ru.ildar.schoolpoint.dictionary.educationsystem.repository.EducationSystemRepository;
 import ru.ildar.schoolpoint.dictionary.subjecttype.entity.SubjectTypeEntity;
 import ru.ildar.schoolpoint.subjects.mapper.SubjectMapper;
 import ru.ildar.schoolpoint.subjects.repository.SubjectTypeRepository;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -35,19 +38,35 @@ public class SubjectTypeService {
     private final SubjectMapper mapper;
     private final SubjectTypeCodeNormalizer codeNormalizer;
     private final SlugService slugService;
+    private final EducationSystemRepository educationSystemRepository;
     private final Audit audit;
     
     @Transactional(readOnly = true)
     public List<SubjectTypeResponse> getAllActive() {
-        return repository.findAllByIsActiveTrueOrderBySortOrderAscIdAsc().stream()
+        return repository.findAllByActiveTrueOrderBySortOrderAscIdAsc().stream()
                 .map(mapper::toTypeResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
+    public List<SubjectTypeResponse> getAllActive(Long educationSystemId) {
+        return repository.findByEducationSystemIdAndActiveTrueOrderBySortOrderAscIdAsc(educationSystemId).stream()
+                .map(mapper::toTypeResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubjectTypeResponse> getAllActive(String educationSystemCode) {
+        EducationSystemEntity system = educationSystemRepository.findByCodeAndIsActiveTrue(educationSystemCode.toUpperCase(Locale.ROOT))
+                .orElseThrow(() -> new NotFoundException("Education system with code '%s' not found".formatted(educationSystemCode)));
+        return getAllActive(system.getId());
+    }
+
+    @Transactional(readOnly = true)
     public SubjectTypeResponse getById(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
         SubjectTypeEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Subject type not found"));
+                .orElseThrow(() -> new NotFoundException("Subject type with id '%s' not found".formatted(id)));
 
         return mapper.toTypeResponse(entity);
     }
@@ -60,7 +79,7 @@ public class SubjectTypeService {
         if (normalized.isBlank()) {
             throw new BusinessException("Name cannot be blank");
         }
-        return normalized.toLowerCase(Locale.ROOT);
+        return normalized;
     }
      
     private void ensureNameNotExists(String name, Long excludeId) {
@@ -83,11 +102,15 @@ public class SubjectTypeService {
         String code = slugService.generateUniqueSlug(normalizedName, repository::existsByCode);
         String nameKey = "subject.type." + code + ".name";
 
+        EducationSystemEntity defaultSystem = educationSystemRepository.findByCodeAndIsActiveTrue("RUSSIA")
+                .orElseThrow(() -> new IllegalStateException("Default education system RUSSIA not found"));
+
         SubjectTypeEntity entity = new SubjectTypeEntity(
                 code, normalizedName, nameKey,
                 request.sortOrder() != null ? request.sortOrder() : 1, 0L);
+        entity.assignEducationSystem(defaultSystem);
 
-        if (request.isActive() != null && !request.isActive()) {
+        if (request.active() != null && !request.active()) {
             entity.deactivate(0L);
         }
 
@@ -108,7 +131,7 @@ public class SubjectTypeService {
     @Transactional
     public SubjectTypeResponse update(Long id, UpdateSubjectTypeRequest request) {
         SubjectTypeEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Subject type not found"));
+                .orElseThrow(() -> new NotFoundException("Subject type with id '%s' not found".formatted(id)));
 
         String normalizedName = normalizeName(request.name());
         
@@ -118,10 +141,12 @@ public class SubjectTypeService {
         }
         
         entity.update(entity.getName(), entity.getNameKey(), request.sortOrder(), 0L);
-        if (request.isActive()) {
-            entity.activate(0L);
-        } else {
-            entity.deactivate(0L);
+        if (request.active() != null) {
+            if (request.active()) {
+                entity.activate(0L);
+            } else {
+                entity.deactivate(0L);
+            }
         }
 
         try {
@@ -142,7 +167,7 @@ public class SubjectTypeService {
     @Transactional
     public SubjectTypeResponse partialUpdate(@Positive Long id, @Valid PatchSubjectTypeRequest request) {
         SubjectTypeEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Subject type not found"));
+                .orElseThrow(() -> new NotFoundException("Subject type with id '%s' not found".formatted(id)));
 
         boolean hasChanges = false;
 
@@ -162,9 +187,9 @@ public class SubjectTypeService {
             }
         }
         
-        if (request.isActive() != null) {
-            if (!request.isActive().equals(entity.getIsActive())) {
-                if (request.isActive()) {
+        if (request.active() != null) {
+            if (!request.active().equals(entity.getActive())) {
+                if (request.active()) {
                     entity.activate(0L);
                 } else {
                     entity.deactivate(0L);
@@ -194,19 +219,16 @@ public class SubjectTypeService {
 
     @Transactional
     public void delete(Long id) {
+        SubjectTypeEntity entity = repository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Subject type with id '%s' not found".formatted(id)));
         try {
-            SubjectTypeEntity entity = repository.findById(id).orElse(null);
-            repository.deleteById(id);
+            repository.delete(entity);
             repository.flush();
             log.info("Deleted subject type: {}", id);
-            if (entity != null) {
-                audit.record()
-                    .custom(AuditEventType.SUBJECT_TYPE_DELETED, "SUBJECT_TYPE", String.valueOf(id), entity.getName(),
-                            ContentDetails.deleted("SUBJECT_TYPE", String.valueOf(id), entity.getName()))
-                    .commit();
-            }
-        } catch (EmptyResultDataAccessException e) {
-            throw new NotFoundException("Subject type not found");
+            audit.record()
+                .custom(AuditEventType.SUBJECT_TYPE_DELETED, "SUBJECT_TYPE", String.valueOf(id), entity.getName(),
+                        ContentDetails.deleted("SUBJECT_TYPE", String.valueOf(id), entity.getName()))
+                .commit();
         } catch (DataIntegrityViolationException e) {
             log.warn("Attempt to delete subject type {} which is in use", id, e);
             throw new BusinessException("Subject type is used in subjects and cannot be deleted");

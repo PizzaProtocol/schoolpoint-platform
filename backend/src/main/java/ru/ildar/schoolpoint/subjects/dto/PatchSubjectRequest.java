@@ -16,7 +16,5 @@ public record PatchSubjectRequest(
     Boolean clearLearningArea,
 
     @Positive(message = "{validation.subject.sortOrder.positive}")
-    Integer sortOrder,
-
-    Boolean isActive
+    Integer sortOrder
 ) {}

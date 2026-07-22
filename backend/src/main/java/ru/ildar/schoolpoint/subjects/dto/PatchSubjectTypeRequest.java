@@ -8,5 +8,5 @@ public record PatchSubjectTypeRequest(
     @Positive(message = "{validation.subjecttype.sortOrder.positive}")
     Integer sortOrder,
 
-    Boolean isActive
+    Boolean active
 ) {}

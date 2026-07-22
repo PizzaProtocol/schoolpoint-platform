@@ -2,6 +2,9 @@ package ru.ildar.schoolpoint.dictionary.subjecttype.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotBlank;
@@ -13,6 +16,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
 
 @Entity(name = "DictionarySubjectTypeEntity")
 @Table(name = "subject_type", uniqueConstraints = {
@@ -42,7 +46,7 @@ public class SubjectTypeEntity extends ContentBaseEntity {
     private Integer sortOrder;
 
     @Column(name = "is_active", nullable = false)
-    private Boolean isActive = true;
+    private Boolean active = true;
 
     @Setter
     @Column(name = "deleted_at")
@@ -51,12 +55,20 @@ public class SubjectTypeEntity extends ContentBaseEntity {
     @Column(name = "is_deleted", nullable = false)
     private Boolean isDeleted = false;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "education_system_id", nullable = false)
+    private EducationSystemEntity educationSystem;
+
+    public void assignEducationSystem(EducationSystemEntity educationSystem) {
+        this.educationSystem = educationSystem;
+    }
+
     public SubjectTypeEntity(String code, String name, String nameKey, Integer sortOrder, Long createdBy) {
         this.code = code;
         this.name = name;
         this.nameKey = nameKey;
         this.sortOrder = sortOrder;
-        this.isActive = true;
+        this.active = true;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
     }
@@ -69,12 +81,12 @@ public class SubjectTypeEntity extends ContentBaseEntity {
     }
 
     public void activate(Long userId) {
-        this.isActive = true;
+        this.active = true;
         this.updatedBy = userId;
     }
 
     public void deactivate(Long userId) {
-        this.isActive = false;
+        this.active = false;
         this.updatedBy = userId;
     }
 
