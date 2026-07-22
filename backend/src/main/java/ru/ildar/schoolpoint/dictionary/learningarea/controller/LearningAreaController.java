@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.dictionary.learningarea.dto.*;
 import ru.ildar.schoolpoint.dictionary.learningarea.service.LearningAreaService;
 
@@ -32,12 +33,28 @@ public class LearningAreaController {
 
     @Operation(summary = "Get all learning areas",
                description = "Returns all active learning areas sorted by sort order. " +
-                             "Each response includes the number of subjects assigned to the learning area.")
+                             "Each response includes the number of subjects assigned to the learning area. " +
+                             "Optionally filter by educationSystemId or educationSystemCode, but not both.")
     @ApiResponse(responseCode = "200", description = "Successful retrieval",
                  content = @Content(schema = @Schema(implementation = LearningAreaResponse.class)))
     @GetMapping
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LEARNING_AREA_VIEW)")
-    public List<LearningAreaResponse> getAll() {
+    public List<LearningAreaResponse> getAll(
+            @RequestParam(required = false)
+            @Parameter(description = "Filter by education system ID")
+            Long educationSystemId,
+            @RequestParam(required = false)
+            @Parameter(description = "Filter by education system code (e.g. RUSSIA)")
+            String educationSystemCode) {
+        if (educationSystemId != null && educationSystemCode != null) {
+            throw new BusinessException("Specify either educationSystemId or educationSystemCode, but not both.");
+        }
+        if (educationSystemId != null) {
+            return learningAreaService.getAllActive(educationSystemId);
+        }
+        if (educationSystemCode != null) {
+            return learningAreaService.getAllActive(educationSystemCode);
+        }
         return learningAreaService.getAllActive();
     }
 

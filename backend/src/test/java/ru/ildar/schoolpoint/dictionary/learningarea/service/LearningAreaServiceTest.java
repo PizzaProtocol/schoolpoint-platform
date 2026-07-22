@@ -10,6 +10,7 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.test.util.ReflectionTestUtils;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
 import ru.ildar.schoolpoint.dictionary.learningarea.dto.LearningAreaCreateRequest;
 import ru.ildar.schoolpoint.dictionary.learningarea.dto.LearningAreaUpdateRequest;
 import ru.ildar.schoolpoint.dictionary.learningarea.dto.PatchLearningAreaRequest;
@@ -94,7 +95,7 @@ class LearningAreaServiceTest {
         given(translationService.translate(anyString())).willReturn(VALID_NAME);
 
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                VALID_NAME, null, "science", "#4CAF50", VALID_SORT_ORDER);
+                VALID_NAME, null, "science", "#4CAF50", VALID_SORT_ORDER, 1L);
 
         var result = service.create(request);
 
@@ -108,7 +109,7 @@ class LearningAreaServiceTest {
         given(repository.existsByCode(VALID_CODE)).willReturn(true);
 
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                VALID_NAME, null, null, null, VALID_SORT_ORDER);
+                VALID_NAME, null, null, null, VALID_SORT_ORDER, 1L);
 
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(BusinessException.class)
@@ -120,7 +121,7 @@ class LearningAreaServiceTest {
     @Test
     void shouldThrowBusinessExceptionWhenNameIsBlank() {
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                "   ", null, null, null, VALID_SORT_ORDER);
+                "   ", null, null, null, VALID_SORT_ORDER, 1L);
 
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(BusinessException.class)
@@ -174,7 +175,7 @@ class LearningAreaServiceTest {
         given(translationService.translate(anyString())).willReturn("STEM");
 
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                "STEM", null, null, null, VALID_SORT_ORDER);
+                "STEM", null, null, null, VALID_SORT_ORDER, 1L);
 
         var result = service.create(request);
     }
@@ -346,7 +347,7 @@ class LearningAreaServiceTest {
                 .willThrow(DataIntegrityViolationException.class);
 
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                VALID_NAME, null, null, null, VALID_SORT_ORDER);
+                VALID_NAME, null, null, null, VALID_SORT_ORDER, 1L);
 
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(BusinessException.class)
@@ -365,7 +366,7 @@ class LearningAreaServiceTest {
         given(translationService.translate(anyString())).willReturn("STEM");
 
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                "  STEM  ", null, null, null, VALID_SORT_ORDER);
+                "  STEM  ", null, null, null, VALID_SORT_ORDER, 1L);
 
         var result = service.create(request);
 
@@ -375,7 +376,7 @@ class LearningAreaServiceTest {
     @Test
     void shouldThrowBusinessExceptionWhenNameIsNull() {
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                null, null, null, null, VALID_SORT_ORDER);
+                null, null, null, null, VALID_SORT_ORDER, 1L);
 
         assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(BusinessException.class)
@@ -415,7 +416,7 @@ class LearningAreaServiceTest {
         given(translationService.translate(anyString())).willReturn(VALID_NAME);
 
         LearningAreaCreateRequest request = new LearningAreaCreateRequest(
-                VALID_NAME, null, null, null, null);
+                VALID_NAME, null, null, null, null, 1L);
 
         var result = service.create(request);
 
@@ -424,8 +425,9 @@ class LearningAreaServiceTest {
     }
 
     private LearningAreaEntity createEntity(String code, String name) {
+        EducationSystemEntity system = new EducationSystemEntity("RUSSIA", "Russia", null, 0L);
         return new LearningAreaEntity(
                 code, name, "learning.area." + code + ".name",
-                null, null, null, VALID_SORT_ORDER, 0L);
+                null, null, null, VALID_SORT_ORDER, 0L, system);
     }
 }

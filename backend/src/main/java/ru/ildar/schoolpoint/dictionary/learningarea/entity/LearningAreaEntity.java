@@ -2,6 +2,9 @@ package ru.ildar.schoolpoint.dictionary.learningarea.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotBlank;
@@ -12,6 +15,9 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
+
+import java.util.Objects;
 
 @Entity(name = "DictionaryLearningAreaEntity")
 @Table(name = "learning_area", uniqueConstraints = {
@@ -53,19 +59,29 @@ public class LearningAreaEntity extends ContentBaseEntity {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "education_system_id", nullable = false)
+    private EducationSystemEntity educationSystem;
+
+    public void assignEducationSystem(EducationSystemEntity educationSystem) {
+        this.educationSystem = Objects.requireNonNull(educationSystem, "educationSystem must not be null");
+    }
+
     public LearningAreaEntity(String code, String name, String nameKey,
                               String descriptionKey, String icon, String color,
-                              Integer sortOrder, Long createdBy) {
-        this.code = code;
-        this.name = name;
-        this.nameKey = nameKey;
+                              Integer sortOrder, Long createdBy,
+                              EducationSystemEntity educationSystem) {
+        this.code = Objects.requireNonNull(code, "code must not be null");
+        this.name = Objects.requireNonNull(name, "name must not be null");
+        this.nameKey = Objects.requireNonNull(nameKey, "nameKey must not be null");
         this.descriptionKey = descriptionKey;
         this.icon = icon;
         this.color = color;
-        this.sortOrder = sortOrder;
+        this.sortOrder = Objects.requireNonNull(sortOrder, "sortOrder must not be null");
         this.isActive = true;
-        this.createdBy = createdBy;
-        this.updatedBy = createdBy;
+        this.createdBy = Objects.requireNonNull(createdBy, "createdBy must not be null");
+        this.updatedBy = this.createdBy;
+        this.educationSystem = Objects.requireNonNull(educationSystem, "educationSystem must not be null");
     }
 
     public void update(String name, String descriptionKey, String icon,
@@ -79,25 +95,33 @@ public class LearningAreaEntity extends ContentBaseEntity {
     }
 
     public void activate(Long userId) {
-        this.isActive = true;
-        this.updatedBy = userId;
+        if (Boolean.FALSE.equals(this.isActive)) {
+            this.isActive = true;
+            this.updatedBy = userId;
+        }
     }
 
     public void deactivate(Long userId) {
-        this.isActive = false;
-        this.updatedBy = userId;
+        if (Boolean.TRUE.equals(this.isActive)) {
+            this.isActive = false;
+            this.updatedBy = userId;
+        }
     }
 
     public void markDeleted(Long userId) {
-        this.deletedAt = java.time.Instant.now();
-        this.isDeleted = true;
-        this.updatedBy = userId;
+        if (Boolean.FALSE.equals(this.isDeleted)) {
+            this.deletedAt = java.time.Instant.now();
+            this.isDeleted = true;
+            this.updatedBy = userId;
+        }
     }
 
     public void restore(Long userId) {
-        this.deletedAt = null;
-        this.isDeleted = false;
-        this.updatedBy = userId;
+        if (Boolean.TRUE.equals(this.isDeleted)) {
+            this.deletedAt = null;
+            this.isDeleted = false;
+            this.updatedBy = userId;
+        }
     }
 
     public boolean isDeleted() {

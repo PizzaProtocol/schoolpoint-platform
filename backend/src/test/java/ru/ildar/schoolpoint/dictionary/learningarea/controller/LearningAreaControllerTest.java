@@ -311,7 +311,7 @@ class LearningAreaControllerTest {
 
     private LearningAreaCreateRequest createRequest(String name, String icon, String color,
                                                      Integer sortOrder) {
-        return new LearningAreaCreateRequest(name, null, icon, color, sortOrder);
+        return new LearningAreaCreateRequest(name, null, icon, color, sortOrder, 1L);
     }
 
     private LearningAreaCreateRequest validCreateRequest() {

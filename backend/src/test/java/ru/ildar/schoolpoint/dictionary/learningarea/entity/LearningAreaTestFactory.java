@@ -1,10 +1,15 @@
 package ru.ildar.schoolpoint.dictionary.learningarea.entity;
 
 import org.springframework.test.util.ReflectionTestUtils;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
 
 public final class LearningAreaTestFactory {
 
     private LearningAreaTestFactory() {
+    }
+
+    private static EducationSystemEntity defaultSystem() {
+        return new EducationSystemEntity("RUSSIA", "Russia", null, 0L);
     }
 
     public static LearningAreaEntity createArea(Long id, String code, String name,
@@ -12,7 +17,7 @@ public final class LearningAreaTestFactory {
                                                  Integer sortOrder, boolean active) {
         LearningAreaEntity area = new LearningAreaEntity(
                 code, name, "learning.area." + code + ".name",
-                null, icon, color, sortOrder, 0L);
+                null, icon, color, sortOrder, 0L, defaultSystem());
         ReflectionTestUtils.setField(area, "id", id);
         if (!active) {
             area.deactivate(0L);

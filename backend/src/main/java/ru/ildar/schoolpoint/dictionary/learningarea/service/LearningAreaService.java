@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
-import org.springframework.data.domain.Pageable;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
@@ -13,15 +13,17 @@ import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.util.SlugService;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
+import ru.ildar.schoolpoint.dictionary.educationsystem.repository.EducationSystemRepository;
 import ru.ildar.schoolpoint.dictionary.learningarea.dto.*;
 import ru.ildar.schoolpoint.dictionary.learningarea.entity.LearningAreaEntity;
 import ru.ildar.schoolpoint.dictionary.learningarea.repository.LearningAreaRepository;
-import ru.ildar.schoolpoint.dictionary.subject.repository.DictionarySubjectRepository;
 import ru.ildar.schoolpoint.i18n.service.TranslationService;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 
 import java.util.*;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -31,11 +33,11 @@ import java.util.stream.Stream;
 public class LearningAreaService {
 
     private final LearningAreaRepository repository;
-    private final DictionarySubjectRepository dictionarySubjectRepository;
-    private final SubjectRepository legacySubjectRepository;
+    private final SubjectRepository subjectRepository;
     private final TranslationService translationService;
     private final UserRepository userRepository;
     private final SlugService slugService;
+    private final EducationSystemRepository educationSystemRepository;
     private final Audit audit;
 
     // ── List ──────────────────────────────────────────────────────────────
@@ -46,24 +48,32 @@ public class LearningAreaService {
         return enrichWithSubjectsCount(entities);
     }
 
+    @Transactional(readOnly = true)
+    public List<LearningAreaResponse> getAllActive(Long educationSystemId) {
+        List<LearningAreaEntity> entities = repository.findByEducationSystemIdAndIsActiveTrueOrderBySortOrderAscIdAsc(educationSystemId);
+        return enrichWithSubjectsCount(entities);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LearningAreaResponse> getAllActive(String educationSystemCode) {
+        EducationSystemEntity system = educationSystemRepository.findByCodeAndIsActiveTrue(educationSystemCode.toUpperCase(Locale.ROOT))
+                .orElseThrow(() -> new NotFoundException("Education system with code '%s' not found".formatted(educationSystemCode)));
+        return getAllActive(system.getId());
+    }
+
     // ── Get by ID ─────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public LearningAreaDetailResponse getById(Long id) {
         LearningAreaEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Learning area not found"));
+                .orElseThrow(() -> new NotFoundException("Learning area with id '%s' not found".formatted(id)));
 
-        int dictCount = dictionarySubjectRepository.findByLearningAreaIdAndIsDeletedFalse(id).size();
-        int legCount = legacySubjectRepository.findByLearningAreaId(id, Pageable.unpaged()).getNumberOfElements();
-        int subjectsCount = dictCount + legCount;
+        List<ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity> subjectEntities =
+                subjectRepository.findAllByLearningAreaId(id);
+        int subjectsCount = subjectEntities.size();
 
         List<SubjectRefResponse> subjects = new ArrayList<>();
-        for (var s : dictionarySubjectRepository.findByLearningAreaIdAndIsDeletedFalse(id)) {
-            subjects.add(new SubjectRefResponse(
-                    s.getId(),
-                    translationService.translate(s.getNameKey())));
-        }
-        for (var s : legacySubjectRepository.findByLearningAreaId(id, Pageable.unpaged()).getContent()) {
+        for (var s : subjectEntities) {
             String name = s.getNameKey() != null
                     ? translationService.translate(s.getNameKey())
                     : s.getName();
@@ -106,8 +116,7 @@ public class LearningAreaService {
         long total = repository.countTotal();
         long active = repository.countByIsDeletedFalseAndIsActiveTrue();
         long inactive = repository.countInactive();
-        long totalSubjects = repository.countAllDictionarySubjects()
-                           + repository.countAllLegacySubjects();
+        long totalSubjects = subjectRepository.countAllWithLearningArea();
         long unused = repository.findUnusedLearningAreaIds().size();
 
         return new LearningAreaStatisticsResponse(total, active, inactive, totalSubjects, unused);
@@ -125,11 +134,14 @@ public class LearningAreaService {
                 ? "learning.area." + code + ".description"
                 : null;
 
+        EducationSystemEntity educationSystem = educationSystemRepository.findById(request.educationSystemId())
+                .orElseThrow(() -> new NotFoundException("Education system with id '%s' not found".formatted(request.educationSystemId())));
+
         LearningAreaEntity entity = new LearningAreaEntity(
                 code, name, nameKey, descriptionKey,
                 request.icon(), request.color(),
                 request.sortOrder() != null ? request.sortOrder() : 1,
-                0L);
+                0L, educationSystem);
 
         try {
             LearningAreaEntity saved = repository.saveAndFlush(entity);
@@ -148,7 +160,7 @@ public class LearningAreaService {
     @Transactional
     public LearningAreaResponse update(Long id, LearningAreaUpdateRequest request) {
         LearningAreaEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Learning area not found"));
+                .orElseThrow(() -> new NotFoundException("Learning area with id '%s' not found".formatted(id)));
 
         String name = normalizeName(request.name());
 
@@ -181,55 +193,33 @@ public class LearningAreaService {
     @Transactional
     public LearningAreaResponse partialUpdate(Long id, PatchLearningAreaRequest request) {
         LearningAreaEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Learning area not found"));
+                .orElseThrow(() -> new NotFoundException("Learning area with id '%s' not found".formatted(id)));
 
-        boolean hasChanges = false;
+        String name = request.name() != null ? normalizeName(request.name()) : entity.getName();
+        String descriptionKey = request.description() != null
+                ? (!request.description().isBlank() ? "learning.area." + entity.getCode() + ".description" : null)
+                : entity.getDescriptionKey();
+        String icon = request.icon() != null ? request.icon() : entity.getIcon();
+        String color = request.color() != null ? request.color() : entity.getColor();
+        Integer sortOrder = request.sortOrder() != null ? request.sortOrder() : entity.getSortOrder();
 
-        if (request.name() != null) {
-            String name = normalizeName(request.name());
-            if (!name.equals(entity.getName())) {
-                entity.update(name, entity.getDescriptionKey(), entity.getIcon(),
-                        entity.getColor(), entity.getSortOrder(), 0L);
-                hasChanges = true;
+        boolean hasChanges = !Objects.equals(name, entity.getName())
+                || !Objects.equals(descriptionKey, entity.getDescriptionKey())
+                || !Objects.equals(icon, entity.getIcon())
+                || !Objects.equals(color, entity.getColor())
+                || !Objects.equals(sortOrder, entity.getSortOrder());
+
+        if (hasChanges) {
+            entity.update(name, descriptionKey, icon, color, sortOrder, 0L);
+        }
+
+        if (request.isActive() != null && !request.isActive().equals(entity.getIsActive())) {
+            if (request.isActive()) {
+                entity.activate(0L);
+            } else {
+                entity.deactivate(0L);
             }
-        }
-        if (request.description() != null) {
-            String descriptionKey = !request.description().isBlank()
-                    ? "learning.area." + entity.getCode() + ".description"
-                    : null;
-            entity.update(entity.getName(), descriptionKey, entity.getIcon(),
-                    entity.getColor(), entity.getSortOrder(), 0L);
             hasChanges = true;
-        }
-        if (request.icon() != null) {
-            entity.update(entity.getName(), entity.getDescriptionKey(),
-                    request.icon(), entity.getColor(),
-                    entity.getSortOrder(), 0L);
-            hasChanges = true;
-        }
-        if (request.color() != null) {
-            entity.update(entity.getName(), entity.getDescriptionKey(),
-                    entity.getIcon(), request.color(),
-                    entity.getSortOrder(), 0L);
-            hasChanges = true;
-        }
-        if (request.sortOrder() != null) {
-            if (!request.sortOrder().equals(entity.getSortOrder())) {
-                entity.update(entity.getName(), entity.getDescriptionKey(),
-                        entity.getIcon(), entity.getColor(),
-                        request.sortOrder(), 0L);
-                hasChanges = true;
-            }
-        }
-        if (request.isActive() != null) {
-            if (!request.isActive().equals(entity.getIsActive())) {
-                if (request.isActive()) {
-                    entity.activate(0L);
-                } else {
-                    entity.deactivate(0L);
-                }
-                hasChanges = true;
-            }
         }
 
         if (!hasChanges) {
@@ -252,7 +242,7 @@ public class LearningAreaService {
     @Transactional
     public void delete(Long id) {
         LearningAreaEntity entity = repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Learning area not found"));
+                .orElseThrow(() -> new NotFoundException("Learning area with id '%s' not found".formatted(id)));
         try {
             repository.deleteById(id);
             repository.flush();
@@ -272,8 +262,7 @@ public class LearningAreaService {
     private List<LearningAreaResponse> enrichWithSubjectsCount(List<LearningAreaEntity> entities) {
         if (entities.isEmpty()) return List.of();
 
-        Map<Long, Integer> dictCounts = aggregateCounts(repository.countDictionarySubjectsByLearningArea());
-        Map<Long, Integer> legacyCounts = aggregateCounts(repository.countLegacySubjectsByLearningArea());
+        Map<Long, Integer> subjectCounts = aggregateCounts(subjectRepository.countByLearningAreaId());
 
         Set<Long> userIds = entities.stream()
                 .flatMap(e -> Stream.of(e.getCreatedBy(), e.getUpdatedBy()))
@@ -283,8 +272,7 @@ public class LearningAreaService {
 
         return entities.stream()
                 .map(entity -> {
-                    int count = dictCounts.getOrDefault(entity.getId(), 0)
-                               + legacyCounts.getOrDefault(entity.getId(), 0);
+                    int count = subjectCounts.getOrDefault(entity.getId(), 0);
                     return toFullResponse(entity, count, userNames);
                 })
                 .toList();
@@ -317,13 +305,6 @@ public class LearningAreaService {
         return result;
     }
 
-    private String normalizeCode(String code) {
-        if (code == null || code.isBlank()) {
-            throw new BusinessException("Code must not be blank");
-        }
-        return code.trim().toLowerCase();
-    }
-
     private String normalizeName(String name) {
         if (name == null) {
             throw new BusinessException("Name cannot be null");
@@ -339,10 +320,13 @@ public class LearningAreaService {
         String description = entity.getDescriptionKey() != null
                 ? translationService.translate(entity.getDescriptionKey())
                 : null;
+        String name = entity.getNameKey() != null
+                ? translationService.translate(entity.getNameKey())
+                : entity.getName();
         return new LearningAreaResponse(
                 entity.getId(),
                 entity.getCode(),
-                entity.getName(),
+                name,
                 description,
                 entity.getIcon(),
                 entity.getColor(),
@@ -355,10 +339,13 @@ public class LearningAreaService {
         String description = entity.getDescriptionKey() != null
                 ? translationService.translate(entity.getDescriptionKey())
                 : null;
+        String name = entity.getNameKey() != null
+                ? translationService.translate(entity.getNameKey())
+                : entity.getName();
         return new LearningAreaResponse(
                 entity.getId(),
                 entity.getCode(),
-                entity.getName(),
+                name,
                 description,
                 entity.getIcon(),
                 entity.getColor(),
