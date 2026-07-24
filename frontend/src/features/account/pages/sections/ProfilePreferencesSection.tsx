@@ -17,6 +17,7 @@ import { themeToUpper } from '../../../../shared/utils/theme-mapper';
 import { mapProfilePreferencesToUserSettings } from '../../../../shared/utils/preferences-mapper';
 import type { Language, ThemeMode as GlobalThemeMode } from '../../../../shared/types/settings';
 import type { AccentColor, ProfilePreferences, DateFormat, ThemeMode as BackendThemeMode } from '../../types/preferences.types';
+import { STORAGE_KEYS } from '../../../../shared/utils/storageKeys';
 
 const LANGUAGE_OPTIONS: { lang: Language; flag: string; nameKey: string; descKey: string }[] = [
   { lang: 'RU', flag: '🇷🇺', nameKey: 'profile.preferences.languageRu', descKey: 'profile.preferences.languageRuDescription' },
@@ -69,7 +70,7 @@ const ProfilePreferencesForm: React.FC = () => {
     setLanguage(newLang);
     updateSettings({ language: newLang });
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('sp.language.preference', newLang);
+      window.localStorage.setItem(STORAGE_KEYS.LANGUAGE_PREFERENCE, newLang);
     }
   };
 
@@ -110,7 +111,7 @@ const ProfilePreferencesForm: React.FC = () => {
 
     applyAccentColor(snap.accentColor);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('sp.language.preference', snap.language);
+      window.localStorage.setItem(STORAGE_KEYS.LANGUAGE_PREFERENCE, snap.language);
     }
   };
 

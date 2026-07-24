@@ -1,4 +1,5 @@
 import type { AccentColor, AccentPalette } from '../types/preferences.types';
+import { STORAGE_KEYS } from '../../../shared/utils/storageKeys';
 
 // Helper to convert hex to rgb string for CSS variables (e.g. "#4ADE80" -> "74, 222, 128")
 const hexToRgbStr = (hex: string) => {
@@ -30,7 +31,7 @@ export const applyAccentColor = (color: AccentColor): void => {
   if (!palette) return;
 
   if (typeof window !== 'undefined') {
-    window.localStorage.setItem('sp_accent_color', color);
+    window.localStorage.setItem(STORAGE_KEYS.ACCENT_COLOR, color);
   }
 
   if (typeof document !== 'undefined') {
@@ -45,7 +46,7 @@ export const applyAccentColor = (color: AccentColor): void => {
 
 export const initAccentColor = (): void => {
   if (typeof window !== 'undefined') {
-    const saved = window.localStorage.getItem('sp_accent_color') as AccentColor;
+    const saved = window.localStorage.getItem(STORAGE_KEYS.ACCENT_COLOR) as AccentColor;
     if (saved && ACCENT_PALETTES[saved]) {
       applyAccentColor(saved);
     } else {

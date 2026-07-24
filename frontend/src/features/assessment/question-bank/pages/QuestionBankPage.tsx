@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { Box, Button, Chip, FormControl, IconButton, InputAdornment, InputLabel, MenuItem, Paper, Select, TextField, Typography, Tooltip } from '@mui/material';
 import { Add as AddIcon, Search as SearchIcon, Clear as ClearIcon, FilterList as FilterIcon } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, generatePath } from 'react-router-dom';
+import { ROUTES } from '../../../../app/router/routes';
 import { useQuestionList } from '../hooks/useQuestionList';
 import { useBankStore } from '../stores/bankStore';
 import { useLearningContext } from '../../hooks/useLearningContext';
@@ -44,11 +45,11 @@ export const QuestionBankPage: React.FC = () => {
   const hasActivityFilter = Boolean(filters.activityId);
 
   const handleView = useCallback((q: Question) => {
-    navigate(`/assessment/questions/${q.id}`);
+    navigate(generatePath(ROUTES.assessmentQuestionDetails, { id: q.id }));
   }, [navigate]);
 
   const handleEdit = useCallback((q: Question) => {
-    navigate(`/assessment/questions/${q.id}/edit`);
+    navigate(generatePath(ROUTES.assessmentQuestionEdit, { id: q.id }));
   }, [navigate]);
 
   const activeContextCount = Object.values(context).filter((v) => v !== undefined).length;
@@ -57,7 +58,7 @@ export const QuestionBankPage: React.FC = () => {
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       {/* Breadcrumbs */}
       <Typography variant="caption" color="text.disabled" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <Typography variant="caption" component="span" onClick={() => navigate('/content')}
+        <Typography variant="caption" component="span" onClick={() => navigate(ROUTES.content)}
           sx={{ cursor: 'pointer', '&:hover': { color: 'primary.main' } }}>
           Контент-центр
         </Typography>
@@ -80,7 +81,7 @@ export const QuestionBankPage: React.FC = () => {
         <Button
           variant="contained"
           startIcon={<AddIcon />}
-          onClick={() => navigate('/assessment/questions/new')}
+          onClick={() => navigate(ROUTES.assessmentQuestionsNew)}
           sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 1.5, px: 2.5, py: 1, bgcolor: '#2e7d32', '&:hover': { bgcolor: '#1b5e20' } }}
         >
           Создать вопрос

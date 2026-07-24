@@ -1,4 +1,5 @@
-type TFunction = (key: any) => string;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- compatible with both typed and untyped translation functions
+export type TFunction = (key: any) => string;
 
 function getTranslation(key: string, t: TFunction): string | null {
   const result = t(key);
@@ -13,7 +14,7 @@ export interface LabelableNode {
 }
 
 export const NavigationLabelResolver = {
-  resolveLabel(node: LabelableNode, t: TFunction): string {
+  resolveLabel(node: LabelableNode, t: TFunction): string | null {
     const titleKey = node.titleKey;
 
     if (titleKey) {
@@ -45,14 +46,14 @@ export const NavigationLabelResolver = {
         `Add translation key or featureTitle in backend.`,
     );
 
-    return 'Unknown';
+    return null;
   },
 
-  resolveRaw(key: string, t: TFunction): string {
+  resolveRaw(key: string, t: TFunction): string | null {
     const translation = getTranslation(key, t);
     if (translation !== null) return translation;
     console.warn(`[NavigationLabelResolver] Missing translation for key="${key}".`);
-    return 'Unknown';
+    return null;
   },
 
   isTranslationAvailable(key: string, t: TFunction): boolean {

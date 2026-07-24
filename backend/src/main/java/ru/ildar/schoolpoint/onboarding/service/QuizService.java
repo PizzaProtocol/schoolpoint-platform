@@ -12,6 +12,7 @@
     import ru.ildar.schoolpoint.profile.entity.StudentProfileEntity;
     import ru.ildar.schoolpoint.user.repository.StudentProfileRepository;
 
+    import java.time.Instant;
     import java.util.*;
     import java.util.stream.Collectors;
 
@@ -95,8 +96,8 @@
             attempt.complete(maxScore, 100.0);
             attemptRepository.save(attempt);
 
-            profile.setTotalXp(profile.getTotalXp() + earnedXp);
-            profile.setOnboardingCompleted(true);
+            profile.awardXp(profile.getTotalXp() + earnedXp, profile.getLevel());
+            profile.completeOnboarding(earnedXp, Instant.now());
             studentProfileRepository.save(profile);
 
             return new StudentProgressResponse(

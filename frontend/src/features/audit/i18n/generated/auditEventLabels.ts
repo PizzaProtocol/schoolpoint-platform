@@ -1,5 +1,5 @@
 // AUTO-GENERATED from audit-event-types.yaml. DO NOT EDIT.
-import { AuditEventType } from '../../../../shared/audit/generated/AuditEventType';
+import type { AuditEventType } from '../../../shared/audit/generated/AuditEventType';
 
 export const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
   [AuditEventType.LOGIN_SUCCESS]: 'audit.eventLoginSuccess',

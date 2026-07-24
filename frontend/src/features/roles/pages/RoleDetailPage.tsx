@@ -4,6 +4,7 @@ import {
   Snackbar, Stack, Tab, Tabs, TextField, Typography, Paper, Tooltip, alpha,
 } from '@mui/material';
 import { useParams, useNavigate } from 'react-router-dom';
+import { SYSTEM_ROUTES } from '../../../app/router/routes';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -376,7 +377,7 @@ export const RoleDetailPage: React.FC = () => {
   if (error) {
     return (
       <Box sx={{ width: '100%' }}>
-        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/system/roles')} sx={{ mb: 2, color: 'text.secondary', textTransform: 'none', fontWeight: 500, fontSize: '0.8125rem', p: 0, '&:hover': { color: 'text.primary', bgcolor: 'transparent' } }}>
+        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(SYSTEM_ROUTES.roles)} sx={{ mb: 2, color: 'text.secondary', textTransform: 'none', fontWeight: 500, fontSize: '0.8125rem', p: 0, '&:hover': { color: 'text.primary', bgcolor: 'transparent' } }}>
           {t('roles.backToRoles')}
         </Button>
         <Alert severity="error" sx={{ borderRadius: 1.5 }}>{error}</Alert>
@@ -388,7 +389,7 @@ export const RoleDetailPage: React.FC = () => {
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Button
         startIcon={<ArrowBackIcon />}
-        onClick={() => navigate('/system/roles')}
+        onClick={() => navigate(SYSTEM_ROUTES.roles)}
         sx={{
           alignSelf: 'flex-start', color: 'text.secondary', textTransform: 'none',
           fontWeight: 500, fontSize: '0.8125rem', p: 0,

@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Paper, Typography, useTheme, alpha } from '@mui/material';
 import { AutoStories as LessonIcon, PlayCircle as ExerciseIcon, Quiz as TestIcon, Psychology as ScenarioIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
+import { ROUTES, ADMIN_ROUTES, CONTENT_ROUTES } from '../../../app/router/routes';
 import type { QuickActionDef } from '../types/content-center.types';
 
 const ACTIONS: QuickActionDef[] = [
@@ -12,10 +13,10 @@ const ACTIONS: QuickActionDef[] = [
 ];
 
 const ACTION_PATHS: Record<string, string> = {
-  lesson: '/content/lessons/new',
-  exercise: '/content/exercises/new',
-  test: '/assessment/questions',
-  scenario: '/content/scenarios/new',
+  lesson: `${CONTENT_ROUTES.lessons}/new`,
+  exercise: `${CONTENT_ROUTES.exercises}/new`,
+  test: ROUTES.assessmentQuestions,
+  scenario: `${CONTENT_ROUTES.scenarios}/new`,
 };
 
 const ACTION_ICONS: Record<string, React.ReactNode> = {
@@ -35,7 +36,7 @@ export const QuickActions: React.FC = () => {
       {ACTIONS.map((a) => (
         <Paper
           key={a.id}
-          onClick={() => navigate(ACTION_PATHS[a.id] || '/admin')}
+          onClick={() => navigate(ACTION_PATHS[a.id] || ROUTES.admin)}
           sx={{
             p: 2, borderRadius: 2, cursor: 'pointer', border: 1, borderColor: 'divider',
             transition: 'all 200ms ease',

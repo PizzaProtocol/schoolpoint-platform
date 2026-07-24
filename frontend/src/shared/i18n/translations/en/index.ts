@@ -46,6 +46,8 @@ import { administrators } from './administrators';
 import { categories } from './categories';
 import { roleAudit } from './roleAudit';
 import { learningAreas } from './learningAreas';
+import { educationSystems } from './educationSystems';
+import { context } from './context';
 
 export const en = {
   menu,
@@ -96,4 +98,6 @@ export const en = {
   categories,
   roleAudit,
   learningAreas,
+  educationSystems,
+  context,
 };

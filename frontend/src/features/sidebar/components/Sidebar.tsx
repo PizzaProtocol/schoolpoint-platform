@@ -7,13 +7,14 @@ import { navigationService } from '../service/navigationService';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { NavigationLabelResolver } from '../../../shared/navigation/services/NavigationLabelResolver';
 import { SidebarHeader } from './sidebar-parts/SidebarHeader';
-import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { ContextPanel } from '../../../features/context/components/ContextPanel';
 import { SidebarSearch } from './SidebarSearch';
 import { FavoritesSection } from './FavoritesSection';
 import { RecentSection } from './RecentSection';
 import { SidebarContent } from './SidebarContent';
 import { SidebarUserCard } from './sidebar-parts/SidebarUserCard';
 import { getUserInitials } from '../../../shared/utils/userHelpers';
+import { resolveWorkspace } from '../../../shared/navigation/workspaces/WorkspaceResolver';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -35,20 +36,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
   const setWorkspace = useNavigationStore((s) => s.setWorkspace);
   const clearNavigation = useNavigationStore((s) => s.clearNavigation);
 
-  console.log('[SIDEBAR] render, loaded:', loaded, 'tree length:', tree.length, 'hasDev:', tree.some(n => n.target === 'DEVELOPER' || n.code === 'developer'));
-
   useEffect(() => {
     if (!loaded && !loading) {
-      const m = location.pathname.match(/^\/(system|admin|content|teacher|student|parent)/);
-      loadNavigation(m?.[1]);
+      loadNavigation(resolveWorkspace(location.pathname));
     }
   }, [loaded, loading, loadNavigation, location.pathname]);
 
   const prevWorkspace = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    const m = location.pathname.match(/^\/(system|admin|content|teacher|student|parent)/);
-    const ws = m?.[1];
+    const ws = resolveWorkspace(location.pathname);
     if (ws && ws !== prevWorkspace.current) {
       prevWorkspace.current = ws;
       setWorkspace(ws);
@@ -69,10 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
-  const initials = React.useMemo(
-    () => user ? getUserInitials(user) || 'U' : 'U',
-    [user],
-  );
+  const initials = user ? getUserInitials(user) || 'U' : 'U';
 
   const renderSkeleton = () => (
     <Box sx={{ p: 2 }}>
@@ -90,10 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
       return (
         <Box sx={{ p: 2, textAlign: 'center' }}>
           <Alert severity="error" sx={{ mb: 2, borderRadius: R.inner }}>{error}</Alert>
-          <Button variant="outlined" size="small" onClick={() => {
-            const m = location.pathname.match(/^\/(system|admin|content|teacher|student|parent)/);
-            loadNavigation(m?.[1]);
-          }}>
+          <Button variant="outlined" size="small" onClick={() => loadNavigation(resolveWorkspace(location.pathname))}>
             {t('common.retry')}
           </Button>
         </Box>
@@ -104,7 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
       return (
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', px: 3 }}>
           <Typography variant="body2" color="text.secondary" textAlign="center">
-            {t('common.noAvailableSections' as any)}
+            {t('common.noAvailableSections')}
           </Typography>
         </Box>
       );
@@ -138,7 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
     >
       <Box sx={{ flexShrink: 0 }}>
         <SidebarHeader collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
-        {!loading && <WorkspaceSwitcher collapsed={collapsed} user={user} />}
+        {!loading && <ContextPanel collapsed={collapsed} />}
         {!collapsed && !loading && <SidebarSearch collapsed={collapsed} />}
         {!loading && <FavoritesSection collapsed={collapsed} />}
         {!loading && <RecentSection collapsed={collapsed} />}
@@ -147,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
       <Box
         component="nav"
         role="navigation"
-        aria-label={NavigationLabelResolver.resolveRaw('navigation.main', t)}
+          aria-label={NavigationLabelResolver.resolveRaw('navigation.main', t) ?? undefined}
         sx={{
           flex: 1,
           overflowY: 'auto',

@@ -1,4 +1,6 @@
-const STORAGE_KEY = 'nav-history';
+import { STORAGE_KEYS } from '../../utils/storageKeys';
+
+const STORAGE_KEY = STORAGE_KEYS.NAV_HISTORY;
 const MAX_ENTRIES = 20;
 
 interface HistoryEntry {

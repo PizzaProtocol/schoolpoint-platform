@@ -4,7 +4,8 @@ import {
   TableHead, TableRow, TextField, Typography, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
 } from '@mui/material';
 import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon, ContentCopy as CopyIcon, Search as SearchIcon } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, generatePath } from 'react-router-dom';
+import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import { useQuizList, useDeleteQuiz } from '../hooks/useQuizMutations';
 
 const PAGE_SIZE = 20;
@@ -44,7 +45,7 @@ export const TestsPage: React.FC = () => {
           <Typography variant="h5" sx={{ fontWeight: 700 }}>Тесты</Typography>
           <Typography variant="body2" color="text.secondary">Создание и управление тестами учебной программы.</Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/content/tests/new')}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate(generatePath(CONTENT_ROUTES.tests + '/new'))}>
           Создать тест
         </Button>
       </Box>
@@ -77,7 +78,7 @@ export const TestsPage: React.FC = () => {
         <Paper variant="outlined" sx={{ p: 6, borderRadius: 2, textAlign: 'center' }}>
           <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>Тестов пока нет</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Создайте первый тест.</Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/content/tests/new')}>Создать тест</Button>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate(generatePath(CONTENT_ROUTES.tests + '/new'))}>Создать тест</Button>
         </Paper>
       ) : (
         <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
@@ -97,7 +98,7 @@ export const TestsPage: React.FC = () => {
               {rows.map((quiz) => {
                 const sc = STATUS_CHIP[quiz.status] ?? { color: 'default' as const, label: quiz.status };
                 return (
-                  <TableRow key={quiz.id} hover sx={{ cursor: 'pointer' }} onClick={() => navigate(`/content/tests/${quiz.id}`)}>
+                  <TableRow key={quiz.id} hover sx={{ cursor: 'pointer' }} onClick={() => navigate(generatePath(CONTENT_ROUTES.tests + '/:id', { id: quiz.id }))}>
                     <TableCell><Typography sx={{ fontWeight: 600 }}>{quiz.title}</Typography></TableCell>
                     <TableCell><Chip label={quiz.quizType} size="small" variant="outlined" /></TableCell>
                     <TableCell align="center">{quiz.questionCount}</TableCell>

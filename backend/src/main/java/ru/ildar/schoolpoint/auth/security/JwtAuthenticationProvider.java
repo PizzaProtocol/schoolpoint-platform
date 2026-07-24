@@ -54,36 +54,36 @@ public class JwtAuthenticationProvider implements AuthenticationProvider {
 
         String jwt = jwtAuth.getJwtToken();
 
-        log.info("[SECURITY_AUDIT] JWT provider authenticate called - token present: {}", jwt != null && !jwt.isBlank());
+        log.debug("[SECURITY_AUDIT] JWT provider authenticate called - token present: {}", jwt != null && !jwt.isBlank());
 
         if (jwt == null || jwt.isBlank()) {
-            log.info("[SECURITY_AUDIT] JWT provider - token is null or blank");
+            log.debug("[SECURITY_AUDIT] JWT provider - token is null or blank");
             throw new JwtAuthenticationException("Authentication failed");
         }
 
         try {
-            log.info("[SECURITY_AUDIT] JWT provider - parsing token");
+            log.debug("[SECURITY_AUDIT] JWT provider - parsing token");
             JwtClaims claims = parseJwt(jwt);
-            log.info("[SECURITY_AUDIT] JWT provider - token parsed, userId: {}, tokenVersion: {}", claims.userId(), claims.tokenVersion());
+            log.debug("[SECURITY_AUDIT] JWT provider - token parsed, userId: {}, tokenVersion: {}", claims.userId(), claims.tokenVersion());
 
-            log.info("[SECURITY_AUDIT] JWT provider - loading user with RBAC");
+            log.debug("[SECURITY_AUDIT] JWT provider - loading user with RBAC");
             UserEntity user = loadUserWithRbac(claims.userId());
-            log.info("[SECURITY_AUDIT] JWT provider - user loaded: {}, current tokenVersion: {}", user.getUsername(), user.getTokenVersion());
+            log.debug("[SECURITY_AUDIT] JWT provider - user loaded: {}, current tokenVersion: {}", user.getUsername(), user.getTokenVersion());
 
             validateAccountStatus(user);
-            log.info("[SECURITY_AUDIT] JWT provider - account status validated");
+            log.debug("[SECURITY_AUDIT] JWT provider - account status validated");
 
             validateTokenVersion(user, claims.tokenVersion());
-            log.info("[SECURITY_AUDIT] JWT provider - token version validated");
+            log.debug("[SECURITY_AUDIT] JWT provider - token version validated");
 
             CurrentUser currentUser = buildPrincipal(user);
             List<SimpleGrantedAuthority> authorities = roleAuthorityConverter.toAuthorities(user);
 
-            log.info("[SECURITY_AUDIT] JWT provider - authentication successful for user: {}", user.getUsername());
+            log.debug("[SECURITY_AUDIT] JWT provider - authentication successful for user: {}", user.getUsername());
             return new JwtAuthenticationToken(currentUser, jwt, authorities);
 
         } catch (UnauthorizedException e) {
-            log.info("[SECURITY_AUDIT] JWT provider - authentication failed: {}", e.getMessage());
+            log.debug("[SECURITY_AUDIT] JWT provider - authentication failed: {}", e.getMessage());
             throw new JwtAuthenticationException("Authentication failed", e);
         }
     }
@@ -97,16 +97,16 @@ public class JwtAuthenticationProvider implements AuthenticationProvider {
         try {
             return jwtService.extractClaims(jwt);
         } catch (JwtException | IllegalArgumentException e) {
-            throw new UnauthorizedException("Invalid token");
+            throw new JwtAuthenticationException("Authentication failed");
         }
     }
 
     private UserEntity loadUserWithRbac(Long userId) {
         if (userId == null) {
-            throw new UnauthorizedException("Invalid token");
+            throw new JwtAuthenticationException("Authentication failed");
         }
         return userRepository.findByIdWithRole(userId)
-                .orElseThrow(() -> new UnauthorizedException("Invalid token"));
+                .orElseThrow(() -> new JwtAuthenticationException("Authentication failed"));
     }
 
     private void validateAccountStatus(UserEntity user) {
@@ -125,6 +125,6 @@ public class JwtAuthenticationProvider implements AuthenticationProvider {
             ? user.getRole().getCode().name() : null;
         List<String> roles = code != null ? List.of(code) : List.of();
         return new CurrentUser(user.getId(), user.getUsername(), user.isMustChangePassword(),
-            user.getDisplayName(), roles);
+            user.getDisplayName(), roles, user.getTenantId());
     }
 }

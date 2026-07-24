@@ -1,18 +1,14 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, Navigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { AppProviders } from '../providers/AppProviders';
 import { ProfilePage, LegacyAccountRedirect } from '../../features/account/pages/ProfilePage';
 import { ProfileGeneralSection } from '../../features/account/pages/sections/ProfileGeneralSection';
 import { ProfileContactsSection } from '../../features/account/pages/sections/ProfileContactsSection';
 import { ProfileSecuritySection } from '../../features/account/pages/sections/ProfileSecuritySection';
 import { ProfilePreferencesSection } from '../../features/account/pages/sections/ProfilePreferencesSection';
 import { ProfileNotificationsSection } from '../../features/account/pages/sections/ProfileNotificationsSection';
-import { NotifierProvider } from '../providers/NotifierProvider';
-import { SettingsProvider } from '../providers/SettingsProvider';
-import { LanguageProvider } from '../providers/LanguageProvider';
-import { ThemeProvider } from '../providers/ThemeProvider';
 import { ROUTES } from './routes';
 
 const mockUser = {
@@ -69,6 +65,10 @@ vi.mock('../../shared/api/accountApi', () => ({
   },
 }));
 
+vi.mock('../../shared/context/ContextProvider', () => ({
+  ContextProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
 vi.mock('../../shared/services/auth', () => ({
   authStorageService: {
     clear: vi.fn(),
@@ -86,21 +86,10 @@ vi.mock('../../shared/services/auth', () => ({
 }));
 
 const buildWrapper = () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
   return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <NotifierProvider>
-        <SettingsProvider>
-          <LanguageProvider>
-            <ThemeProvider>
-              <MemoryRouter initialEntries={['/profile']}>{children}</MemoryRouter>
-            </ThemeProvider>
-          </LanguageProvider>
-        </SettingsProvider>
-      </NotifierProvider>
-    </QueryClientProvider>
+    <AppProviders>
+      <MemoryRouter initialEntries={['/profile']}>{children}</MemoryRouter>
+    </AppProviders>
   );
 };
 
@@ -136,23 +125,12 @@ const ProfileRoutes = () => (
 );
 
 const renderAt = (path: string) => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
   return render(
-    <QueryClientProvider client={queryClient}>
-      <NotifierProvider>
-        <SettingsProvider>
-          <LanguageProvider>
-            <ThemeProvider>
-              <MemoryRouter initialEntries={[path]}>
-                <ProfileRoutes />
-              </MemoryRouter>
-            </ThemeProvider>
-          </LanguageProvider>
-        </SettingsProvider>
-      </NotifierProvider>
-    </QueryClientProvider>
+    <AppProviders>
+      <MemoryRouter initialEntries={[path]}>
+        <ProfileRoutes />
+      </MemoryRouter>
+    </AppProviders>
   );
 };
 
@@ -179,9 +157,6 @@ describe('Profile routes — rendering and legacy redirects', () => {
 
   it('redirects /account/security/change-password to /profile/security', async () => {
     renderAt('/account/security/change-password');
-    // The ProfileSecuritySection renders three password fields. We assert
-    // on the password inputs (data-testid="currentPassword") rather than
-    // the localized title so the test is language-agnostic.
     await waitFor(() => {
       expect(
         document.querySelector('input[name="currentPassword"]')
@@ -191,13 +166,7 @@ describe('Profile routes — rendering and legacy redirects', () => {
 
   it('redirects /settings/email to /profile/contacts', async () => {
     renderAt('/settings/email');
-    // The contacts tab renders an "EmailSettingsSection" with a "Change
-    // email" button. We assert the presence of the form's email/button
-    // surface rather than the localized text to be language-agnostic.
     await waitFor(() => {
-      // The EmailSettingsSection uses MUI buttons; we can look for one
-      // whose text matches the i18n key from a Russian OR English
-      // dictionary, OR — simpler — assert that a TextField is present.
       const textbox = document.querySelector(
         'input[type="email"], button'
       );
@@ -235,8 +204,6 @@ describe('ProfilePage shell', () => {
     await waitFor(() => {
       expect(screen.getByText('My profile')).toBeInTheDocument();
     });
-    // The SettingsLayout renders nav items as <a role="link"> children
-    // inside the Tabs list — the labels come from i18n.
     expect(screen.getByText('General')).toBeInTheDocument();
     expect(screen.getByText('Contacts')).toBeInTheDocument();
     expect(screen.getByText('Security')).toBeInTheDocument();

@@ -3,17 +3,9 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigationApi, type NavigationNode } from '../api/navigationApi';
 import { getNavigationIndex } from '../../../shared/navigation/services/NavigationIndexService';
 import { cleanupRegistry } from '../../../shared/core/cleanupRegistry';
-import { augmentSubjectsSection, augmentDeveloperSection } from '../services/augmentNavigationTree';
+import { augmentEducationSection, augmentDeveloperSection } from '../services/augmentNavigationTree';
 
 type TargetMap = Record<string, string | null>;
-
-function hasDeveloper(nodes: NavigationNode[]): boolean {
-  for (const n of nodes) {
-    if (n.target === 'DEVELOPER' || n.code === 'developer') return true;
-    if (n.children && hasDeveloper(n.children)) return true;
-  }
-  return false;
-}
 
 function collectTargets(tree: NavigationNode[]): TargetMap {
   const map: TargetMap = {};
@@ -70,16 +62,10 @@ export const useNavigationStore = create<NavigationState>()(
         try {
           const response = await navigationApi.getTree();
           if (id !== fetchId) return;
-          console.log('[NAV] loadNavigation called with workspaceId:', JSON.stringify(workspaceId));
-          console.log('[NAV] raw tree from API:', JSON.stringify(response.tree.map(n => ({ code: n.code, target: n.target, children: n.children?.map(c => ({ code: c.code, target: c.target })) }))));
-          const subjectsAugmented = augmentSubjectsSection(response.tree);
-          console.log('[NAV] after augmentSubjectsSection, hasDeveloper:', hasDeveloper(subjectsAugmented));
+          const subjectsAugmented = augmentEducationSection(response.tree);
           const tree = augmentDeveloperSection(subjectsAugmented, workspaceId);
-          console.log('[NAV] after augmentDeveloperSection, hasDeveloper:', hasDeveloper(tree));
-          console.log('[NAV] final tree set to store:', JSON.stringify(tree.map(n => ({ code: n.code, target: n.target, children: n.children?.map(c => ({ code: c.code, target: c.target })) }))));
-          const ws = workspaceId;
           try {
-            getNavigationIndex().build(tree, ws);
+            getNavigationIndex().build(tree, workspaceId);
           } catch (err) {
             console.error('[NavigationStore] Failed to build navigation index:', err);
           }
@@ -91,14 +77,13 @@ export const useNavigationStore = create<NavigationState>()(
             loaded: true,
             error: null,
           });
-          console.log('[NAV] stored tree (get().tree):', JSON.stringify(get().tree.map(n => ({ code: n.code, target: n.target }))));
         } catch (err) {
           const message =
             err instanceof Error
               ? err.message
               : 'Failed to load navigation';
 
-          set({ loading: false, error: message });
+          set({ loading: false, loaded: true, error: message });
         }
       },
 
@@ -110,10 +95,8 @@ export const useNavigationStore = create<NavigationState>()(
           const response = await navigationApi.getTree();
           if (id !== fetchId) return;
           const ws = get().workspaceId;
-          console.log('[NAV] refreshNavigation called, workspaceId:', JSON.stringify(ws));
-          const subjectsAugmented = augmentSubjectsSection(response.tree);
+          const subjectsAugmented = augmentEducationSection(response.tree);
           const tree = augmentDeveloperSection(subjectsAugmented, ws);
-          console.log('[NAV] refresh: hasDeveloper after augment:', hasDeveloper(tree));
           try {
             getNavigationIndex().build(tree, ws);
           } catch (err) {

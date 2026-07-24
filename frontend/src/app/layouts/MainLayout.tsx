@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   AppBar,
   Box,
@@ -48,7 +48,7 @@ export const MainLayout: React.FC = () => {
   const handleDrawerOpen = useCallback(() => setMobileOpen(true), []);
   const handleDrawerClose = useCallback(() => setMobileOpen(false), []);
 
-  const currentWidth = useMemo(() => getDrawerWidth(effectiveCollapsed), [effectiveCollapsed]);
+  const currentWidth = getDrawerWidth(effectiveCollapsed);
 
   const displayTitle = React.useMemo(() => {
     const index = getNavigationIndex();
@@ -58,83 +58,83 @@ export const MainLayout: React.FC = () => {
       return NavigationLabelResolver.resolveLabel(node, t);
     }
     if (location.pathname.startsWith('/profile')) {
-      return t('profileMenu.accountSettings' as any);
+      return t('profileMenu.accountSettings');
     }
     return '';
   }, [location.pathname, t]);
 
   return (
     <Box sx={{ display: 'flex', width: '100%', minHeight: '100vh', backgroundColor: 'background.default', overflow: 'hidden' }}>
-      <AppBar
-        position="fixed"
-        elevation={0}
-        sx={(theme) => ({
-          width: isMobile ? '100%' : `calc(100% - ${currentWidth}px)`,
-          marginLeft: isMobile ? 0 : `${currentWidth}px`,
-          zIndex: theme.zIndex.appBar,
-          transition: `width 450ms ${CUBIC_EASE}, margin-left 450ms ${CUBIC_EASE}`,
-          boxShadow: `0 0 8px ${alpha(theme.palette.primary.main, 0.10)}`,
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 2,
-            backgroundColor: theme.palette.primary.main,
-            pointerEvents: 'none',
-          },
-        })}
-      >
-        <Toolbar sx={{ minHeight: { xs: 56, md: 60 }, px: { xs: 2, md: 4 }, gap: 1 }}>
-          {isMobile && (
-            <IconButton color="inherit" edge="start" onClick={handleDrawerOpen} sx={{ mr: 0.5 }}><MenuIcon /></IconButton>
-          )}
-          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <Typography variant="h6" sx={{ fontSize: { xs: '0.95rem', md: '1rem' }, fontWeight: 600, lineHeight: 1.2 }}>{displayTitle}</Typography>
-          </Box>
-          <UserMenu />
-        </Toolbar>
-      </AppBar>
-
-      {!isMobile ? (
-        <Box component="nav" sx={{ width: currentWidth, flexShrink: 0, transition: `width 450ms ${CUBIC_EASE}` }}>
-          <Drawer
-            variant="permanent"
-            open
-            sx={{
-              '& .MuiDrawer-paper': {
-                boxSizing: 'border-box',
-                width: currentWidth,
-                borderRight: '1px solid',
-                borderColor: 'divider',
-                overflowX: 'hidden',
-                transition: `width 450ms ${CUBIC_EASE}`,
-                boxShadow: '0 4px 12px rgba(0,0,0,.15)',
-              },
-            }}
-          >
-            <Sidebar collapsed={effectiveCollapsed} onToggleCollapse={handleToggleCollapse} />
-          </Drawer>
-        </Box>
-      ) : (
-        <Drawer
-          variant="temporary"
-          open={mobileOpen}
-          onClose={handleDrawerClose}
-          sx={{ '& .MuiDrawer-paper': { width: 280, borderRight: '1px solid', borderColor: 'divider' } }}
+        <AppBar
+          position="fixed"
+          elevation={0}
+          sx={(theme) => ({
+            width: isMobile ? '100%' : `calc(100% - ${currentWidth}px)`,
+            marginLeft: isMobile ? 0 : `${currentWidth}px`,
+            zIndex: theme.zIndex.appBar,
+            transition: `width 450ms ${CUBIC_EASE}, margin-left 450ms ${CUBIC_EASE}`,
+            boxShadow: `0 0 8px ${alpha(theme.palette.primary.main, 0.10)}`,
+            '&::before': {
+              content: '""',
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 2,
+              backgroundColor: theme.palette.primary.main,
+              pointerEvents: 'none',
+            },
+          })}
         >
-          <motion.div
-            initial={{ x: -40, opacity: 0, scale: 0.985 }}
-            animate={{ x: 0, opacity: 1, scale: 1 }}
-            exit={{ x: -30, opacity: 0, scale: 0.99 }}
-            transition={SPRING_SIDEBAR}
-            style={{ height: '100%', width: '100%', filter: 'blur(0px)' }}
+          <Toolbar sx={{ minHeight: { xs: 56, md: 60 }, px: { xs: 2, md: 4 }, gap: 1 }}>
+            {isMobile && (
+              <IconButton color="inherit" edge="start" onClick={handleDrawerOpen} sx={{ mr: 0.5 }}><MenuIcon /></IconButton>
+            )}
+            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+              <Typography variant="h6" sx={{ fontSize: { xs: '0.95rem', md: '1rem' }, fontWeight: 600, lineHeight: 1.2 }}>{displayTitle}</Typography>
+            </Box>
+            <UserMenu />
+          </Toolbar>
+        </AppBar>
+
+        {!isMobile ? (
+          <Box component="nav" sx={{ width: currentWidth, flexShrink: 0, transition: `width 450ms ${CUBIC_EASE}` }}>
+            <Drawer
+              variant="permanent"
+              open
+              sx={{
+                '& .MuiDrawer-paper': {
+                  boxSizing: 'border-box',
+                  width: currentWidth,
+                  borderRight: '1px solid',
+                  borderColor: 'divider',
+                  overflowX: 'hidden',
+                  transition: `width 450ms ${CUBIC_EASE}`,
+                  boxShadow: '0 4px 12px rgba(0,0,0,.15)',
+                },
+              }}
+            >
+              <Sidebar collapsed={effectiveCollapsed} onToggleCollapse={handleToggleCollapse} />
+            </Drawer>
+          </Box>
+        ) : (
+          <Drawer
+            variant="temporary"
+            open={mobileOpen}
+            onClose={handleDrawerClose}
+            sx={{ '& .MuiDrawer-paper': { width: 280, borderRight: '1px solid', borderColor: 'divider' } }}
           >
-            <Sidebar collapsed={effectiveCollapsed} onToggleCollapse={handleToggleCollapse} />
-          </motion.div>
-        </Drawer>
-      )}
+            <motion.div
+              initial={{ x: -40, opacity: 0, scale: 0.985 }}
+              animate={{ x: 0, opacity: 1, scale: 1 }}
+              exit={{ x: -30, opacity: 0, scale: 0.99 }}
+              transition={SPRING_SIDEBAR}
+              style={{ height: '100%', width: '100%', filter: 'blur(0px)' }}
+            >
+              <Sidebar collapsed={effectiveCollapsed} onToggleCollapse={handleToggleCollapse} />
+            </motion.div>
+          </Drawer>
+        )}
 
       <Box
         component="main"

@@ -46,6 +46,8 @@ export const GroupRenderer: React.FC<GroupRendererProps> = React.memo(({ item, d
   const IconComponent = React.useMemo(() => resolveIconWithFallback(item.icon), [item.icon]);
   const label = React.useMemo(() => NavigationLabelResolver.resolveLabel(item, t), [item, t]);
 
+  if (label === null) return null;
+
   if (collapsed) {
     return (
       <Tooltip title={t(label as any)} placement="right">

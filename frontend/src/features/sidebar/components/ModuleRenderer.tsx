@@ -19,6 +19,8 @@ export const ModuleRenderer: React.FC<ModuleRendererProps> = React.memo(({ item,
   const { expanded, toggle } = useSidebarState(item.code, true);
   const label = React.useMemo(() => NavigationLabelResolver.resolveLabel(item, t), [item, t]);
 
+  if (label === null) return null;
+
   if (collapsed) {
     return (
       <Box sx={{ my: 1.5 }}>

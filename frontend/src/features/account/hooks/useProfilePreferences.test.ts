@@ -1,8 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProfilePreferences } from './useProfilePreferences';
+import { STORAGE_KEYS } from '../../../shared/utils/storageKeys';
 
-const STORAGE_KEY = 'sp.profile.preferences.v1';
+const STORAGE_KEY = STORAGE_KEYS.PROFILE_PREFERENCES;
 
 describe('useProfilePreferences', () => {
   beforeEach(() => {

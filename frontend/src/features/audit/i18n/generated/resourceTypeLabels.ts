@@ -1,5 +1,5 @@
 // AUTO-GENERATED from ResourceType.java. DO NOT EDIT.
-import { ResourceType } from '../../../../shared/audit/generated/ResourceType';
+import type { ResourceType } from '../../../shared/audit/generated/ResourceType';
 
 export const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
   [ResourceType.USER]: 'audit.targetTypeUser',

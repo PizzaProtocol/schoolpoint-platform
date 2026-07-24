@@ -42,7 +42,7 @@ public class ActivationService {
         }
 
         String hashedPassword = passwordEncoder.encode(newPassword);
-        user.updatePassword(hashedPassword);
+        user.updatePassword(hashedPassword, clock.instant());
         user.setPasswordResetToken(null);
         user.setPasswordResetTokenExpiresAt(null);
 

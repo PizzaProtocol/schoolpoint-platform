@@ -1,4 +1,6 @@
-const STORAGE_KEY = 'nav-favorites';
+import { STORAGE_KEYS } from '../../utils/storageKeys';
+
+const STORAGE_KEY = STORAGE_KEYS.NAV_FAVORITES;
 
 function load(): string[] {
   try {

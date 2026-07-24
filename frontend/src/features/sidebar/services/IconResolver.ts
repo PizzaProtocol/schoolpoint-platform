@@ -51,6 +51,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import LabelIcon from '@mui/icons-material/Label';
 import WidgetsIcon from '@mui/icons-material/Widgets';
 import ConstructionIcon from '@mui/icons-material/Construction';
+import HubIcon from '@mui/icons-material/Hub';
 
 const ICON_MAP: Record<string, SvgIconComponent> = {
   dashboard: DashboardIcon,
@@ -67,6 +68,7 @@ const ICON_MAP: Record<string, SvgIconComponent> = {
   book: MenuBookIcon,
   category: CategoryIcon,
   account_tree: AccountTreeIcon,
+  hub: HubIcon,
   library_books: LibraryBooksIcon,
   grading: GradingIcon,
   star: StarIcon,

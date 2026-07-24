@@ -72,7 +72,7 @@ public class PasswordResetService {
                 targetUserId, user.getUsername(), rawPassword.length());
 
         String hashedPassword = passwordEncoder.encode(rawPassword);
-        user.adminResetPassword(hashedPassword);
+        user.adminResetPassword(hashedPassword, clock.instant());
 
         userRepository.saveAndFlush(user);
         entityManager.clear();

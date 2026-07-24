@@ -274,7 +274,7 @@ class SubjectCommandControllerTest {
         void shouldReturn200WithFullResponse() throws Exception {
             given(subjectService.update(eq(ID), any(UpdateSubjectRequest.class), any())).willReturn(response);
 
-            var result = putSubject(new UpdateSubjectRequest(NAME, TYPE_ID, LEARNING_AREA_ID, SORT_ORDER, ACTIVE));
+            var result = putSubject(new UpdateSubjectRequest(NAME, TYPE_ID, LEARNING_AREA_ID, SORT_ORDER));
 
             assertSubjectResponse(result, status().isOk());
             verify(subjectService).update(eq(ID), any(UpdateSubjectRequest.class), any());
@@ -283,7 +283,7 @@ class SubjectCommandControllerTest {
 
         @Test
         void shouldReturn422WhenTypeIdIsNull() throws Exception {
-            assertValidationError(putSubject(new UpdateSubjectRequest(NAME, null, null, SORT_ORDER, ACTIVE)));
+            assertValidationError(putSubject(new UpdateSubjectRequest(NAME, null, null, SORT_ORDER)));
         }
     }
 
@@ -296,7 +296,7 @@ class SubjectCommandControllerTest {
         void shouldReturn200WithFullResponse() throws Exception {
             given(subjectService.partialUpdate(eq(ID), any(PatchSubjectRequest.class), any())).willReturn(response);
 
-            var result = patchSubject(new PatchSubjectRequest(NAME, TYPE_ID, LEARNING_AREA_ID, null, SORT_ORDER, ACTIVE));
+            var result = patchSubject(new PatchSubjectRequest(NAME, TYPE_ID, LEARNING_AREA_ID, null, SORT_ORDER));
 
             assertSubjectResponse(result, status().isOk());
             verify(subjectService).partialUpdate(eq(ID), any(PatchSubjectRequest.class), any());
@@ -307,7 +307,7 @@ class SubjectCommandControllerTest {
         void shouldClearLearningArea() throws Exception {
             given(subjectService.partialUpdate(eq(ID), any(PatchSubjectRequest.class), any())).willReturn(response);
 
-            patchSubject(new PatchSubjectRequest(null, null, null, true, null, null))
+            patchSubject(new PatchSubjectRequest(null, null, null, true, null))
                     .andExpect(status().isOk());
 
             verify(subjectService).partialUpdate(eq(ID), any(PatchSubjectRequest.class), any());

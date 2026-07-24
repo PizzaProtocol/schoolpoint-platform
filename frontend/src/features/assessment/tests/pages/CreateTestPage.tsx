@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Box, Button, FormControl, InputLabel, MenuItem, Paper, Select, TextField, Typography, Alert } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
+import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import { useCreateQuiz } from '../hooks/useQuizMutations';
 import { cascadeApi } from '../../api/cascadeApi';
 import type { QuizCreateRequest } from '../types/quiz.types';
@@ -88,7 +89,7 @@ export const CreateTestPage: React.FC = () => {
         quizType: 'TRAINING', timeLimitMinutes: 0, attemptLimit: 0,
         randomOrder: false, shuffleAnswers: false,
       } as QuizCreateRequest);
-      navigate('/content/tests');
+      navigate(CONTENT_ROUTES.tests);
     } catch { setError('Ошибка создания теста'); }
   };
 
@@ -177,7 +178,7 @@ export const CreateTestPage: React.FC = () => {
       )}
 
       <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'flex-end' }}>
-        <Button onClick={() => navigate('/content/tests')}>Отмена</Button>
+        <Button onClick={() => navigate(CONTENT_ROUTES.tests)}>Отмена</Button>
         <Button variant="contained" onClick={handleSubmit} disabled={createMutation.isPending || !lessons.id}>
           {createMutation.isPending ? 'Создание…' : 'Создать тест'}
         </Button>

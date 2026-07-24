@@ -9,8 +9,9 @@ import { NotifierProvider } from '../../../../app/providers/NotifierProvider';
 import { SettingsProvider } from '../../../../app/providers/SettingsProvider';
 import { LanguageProvider } from '../../../../app/providers/LanguageProvider';
 import { ThemeProvider } from '../../../../app/providers/ThemeProvider';
+import { STORAGE_KEYS } from '../../../../shared/utils/storageKeys';
 
-const CACHE_KEY = 'sp.settings.cache.v1';
+const CACHE_KEY = STORAGE_KEYS.SETTINGS_CACHE;
 
 vi.mock('../../../../app/providers/AuthProvider', () => ({
   useAuth: () => ({

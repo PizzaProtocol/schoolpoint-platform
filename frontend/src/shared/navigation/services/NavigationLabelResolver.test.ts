@@ -23,10 +23,10 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('User Management');
     });
 
-    it('falls back to unknown when titleKey and featureTitle are missing', () => {
+    it('returns null when titleKey has no translation and no featureTitle', () => {
       const t = makeT({});
       const node: LabelableNode = { titleKey: 'unknown.key', code: 'SYS_DASHBOARD' };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Unknown');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
 
     it('validates featureTitle also through i18n before using as-is', () => {
@@ -39,10 +39,10 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Управление пользователями');
     });
 
-    it('returns Unknown when all fallbacks are empty', () => {
+    it('returns null when all fallbacks are empty', () => {
       const t = makeT({});
       const node: LabelableNode = { titleKey: 'missing.key', code: '' };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Unknown');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
 
     it('returns translated titleKey even when featureTitle exists', () => {
@@ -67,8 +67,7 @@ describe('NavigationLabelResolver', () => {
       const result = NavigationLabelResolver.resolveLabel(node, t);
       expect(result).not.toBe('menu.sys_dashboard');
       expect(result).not.toBe('Sys Dashboard');
-      expect(result).not.toBe('SYS_DASHBOARD');
-      expect(['Unknown', 'SYS_DASHBOARD'].includes(result)).toBe(true);
+      expect(result).toBeNull();
     });
   });
 
@@ -78,9 +77,9 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBe('Поиск...');
     });
 
-    it('returns Unknown when translation missing', () => {
+    it('returns null when translation missing', () => {
       const t = makeT({});
-      expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBe('Unknown');
+      expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBeNull();
     });
   });
 

@@ -1,7 +1,9 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
-import { authStorageService, authEventBus } from '../services/auth';
-import { PASSWORD_CHANGE_ROUTE_GUARD, ROUTES, type RoutePath } from '../../app/router/routes';
+import { authStorageService } from '../services/auth';
 import { API_ENDPOINTS } from './endpoints';
+import { useContextStore } from '../context/context.store';
+import { tryUnwrap } from './response-unwrapper';
+import { shouldLogoutOn401, handleSessionLogout } from './session-error-handler';
 
 /**
  * Базовый URL для API.
@@ -15,6 +17,17 @@ import { API_ENDPOINTS } from './endpoints';
  */
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
+/**
+ * Active education system ID for `X-Education-System` header.
+ * Set by EducationSystemRouteContext when a system-scoped route is active.
+ * Uses a module-level variable instead of context to avoid circular deps.
+ */
+let currentEducationSystemId: number | null = null;
+
+export const setActiveEducationSystemId = (id: number | null): void => {
+  currentEducationSystemId = id;
+};
+
 export const axiosClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
@@ -23,67 +36,14 @@ export const axiosClient = axios.create({
 });
 
 /**
- * Response envelope unwrapper.
- *
- * Some backend endpoints wrap their payload inside a single-key envelope
- * (e.g. `{ data: { ... } }`, `{ user: { ... } }`, `{ payload: { ... } }`,
- * `{ result: { ... } }`). When the wrapped object itself looks like a
- * domain entity (has an `id` field) and the envelope key is a known
- * container, we transparently unwrap it so callers can treat the
- * response as the entity itself.
- *
- * Endpoints that INTENTIONALLY return an envelope (e.g. `{ accessToken,
- * user }` from /auth/login) keep their shape because the unwrapper
- * refuses to unwrap objects whose only plausible entity-fields are
- * siblings of structural fields like `accessToken`. Concretely: the
- * unwrapper only peels a layer if the candidate has a primitive `id`
- * AND the candidate is the ONLY plausible entity in the envelope.
+ * Endpoints that should NOT receive tenant context headers (X-Tenant, X-School-Id).
+ * These are called before or without an active context.
  */
-const ENVELOPE_KEYS = ['data', 'user', 'payload', 'result', 'body'] as const;
-const ENTITY_FIELDS = ['id', 'roleId', 'username', 'email'] as const;
-
-function tryUnwrap(raw: unknown): unknown {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    return raw;
-  }
-  const obj = raw as Record<string, unknown>;
-
-  const hasEntityId = typeof obj.id === 'number' || typeof obj.id === 'string';
-  const hasAccessToken = typeof obj.accessToken === 'string';
-  const hasToken = typeof obj.token === 'string' || typeof obj.accessToken === 'string';
-
-  // Login-shape envelope: { accessToken, tokenType, user, ... } — keep as-is.
-  if (hasAccessToken && hasEntityId) {
-    return raw;
-  }
-
-  // If the response already has entity fields at the top, do nothing.
-  if (hasEntityId) {
-    return raw;
-  }
-
-  // Try known envelope keys; unwrap the FIRST one that contains an entity.
-  for (const key of ENVELOPE_KEYS) {
-    const candidate = obj[key];
-    if (
-      candidate !== null &&
-      typeof candidate === 'object' &&
-      !Array.isArray(candidate)
-    ) {
-      const c = candidate as Record<string, unknown>;
-      const candidateHasId =
-        typeof c.id === 'number' || typeof c.id === 'string' ||
-        typeof c.roleId === 'number';
-      const candidateHasEntity =
-        ENTITY_FIELDS.some((f) => f in c) && !hasToken;
-      if (candidateHasId && candidateHasEntity) {
-        return candidate;
-      }
-    }
-  }
-
-  return raw;
-}
+const CONTEXT_FREE_ENDPOINTS: readonly string[] = [
+  API_ENDPOINTS.identity.login,
+  API_ENDPOINTS.identity.me,
+  API_ENDPOINTS.context.get,
+];
 
 axiosClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
@@ -99,6 +59,23 @@ axiosClient.interceptors.request.use(
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    // Attach multi-tenant context headers from the context store.
+    // Endpoints in CONTEXT_FREE_ENDPOINTS are excluded — they are called
+    // before or without an active context.
+    if (config.headers && !CONTEXT_FREE_ENDPOINTS.includes(config.url ?? '')) {
+      const state = useContextStore.getState();
+      if (state.tenant?.code) {
+        config.headers['X-Tenant'] = state.tenant.code;
+      }
+      if (state.school?.id) {
+        config.headers['X-School-Id'] = String(state.school.id);
+      }
+      if (currentEducationSystemId != null) {
+        config.headers['X-Education-System'] = String(currentEducationSystemId);
+      }
+    }
+
     return config;
   },
   (error: AxiosError) => {
@@ -137,7 +114,6 @@ axiosClient.interceptors.request.use(
  */
 axiosClient.interceptors.response.use(
   (response) => {
-    // Apply the unwrapper BEFORE the caller sees response.data.
     response.data = tryUnwrap(response.data);
     return response;
   },
@@ -145,25 +121,8 @@ axiosClient.interceptors.response.use(
     const status = error.response?.status;
     const url = error.config?.url ?? '';
 
-    if (status === 401) {
-      const isReferenceApi =
-        url.startsWith('/api/v1/subjects') || url.startsWith('/api/v1/subject-types') || url.startsWith('/api/v1/learning-areas');
-      const currentPath = window.location.pathname;
-      const isPasswordChangePage = PASSWORD_CHANGE_ROUTE_GUARD.includes(
-        currentPath as RoutePath,
-      );
-      const isLoginPage = currentPath === ROUTES.login;
-      const wasAuthenticated = !!authStorageService.getAccessToken();
-
-      if (
-        !isReferenceApi &&
-        !isPasswordChangePage &&
-        !isLoginPage &&
-        wasAuthenticated
-      ) {
-        authStorageService.clear();
-        authEventBus.emit();
-      }
+    if (status === 401 && shouldLogoutOn401(url)) {
+      handleSessionLogout();
     }
 
     return Promise.reject(error);

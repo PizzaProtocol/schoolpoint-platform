@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
-import { useTranslation } from '../../../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
 
 interface ErrorRendererProps {
   details: Record<string, unknown>;

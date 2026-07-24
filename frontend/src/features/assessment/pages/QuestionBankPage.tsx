@@ -1,7 +1,8 @@
 import React, { useState, useCallback } from 'react';
 import { Alert, Box, Button, Paper, Snackbar, Stack, TablePagination, Typography } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, generatePath } from 'react-router-dom';
+import { ROUTES } from '../../../../app/router/routes';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { PageHeader, LoadErrorState } from '../../../shared/design-system';
 import { useQuestionsList, useCreateQuestion, useDeleteQuestion } from '../hooks/useQuestions';
@@ -52,7 +53,7 @@ export const QuestionBankPage: React.FC = () => {
   }, []);
 
   const handleView = useCallback((q: Question) => {
-    navigate(`/assessment/questions/${q.id}`);
+    navigate(generatePath(ROUTES.assessmentQuestionDetails, { id: q.id }));
   }, [navigate]);
 
   const handleDelete = useCallback((q: Question) => {

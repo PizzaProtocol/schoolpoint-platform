@@ -74,7 +74,7 @@ public class DictionarySecurityIntegrationTest extends BaseIntegrationTest {
         Long subjectId = objectMapper.readTree(response).get("id").asLong();
 
         // Try to update as student
-        UpdateSubjectRequest updateRequest = new UpdateSubjectRequest("Physics Updated", 1L, null, 1, true);
+        UpdateSubjectRequest updateRequest = new UpdateSubjectRequest("Physics Updated", 1L, null, 1);
         mockMvc.perform(put("/api/v1/subjects/" + subjectId)
                 .header("Authorization", identityTestHelper.bearer(studentToken))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -126,7 +126,7 @@ public class DictionarySecurityIntegrationTest extends BaseIntegrationTest {
         String response = result.getResponse().getContentAsString();
         Long subjectId = objectMapper.readTree(response).get("id").asLong();
 
-        UpdateSubjectRequest updateRequest = new UpdateSubjectRequest("History Updated", 1L, null, 1, true);
+        UpdateSubjectRequest updateRequest = new UpdateSubjectRequest("History Updated", 1L, null, 1);
         mockMvc.perform(put("/api/v1/subjects/" + subjectId)
                 .header("Authorization", identityTestHelper.bearer(teacherToken))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -165,7 +165,7 @@ public class DictionarySecurityIntegrationTest extends BaseIntegrationTest {
         String response = result.getResponse().getContentAsString();
         Long subjectId = objectMapper.readTree(response).get("id").asLong();
 
-        UpdateSubjectRequest updateRequest = new UpdateSubjectRequest("Art Updated", 1L, null, 1, true);
+        UpdateSubjectRequest updateRequest = new UpdateSubjectRequest("Art Updated", 1L, null, 1);
         mockMvc.perform(put("/api/v1/subjects/" + subjectId)
                 .header("Authorization", identityTestHelper.bearer(adminToken))
                 .contentType(MediaType.APPLICATION_JSON)

@@ -1,16 +1,26 @@
 package ru.ildar.schoolpoint.user.entity;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.common.entity.BaseEntity;
+import ru.ildar.schoolpoint.tenant.TenantEntity;
 
 import java.time.Instant;
 import java.util.Objects;
 
 @Entity
 @Getter
-@Setter
 @NoArgsConstructor
 @Table(name = "users")
 public class UserEntity extends BaseEntity {
@@ -40,6 +50,7 @@ public class UserEntity extends BaseEntity {
     @Column(name = "avatar_url", length = 1000)
     private String avatarUrl;
 
+    @Setter
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "role_id")
     private RoleEntity role;
@@ -54,21 +65,27 @@ public class UserEntity extends BaseEntity {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
+    @Setter
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified;
 
+    @Setter
     @Column(name = "email_verification_token", length = 255)
     private String emailVerificationToken;
 
+    @Setter
     @Column(name = "email_verification_expires_at")
     private Instant emailVerificationExpiresAt;
 
+    @Setter
     @Column(name = "email_verified_at")
     private Instant emailVerifiedAt;
 
+    @Setter
     @Column(name = "password_reset_token", length = 255)
     private String passwordResetToken;
 
+    @Setter
     @Column(name = "password_reset_token_expires_at")
     private Instant passwordResetTokenExpiresAt;
 
@@ -94,6 +111,17 @@ public class UserEntity extends BaseEntity {
 
     @Column(name = "bootstrap_account", nullable = false)
     private boolean bootstrapAccount;
+
+    @Column(name = "tenant_id", insertable = false, updatable = false)
+    private Long tenantId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "tenant_id")
+    private TenantEntity tenant;
+
+    public Long getTenantId() {
+        return tenantId;
+    }
 
     public UserEntity(String username, String email, String passwordHash, String displayName,
                       Gender gender, String avatarUrl, CreationAttributes attributes) {
@@ -127,23 +155,26 @@ public class UserEntity extends BaseEntity {
         return bootstrapAccount;
     }
 
-    public void recordSuccessfulLogin(String clientIp) {
-        this.lastLoginAt = Instant.now();
+    public void recordSuccessfulLogin(Instant timestamp, String clientIp) {
+        this.lastLoginAt = Objects.requireNonNull(timestamp, "timestamp must not be null");
         this.lastLoginIp = clientIp;
     }
 
-    public void updatePassword(String newPasswordHash) {
-        this.passwordHash = newPasswordHash;
-        this.tokenVersion = tokenVersion == null ? 1L : tokenVersion + 1;
-        this.mustChangePassword = false;
-        this.passwordChangedAt = Instant.now();
+    public void updatePassword(String newPasswordHash, Instant timestamp) {
+        Objects.requireNonNull(newPasswordHash, "passwordHash must not be null");
+        changePassword(newPasswordHash, false, timestamp);
     }
 
-    public void adminResetPassword(String newPasswordHash) {
-        this.passwordHash = newPasswordHash;
+    public void adminResetPassword(String newPasswordHash, Instant timestamp) {
+        Objects.requireNonNull(newPasswordHash, "passwordHash must not be null");
+        changePassword(newPasswordHash, true, timestamp);
+    }
+
+    private void changePassword(String newPasswordHash, boolean requireChange, Instant timestamp) {
+        this.passwordHash = Objects.requireNonNull(newPasswordHash, "passwordHash must not be null");
         this.tokenVersion = tokenVersion == null ? 1L : tokenVersion + 1;
-        this.mustChangePassword = true;
-        this.passwordChangedAt = Instant.now();
+        this.mustChangePassword = requireChange;
+        this.passwordChangedAt = Objects.requireNonNull(timestamp, "timestamp must not be null");
     }
 
     public void requirePasswordChange() {
@@ -151,7 +182,7 @@ public class UserEntity extends BaseEntity {
     }
 
     public void updateEmail(String newEmail) {
-        this.email = newEmail;
+        this.email = Objects.requireNonNull(newEmail, "email must not be null");
         this.emailVerified = false;
         this.emailVerificationToken = null;
         this.emailVerificationExpiresAt = null;
@@ -199,5 +230,10 @@ public class UserEntity extends BaseEntity {
         } else if (newStatus == UserStatus.ACTIVE && this.deletedAt != null) {
             this.deletedAt = null;
         }
+    }
+
+    public void assignTenant(TenantEntity tenant) {
+        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
+        this.tenantId = tenant.getId();
     }
 }

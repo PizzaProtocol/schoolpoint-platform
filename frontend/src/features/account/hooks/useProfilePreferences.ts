@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Language, ThemeMode } from '../../../shared/types/settings';
 import { SUPPORTED_LANGUAGES } from '../../../shared/types/settings';
+import { STORAGE_KEYS } from '../../../shared/utils/storageKeys';
 
-const STORAGE_KEY = 'sp.profile.preferences.v1';
+const STORAGE_KEY = STORAGE_KEYS.PROFILE_PREFERENCES;
 
 interface StoredPreferences {
   theme: ThemeMode;

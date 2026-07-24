@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Grid, Paper, Typography, Button, Stack, Chip } from '@mui/material';
 import { AutoStories as LessonIcon, Quiz as TestIcon, People as StudentIcon, CheckCircle as DoneIcon, Schedule as ScheduleIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../../app/router/routes';
 import { useTranslation, type TranslationKeys } from '../../shared/i18n/useTranslation';
 
 export const TeacherWorkspace: React.FC = () => {
@@ -24,7 +25,7 @@ export const TeacherWorkspace: React.FC = () => {
           { icon: <LessonIcon sx={{ fontSize: 32 }} />, labelKey: 'teacher.myLessons', value: '12', path: '/teacher/lessons', color: '#2196F3' },
           { icon: <StudentIcon sx={{ fontSize: 32 }} />, labelKey: 'teacher.myStudents', value: '86', color: '#4CAF50' },
           { icon: <TestIcon sx={{ fontSize: 32 }} />, labelKey: 'teacher.pendingTests', value: '3', path: '/teacher/tests', color: '#FF9800' },
-          { icon: <DoneIcon sx={{ fontSize: 32 }} />, labelKey: 'teacher.pendingReview', value: '8', path: '/assessment/questions', color: '#9C27B0' },
+          { icon: <DoneIcon sx={{ fontSize: 32 }} />, labelKey: 'teacher.pendingReview', value: '8', path: ROUTES.assessmentQuestions, color: '#9C27B0' },
         ].map((card) => (
           <Grid item xs={6} sm={3} key={card.labelKey}>
             <Paper

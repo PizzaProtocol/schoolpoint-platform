@@ -1,4 +1,5 @@
 import type { User } from '../../types';
+import { STORAGE_KEYS } from '../../utils/storageKeys';
 
 export interface AuthStorage {
   getAccessToken(): string | null;
@@ -11,8 +12,8 @@ export interface AuthStorage {
 }
 
 class LocalStorageAuthStorage implements AuthStorage {
-  private readonly ACCESS_TOKEN_KEY = 'accessToken';
-  private readonly USER_KEY = 'user';
+  private readonly ACCESS_TOKEN_KEY = STORAGE_KEYS.ACCESS_TOKEN;
+  private readonly USER_KEY = STORAGE_KEYS.USER;
 
   getAccessToken(): string | null {
     if (typeof window === 'undefined') {

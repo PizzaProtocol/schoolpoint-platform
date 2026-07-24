@@ -23,7 +23,6 @@ import java.util.Objects;
 public class JwtService {
 
     private static final long MAX_EXPIRATION_MILLIS = Duration.ofDays(30).toMillis();
-    private static final int CLOCK_SKEW_SECONDS = 30;
     private static final String EXPECTED_TOKEN_TYPE = JwtClaimNames.TOKEN_TYPE_ACCESS;
     private static final String CONFIG_ERROR_PREFIX = "Invalid JWT configuration: ";
 
@@ -105,7 +104,7 @@ public class JwtService {
         Instant now = clock.instant();
         Instant expiry = calculateExpiry(now);
 
-        var builder = buildAccessToken(user.getId(), user.getTokenVersion(), now, expiry);
+        var builder = buildAccessToken(user.getId(), user.getTokenVersion(), user.getTenantId(), now, expiry);
 
         return builder.signWith(signingKey, Jwts.SIG.HS256).compact();
     }
@@ -114,8 +113,8 @@ public class JwtService {
         return expirationMillis;
     }
 
-    private io.jsonwebtoken.JwtBuilder buildAccessToken(Long userId, Long tokenVersion, Instant now, Instant expiry) {
-        return Jwts.builder()
+    private io.jsonwebtoken.JwtBuilder buildAccessToken(Long userId, Long tokenVersion, Long tenantId, Instant now, Instant expiry) {
+        var builder = Jwts.builder()
                 .id(java.util.UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .issuer(issuer)
@@ -124,6 +123,10 @@ public class JwtService {
                 .claim(JwtClaimNames.TOKEN_TYPE, JwtClaimNames.TOKEN_TYPE_ACCESS)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry));
+        if (tenantId != null) {
+            builder.claim(JwtClaimNames.TENANT_ID, tenantId);
+        }
+        return builder;
     }
 
     private Instant calculateExpiry(Instant now) {

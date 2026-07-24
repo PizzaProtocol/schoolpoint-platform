@@ -1,5 +1,5 @@
 // AUTO-GENERATED from audit-event-types.yaml. DO NOT EDIT.
-import { AuditEventCategory } from '../../../../shared/audit/generated/AuditEventCategory';
+import type { AuditEventCategory } from '../../../shared/audit/generated/AuditEventCategory';
 
 export const AUDIT_CATEGORY_LABELS: Record<AuditEventCategory, string> = {
   [AuditEventCategory.AUTHENTICATION]: 'audit.categoryAuthentication',

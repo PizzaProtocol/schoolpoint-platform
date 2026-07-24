@@ -63,7 +63,8 @@ class IdentityControllerLoginJsonTest {
                 "SYSTEM_ADMIN",
                 List.of("SYSTEM_ADMIN"),
                 List.of("SYSTEM_ADMIN_VIEW"),
-                List.of("system")
+                List.of("system"),
+                null
         );
 
         LoginResponse loginResponse = new LoginResponse(
@@ -115,7 +116,8 @@ class IdentityControllerLoginJsonTest {
                 "STUDENT",
                 List.of("STUDENT"),
                 List.of("STUDENT_VIEW"),
-                List.of("student")
+                List.of("student"),
+                null
         );
 
         LoginResponse loginResponse = new LoginResponse(

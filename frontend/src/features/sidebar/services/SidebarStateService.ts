@@ -1,5 +1,7 @@
-const MODULE_KEY = 'sidebar-modules';
-const GROUP_KEY = 'sidebar-groups';
+import { STORAGE_KEYS } from '../../../shared/utils/storageKeys';
+
+const MODULE_KEY = STORAGE_KEYS.SIDEBAR_MODULES;
+const GROUP_KEY = STORAGE_KEYS.SIDEBAR_GROUPS;
 
 function loadMap(key: string): Record<string, boolean> {
   try {

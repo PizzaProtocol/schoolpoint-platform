@@ -26,6 +26,7 @@ import { ChangeEmailModal } from './ChangeEmailModal';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useLanguage } from '../../../app/providers/LanguageProvider';
 import { formatDate } from '../../../shared/utils/date-utils';
+import { STORAGE_KEYS } from '../../../shared/utils/storageKeys';
 
 export const EmailSettingsSection: React.FC = () => {
   const { user, isLoading: userLoading } = useAuth();
@@ -43,10 +44,10 @@ export const EmailSettingsSection: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    const pendingEmailTarget = localStorage.getItem('sp_pending_email_target');
+    const pendingEmailTarget = localStorage.getItem(STORAGE_KEYS.PENDING_EMAIL_TARGET);
     if (user?.email && pendingEmailTarget && user.email === pendingEmailTarget) {
       setSnackbar({ open: true, message: t('emailSettings.emailUpdated'), severity: 'success' });
-      localStorage.removeItem('sp_pending_email_target');
+      localStorage.removeItem(STORAGE_KEYS.PENDING_EMAIL_TARGET);
     }
   }, [user?.email, t]);
 

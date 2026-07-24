@@ -28,6 +28,7 @@ public class GlobalExceptionHandler {
             case "NOT_FOUND" -> HttpStatus.NOT_FOUND;
             case "FORBIDDEN" -> HttpStatus.FORBIDDEN;
             case "BUSINESS_ERROR" -> HttpStatus.BAD_REQUEST;
+            case "EDUCATION_SYSTEM_NOT_FOUND" -> HttpStatus.BAD_REQUEST;
             default -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }

@@ -10,8 +10,8 @@ import ru.ildar.schoolpoint.workspace.service.WorkspacePolicy;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Single source of truth for assembling the authenticated user representation.
@@ -22,8 +22,8 @@ import java.util.stream.Collectors;
  *
  * <p>Responsibilities:
  * <ul>
- *   <li>Resolve effective permissions (once, via {@link PermissionService})</li>
- *   <li>Resolve workspaces (once, via {@link WorkspacePolicy})</li>
+ *   <li>Obtains effective permissions from {@link PermissionService}</li>
+ *   <li>Obtains available workspaces from {@link WorkspacePolicy}</li>
  *   <li>Extract primary role from the user's role entity</li>
  *   <li>Build the canonical {@link IdentityResponse}</li>
  * </ul>
@@ -47,13 +47,16 @@ public class IdentityAssembler {
     /**
      * Assembles the full user identity from a fully-loaded {@link UserEntity}.
      *
-     * <p>The caller is responsible for ensuring the {@code role} association
-     * is loaded (e.g. via {@code findByIdWithRole} or {@code @EntityGraph}).
+     * <p>This method does not perform any database queries. It expects the
+     * caller to have already loaded the {@code UserEntity} with its
+     * {@code role} association (e.g. via {@code findByIdWithRole} or
+     * {@code @EntityGraph}).
      *
      * @param user the user entity with role eagerly loaded
      * @return the canonical identity response, never null
      */
     public IdentityResponse assemble(UserEntity user) {
+        Objects.requireNonNull(user, "user must not be null");
         String primaryRole = user.getRole() != null
                 ? user.getRole().getCode().name()
                 : null;
@@ -64,10 +67,6 @@ public class IdentityAssembler {
 
         Set<String> permissionCodes = permissionService.resolveEffectivePermissions(user);
 
-        log.info("===== DIAG: IdentityAssembler.assemble() =====");
-        log.info("IdentityAssembler permissions = {}", permissionCodes);
-        log.info("==============================================");
-
         List<String> sortedPermissions = permissionCodes.stream()
                 .sorted()
                 .toList();
@@ -76,7 +75,7 @@ public class IdentityAssembler {
                 user.getRole() != null ? List.of(user.getRole().getCode()) : List.of());
         List<String> availableWorkspaces = resolvedWorkspaces.stream()
                 .map(Workspace::getSlug)
-                .collect(Collectors.toList());
+                .toList();
 
         return new IdentityResponse(
                 user.getId(),
@@ -92,7 +91,8 @@ public class IdentityAssembler {
                 primaryRole,
                 roles,
                 sortedPermissions,
-                availableWorkspaces
+                availableWorkspaces,
+                user.getTenantId()
         );
     }
 }

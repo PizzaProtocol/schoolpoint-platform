@@ -283,6 +283,7 @@ export const SubjectListPage: React.FC = () => {
           onView={() => {}}
           onEdit={() => {}}
           onDelete={() => {}}
+          onToggleActive={() => {}}
         />
       ) : rows.length === 0 && !isLoading && !isError ? (
         <Paper sx={{ textAlign: 'center', py: 8, px: 2, borderRadius: 2 }}>

@@ -162,7 +162,7 @@ public class IdentityService {
             throw new BusinessException("User has no assigned roles");
         }
 
-        user.recordSuccessfulLogin(clientIp);
+        user.recordSuccessfulLogin(clock.instant(), clientIp);
         userRepository.save(user);
 
         String roleCode = user.getRole().getCode().name();
@@ -346,7 +346,7 @@ public class IdentityService {
         passwordPolicyValidator.validate(newPassword);
 
         String encoded = passwordEncoder.encode(newPassword);
-        user.updatePassword(encoded);
+        user.updatePassword(encoded, clock.instant());
         user.setPasswordResetToken(null);
         user.setPasswordResetTokenExpiresAt(null);
 
@@ -387,7 +387,7 @@ public class IdentityService {
         passwordPolicyValidator.validate(command.newPassword());
 
         String encoded = passwordEncoder.encode(command.newPassword());
-        user.updatePassword(encoded);
+        user.updatePassword(encoded, clock.instant());
 
         userRepository.saveAndFlush(user);
         entityManager.clear();
@@ -415,7 +415,7 @@ public class IdentityService {
         String encoded = passwordEncoder.encode(command.newPassword());
         log.info("PASSWORD_CHANGE_HASH_CREATED userId={} hashPrefix={}",
                 userId, encoded.substring(0, Math.min(15, encoded.length())));
-        user.updatePassword(encoded);
+        user.updatePassword(encoded, clock.instant());
 
         log.info("PASSWORD_CHANGE_SUCCESS userId={} tokenVersionBefore={} tokenVersionAfter={}",
                 userId, oldTokenVersion, user.getTokenVersion());

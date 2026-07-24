@@ -62,7 +62,7 @@ public class StudentRegistrationService {
         int starterXp = onboardingProperties.starterXp();
         int calculatedLevel = LevelCalculator.calculate(starterXp);
         String classCode = request.gradeLevel() != null ? String.valueOf(request.gradeLevel()) : null;
-        StudentProfileEntity studentProfile = StudentProfileEntity.createNewStudent(
+        StudentProfileEntity studentProfile = StudentProfileEntity.create(
             user,
             classCode,
             starterXp,

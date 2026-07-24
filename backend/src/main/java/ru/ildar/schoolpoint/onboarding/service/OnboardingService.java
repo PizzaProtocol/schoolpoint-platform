@@ -82,7 +82,7 @@ public class OnboardingService {
 
         var xpResult = xpService.addXp(student, totalXpEarned);
 
-        student.setCurrentStreak(1);
+        student.updateStreak(1);
         studentProfileRepository.save(student);
 
         return new QuizSubmitResponse(totalXpEarned, xpResult.currentLevel(), student.getCurrentStreak(), correctAnswers);

@@ -41,7 +41,7 @@ export const SidebarSearch: React.FC<SidebarSearchProps> = React.memo(({ collaps
     const all = index.getAllNodes();
     const lower = query.trim().toLowerCase();
     return all.filter((node) => {
-      const label = NavigationLabelResolver.resolveLabel(node, t).toLowerCase();
+      const label = (NavigationLabelResolver.resolveLabel(node, t) ?? '').toLowerCase();
       if (label.includes(lower)) return true;
       if (node.description?.toLowerCase().includes(lower)) return true;
       if (node.featureCode?.toLowerCase().includes(lower)) return true;

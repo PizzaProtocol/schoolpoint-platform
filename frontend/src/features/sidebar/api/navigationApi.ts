@@ -83,7 +83,8 @@ export const navigationApi = {
   getTree: async (signal?: AbortSignal): Promise<NavigationResponse> => {
     const response = await axiosClient.get<NavigationResponse>('/api/navigation', { signal });
     const data = response.data;
-    return { version: data.version, tree: normalizeTree(data.tree) };
+    const tree = normalizeTree(data.tree);
+    return { version: data.version, tree };
   },
 
   getVersion: async (signal?: AbortSignal): Promise<NavigationVersionResponse> => {

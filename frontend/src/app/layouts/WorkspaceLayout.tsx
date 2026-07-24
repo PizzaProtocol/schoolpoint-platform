@@ -86,7 +86,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
             },
           }}
         >
-          <Sidebar collapsed={collapsed} onToggleCollapse={handleToggleCollapse} />
+            <Sidebar collapsed={collapsed} onToggleCollapse={handleToggleCollapse} />
         </Drawer>
       </Box>
 

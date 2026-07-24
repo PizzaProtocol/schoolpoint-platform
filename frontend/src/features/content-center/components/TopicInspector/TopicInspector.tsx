@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Button, Divider, Paper, Stack, Typography } from '@mui/material';
 import { OpenInNew as OpenIcon, Edit as EditIcon, Add as AddIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
+import { ROUTES, CONTENT_ROUTES } from '../../../../app/router/routes';
 import { CoveragePanel } from './CoveragePanel';
 import { QualityChecklist } from './QualityChecklist';
 import type { TopicNode } from '../../types/content-center.types';
@@ -39,10 +40,10 @@ export const TopicInspector: React.FC<TopicInspectorProps> = ({ topic }) => {
             Быстрые действия
           </Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap">
-            <Button size="small" variant="contained" startIcon={<OpenIcon />} onClick={() => navigate('/content/topics/' + (topic?.id ?? ''))}>Открыть</Button>
-            <Button size="small" variant="outlined" startIcon={<EditIcon />} onClick={() => navigate('/content/topics/' + (topic?.id ?? '') + '/edit')}>Редактировать</Button>
-            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => navigate('/content/lessons/new')}>Создать урок</Button>
-            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => navigate('/assessment/questions')}>Создать тест</Button>
+            <Button size="small" variant="contained" startIcon={<OpenIcon />} onClick={() => navigate(`${CONTENT_ROUTES.topics}/${topic?.id ?? ''}`)}>Открыть</Button>
+            <Button size="small" variant="outlined" startIcon={<EditIcon />} onClick={() => navigate(`${CONTENT_ROUTES.topics}/${topic?.id ?? ''}/edit`)}>Редактировать</Button>
+            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => navigate(`${CONTENT_ROUTES.lessons}/new`)}>Создать урок</Button>
+            <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => navigate(ROUTES.assessmentQuestions)}>Создать тест</Button>
           </Stack>
         </Box>
 

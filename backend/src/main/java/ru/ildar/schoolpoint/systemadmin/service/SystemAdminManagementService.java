@@ -166,7 +166,7 @@ public class SystemAdminManagementService {
         log.warn("TEMP_RESEND_PASSWORD username={} password={} length={}",
             user.getUsername(), newTempPassword, newTempPassword.length());
         String newHashedPassword = passwordEncoder.encode(newTempPassword);
-        user.updatePassword(newHashedPassword);
+        user.updatePassword(newHashedPassword, clock.instant());
         user.requirePasswordChange();
 
         String newActivationToken = UUID.randomUUID().toString();

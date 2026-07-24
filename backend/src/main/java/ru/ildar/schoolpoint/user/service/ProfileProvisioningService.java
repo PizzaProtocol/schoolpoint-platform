@@ -99,7 +99,7 @@ public class ProfileProvisioningService {
             () -> {
                 int starterXp = 0;
                 int calculatedLevel = LevelCalculator.calculate(starterXp);
-                StudentProfileEntity profile = StudentProfileEntity.createNewStudent(user, null, starterXp, calculatedLevel);
+                StudentProfileEntity profile = StudentProfileEntity.create(user, null, starterXp, calculatedLevel);
                 studentRepository.save(profile);
                 log.info("Created student profile for user {}", user.getId());
                 audit.record()

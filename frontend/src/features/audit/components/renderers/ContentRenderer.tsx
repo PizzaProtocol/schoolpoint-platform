@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Typography, Stack } from '@mui/material';
-import { useTranslation } from '../../../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
 
 interface ContentRendererProps {
   details: Record<string, unknown>;

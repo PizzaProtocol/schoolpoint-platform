@@ -1,9 +1,25 @@
 package ru.ildar.schoolpoint.profile.entity;
 
-import jakarta.persistence.*;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.MapsId;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
-import lombok.Setter;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+import ru.ildar.schoolpoint.school.SchoolEntity;
 import ru.ildar.schoolpoint.school.entity.SchoolClassEntity;
+import ru.ildar.schoolpoint.title.entity.TitleEntity;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
 
 import java.time.Instant;
@@ -11,19 +27,10 @@ import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * JPA Entity representing a student profile.
- *
- * Uses @MapsId pattern to share the primary key with UserEntity.
- * This ensures a strict 1-to-0..1 relationship where the profile ID
- * is exactly the same as the user ID.
- *
- * <p>Students have a Many-to-One relationship with SchoolClassEntity
- * to represent their class assignment.
- */
 @Entity
 @Table(name = "student_profiles")
 @Getter
+@EntityListeners(AuditingEntityListener.class)
 public class StudentProfileEntity {
 
     @Id
@@ -52,7 +59,7 @@ public class StudentProfileEntity {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "current_title_id")
-    private ru.ildar.schoolpoint.title.entity.TitleEntity currentTitle;
+    private TitleEntity currentTitle;
 
     @Column(name = "onboarding_completed", nullable = false)
     private boolean onboardingCompleted = false;
@@ -69,12 +76,18 @@ public class StudentProfileEntity {
     @Column(name = "onboarding_xp_earned")
     private Integer onboardingXpEarned;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "school_id")
+    private SchoolEntity school;
+
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
-    @Column(name = "created_at", nullable = false)
+    @CreatedDate
+    @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -82,11 +95,6 @@ public class StudentProfileEntity {
     @Column(nullable = false)
     private Long version = 0L;
 
-    /**
-     * Bidirectional relationship with ParentStudentEntity.
-     * Encapsulated - no public setters.
-     * Managed through ParentProfileEntity.addChild() method.
-     */
     @OneToMany(
         mappedBy = "studentProfile",
         cascade = CascadeType.ALL,
@@ -95,42 +103,22 @@ public class StudentProfileEntity {
     )
     private Set<ParentStudentEntity> parentRelations = new HashSet<>();
 
-    /**
-     * Protected no-arg constructor for JPA/Hibernate.
-     */
     protected StudentProfileEntity() {
-        // JPA/Hibernate uses this constructor
     }
 
-    @PrePersist
-    protected void onCreate() {
-        Instant now = Instant.now();
-        createdAt = now;
-        updatedAt = now;
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = Instant.now();
-    }
-
-    /**
-     * Domain factory method for creating a new student profile.
-     * Ensures @MapsId synchronization and proper initialization.
-     *
-     * @param user the associated user (must have ID)
-     * @param classCode the school class code (optional)
-     * @param starterXp initial XP value
-     * @param calculatedLevel pre-calculated level from LevelCalculator
-     * @return new StudentProfileEntity instance
-     */
-    public static StudentProfileEntity createNewStudent(UserEntity user, String classCode, int starterXp, int calculatedLevel) {
+    public static StudentProfileEntity create(UserEntity user, String classCode, int starterXp, int calculatedLevel) {
         if (user == null || user.getId() == null) {
             throw new IllegalArgumentException("User with ID is required");
         }
+        if (starterXp < 0) {
+            throw new IllegalArgumentException("starterXp must not be negative");
+        }
+        if (calculatedLevel < 1) {
+            throw new IllegalArgumentException("calculatedLevel must be >= 1");
+        }
         StudentProfileEntity profile = new StudentProfileEntity();
         profile.user = user;
-        profile.userId = user.getId(); // Synchronize Shared PK for @MapsId
+        profile.userId = user.getId();
         profile.totalXp = starterXp;
         profile.level = calculatedLevel;
         profile.classCode = classCode;
@@ -138,132 +126,77 @@ public class StudentProfileEntity {
         return profile;
     }
 
+    public void assignToSchool(SchoolEntity school) {
+        this.school = Objects.requireNonNull(school, "school must not be null");
+    }
 
-    /**
-     * Sets the student's school class.
-     *
-     * @param schoolClass the school class
-     */
-    public void setSchoolClass(SchoolClassEntity schoolClass) {
+    public void assignToClass(SchoolClassEntity schoolClass) {
         this.schoolClass = schoolClass;
     }
 
-    /**
-     * Sets the student's enrollment date.
-     *
-     * @param enrollmentDate the enrollment date
-     */
-    public void setEnrollmentDate(Instant enrollmentDate) {
+    public void updateStreak(int currentStreak) {
+        if (currentStreak < 0) {
+            throw new IllegalArgumentException("currentStreak must not be negative");
+        }
+        this.currentStreak = currentStreak;
+    }
+
+    public void updateEnrollment(Instant enrollmentDate) {
         this.enrollmentDate = enrollmentDate;
     }
 
-    /**
-     * Awards XP to this student profile with level recalculation.
-     * Encapsulates XP mutation logic.
-     *
-     * @param newXp the new total XP value
-     * @param newLevel the recalculated level
-     */
+    public void updateLevel(int level) {
+        if (level < 1) {
+            throw new IllegalArgumentException("level must be >= 1");
+        }
+        this.level = level;
+    }
+
     public void awardXp(int newXp, int newLevel) {
+        if (newXp < 0) {
+            throw new IllegalArgumentException("totalXp must not be negative");
+        }
+        if (newLevel < 1) {
+            throw new IllegalArgumentException("level must be >= 1");
+        }
         this.totalXp = newXp;
         this.level = newLevel;
     }
 
-    /**
-     * Deactivates this student profile (soft delete).
-     */
     public void deactivate() {
         this.active = false;
     }
 
-    /**
-     * Activates this student profile (reactivation).
-     */
     public void activate() {
         this.active = true;
     }
 
-    /**
-     * Returns true if this profile is active.
-     *
-     * @return active status
-     */
     public boolean isActive() {
         return active;
     }
 
-    /**
-     * Completes onboarding for this student profile.
-     * Atomic domain method for onboarding completion.
-     *
-     * @param xpEarned XP earned from onboarding
-     * @param completedAt timestamp when onboarding was completed
-     */
     public void completeOnboarding(int xpEarned, Instant completedAt) {
         this.onboardingCompleted = true;
         this.onboardingXpEarned = xpEarned;
         this.onboardingCompletedAt = completedAt;
     }
 
-    /**
-     * Updates the current title for this student profile.
-     * Encapsulates title mutation logic.
-     *
-     * @param titleEntity the title entity to set as current
-     */
-    public void updateTitle(ru.ildar.schoolpoint.title.entity.TitleEntity titleEntity) {
+    public void updateTitle(TitleEntity titleEntity) {
         this.currentTitle = titleEntity;
     }
 
-    /**
-     * Gets the grade level (class code) for this student.
-     *
-     * @return the class code
-     */
     public String getGradeLevel() {
         return classCode;
     }
 
-    /**
-     * Gets the primary key (user ID) of this student profile.
-     *
-     * @return the user ID
-     */
     public Long getId() {
         return userId;
-    }
-
-    /**
-     * Sets the total XP for this student profile.
-     *
-     * @param totalXp the new total XP value
-     */
-    public void setTotalXp(int totalXp) {
-        this.totalXp = totalXp;
-    }
-
-    public void setCurrentStreak(int currentStreak) {
-        this.currentStreak = currentStreak;
-    }
-
-    public void setLevel(int level) {
-        this.level = level;
-    }
-
-    /**
-     * Sets the onboarding completion status.
-     *
-     * @param onboardingCompleted the onboarding completion status
-     */
-    public void setOnboardingCompleted(boolean onboardingCompleted) {
-        this.onboardingCompleted = onboardingCompleted;
     }
 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof StudentProfileEntity)) return false;
-        StudentProfileEntity that = (StudentProfileEntity) o;
+        if (!(o instanceof StudentProfileEntity that)) return false;
         return Objects.equals(userId, that.userId);
     }
 

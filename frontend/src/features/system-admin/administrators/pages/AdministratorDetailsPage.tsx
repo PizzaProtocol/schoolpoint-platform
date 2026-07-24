@@ -1,5 +1,6 @@
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ADMIN_ROUTES } from '../../../../app/router/routes';
 import {
   Alert, Box, Breadcrumbs, Button, Chip, Link, Skeleton, Stack, Typography,
 } from '@mui/material';
@@ -51,13 +52,13 @@ export const AdministratorDetailsPage: React.FC = () => {
   return (
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Breadcrumbs sx={{ mb: 0.5 }}>
-        <Link underline="hover" color="inherit" sx={{ cursor: 'pointer' }} onClick={() => navigate('/admin/staff')}>
+        <Link underline="hover" color="inherit" sx={{ cursor: 'pointer' }} onClick={() => navigate(ADMIN_ROUTES.staff)}>
           {t('staff.title')}
         </Link>
         <Typography color="text.primary">{admin.firstName} {admin.lastName}</Typography>
       </Breadcrumbs>
 
-      <Button startIcon={<ArrowBackIcon />} variant="text" onClick={() => navigate('/admin/staff')} sx={{ alignSelf: 'flex-start', mb: 1 }}>
+      <Button startIcon={<ArrowBackIcon />} variant="text" onClick={() => navigate(ADMIN_ROUTES.staff)} sx={{ alignSelf: 'flex-start', mb: 1 }}>
         {t('staff.backToList')}
       </Button>
 

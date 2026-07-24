@@ -19,12 +19,8 @@ public class XpService {
     public XpGainResult addXp(StudentProfileEntity student, int amount) {
         int previousLevel = student.getLevel();
         int newXp = student.getTotalXp() + amount;
-        student.setTotalXp(newXp);
-
         int newLevel = calculateLevel(newXp);
-        if (newLevel > previousLevel) {
-            student.setLevel(newLevel);
-        }
+        student.awardXp(newXp, Math.max(newLevel, previousLevel));
 
         studentProfileRepository.save(student);
         return XpGainResult.of(previousLevel, student.getLevel(), amount, newXp);

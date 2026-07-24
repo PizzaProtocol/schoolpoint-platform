@@ -28,6 +28,7 @@ import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.DuplicateException;
 import ru.ildar.schoolpoint.common.exception.ForbiddenException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.education.context.EducationSystemRequiredException;
 import ru.ildar.schoolpoint.common.exception.OptimisticLockingConflictException;
 import ru.ildar.schoolpoint.common.exception.RateLimitExceededException;
 import ru.ildar.schoolpoint.common.exception.UnauthorizedException;
@@ -77,6 +78,7 @@ public class ErrorCodeResolver {
         Map.entry(NoResourceFoundException.class, ErrorCode.NOT_FOUND),
         Map.entry(ConflictException.class, ErrorCode.CONFLICT),
         Map.entry(BusinessException.class, ErrorCode.BUSINESS_ERROR),
+        Map.entry(EducationSystemRequiredException.class, ErrorCode.BUSINESS_ERROR),
         Map.entry(HttpRequestMethodNotSupportedException.class, ErrorCode.METHOD_NOT_ALLOWED),
 
         // ───────────── Infrastructure ─────────────

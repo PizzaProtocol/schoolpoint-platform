@@ -22,6 +22,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.config.logging.ExceptionClassifier;
 import ru.ildar.schoolpoint.config.logging.LogEvent;
+import ru.ildar.schoolpoint.education.context.EducationSystemRequiredException;
 import ru.ildar.schoolpoint.user.exception.AdministratorMissingException;
 import ru.ildar.schoolpoint.user.exception.CannotDeleteLastSystemAdminException;
 
@@ -155,6 +156,12 @@ public class ErrorRegistry {
             HttpStatus.BAD_REQUEST, "business-error",
             AuditEventType.OPERATION_FAILED, LogEvent.BUSINESS_ERROR,
             "error.businessError", "Operation cannot be completed",
+            ExceptionClassifier.BUSINESS);
+
+        register(EducationSystemRequiredException.class,
+            HttpStatus.BAD_REQUEST, "education-system-required",
+            AuditEventType.OPERATION_FAILED, LogEvent.BUSINESS_ERROR,
+            "error.educationSystemRequired", "Education system is required",
             ExceptionClassifier.BUSINESS);
 
         register(ConflictException.class,

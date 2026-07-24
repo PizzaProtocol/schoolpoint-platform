@@ -4,6 +4,7 @@ import {
   TableHead, TableRow, Typography, Dialog, DialogTitle, DialogContent,
 } from '@mui/material';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ROUTES } from '../../../app/router/routes';
 import { ArrowBack as ArrowBackIcon, HelpOutline as HelpOutlineIcon } from '@mui/icons-material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useQuestion } from '../hooks/useQuestions';
@@ -74,7 +75,7 @@ export const QuestionDetailsPage: React.FC = () => {
       <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center', py: 8 }}>
         <HelpOutlineIcon sx={{ fontSize: 64, color: 'text.disabled', mb: 1 }} />
         <Typography variant="h5" sx={{ fontWeight: 600 }}>{t('questions.notFound')}</Typography>
-        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/assessment/questions')} sx={{ textTransform: 'none' }}>
+        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(ROUTES.assessmentQuestions)} sx={{ textTransform: 'none' }}>
           {t('questions.backToBank')}
         </Button>
       </Box>
@@ -89,22 +90,22 @@ export const QuestionDetailsPage: React.FC = () => {
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
       {/* Breadcrumbs */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
-        <Button size="small" startIcon={<ArrowBackIcon />} onClick={() => navigate('/assessment/questions')}
+        <Button size="small" startIcon={<ArrowBackIcon />} onClick={() => navigate(ROUTES.assessmentQuestions)}
           sx={{ textTransform: 'none', fontWeight: 500, color: 'text.secondary', '&:hover': { color: 'text.primary' }, mr: 1 }}>
           {t('questions.backToBank')}
         </Button>
         <Typography variant="caption" color="text.disabled" sx={{ cursor: 'pointer', '&:hover': { color: 'primary.main' } }}
-          onClick={() => displayVersion.subjectId != null && navigate(`/assessment/questions?subjectId=${displayVersion.subjectId}`)}>
+          onClick={() => displayVersion.subjectId != null && navigate(`${ROUTES.assessmentQuestions}?subjectId=${displayVersion.subjectId}`)}>
           {displayVersion.subjectId != null ? subjectMap[displayVersion.subjectId] ?? `#${displayVersion.subjectId}` : '#'}
         </Typography>
         <Typography variant="caption" color="text.disabled">→</Typography>
         <Typography variant="caption" color="text.disabled" sx={{ cursor: 'pointer', '&:hover': { color: 'primary.main' } }}
-          onClick={() => displayVersion.subjectId != null && displayVersion.topicId != null && navigate(`/assessment/questions?subjectId=${displayVersion.subjectId}&topicId=${displayVersion.topicId}`)}>
+          onClick={() => displayVersion.subjectId != null && displayVersion.topicId != null && navigate(`${ROUTES.assessmentQuestions}?subjectId=${displayVersion.subjectId}&topicId=${displayVersion.topicId}`)}>
           #{displayVersion.topicId ?? '-'}
         </Typography>
         <Typography variant="caption" color="text.disabled">→</Typography>
         <Typography variant="caption" color="text.disabled" sx={{ cursor: 'pointer', '&:hover': { color: 'primary.main' } }}
-          onClick={() => displayVersion.subjectId != null && displayVersion.topicId != null && displayVersion.chapterId != null && navigate(`/assessment/questions?subjectId=${displayVersion.subjectId}&topicId=${displayVersion.topicId}&chapterId=${displayVersion.chapterId}`)}>
+          onClick={() => displayVersion.subjectId != null && displayVersion.topicId != null && displayVersion.chapterId != null && navigate(`${ROUTES.assessmentQuestions}?subjectId=${displayVersion.subjectId}&topicId=${displayVersion.topicId}&chapterId=${displayVersion.chapterId}`)}>
           #{displayVersion.chapterId ?? '-'}
         </Typography>
         <Typography variant="caption" color="text.disabled">→</Typography>
@@ -227,7 +228,7 @@ export const QuestionDetailsPage: React.FC = () => {
             </Button>
           )}
           {isDraft && (
-            <Button variant="outlined" color="error" onClick={() => navigate('/assessment/questions')}>
+            <Button variant="outlined" color="error" onClick={() => navigate(ROUTES.assessmentQuestions)}>
               {t('questions.deleteButton')}
             </Button>
           )}

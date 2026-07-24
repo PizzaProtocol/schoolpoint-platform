@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Box, Button, Chip, Tab, Tabs, Typography } from '@mui/material';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ROUTES } from '../../../../app/router/routes';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { useEditorStore } from '../stores/editorStore';
 import { GeneralTab } from '../ui/GeneralTab';
@@ -69,7 +70,7 @@ export const QuestionEditorPage: React.FC = () => {
 
   if (isLoading) return <Box sx={{ p: 4 }}><LoadingSkeleton rows={6} height={60} /></Box>;
   if (isError) return <ErrorBanner message="Failed to load question." onRetry={refetch} />;
-  if (!question && !isNew) return <EmptyState title="Question not found" action={{ label: 'Back to Bank', onClick: () => navigate('/assessment/questions') }} />;
+  if (!question && !isNew) return <EmptyState title="Question not found" action={{ label: 'Back to Bank', onClick: () => navigate(ROUTES.assessmentQuestions) }} />;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, height: '100%' }}>

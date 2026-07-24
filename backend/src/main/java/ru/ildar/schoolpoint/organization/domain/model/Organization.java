@@ -1,34 +1,48 @@
 package ru.ildar.schoolpoint.organization.domain.model;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import ru.ildar.schoolpoint.organization.domain.identifier.OrganizationId;
+import ru.ildar.schoolpoint.tenant.TenantEntity;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
  * Organization aggregate root.
- * 
+ *
  * <p>CRITICAL: This is a DDD aggregate root with UUID-based identity.
- * 
+ *
  * <p>Responsibilities:
- * - Organization information
- * - Organization lifecycle
- * - Tenant isolation boundary
- * 
+ * <ul>
+ *   <li>Organization information</li>
+ *   <li>Organization lifecycle</li>
+ *   <li>Tenant isolation boundary</li>
+ * </ul>
+ *
  * <p>Forbidden responsibilities:
- * - User identity (belongs to identity context)
- * - Authentication (belongs to identity context)
- * - Membership management (belongs to Membership aggregate)
- * 
+ * <ul>
+ *   <li>User identity (belongs to identity context)</li>
+ *   <li>Authentication (belongs to identity context)</li>
+ *   <li>Membership management (belongs to Membership aggregate)</li>
+ * </ul>
+ *
  * <p>Design principles:
- * - UUID-based identifiers (distributed-system friendly)
- * - Optimistic locking (@Version)
- * - Domain methods instead of setters
- * - Aggregate identity exists at creation time
+ * <ul>
+ *   <li>UUID-based identifiers (distributed-system friendly)</li>
+ *   <li>Optimistic locking (@Version)</li>
+ *   <li>Domain methods instead of setters</li>
+ *   <li>Aggregate identity exists at creation time</li>
+ * </ul>
  */
 @Entity
 @Getter
@@ -36,19 +50,10 @@ import java.util.UUID;
 @Table(name = "organizations")
 public class Organization {
 
-    /**
-     * Aggregate identifier (UUID-based).
-     * 
-     * <p>CRITICAL: Identity exists immediately at creation time.
-     * No database lifecycle leakage - UUID generated in domain.
-     */
     @Id
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    /**
-     * Optimistic locking version.
-     */
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -71,55 +76,79 @@ public class Organization {
     @Column(name = "created_by_id")
     private Long createdById;
 
+    /** Immutable audit snapshot — the creator's username at the time of creation. */
     @Column(name = "created_by_username", length = 30)
     private String createdByUsername;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "tenant_id")
+    private TenantEntity tenant;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_id")
+    private Organization parent;
+
+    // -----------------------------------------------------------------------
+    // Constructor
+    // -----------------------------------------------------------------------
+
+    /**
+     * Creates a new Organization aggregate.
+     *
+     * <p>The UUID identity is generated immediately in the domain,
+     * not deferred to the database.
+     *
+     * @param name             organization name (required, must not be blank)
+     * @param createdById      ID of the creating user (required)
+     * @param createdByUsername username of the creating user (immutable audit snapshot)
+     * @param tenant           the owning tenant (required)
+     * @param createdAt        creation timestamp (provided from outside, e.g. a {@link java.time.Clock})
+     */
+    public Organization(String name, Long createdById, String createdByUsername,
+                        TenantEntity tenant, LocalDateTime createdAt) {
+        this.id = UUID.randomUUID();
+        rename(name);
+        this.createdById = Objects.requireNonNull(createdById, "createdById must not be null");
+        this.createdByUsername = createdByUsername;
+        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
+    }
 
     // -----------------------------------------------------------------------
     // Domain methods
     // -----------------------------------------------------------------------
 
-    /**
-     * Sets organization name.
-     */
-    public void setName(String name) {
+    public void rename(String name) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("name must not be null or blank");
+        }
         this.name = name;
     }
 
-    /**
-     * Sets organization description.
-     */
-    public void setDescription(String description) {
+    public void changeDescription(String description) {
         this.description = description;
     }
 
-    /**
-     * Sets organization address.
-     */
-    public void setAddress(String address) {
+    public void changeAddress(String address) {
         this.address = address;
     }
 
-    /**
-     * Sets default flag.
-     */
-    public void setDefault(boolean isDefault) {
-        this.isDefault = isDefault;
+    public void changeParent(Organization parent) {
+        this.parent = parent;
+    }
+
+    public void assignTenant(TenantEntity tenant) {
+        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
     }
 
     /**
-     * Initializes organization for a new entity.
-     * 
-     * <p>This method is ONLY for initial entity creation.
+     * Marks this organization as the default for its tenant.
+     *
+     * <p>This method only sets the flag on this aggregate. Ensuring that
+     * only one organization is marked as default per tenant is the
+     * responsibility of the domain service or application layer.
      */
-    void initializeOrganization(String name, String description, String address, 
-                                  boolean isDefault, Long createdById, 
-                                  String createdByUsername, LocalDateTime createdAt) {
-        this.name = name;
-        this.description = description;
-        this.address = address;
-        this.isDefault = isDefault;
-        this.createdById = createdById;
-        this.createdByUsername = createdByUsername;
-        this.createdAt = createdAt;
+    public void markAsDefault() {
+        this.isDefault = true;
     }
 }

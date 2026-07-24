@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { ROUTES, ADMIN_ROUTES, CONTENT_ROUTES } from '../../../../app/router/routes';
 import { Box, List, ListItemButton, ListItemIcon, ListItemText, Typography, Divider } from '@mui/material';
 import {
   Quiz as QuizIcon,
@@ -19,13 +20,13 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { path: '/assessment/questions', labelKey: 'navigation.questionBank' as TranslationKeys, icon: <QuizIcon /> },
-  { path: '/assessment/questions/new', labelKey: 'navigation.createQuestion' as TranslationKeys, icon: <AddIcon /> },
+  { path: ROUTES.assessmentQuestions, labelKey: 'navigation.questionBank' as TranslationKeys, icon: <QuizIcon /> },
+  { path: ROUTES.assessmentQuestionsNew, labelKey: 'navigation.createQuestion' as TranslationKeys, icon: <AddIcon /> },
   { path: '/assessment/quizzes', labelKey: 'navigation.quizzes' as TranslationKeys, icon: <QuizIcon /> },
-  { path: '/admin/reference/programs', labelKey: 'navigation.programs' as TranslationKeys, icon: <ProgramIcon /> },
-  { path: '/content/topics', labelKey: 'navigation.topics' as TranslationKeys, icon: <TopicIcon /> },
-  { path: '/content/sections', labelKey: 'navigation.sections' as TranslationKeys, icon: <SectionIcon /> },
-  { path: '/content/lessons', labelKey: 'navigation.lessons' as TranslationKeys, icon: <LessonIcon /> },
+  { path: ADMIN_ROUTES.referencePrograms, labelKey: 'navigation.programs' as TranslationKeys, icon: <ProgramIcon /> },
+  { path: CONTENT_ROUTES.topics, labelKey: 'navigation.topics' as TranslationKeys, icon: <TopicIcon /> },
+  { path: CONTENT_ROUTES.sections, labelKey: 'navigation.sections' as TranslationKeys, icon: <SectionIcon /> },
+  { path: CONTENT_ROUTES.lessons, labelKey: 'navigation.lessons' as TranslationKeys, icon: <LessonIcon /> },
 ];
 
 export const AssessmentNav: React.FC = () => {
@@ -84,7 +85,7 @@ export const AssessmentNav: React.FC = () => {
             selected={activeSavedFilter === name}
             onClick={() => {
               applySavedFilter(name);
-              navigate('/assessment/questions');
+              navigate(ROUTES.assessmentQuestions);
             }}
             sx={{ borderRadius: 1, px: 1.5, py: 0.5 }}
           >

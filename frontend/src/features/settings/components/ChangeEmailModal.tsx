@@ -19,6 +19,7 @@ import {
 import type { AxiosError } from 'axios';
 import { tokens, PasswordField } from '../../../shared/design-system';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { STORAGE_KEYS } from '../../../shared/utils/storageKeys';
 
 interface ChangeEmailModalProps {
   open: boolean;
@@ -72,7 +73,7 @@ export const ChangeEmailModal: React.FC<ChangeEmailModalProps> = ({
         { newEmail: data.newEmail, currentPassword: data.currentPassword },
         {
           onSuccess: () => {
-            localStorage.setItem('sp_pending_email_target', data.newEmail);
+            localStorage.setItem(STORAGE_KEYS.PENDING_EMAIL_TARGET, data.newEmail);
             reset();
             onClose();
           },

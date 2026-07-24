@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Typography, Chip, Stack } from '@mui/material';
 import { ArrowRightAlt } from '@mui/icons-material';
-import { useTranslation } from '../../../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
 
 interface RoleAssignmentRendererProps {
   details: Record<string, unknown>;

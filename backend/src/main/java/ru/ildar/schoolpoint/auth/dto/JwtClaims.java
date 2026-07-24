@@ -24,6 +24,7 @@ import java.util.Objects;
 public record JwtClaims(
         Long userId,
         Long tokenVersion,
+        Long tenantId,
         Date expiration,
         Date issuedAt
 ) {
@@ -33,6 +34,7 @@ public record JwtClaims(
         return new JwtClaims(
                 parseUserIdSubject(claims.getSubject()),
                 parseTokenVersion(claims),
+                parseTenantId(claims),
                 claims.getExpiration(),
                 claims.getIssuedAt()
         );
@@ -50,41 +52,43 @@ public record JwtClaims(
     }
 
     /**
-     * Parses tokenVersion from JWT claims.
+     * Parses tenantId from JWT claims.
      *
      * <p>Handles Integer, Long, and String types to support different
-     * JWT serializers. Returns null for malformed or out-of-range values.
+     * JWT serializers. Returns null for missing or malformed values.
      *
      * @param claims the JWT claims
-     * @return parsed tokenVersion as Long, or {@code null} if malformed
+     * @return parsed tenantId as Long, or {@code null} if absent or malformed
      */
+    private static Long parseTenantId(Claims claims) {
+        return parseLongClaim(claims, JwtClaimNames.TENANT_ID, false);
+    }
+
     private static Long parseTokenVersion(Claims claims) {
-        Objects.requireNonNull(claims, "claims must not be null");
+        return parseLongClaim(claims, JwtClaimNames.TOKEN_VERSION, true);
+    }
 
-        Object rawValue = claims.get(JwtClaimNames.TOKEN_VERSION);
-        if (rawValue == null) {
-            return null;
-        }
+    private static Long parseLongClaim(Claims claims, String claimName, boolean rejectNegative) {
+        if (claims == null) return null;
+        Object rawValue = claims.get(claimName);
+        if (rawValue == null) return null;
 
-        if (rawValue instanceof Integer) {
-            Integer value = (Integer) rawValue;
-            return value >= 0 ? value.longValue() : null;
-        }
-
-        if (rawValue instanceof Long) {
-            Long value = (Long) rawValue;
-            return value >= 0 ? value : null;
-        }
-
-        if (rawValue instanceof String) {
+        Long result = null;
+        if (rawValue instanceof Integer integerValue) {
+            result = integerValue.longValue();
+        } else if (rawValue instanceof Long longValue) {
+            result = longValue;
+        } else if (rawValue instanceof String str) {
             try {
-                return Long.parseLong((String) rawValue);
+                result = Long.parseLong(str);
             } catch (NumberFormatException e) {
                 return null;
             }
+        } else {
+            return null;
         }
 
-        // Unknown or unsupported type - fail closed
-        return null;
+        if (rejectNegative && result < 0) return null;
+        return result;
     }
 }

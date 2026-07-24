@@ -1,11 +1,9 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider } from '../providers/AuthProvider';
-import { SettingsProvider } from '../providers/SettingsProvider';
-import { ThemeProvider } from '../providers/ThemeProvider';
-import { LanguageProvider } from '../providers/LanguageProvider';
-import { NotifierProvider } from '../providers/NotifierProvider';
+import { BrowserRouter, Navigate, useLocation } from 'react-router-dom';
+import { useRoutes, type RouteObject } from 'react-router-dom';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
+import { AppProviders } from '../providers/AppProviders';
 import { ProtectedRoute } from '../../shared/ui/ProtectedRoute';
 import { AuthLayout } from '../layouts/AuthLayout';
 import { MainLayout } from '../layouts/MainLayout';
@@ -27,7 +25,7 @@ import { ProfileContactsSection } from '../../features/account/pages/sections/Pr
 import { ProfileSecuritySection } from '../../features/account/pages/sections/ProfileSecuritySection';
 import { ProfilePreferencesSection } from '../../features/account/pages/sections/ProfilePreferencesSection';
 import { ProfileNotificationsSection } from '../../features/account/pages/sections/ProfileNotificationsSection';
-import { ROUTES } from './routes';
+import { ROUTES, RELATIVE_ROUTES } from './routes';
 
 const SystemAdminRoutes = React.lazy(() => import('../../features/workspaces/SystemAdminRoutes'));
 const PlatformAdminRoutes = React.lazy(() => import('../../features/workspaces/PlatformAdminRoutes'));
@@ -38,142 +36,124 @@ const ParentRoutes = React.lazy(() => import('../../features/workspaces/ParentRo
 
 const CatchAllRedirect: React.FC = () => {
   const location = useLocation();
-  console.warn('[CATCH_ALL] Unmatched route:', location.pathname);
+  if (import.meta.env.DEV) {
+    console.warn('[CATCH_ALL] Unmatched route:', location.pathname);
+  }
   return <Navigate to={ROUTES.login} replace />;
-};
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
-
-const ThemedApp: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  return <ThemeProvider>{children}</ThemeProvider>;
 };
 
 const LocationTracker: React.FC = () => {
   const loc = useLocation();
   React.useEffect(() => {
-    console.log('[TRACE] AppRouter location', loc.pathname);
+    if (import.meta.env.DEV) {
+      console.log('[TRACE] AppRouter location', loc.pathname);
+    }
   }, [loc]);
   return null;
 };
 
+const PageLoader: React.FC = () => (
+  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+    <CircularProgress />
+  </Box>
+);
+
+const appRoutes: RouteObject[] = [
+  { path: ROUTES.login.slice(1), element: <LoginPage /> },
+  {
+    path: ROUTES.forgotPassword.slice(1),
+    element: <AuthLayout><ForgotPasswordPage /></AuthLayout>,
+  },
+  {
+    path: ROUTES.emailConfirmation.slice(1),
+    element: <AuthLayout><EmailConfirmationPage /></AuthLayout>,
+  },
+  {
+    path: ROUTES.verifyEmail.slice(1),
+    element: <AuthLayout><VerifyEmailPage /></AuthLayout>,
+  },
+  {
+    path: ROUTES.changePassword.slice(1),
+    element: <AuthLayout><ChangePasswordPage /></AuthLayout>,
+  },
+  {
+    path: ROUTES.resetPassword.slice(1),
+    element: <AuthLayout><ResetPasswordPage /></AuthLayout>,
+  },
+
+  {
+    element: <ProtectedRoute />,
+    children: [
+      {
+        path: ROUTES.changePasswordRequired.slice(1),
+        element: <AuthLayout><ChangePasswordRequiredPage /></AuthLayout>,
+      },
+
+      {
+        element: <WorkspaceAccessGuard />,
+        children: [
+          {
+            element: <Suspense fallback={<PageLoader />}><WorkspaceRouter /></Suspense>,
+            children: [
+              { path: 'system/*', element: <SystemAdminRoutes /> },
+              { path: 'admin/*', element: <PlatformAdminRoutes /> },
+              { path: 'content/*', element: <ContentStudioRoutes /> },
+              { path: 'teacher/*', element: <TeacherRoutes /> },
+              { path: 'student/*', element: <StudentRoutes /> },
+              { path: 'parent/*', element: <ParentRoutes /> },
+            ],
+          },
+        ],
+      },
+
+      { path: 'assessment/*', element: <AssessmentRouter /> },
+
+      {
+        element: <MainLayout />,
+        children: [
+          { path: RELATIVE_ROUTES.onboarding, element: <OnboardingQuizPage /> },
+          {
+            path: 'profile',
+            element: <ProfilePage />,
+            children: [
+              { index: true, element: <ProfileGeneralSection /> },
+              { path: 'contacts', element: <ProfileContactsSection /> },
+              { path: 'security', element: <ProfileSecuritySection /> },
+              { path: 'preferences', element: <ProfilePreferencesSection /> },
+              { path: 'notifications', element: <ProfileNotificationsSection /> },
+            ],
+          },
+          { path: 'account', element: <LegacyAccountRedirect /> },
+          { path: 'account/*', element: <LegacyAccountRedirect /> },
+        ],
+      },
+
+      { path: 'settings/email', element: <Navigate to={ROUTES.profileContacts} replace /> },
+      { path: 'settings/security', element: <Navigate to={ROUTES.profileSecurity} replace /> },
+      { path: 'settings/change-password', element: <Navigate to={ROUTES.profileSecurity} replace /> },
+    ],
+  },
+
+  { path: RELATIVE_ROUTES.accessDenied, element: <AccessDeniedPage /> },
+  { path: '*', element: <CatchAllRedirect /> },
+];
+
+const AppRoutes: React.FC = () => {
+  const element = useRoutes(appRoutes);
+  return (
+    <>
+      <LocationTracker />
+      {element}
+    </>
+  );
+};
+
 export const AppRouter: React.FC = () => {
   return (
-    <QueryClientProvider client={queryClient}>
-      <NotifierProvider>
-        <AuthProvider>
-          <SettingsProvider>
-            <LanguageProvider>
-              <ThemedApp>
-                <BrowserRouter>
-                  <LocationTracker />
-                  <Routes>
-                    {/* Public */}
-                    <Route
-                      path={ROUTES.login}
-                      element={<LoginPage />}
-                    />
-                    <Route
-                      path={ROUTES.forgotPassword}
-                      element={
-                        <AuthLayout>
-                          <ForgotPasswordPage />
-                        </AuthLayout>
-                      }
-                    />
-                    <Route
-                      path={ROUTES.emailConfirmation}
-                      element={
-                        <AuthLayout>
-                          <EmailConfirmationPage />
-                        </AuthLayout>
-                      }
-                    />
-                    <Route
-                      path={ROUTES.verifyEmail}
-                      element={
-                        <AuthLayout>
-                          <VerifyEmailPage />
-                        </AuthLayout>
-                      }
-                    />
-                    <Route
-                      path={ROUTES.changePassword}
-                      element={
-                        <AuthLayout>
-                          <ChangePasswordPage />
-                        </AuthLayout>
-                      }
-                    />
-                    <Route
-                      path={ROUTES.resetPassword}
-                      element={
-                        <AuthLayout>
-                          <ResetPasswordPage />
-                        </AuthLayout>
-                      }
-                    />
-                    {/* ─── Protected routes (React Router v7 layout route) ─── */}
-                    <Route element={<ProtectedRoute />}>
-                      <Route
-                        path={ROUTES.changePasswordRequired}
-                        element={
-                          <AuthLayout>
-                            <ChangePasswordRequiredPage />
-                          </AuthLayout>
-                        }
-                      />
-
-                      {/* Workspace Routes */}
-                      <Route element={<WorkspaceAccessGuard />}>
-                        <Route element={<Suspense fallback={null}><WorkspaceRouter /></Suspense>}>
-                          <Route path="system/*" element={<SystemAdminRoutes />} />
-                          <Route path="admin/*" element={<PlatformAdminRoutes />} />
-                          <Route path="content/*" element={<ContentStudioRoutes />} />
-                          <Route path="teacher/*" element={<TeacherRoutes />} />
-                          <Route path="student/*" element={<StudentRoutes />} />
-                          <Route path="parent/*" element={<ParentRoutes />} />
-                        </Route>
-                      </Route>
-
-                      {/* ASSESSMENT redirect (merged into Content Studio) */}
-                      <Route path="assessment/*" element={<AssessmentRouter />} />
-
-                      {/* Shared routes: onboarding, profile, account */}
-                      <Route element={<MainLayout />}>
-                        <Route path={ROUTES.onboarding.substring(1)} element={<OnboardingQuizPage />} />
-                        <Route path="profile" element={<ProfilePage />}>
-                          <Route index element={<ProfileGeneralSection />} />
-                          <Route path="contacts" element={<ProfileContactsSection />} />
-                          <Route path="security" element={<ProfileSecuritySection />} />
-                          <Route path="preferences" element={<ProfilePreferencesSection />} />
-                          <Route path="notifications" element={<ProfileNotificationsSection />} />
-                        </Route>
-                        <Route path="account" element={<LegacyAccountRedirect />} />
-                        <Route path="account/*" element={<LegacyAccountRedirect />} />
-                      </Route>
-
-                      {/* Backward-compat redirects */}
-                      <Route path="settings/email" element={<Navigate to={ROUTES.profileContacts} replace />} />
-                      <Route path="settings/security" element={<Navigate to={ROUTES.profileSecurity} replace />} />
-                      <Route path="settings/change-password" element={<Navigate to={ROUTES.profileSecurity} replace />} />
-                    </Route>
-
-                    <Route path={ROUTES.accessDenied.substring(1)} element={<AccessDeniedPage />} />
-                    <Route path="*" element={<CatchAllRedirect />} />
-                  </Routes>
-                </BrowserRouter>
-              </ThemedApp>
-            </LanguageProvider>
-          </SettingsProvider>
-        </AuthProvider>
-      </NotifierProvider>
-    </QueryClientProvider>
+    <AppProviders>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AppProviders>
   );
 };

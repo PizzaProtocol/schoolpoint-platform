@@ -15,6 +15,8 @@ import ru.ildar.schoolpoint.user.entity.UserEntity;
 import ru.ildar.schoolpoint.user.exception.UserNotFoundException;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 
+import java.time.Instant;
+
 @Service
 public class AccountCredentialsService {
 
@@ -56,7 +58,7 @@ public class AccountCredentialsService {
             throw new BusinessException("New password must differ from the current password");
         }
 
-        user.updatePassword(passwordEncoder.encode(request.newPassword()));
+        user.updatePassword(passwordEncoder.encode(request.newPassword()), Instant.now());
 
         audit.record()
             .custom(AuditEventType.PASSWORD_CHANGED, "USER", String.valueOf(currentUser.userId()), currentUser.username(),

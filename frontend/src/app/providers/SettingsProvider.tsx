@@ -14,8 +14,9 @@ import { applyAccentColor } from '../../features/account/managers/AccentColorMan
 import { mapProfilePreferencesToUserSettings } from '../../shared/utils/preferences-mapper';
 import type { UserSettings, UserSettingsPatch, Language, ThemeMode } from '../../shared/types/settings';
 import { SUPPORTED_LANGUAGES } from '../../shared/types/settings';
+import { STORAGE_KEYS } from '../../shared/utils/storageKeys';
 
-const SETTINGS_CACHE_KEY = 'sp.settings.cache.v1';
+const SETTINGS_CACHE_KEY = STORAGE_KEYS.SETTINGS_CACHE;
 
 const isLanguage = (value: unknown): value is Language =>
   typeof value === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);

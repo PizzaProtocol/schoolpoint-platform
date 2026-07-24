@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import { Box, Chip, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, CircularProgress, Button, Stack } from '@mui/material';
 import { Check as CheckIcon, Close as CloseIcon } from '@mui/icons-material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
@@ -75,7 +76,7 @@ export const TopicRequestsPage = () => {
 
   const handleOpenTopic = useCallback(
     (topicId: number) => {
-      navigate('/content/topics?topicId=' + topicId);
+      navigate(`${CONTENT_ROUTES.topics}?topicId=${topicId}`);
       setSelectedProposal(null);
     },
     [navigate],

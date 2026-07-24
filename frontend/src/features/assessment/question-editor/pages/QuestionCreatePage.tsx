@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Box, Button, Chip, FormControl, InputLabel, Grid, MenuItem, Paper, Skeleton, Select, TextField, Typography } from '@mui/material';
 import { ArrowBack as ArrowBackIcon, Clear as ClearIcon, Quiz as QuizIcon } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ROUTES } from '../../../../app/router/routes';
 import { useGradeLevels } from '../../../reference/grade-levels/hooks/useGradeLevels';
 import { useGradeSubjectOptions } from '../../hooks/useGradeSubjectOptions';
 import { useProgramsList } from '../../../reference/programs/hooks/usePrograms';
@@ -123,7 +124,7 @@ export const QuestionCreatePage: React.FC = () => {
   const addOption = () => setOptions((prev) => [...prev, { id: String(Date.now()), text: '', correct: false }]);
   const removeOption = (id: string) => { if (options.length > 2) setOptions((prev) => prev.filter((o) => o.id !== id)); };
   const handleAddTag = () => { const t = tagInput.trim(); if (t && !tags.includes(t)) { setTags([...tags, t]); setTagInput(''); } };
-  const handleSave = () => { setTriedToSave(true); if (Object.keys(validate()).length > 0) { formRef.current?.scrollIntoView({ behavior: 'smooth' }); return; } navigate('/assessment/questions'); };
+  const handleSave = () => { setTriedToSave(true); if (Object.keys(validate()).length > 0) { formRef.current?.scrollIntoView({ behavior: 'smooth' }); return; } navigate(ROUTES.assessmentQuestions); };
 
   const clearAll = () => { setGradeId(null); setSubjectId(null); setProgramId(null); setTopicId(null); setChapterId(null); setLessonId(null); setActivityId(null); };
 
@@ -156,14 +157,14 @@ export const QuestionCreatePage: React.FC = () => {
       {/* Breadcrumb */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
-          {[{ label: 'Контент-центр', onClick: () => navigate('/content') }, { label: 'Банк вопросов', onClick: () => navigate('/assessment/questions') }, ...ctxLabels.map((l) => ({ label: l, onClick: undefined })), { label: 'Новый вопрос', onClick: undefined }].map((cr, i, arr) => (
+          {[{ label: 'Контент-центр', onClick: () => navigate(ROUTES.content) }, { label: 'Банк вопросов', onClick: () => navigate(ROUTES.assessmentQuestions) }, ...ctxLabels.map((l) => ({ label: l, onClick: undefined })), { label: 'Новый вопрос', onClick: undefined }].map((cr, i, arr) => (
             <React.Fragment key={i}>
               {i > 0 && <Typography variant="caption" color="text.disabled" sx={{ fontSize: '0.65rem' }}>›</Typography>}
               <Typography variant="caption" onClick={cr.onClick} sx={{ cursor: cr.onClick ? 'pointer' : 'default', color: i === arr.length - 1 ? 'text.primary' : 'text.disabled', fontWeight: i === arr.length - 1 ? 600 : 400, fontSize: '0.7rem', '&:hover': cr.onClick ? { color: 'primary.main' } : {} }}>{cr.label}</Typography>
             </React.Fragment>
           ))}
         </Box>
-        <Button size="small" onClick={() => navigate(savedQs ? `/assessment/questions?${savedQs}` : '/assessment/questions')} sx={{ textTransform: 'none', color: 'text.disabled', fontSize: '0.7rem', fontWeight: 500, flexShrink: 0, '&:hover': { color: 'primary.main' } }}>← Назад</Button>
+        <Button size="small" onClick={() => navigate(savedQs ? `${ROUTES.assessmentQuestions}?${savedQs}` : ROUTES.assessmentQuestions)} sx={{ textTransform: 'none', color: 'text.disabled', fontSize: '0.7rem', fontWeight: 500, flexShrink: 0, '&:hover': { color: 'primary.main' } }}>← Назад</Button>
       </Box>
 
       {/* Header */}
@@ -385,7 +386,7 @@ export const QuestionCreatePage: React.FC = () => {
 
           {/* Bottom actions bar */}
           <Box sx={{ position: 'sticky', bottom: 0, p: 2, borderRadius: 2, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, zIndex: 10 }}>
-            <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(savedQs ? `/assessment/questions?${savedQs}` : '/assessment/questions')} sx={{ textTransform: 'none', color: 'text.secondary', fontWeight: 500 }}>Отмена</Button>
+            <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(savedQs ? `${ROUTES.assessmentQuestions}?${savedQs}` : ROUTES.assessmentQuestions)} sx={{ textTransform: 'none', color: 'text.secondary', fontWeight: 500 }}>Отмена</Button>
             <Box sx={{ display: 'flex', gap: 1 }}>
               <Button variant="outlined" onClick={handleSave} sx={{ textTransform: 'none', borderRadius: 1.5, px: 2.5 }}>Сохранить черновик</Button>
               <Button variant="contained" onClick={handleSave} sx={{ textTransform: 'none', borderRadius: 1.5, px: 2.5, bgcolor: '#2e7d32', '&:hover': { bgcolor: '#1b5e20' } }}>Опубликовать</Button>
