@@ -28,18 +28,18 @@ The fix is not uniform: each constraint must be classified by whether its values
 | Entity | Constraint | Columns | Category | Migration Decision | Reason |
 |--------|-----------|---------|----------|-------------------|--------|
 | GradeSubject | `uk_grade_subject_program_code` | (program_id, code) | Business Reusable | ✅ **Partial Unique** | Код принадлежит содержимому программы. После удаления логично разрешить создать новый |
-| GradeSubject | `uk_grade_subject_subject_grade` | (subject_id, grade_id) | Business Reusable | ⚠️ **ANALYSIS NEEDED** | Бизнес-инвариант. Подтвердить, допускается ли новый GradeSubject после удаления старого |
+| GradeSubject | `uk_grade_subject_subject_grade` | (subject_id, grade_id) | Business Reusable | ✅ **Partial Unique** | Сочетание иммутабельно после создания. Application check уже фильтрует `isDeleted=false`. Partial index снимет блокировку re-create |
 | Topic | `uk_topic_grade_subject_code` | (grade_subject_id, code) | Business Reusable | ✅ **Partial Unique** | Код темы можно использовать повторно после удаления |
 | Lesson | `uk_lesson_topic_code` | (topic_id, code) | Business Reusable | ✅ **Partial Unique** | Аналогично Topic |
 | Activity | `uk_activity_lesson_code` | (lesson_id, code) | Business Reusable | ✅ **Partial Unique** | Аналогично Lesson |
-| Curriculum | `uk_curriculum_grade_subject_grade_level` | (grade_subject_id, grade_level) | Business Reusable | ⚠️ **ANALYSIS NEEDED** | Бизнес-ограничение «одна программа на уровень». Если архивирование используется вместо удаления — повторное создание должно быть разрешено |
+| Curriculum | `uk_curriculum_grade_subject_grade_level` | (grade_subject_id, grade_level) | Business Reusable | ✅ **Partial Unique** | Archive — это статус, не soft-delete. После soft-delete новый curriculum с тем же grade level должен создаваться |
 
 ### Dictionary Module
 
 | Entity | Constraint | Columns | Category | Migration Decision | Reason |
 |--------|-----------|---------|----------|-------------------|--------|
 | SubjectType | `uk_subject_type_code` | (code) | Business Reusable | ✅ **Partial Unique** | Справочник, поддерживаемый администратором. Повторное создание после удаления логично |
-| SubjectType | `uk_subject_type_sort_order` | (sort_order) | — | ⚠️ **ANALYSIS NEEDED** | Техническое ограничение порядка отображения. Решить, нужно ли делать partial |
+| SubjectType | `uk_subject_type_sort_order` | (sort_order) | — | ❌ **Remove UNIQUE entirely** (separate change) | Уникальный sort_order на всю таблицу — сомнительное ограничение. LearningArea не имеет такого. Не связано с soft-delete. Отдельная задача |
 | LearningArea | `uk_learning_area_code` | (code) | Business Reusable | ✅ **Partial Unique** | Аналогично SubjectType.code |
 | EducationSystem | unique(code) | (code) | Natural Key | ❌ **Keep UNIQUE** | Глобальный системный справочник (RUSSIA, IB, CAMBRIDGE). Повторное использование кода сомнительно |
 
@@ -47,9 +47,9 @@ The fix is not uniform: each constraint must be classified by whether its values
 
 | Entity | Constraint | Columns | Category | Migration Decision | Reason |
 |--------|-----------|---------|----------|-------------------|--------|
-| Draft | `uk_draft_content_type_content_id` | (content_type, content_id) | Business Reusable | ⚠️ **ANALYSIS NEEDED** | Инфраструктурный инвариант. Нужно понять логику CMF: допускается ли второй draft после удаления первого |
+| Draft | `uk_draft_content_type_content_id` | (content_type, content_id) | Business Reusable | ✅ **Partial Unique** | Application-level check уже фильтрует `isDeleted=false`, но DB constraint блокирует create после soft-delete. Production bug. |
 | ContentSnapshot | `uk_content_snapshot_content_type_content_id_version` | (content_type, content_id, version_number) | — | ❌ **No soft-delete** | Сущность иммутабельна — не имеет soft-delete |
-| WorkflowDefinition | `uk_workflow_definition_name_content_type` | (name, content_type) | — | ❌ **Keep UNIQUE** | Инфраструктурная конфигурация. Имя — стабильный идентификатор |
+| WorkflowDefinition | `uk_workflow_definition_name_content_type` | (name, content_type) | — | ❌ **Keep UNIQUE** | Инфраструктурная конфигурация. Имя — стабильный идентификатор. Нет требования переиспользовать после удаления |
 
 ### Navigation & Feature Module
 
@@ -77,29 +77,41 @@ The fix is not uniform: each constraint must be classified by whether its values
 | QuizEntity | Нет unique constraints |
 | ContentSnapshot | Нет soft-delete (иммутабельна) |
 
-## Migration Plan (confirmed candidates)
+## Migration Plan
 
-For each confirmed Business Reusable constraint, create a partial unique index and drop the old constraint:
+Single migration (two Flyway scripts) covering all confirmed constraints.
 
-### Phase 1 — Confirmed (ready to implement)
+### Step 1 — Create Partial Unique Indexes (V__create_partial_unique_indexes.sql)
 
 | Table | Index name | Columns | WHERE clause |
 |-------|-----------|---------|-------------|
 | `grade_subject` | `uq_grade_subject_program_code_active` | (program_id, code) | `is_deleted = false` |
+| `grade_subject` | `uq_grade_subject_subject_grade_active` | (subject_id, grade_id) | `is_deleted = false` |
 | `topic` | `uq_topic_grade_subject_code_active` | (grade_subject_id, code) | `is_deleted = false` |
 | `lesson` | `uq_lesson_topic_code_active` | (topic_id, code) | `is_deleted = false` |
 | `activity` | `uq_activity_lesson_code_active` | (lesson_id, code) | `is_deleted = false` |
+| `curriculum` | `uq_curriculum_grade_subject_grade_level_active` | (grade_subject_id, grade_level) | `is_deleted = false` |
 | `subject_type` | `uq_subject_type_code_active` | (code) | `is_deleted = false` |
 | `learning_area` | `uq_learning_area_code_active` | (code) | `is_deleted = false` |
+| `draft` | `uq_draft_content_type_content_id_active` | (content_type, content_id) | `is_deleted = false` |
 
-### Phase 2 — Pending analysis (not yet confirmed)
+**Note:** `SubjectType.sort_order` UNIQUE excluded — requires separate decision to remove constraint entirely (not related to soft-delete).
 
-| Table | Constraint | Question |
-|-------|-----------|----------|
-| `grade_subject` | `uk_grade_subject_subject_grade` | Допускается ли новый GradeSubject после удаления старого (subject_id, grade_id)? |
-| `curriculum` | `uk_curriculum_grade_subject_grade_level` | Допускается ли повторное создание curriculum на тот же grade_level после архивации? |
-| `subject_type` | `uk_subject_type_sort_order` | Нужно ли делать partial для sort_order? |
-| `draft` | `uk_draft_content_type_content_id` | Допускается ли второй draft после удаления первого (согласно CMF логике)? |
+### Step 2 — Drop Old Constraints (V__drop_old_unique_constraints.sql)
+
+After verifying Step 1 on staging, drop:
+
+| Table | Constraint name |
+|-------|-----------------|
+| `grade_subject` | `uk_grade_subject_program_code` |
+| `grade_subject` | `uk_grade_subject_subject_grade` |
+| `topic` | `uk_topic_grade_subject_code` |
+| `lesson` | `uk_lesson_topic_code` |
+| `activity` | `uk_activity_lesson_code` |
+| `curriculum` | `uk_curriculum_grade_subject_grade_level` |
+| `subject_type` | `uk_subject_type_code` |
+| `learning_area` | `uk_learning_area_code` |
+| `draft` | `uk_draft_content_type_content_id` |
 
 ### Never change
 
