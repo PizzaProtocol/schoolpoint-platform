@@ -24,7 +24,7 @@ export const ModuleRenderer: React.FC<ModuleRendererProps> = React.memo(({ item,
   if (collapsed) {
     return (
       <Box sx={{ my: 1.5 }}>
-        <Tooltip title={t(label as any)} placement="right">
+        <Tooltip title={label} placement="right">
           <Box sx={{ mx: 1.5, height: 1, bgcolor: 'divider' }} />
         </Tooltip>
       </Box>
@@ -45,7 +45,7 @@ export const ModuleRenderer: React.FC<ModuleRendererProps> = React.memo(({ item,
               lineHeight: 1.2,
             }}
           >
-            {t(label as any)}
+            {label}
           </Typography>
           <IconButton
             onClick={toggle}

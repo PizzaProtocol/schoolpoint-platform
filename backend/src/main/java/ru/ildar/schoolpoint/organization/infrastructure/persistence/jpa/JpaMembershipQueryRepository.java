@@ -27,7 +27,7 @@ import java.util.UUID;
  * <p>Design principles:
  * - Returns projections, not full aggregates
  * - Supports pagination
- * - Tenant-scoped queries (organizationId mandatory)
+ * - Organization-scoped queries (organizationId mandatory)
  * - Optimized for read performance
  */
 public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJpaEntity, UUID> {
@@ -65,7 +65,7 @@ public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJp
     /**
      * Find membership summaries for user (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-safe query.
+     * <p>CRITICAL: This is a organization-safe query.
      * Only returns memberships for the specified user.
      */
     @Query("""
@@ -95,7 +95,7 @@ public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJp
     /**
      * Find membership summaries for organization (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only returns memberships for the specified organization.
      */
     @Query("""
@@ -125,7 +125,7 @@ public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJp
     /**
      * Find membership summaries by organization and role (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only returns memberships for the specified organization.
      */
     @Query("""
@@ -156,7 +156,7 @@ public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJp
     /**
      * Find membership summaries by organization and status (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only returns memberships for the specified organization.
      */
     @Query("""
@@ -189,8 +189,8 @@ public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJp
      * 
      * <p>Full-text search for admin dashboard.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * OrganizationId is mandatory - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * OrganizationId is mandatory - no cross-organization leakage.
      */
     @Query("""
         SELECT 
@@ -222,8 +222,8 @@ public interface JpaMembershipQueryRepository extends JpaRepository<MembershipJp
      * 
      * <p>Supports filtering by role, status, and search term.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * OrganizationId is mandatory - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * OrganizationId is mandatory - no cross-organization leakage.
      */
     @Query("""
         SELECT 

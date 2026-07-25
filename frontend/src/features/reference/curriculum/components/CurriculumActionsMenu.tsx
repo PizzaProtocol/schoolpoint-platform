@@ -9,28 +9,21 @@ import {
 import {
   MoreVert as MoreVertIcon,
   Edit as EditIcon,
-  Archive as ArchiveIcon,
-  Publish as PublishIcon,
-  Restore as RestoreIcon,
+  Delete as DeleteIcon,
 } from '@mui/icons-material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { PermissionGuard } from '../../../../auth/permissions/PermissionGuard';
-import type { CurriculumEntry } from '../types/curriculum';
+import type { GradeSubjectResponse } from '../types/curriculum';
 
 interface CurriculumActionsMenuProps {
-  entry: CurriculumEntry;
-  onEdit: (entry: CurriculumEntry) => void;
-  onPublish: (id: number) => void;
-  onArchive: (id: number) => void;
-  onRestore: (id: number) => void;
+  entry: GradeSubjectResponse;
+  onEdit: (entry: GradeSubjectResponse) => void;
+  onDelete: (id: number) => void;
 }
 
 export const CurriculumActionsMenu: React.FC<CurriculumActionsMenuProps> = ({
   entry,
   onEdit,
-  onPublish,
-  onArchive,
-  onRestore,
+  onDelete,
 }) => {
   const { t } = useTranslation();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -48,8 +41,6 @@ export const CurriculumActionsMenu: React.FC<CurriculumActionsMenuProps> = ({
     action();
   };
 
-  const isPublished = entry.active;
-
   return (
     <>
       <IconButton size="small" onClick={handleOpen}>
@@ -62,46 +53,14 @@ export const CurriculumActionsMenu: React.FC<CurriculumActionsMenuProps> = ({
         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
       >
-        {isPublished && (
-          <PermissionGuard permission={'CURRICULUM_EDIT'}>
-            <MenuItem onClick={() => handleAction(() => onEdit(entry))}>
-              <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon>
-              <ListItemText>{t('curriculum.actionEdit')}</ListItemText>
-            </MenuItem>
-          </PermissionGuard>
-        )}
-        {isPublished && (
-          <PermissionGuard permission={'CURRICULUM_ARCHIVE'}>
-            <MenuItem onClick={() => handleAction(() => onArchive(entry.id))}>
-              <ListItemIcon><ArchiveIcon fontSize="small" /></ListItemIcon>
-              <ListItemText>{t('curriculum.actionArchive')}</ListItemText>
-            </MenuItem>
-          </PermissionGuard>
-        )}
-        {!isPublished && (
-          <PermissionGuard permission={'CURRICULUM_PUBLISH'}>
-            <MenuItem onClick={() => handleAction(() => onPublish(entry.id))}>
-              <ListItemIcon><PublishIcon fontSize="small" /></ListItemIcon>
-              <ListItemText>{t('curriculum.actionPublish')}</ListItemText>
-            </MenuItem>
-          </PermissionGuard>
-        )}
-        {!isPublished && (
-          <PermissionGuard permission={'CURRICULUM_EDIT'}>
-            <MenuItem onClick={() => handleAction(() => onEdit(entry))}>
-              <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon>
-              <ListItemText>{t('curriculum.actionEdit')}</ListItemText>
-            </MenuItem>
-          </PermissionGuard>
-        )}
-        {!isPublished && (
-          <PermissionGuard permission={'CURRICULUM_ARCHIVE'}>
-            <MenuItem onClick={() => handleAction(() => onRestore(entry.id))}>
-              <ListItemIcon><RestoreIcon fontSize="small" /></ListItemIcon>
-              <ListItemText>{t('curriculum.actionRestore')}</ListItemText>
-            </MenuItem>
-          </PermissionGuard>
-        )}
+        <MenuItem onClick={() => handleAction(() => onEdit(entry))}>
+          <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>{t('curriculum.actionEdit')}</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={() => handleAction(() => onDelete(entry.id))}>
+          <ListItemIcon><DeleteIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>{t('common.delete')}</ListItemText>
+        </MenuItem>
       </Menu>
     </>
   );

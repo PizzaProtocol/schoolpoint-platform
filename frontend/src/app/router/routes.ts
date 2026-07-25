@@ -130,7 +130,6 @@ export const ADMIN_PATH_SEGMENTS = {
   referenceLearningAreas:    'reference/learning-areas',
   referenceEducationAreas:   'reference/education-areas',
   referenceEducationSystems: 'reference/education-systems',
-  referenceCurriculum:       'reference/curriculum',
   referencePrograms:         'reference/programs',
   referenceClasses:          'reference/classes',
   referenceGrades:           'reference/grades',
@@ -145,7 +144,6 @@ export const ADMIN_ROUTES = {
   referenceEducationAreas:    `${ROUTES.admin}/reference/education-areas` as const,
   referenceEducationSystems:  `${ROUTES.admin}/reference/education-systems` as const,
   referenceClasses:           `${ROUTES.admin}/reference/classes` as const,
-  referenceCurriculum:        `${ROUTES.admin}/reference/curriculum` as const,
   referencePrograms:          `${ROUTES.admin}/reference/programs` as const,
   referenceGrades:            `${ROUTES.admin}/reference/grades` as const,
   referenceCities:            `${ROUTES.admin}/reference/cities` as const,
@@ -200,7 +198,6 @@ export const CONTENT_ROUTES = {
   usage:           `${ROUTES.content}/usage` as const,
   recommendations: `${ROUTES.content}/recommendations` as const,
   programs:        `${ROUTES.content}/programs` as const,
-  curriculum:      `${ROUTES.content}/curriculum` as const,
   sections:        `${ROUTES.content}/sections` as const,
   exams:           `${ROUTES.content}/exams` as const,
 } as const;
@@ -214,7 +211,6 @@ export const CONTENT_ROUTES = {
 export const CONTENT_ROUTE_SEGMENTS = {
   dashboard:       '',
   programs:        'programs',
-  curriculum:      'curriculum',
   subjects:        'subjects',
   topics:          'topics',
   topicRequests:   'topic-requests',
@@ -292,7 +288,6 @@ export const NAV_SUFFIXES: Record<string, string> = {
   [NavigationTarget.SUBJECT_CATEGORIES]: `/${ADMIN_PATH_SEGMENTS.referenceSubjectCategories}`,
   [NavigationTarget.REFERENCE_LEARNING_AREAS]: `/${ADMIN_PATH_SEGMENTS.referenceLearningAreas}`,
   [NavigationTarget.REFERENCE_EDUCATION_SYSTEMS]: `/${ADMIN_PATH_SEGMENTS.referenceEducationSystems}`,
-  [NavigationTarget.REFERENCE_CURRICULUM]: `/${ADMIN_PATH_SEGMENTS.referenceCurriculum}`,
   [NavigationTarget.REFERENCE_PROGRAMS]: `/${ADMIN_PATH_SEGMENTS.referencePrograms}`,
   [NavigationTarget.LEARNING_AREAS]: `/${ADMIN_PATH_SEGMENTS.referenceLearningAreas}`,
   [NavigationTarget.EDUCATION_AREAS]: `/${ADMIN_PATH_SEGMENTS.referenceEducationAreas}`,
@@ -345,7 +340,6 @@ export const NAV_ABSOLUTE: Record<string, string> = {
   [NavigationTarget.SYSTEM_HEALTH]: SYSTEM_ROUTES.systemHealth,
   [NavigationTarget.PERMISSIONS]: SYSTEM_ROUTES.permissions,
   [NavigationTarget.ROLE_ASSIGNMENT]: SYSTEM_ROUTES.roleAssignment,
-  [NavigationTarget.CURRICULUM]: CONTENT_ROUTES.curriculum,
   [NavigationTarget.PROGRAMS]: CONTENT_ROUTES.programs,
 } as const;
 
@@ -377,7 +371,6 @@ export const EDUCATION_SYSTEM_ROUTE_SEGMENTS = {
   learningAreas: 'learning-areas',
   subjectTypes: 'subject-types',
   subjects: 'subjects',
-  curriculum: 'curriculum',
   programs: 'programs',
 } as const;
 
@@ -394,7 +387,6 @@ export const REFERENCE_ROUTE_SEGMENTS = {
   learningAreas:        'learning-areas',
   educationAreas:       'education-areas',
   educationSystems:     'education-systems',
-  curriculum:           'curriculum',
   programs:             'programs',
   classes:              'classes',
   grades:               'grades',
@@ -412,7 +404,6 @@ export const EDUCATION_SYSTEM_ROUTES = {
   learningAreas:   `${ROUTES.admin}/education-systems/:educationSystemId/learning-areas` as const,
   subjectTypes:    `${ROUTES.admin}/education-systems/:educationSystemId/subject-types` as const,
   subjects:        `${ROUTES.admin}/education-systems/:educationSystemId/subjects` as const,
-  curriculum:       `${ROUTES.admin}/education-systems/:educationSystemId/curriculum` as const,
   programs:        `${ROUTES.admin}/education-systems/:educationSystemId/programs` as const,
 } as const;
 

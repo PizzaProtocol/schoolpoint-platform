@@ -1,5 +1,26 @@
 export { useContextStore } from './context.store';
+
 export { contextApi } from './context.api';
-export { useTenant, useSchool, useSetTenant, useSetSchool, useClearContext, useContextReady, useContextLoading } from './useContext';
+
+export {
+  useExecutionSchool,
+  useExecutionEducationSystem,
+  useSchoolViewMode,
+  useClearContext,
+  useClearContextLegacy,
+  useContextReady,
+  useContextLoading,
+  useClearExecution,
+  useClearView,
+} from './useContext';
+
 export { ContextProvider } from './ContextProvider';
-export type { TenantContext, SchoolContext, UserContext } from './context.types';
+
+export type {
+  SchoolContext,
+  EducationSystemContext,
+  UserContextResponse,
+  ExecutionContext,
+  ViewScope,
+  SchoolViewMode,
+} from './context.types';

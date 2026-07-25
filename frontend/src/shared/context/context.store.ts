@@ -1,20 +1,31 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { TenantContext, SchoolContext, UserContext } from './context.types';
+import type {
+  SchoolContext,
+  EducationSystemContext,
+  UserContextResponse,
+  ExecutionContext,
+  ViewScope,
+  SchoolViewMode,
+} from './context.types';
 import { STORAGE_KEYS } from '../utils/storageKeys';
 
 interface ContextState {
-  tenant: TenantContext | null;
-  school: SchoolContext | null;
+  execution: ExecutionContext;
+  view: ViewScope;
   loading: boolean;
   initialized: boolean;
 }
 
 interface ContextActions {
-  setTenant: (tenant: TenantContext) => void;
   setSchool: (school: SchoolContext) => void;
+  setEducationSystem: (system: EducationSystemContext) => void;
+  setSchoolViewMode: (mode: SchoolViewMode) => void;
+  clearExecution: () => void;
+  clearView: () => void;
+  clearAll: () => void;
   clear: () => void;
-  initialize: (ctx: UserContext) => void;
+  initialize: (ctx: UserContextResponse) => void;
   startLoading: () => void;
   finishLoading: () => void;
   markInitialized: () => void;
@@ -22,33 +33,83 @@ interface ContextActions {
 
 type ContextStore = ContextState & ContextActions;
 
+const INITIAL_EXECUTION: ExecutionContext = {
+  school: null,
+  educationSystem: null,
+};
+
+const INITIAL_VIEW: ViewScope = {
+  schoolMode: 'CURRENT',
+};
+
 export const useContextStore = create<ContextStore>()(
   persist(
     (set) => ({
-      tenant: null,
-      school: null,
+      execution: INITIAL_EXECUTION,
+      view: INITIAL_VIEW,
       loading: false,
       initialized: false,
 
-      setTenant: (tenant) => set({ tenant, school: null }),
-
       setSchool: (school) =>
-        set((state) => {
-          if (!state.tenant) {
-            console.warn('Cannot select school without selected tenant.');
-            return state;
-          }
-          return { school };
+        set((state) => ({
+          execution: {
+            ...state.execution,
+            school,
+          },
+        })),
+
+      setEducationSystem: (educationSystem) =>
+        set((state) => ({
+          execution: {
+            ...state.execution,
+            educationSystem,
+          },
+        })),
+
+      setSchoolViewMode: (schoolMode) =>
+        set((state) => ({
+          view: {
+            ...state.view,
+            schoolMode,
+          },
+        })),
+
+      clearExecution: () =>
+        set(() => ({
+          execution: INITIAL_EXECUTION,
+        })),
+
+      clearView: () =>
+        set(() => ({
+          view: INITIAL_VIEW,
+        })),
+
+      clearAll: () =>
+        set({
+          execution: INITIAL_EXECUTION,
+          view: INITIAL_VIEW,
+          loading: false,
+          initialized: false,
         }),
 
-      clear: () => set({ tenant: null, school: null, loading: false, initialized: false }),
+      clear: () =>
+        set({
+          execution: INITIAL_EXECUTION,
+          view: INITIAL_VIEW,
+          loading: false,
+          initialized: false,
+        }),
 
-      initialize: (ctx) => set({
-        tenant: ctx.tenant,
-        school: ctx.school,
-        initialized: true,
-        loading: false,
-      }),
+      initialize: (ctx) =>
+        set({
+          execution: {
+            school: ctx.school,
+            educationSystem: null,
+          },
+          view: INITIAL_VIEW,
+          initialized: true,
+          loading: false,
+        }),
 
       startLoading: () => set({ loading: true }),
 
@@ -59,9 +120,22 @@ export const useContextStore = create<ContextStore>()(
     {
       name: STORAGE_KEYS.CONTEXT,
       storage: createJSONStorage(() => localStorage),
-      // Persist only tenant.
-      // Active school is always resolved from the backend context.
-      partialize: (state) => ({ tenant: state.tenant }),
+      partialize: (state) => ({
+        execution: state.execution,
+      }),
+      migrate: (persistedState: unknown, version: number) => {
+        const state = persistedState as Record<string, unknown>;
+        if (version === 0) {
+          return {
+            execution: {
+              school: state.school ?? null,
+              educationSystem: null,
+            },
+          } as Partial<ContextState>;
+        }
+        return state as Partial<ContextState>;
+      },
+      version: 2,
     },
   ),
 );

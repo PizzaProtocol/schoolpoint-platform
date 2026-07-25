@@ -125,6 +125,6 @@ public class JwtAuthenticationProvider implements AuthenticationProvider {
             ? user.getRole().getCode().name() : null;
         List<String> roles = code != null ? List.of(code) : List.of();
         return new CurrentUser(user.getId(), user.getUsername(), user.isMustChangePassword(),
-            user.getDisplayName(), roles, user.getTenantId());
+            user.getDisplayName(), roles);
     }
 }

@@ -50,7 +50,7 @@ export const GroupRenderer: React.FC<GroupRendererProps> = React.memo(({ item, d
 
   if (collapsed) {
     return (
-      <Tooltip title={t(label as any)} placement="right">
+      <Tooltip title={label} placement="right">
         <ListItemButton
           onClick={toggle}
           selected={anyChildActive}
@@ -104,7 +104,7 @@ export const GroupRenderer: React.FC<GroupRendererProps> = React.memo(({ item, d
             whiteSpace: 'nowrap',
           }}
         >
-          {t(label as any)}
+          {label}
         </Typography>
 
         <motion.div

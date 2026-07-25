@@ -54,6 +54,8 @@ class RolePermissionServiceTest {
     private static final long ACTOR_ID = 99L;
 
     private static final String ACTOR_USERNAME = "admin";
+    private static final List<String> ACTOR_ROLES = List.of("ADMINISTRATOR");
+    private static final List<String> SYSTEM_ADMIN_ACTOR_ROLES = List.of("SYSTEM_ADMIN");
     private static final String CODE_AUDIT_READ = "AUDIT_READ";
     private static final String CODE_STUDENT_GRADE_CREATE = "STUDENT_GRADE_CREATE";
     private static final String CODE_GRADE_DELETE = "GRADE_DELETE";
@@ -244,7 +246,7 @@ class RolePermissionServiceTest {
         mockReplaceScenario(existing, requested, resolved, assigned);
 
         RolePermissionsSnapshotResponse response = service.replaceRolePermissions(
-            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME);
+            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES);
 
         InOrder inOrder = inOrder(rolePermissionRepository, eventPublisher);
         inOrder.verify(rolePermissionRepository).deleteByRoleIdAndPermissionId(ROLE_TEACHER_ID, PERM_STUDENT_GRADE_CREATE_ID);
@@ -271,7 +273,7 @@ class RolePermissionServiceTest {
     void replaceRolePermissions_appliesOptimisticForceIncrementLock() {
         mockReplaceScenario(Set.of(), Set.of(PERM_AUDIT_READ_ID), List.of(auditRead), List.of(auditRead));
 
-        service.replaceRolePermissions(ROLE_TEACHER_ID, Set.of(PERM_AUDIT_READ_ID), ACTOR_ID, ACTOR_USERNAME);
+        service.replaceRolePermissions(ROLE_TEACHER_ID, Set.of(PERM_AUDIT_READ_ID), ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES);
 
         verify(entityManager).lock(teacherRole, jakarta.persistence.LockModeType.OPTIMISTIC_FORCE_INCREMENT);
     }
@@ -282,7 +284,7 @@ class RolePermissionServiceTest {
         mockExistingPermissionIds(Set.of(PERM_STUDENT_GRADE_CREATE_ID, PERM_AUDIT_READ_ID));
         mockAssignedPermissions(List.of());
 
-        service.replaceRolePermissions(ROLE_TEACHER_ID, Set.of(), ACTOR_ID, ACTOR_USERNAME);
+        service.replaceRolePermissions(ROLE_TEACHER_ID, Set.of(), ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES);
 
         verify(rolePermissionRepository).deleteByRoleIdAndPermissionId(ROLE_TEACHER_ID, PERM_STUDENT_GRADE_CREATE_ID);
         verify(rolePermissionRepository).deleteByRoleIdAndPermissionId(ROLE_TEACHER_ID, PERM_AUDIT_READ_ID);
@@ -295,7 +297,7 @@ class RolePermissionServiceTest {
         mockExistingPermissionIds(Set.of(PERM_STUDENT_GRADE_CREATE_ID));
         mockAssignedPermissions(List.of());
 
-        service.replaceRolePermissions(ROLE_TEACHER_ID, null, ACTOR_ID, ACTOR_USERNAME);
+        service.replaceRolePermissions(ROLE_TEACHER_ID, null, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES);
 
         verify(rolePermissionRepository).deleteByRoleIdAndPermissionId(ROLE_TEACHER_ID, PERM_STUDENT_GRADE_CREATE_ID);
         verify(rolePermissionRepository, never()).save(any(RolePermissionEntity.class));
@@ -309,7 +311,7 @@ class RolePermissionServiceTest {
         mockResolvedPermissions(same, List.of(gradeCreate, auditRead));
         mockAssignedPermissions(List.of(gradeCreate, auditRead));
 
-        service.replaceRolePermissions(ROLE_TEACHER_ID, same, ACTOR_ID, ACTOR_USERNAME);
+        service.replaceRolePermissions(ROLE_TEACHER_ID, same, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES);
 
         verify(rolePermissionRepository, never()).deleteByRoleIdAndPermissionId(anyLong(), anyLong());
         verify(rolePermissionRepository, never()).save(any(RolePermissionEntity.class));
@@ -323,7 +325,7 @@ class RolePermissionServiceTest {
     @Test
     void replaceRolePermissions_throwsWhenActorIsNull() {
         assertThrows(BusinessException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, Set.of(), null, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, Set.of(), null, ACTOR_USERNAME, ACTOR_ROLES));
         verifyNoInteractions(roleRepository, permissionRepository, rolePermissionRepository, eventPublisher);
     }
 
@@ -331,19 +333,32 @@ class RolePermissionServiceTest {
     void replaceRolePermissions_throwsWhenRoleNotFound() {
         when(roleRepository.findById(ROLE_TEACHER_ID)).thenReturn(Optional.empty());
         assertThrows(NotFoundException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, Set.of(), ACTOR_ID, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, Set.of(), ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         verify(rolePermissionRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
-    void replaceRolePermissions_throwsWhenSystemAdmin() {
+    void replaceRolePermissions_throwsWhenNonSystemAdminModifiesSystemAdmin() {
         when(roleRepository.findById(ROLE_SYSTEM_ADMIN_ID)).thenReturn(Optional.of(sysAdminRole));
         BusinessException ex = assertThrows(BusinessException.class, () -> service.replaceRolePermissions(
-            ROLE_SYSTEM_ADMIN_ID, Set.of(PERM_STUDENT_GRADE_CREATE_ID), ACTOR_ID, ACTOR_USERNAME));
+            ROLE_SYSTEM_ADMIN_ID, Set.of(PERM_STUDENT_GRADE_CREATE_ID), ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         assertTrue(ex.getMessage().contains(ERROR_SYSTEM_ADMIN));
         verify(rolePermissionRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void replaceRolePermissions_systemAdminActor_canModifySystemAdminRole() {
+        when(roleRepository.findById(ROLE_SYSTEM_ADMIN_ID)).thenReturn(Optional.of(sysAdminRole));
+        when(rolePermissionRepository.findPermissionIdsByRoleId(ROLE_SYSTEM_ADMIN_ID)).thenReturn(Set.of());
+        when(permissionRepository.findAllById(Set.of(PERM_AUDIT_READ_ID))).thenReturn(List.of(auditRead));
+        when(rolePermissionRepository.findPermissionsByRoleId(ROLE_SYSTEM_ADMIN_ID)).thenReturn(List.of(auditRead));
+        when(rolePermissionRepository.save(any(RolePermissionEntity.class)))
+                .thenAnswer(i -> i.getArgument(0));
+
+        assertDoesNotThrow(() -> service.replaceRolePermissions(
+            ROLE_SYSTEM_ADMIN_ID, Set.of(PERM_AUDIT_READ_ID), ACTOR_ID, ACTOR_USERNAME, SYSTEM_ADMIN_ACTOR_ROLES));
     }
 
     @Test
@@ -354,7 +369,7 @@ class RolePermissionServiceTest {
             .thenReturn(List.of(gradeCreate));
 
         assertThrows(NotFoundException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         verify(rolePermissionRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
     }
@@ -366,7 +381,7 @@ class RolePermissionServiceTest {
         when(permissionRepository.findAllById(requested)).thenReturn(List.of(inactivePermission));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         assertTrue(ex.getMessage().contains(ERROR_INACTIVE));
         verify(rolePermissionRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
@@ -379,7 +394,7 @@ class RolePermissionServiceTest {
         when(permissionRepository.findAllById(requested)).thenReturn(List.of(deprecatedPermission));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         assertTrue(ex.getMessage().contains(ERROR_DEPRECATED));
         verify(rolePermissionRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
@@ -395,10 +410,27 @@ class RolePermissionServiceTest {
         when(permissionRepository.findAllById(requested)).thenReturn(List.of(workspace));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         assertTrue(ex.getMessage().contains(ERROR_NON_ASSIGNABLE));
         verify(rolePermissionRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void replaceRolePermissions_systemAdminActor_canAssignNonAssignable() {
+        mockTeacherById();
+        PermissionEntity workspace = PermissionEntity.builder()
+            .id(PERM_STUDENT_GRADE_CREATE_ID).code(CODE_STUDENT_GRADE_CREATE).name("Create")
+            .category(PermissionCategory.ASSESSMENT).active(true).assignable(false).build();
+        Set<Long> requested = Set.of(PERM_STUDENT_GRADE_CREATE_ID);
+        when(permissionRepository.findAllById(requested)).thenReturn(List.of(workspace));
+        when(rolePermissionRepository.findPermissionIdsByRoleId(ROLE_TEACHER_ID)).thenReturn(Set.of());
+        when(rolePermissionRepository.findPermissionsByRoleId(ROLE_TEACHER_ID)).thenReturn(List.of(workspace));
+        when(rolePermissionRepository.save(any(RolePermissionEntity.class)))
+                .thenAnswer(i -> i.getArgument(0));
+
+        assertDoesNotThrow(() -> service.replaceRolePermissions(
+            ROLE_TEACHER_ID, requested, ACTOR_ID, ACTOR_USERNAME, SYSTEM_ADMIN_ACTOR_ROLES));
     }
 
     @Test
@@ -410,7 +442,7 @@ class RolePermissionServiceTest {
                 .deleteByRoleIdAndPermissionId(ROLE_TEACHER_ID, PERM_STUDENT_GRADE_CREATE_ID);
 
         assertThrows(RuntimeException.class, () -> service.replaceRolePermissions(
-                ROLE_TEACHER_ID, Set.of(), ACTOR_ID, ACTOR_USERNAME));
+                ROLE_TEACHER_ID, Set.of(), ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         verify(eventPublisher, never()).publishEvent(any());
     }
 
@@ -423,7 +455,7 @@ class RolePermissionServiceTest {
         when(rolePermissionRepository.save(any())).thenThrow(new RuntimeException("DB failure"));
 
         assertThrows(RuntimeException.class, () -> service.replaceRolePermissions(
-            ROLE_TEACHER_ID, Set.of(PERM_STUDENT_GRADE_CREATE_ID), ACTOR_ID, ACTOR_USERNAME));
+            ROLE_TEACHER_ID, Set.of(PERM_STUDENT_GRADE_CREATE_ID), ACTOR_ID, ACTOR_USERNAME, ACTOR_ROLES));
         verify(eventPublisher, never()).publishEvent(any());
     }
 }

@@ -23,6 +23,22 @@ function toCamelCase(s) {
   return pascal.charAt(0).toLowerCase() + pascal.slice(1);
 }
 
+/**
+ * Build a relative import path from one file to another.
+ * Uses path.relative() to avoid hardcoded "../" chains.
+ *
+ * @param {string} fromDir - Directory of the importing file
+ * @param {string} toFile - Absolute path to the target file
+ * @returns {string} Relative import path (e.g., '../../../../shared/audit/generated/AuditEventType')
+ */
+function buildImportPath(fromDir, toFile) {
+  const ext = path.extname(toFile);
+  const baseName = path.basename(toFile, ext);
+  const relative = path.relative(fromDir, toFile);
+  // Normalize to forward slashes for TypeScript imports
+  return './' + relative.split(path.sep).join('/');
+}
+
 function constObjectCode(name, values) {
   const entries = values.map((v) => `  ${v}: '${v}'`).join(',\n');
   return `// AUTO-GENERATED from audit-event-types.yaml. DO NOT EDIT.\n\nexport const ${name} = {\n${entries},\n} as const;\n\nexport type ${name} = (typeof ${name})[keyof typeof ${name}];\n`;
@@ -75,6 +91,14 @@ async function generate() {
   ];
 
   // ──────────────────────────────────────────────
+  // Pre-compute import paths
+  // ──────────────────────────────────────────────
+  const auditEventTypePath = path.join(SHARED_GENERATED, 'AuditEventType.ts');
+  const auditEventCategoryPath = path.join(SHARED_GENERATED, 'AuditEventCategory.ts');
+  const riskLevelPath = path.join(SHARED_GENERATED, 'RiskLevel.ts');
+  const resourceTypePath = path.join(SHARED_GENERATED, 'ResourceType.ts');
+
+  // ──────────────────────────────────────────────
   // 1. Generate TypeScript types
   // ──────────────────────────────────────────────
 
@@ -121,8 +145,9 @@ async function generate() {
   // ──────────────────────────────────────────────
 
   // 2a. Event labels
+  const eventLabelImport = buildImportPath(I18N_GENERATED, auditEventTypePath);
   const eventLabelCode = generateHeaderComment('audit-event-types.yaml')
-    + `import type { AuditEventType } from '../../../shared/audit/generated/AuditEventType';\n\n`
+    + `import { AuditEventType } from '${eventLabelImport}';\n\n`
     + `export const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {\n`;
   const eventLabelEntries = eventCodes.map((code) => {
     const key = `audit.event${toPascalCase(code)}`;
@@ -133,8 +158,9 @@ async function generate() {
   console.log(`  ✅ i18n/generated/auditEventLabels.ts — ${eventCodes.length} mappings`);
 
   // 2b. Category labels
+  const categoryLabelImport = buildImportPath(I18N_GENERATED, auditEventCategoryPath);
   const categoryLabelCode = generateHeaderComment('audit-event-types.yaml')
-    + `import type { AuditEventCategory } from '../../../shared/audit/generated/AuditEventCategory';\n\n`
+    + `import { AuditEventCategory } from '${categoryLabelImport}';\n\n`
     + `export const AUDIT_CATEGORY_LABELS: Record<AuditEventCategory, string> = {\n`;
   const categoryLabelEntries = categoryNames.map((name) => {
     const key = `audit.category${toPascalCase(name)}`;
@@ -145,8 +171,9 @@ async function generate() {
   console.log(`  ✅ i18n/generated/auditCategoryLabels.ts — ${categoryNames.length} mappings`);
 
   // 2c. Resource type labels
+  const resourceLabelImport = buildImportPath(I18N_GENERATED, resourceTypePath);
   const resourceLabelCode = generateHeaderComment('ResourceType.java')
-    + `import type { ResourceType } from '../../../shared/audit/generated/ResourceType';\n\n`
+    + `import { ResourceType } from '${resourceLabelImport}';\n\n`
     + `export const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {\n`;
   const resourceLabelEntries = resourceTypes.map((rt) => {
     const key = `audit.targetType${toPascalCase(rt)}`;
@@ -159,10 +186,13 @@ async function generate() {
   // ──────────────────────────────────────────────
   // 3. Generate event → category & risk metadata
   // ──────────────────────────────────────────────
+  const metaImport1 = buildImportPath(SHARED_GENERATED, auditEventTypePath);
+  const metaImport2 = buildImportPath(SHARED_GENERATED, auditEventCategoryPath);
+  const metaImport3 = buildImportPath(SHARED_GENERATED, riskLevelPath);
   const metadataCode = generateHeaderComment('audit-event-types.yaml')
-    + `import type { AuditEventType } from '../../../shared/audit/generated/AuditEventType';\n`
-    + `import type { AuditEventCategory } from '../../../shared/audit/generated/AuditEventCategory';\n`
-    + `import type { RiskLevel } from '../../../shared/audit/generated/RiskLevel';\n\n`
+    + `import { AuditEventType } from '${metaImport1}';\n`
+    + `import { AuditEventCategory } from '${metaImport2}';\n`
+    + `import { RiskLevel } from '${metaImport3}';\n\n`
     + `export interface AuditEventMeta {\n`
     + `  category: AuditEventCategory;\n`
     + `  risk: RiskLevel;\n`

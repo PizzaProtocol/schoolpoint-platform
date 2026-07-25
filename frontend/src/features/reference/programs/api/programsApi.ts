@@ -1,8 +1,8 @@
 import { axiosClient } from '../../../../shared/api/axios-client';
-import type { PageResponse } from '../../../../shared/api/types';
 import type {
   Program,
   ProgramFilters,
+  PageResponse,
   CreateProgramRequest,
   UpdateProgramRequest,
 } from '../types/program';
@@ -15,7 +15,6 @@ export const programsApi = {
     params.append('page', String(filters.page));
     params.append('size', String(filters.size));
     if (filters.search) params.append('search', filters.search);
-    if (filters.active != null) params.append('active', String(filters.active));
     const response = await axiosClient.get<PageResponse<Program>>(`${ENDPOINT}?${params.toString()}`);
     return response.data;
   },
@@ -35,17 +34,7 @@ export const programsApi = {
     return response.data;
   },
 
-  patch: async (id: number, data: Partial<UpdateProgramRequest>): Promise<Program> => {
-    const response = await axiosClient.patch<Program>(`${ENDPOINT}/${id}`, data);
-    return response.data;
-  },
-
   delete: async (id: number): Promise<void> => {
     await axiosClient.delete(`${ENDPOINT}/${id}`);
-  },
-
-  getByCurriculum: async (curriculumId: number): Promise<Program[]> => {
-    const response = await axiosClient.get<Program[]>(`/api/v1/curriculum/${curriculumId}/programs`);
-    return response.data;
   },
 };

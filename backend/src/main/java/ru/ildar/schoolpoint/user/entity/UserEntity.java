@@ -14,8 +14,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.common.entity.BaseEntity;
-import ru.ildar.schoolpoint.tenant.TenantEntity;
-
 import java.time.Instant;
 import java.util.Objects;
 
@@ -111,17 +109,6 @@ public class UserEntity extends BaseEntity {
 
     @Column(name = "bootstrap_account", nullable = false)
     private boolean bootstrapAccount;
-
-    @Column(name = "tenant_id", insertable = false, updatable = false)
-    private Long tenantId;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "tenant_id")
-    private TenantEntity tenant;
-
-    public Long getTenantId() {
-        return tenantId;
-    }
 
     public UserEntity(String username, String email, String passwordHash, String displayName,
                       Gender gender, String avatarUrl, CreationAttributes attributes) {
@@ -232,8 +219,4 @@ public class UserEntity extends BaseEntity {
         }
     }
 
-    public void assignTenant(TenantEntity tenant) {
-        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
-        this.tenantId = tenant.getId();
-    }
 }

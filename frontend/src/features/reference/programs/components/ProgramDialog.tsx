@@ -5,8 +5,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
-  Switch,
   TextField,
   Stack,
   CircularProgress,
@@ -29,11 +27,9 @@ interface ProgramDialogProps {
 }
 
 const schema = z.object({
-  name: z.string().min(2, 'Minimum 2 characters').max(200),
-  code: z.string().max(50).optional().or(z.literal('')),
-  description: z.string().max(500).optional().or(z.literal('')),
-  sortOrder: z.number().min(0),
-  active: z.boolean().optional(),
+  title: z.string().min(2, 'Minimum 2 characters').max(255),
+  description: z.string().max(2000).optional().or(z.literal('')),
+  goals: z.string().max(2000).optional().or(z.literal('')),
 });
 
 export const ProgramDialog: React.FC<ProgramDialogProps> = ({
@@ -45,11 +41,9 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
   const { control, handleSubmit, reset, formState: { errors } } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
-      name: '',
-      code: '',
+      title: '',
       description: '',
-      sortOrder: 0,
-      active: true,
+      goals: '',
     },
   });
 
@@ -57,14 +51,12 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
     if (open) {
       if (program) {
         reset({
-          name: program.name,
-          code: program.code ?? '',
+          title: program.title,
           description: program.description ?? '',
-          sortOrder: program.sortOrder,
-          active: program.active,
+          goals: program.goals ?? '',
         });
       } else {
-        reset({ name: '', code: '', description: '', sortOrder: 0, active: true });
+        reset({ title: '', description: '', goals: '' });
       }
     }
   }, [open, program, reset]);
@@ -81,27 +73,15 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Controller
-            name="name"
+            name="title"
             control={control}
             render={({ field }) => (
               <TextField
                 {...field}
                 fullWidth size="small"
                 label={t('programs.fieldName')}
-                error={!!errors.name}
-                helperText={errors.name?.message}
-              />
-            )}
-          />
-          <Controller
-            name="code"
-            control={control}
-            render={({ field }) => (
-              <TextField
-                {...field}
-                fullWidth size="small"
-                label={t('programs.fieldCode')}
-                error={!!errors.code}
+                error={!!errors.title}
+                helperText={errors.title?.message}
               />
             )}
           />
@@ -119,31 +99,18 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
             )}
           />
           <Controller
-            name="sortOrder"
+            name="goals"
             control={control}
             render={({ field }) => (
               <TextField
                 {...field}
                 fullWidth size="small"
-                type="number"
-                label={t('programs.fieldSortOrder')}
-                onChange={(e) => field.onChange(Number(e.target.value))}
-                error={!!errors.sortOrder}
+                multiline rows={3}
+                label={t('programs.fieldGoals')}
+                error={!!errors.goals}
               />
             )}
           />
-          {isEdit && (
-            <Controller
-              name="active"
-              control={control}
-              render={({ field }) => (
-                <FormControlLabel
-                  control={<Switch checked={field.value ?? false} onChange={field.onChange} />}
-                  label={t('programs.fieldActive')}
-                />
-              )}
-            />
-          )}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>

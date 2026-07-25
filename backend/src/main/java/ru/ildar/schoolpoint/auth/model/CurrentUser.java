@@ -9,8 +9,7 @@ public record CurrentUser(
         String username,
         boolean mustChangePassword,
         String displayName,
-        List<String> roles,
-        Long tenantId
+        List<String> roles
 ) {
 
     public CurrentUser {
@@ -18,12 +17,7 @@ public record CurrentUser(
     }
 
     public CurrentUser(Long userId, String username, boolean mustChangePassword) {
-        this(userId, username, mustChangePassword, null, null, null);
-    }
-
-    public CurrentUser(Long userId, String username, boolean mustChangePassword,
-                        String displayName, List<String> roles) {
-        this(userId, username, mustChangePassword, displayName, roles, null);
+        this(userId, username, mustChangePassword, null, null);
     }
 
     public Long id() {

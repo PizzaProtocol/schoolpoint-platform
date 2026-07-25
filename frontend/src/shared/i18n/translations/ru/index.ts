@@ -34,7 +34,6 @@ import { subjectTypes } from './subjectTypes';
 import { subjects } from './subjects';
 import { adminDashboard } from './adminDashboard';
 import { adminSections } from './adminSections';
-import { curriculum } from './curriculum';
 import { programs } from './programs';
 import { reference } from './reference';
 import { teacher } from './teacher';
@@ -48,6 +47,8 @@ import { roleAudit } from './roleAudit';
 import { learningAreas } from './learningAreas';
 import { educationSystems } from './educationSystems';
 import { context } from './context';
+import { viewScope } from './viewScope';
+import { education } from './education';
 
 export const ru = {
   menu,
@@ -86,7 +87,6 @@ export const ru = {
   subjects,
   adminDashboard,
   adminSections,
-  curriculum,
   programs,
   reference,
   teacher,
@@ -100,4 +100,6 @@ export const ru = {
   learningAreas,
   educationSystems,
   context,
+  viewScope,
+  education,
 };

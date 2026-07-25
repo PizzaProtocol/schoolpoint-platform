@@ -55,7 +55,7 @@ export const LanguageProvider: React.FC<LanguageProviderProps> = ({ children }) 
 export const useLanguage = (): LanguageContextValue => {
   const ctx = useContext(LanguageContext);
   if (!ctx) {
-    throw new Error('useLanguage must be used within a LanguageProvider');
+    return { language: 'EN', setLanguage: () => {} };
   }
   return ctx;
 };

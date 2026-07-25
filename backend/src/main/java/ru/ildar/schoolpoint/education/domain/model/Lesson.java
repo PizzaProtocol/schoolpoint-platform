@@ -10,6 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Урок — единица учебного занятия в рамках темы ({@link Topic}).
+ * Содержит активности ({@link Activity}) — quiz, media, task, assignment.
+ * Поддерживает версионирование и публикацию.
+ */
 @Entity
 @Table(name = "lesson", uniqueConstraints = {
     @UniqueConstraint(name = "uk_lesson_topic_code", columnNames = {"topic_id", "code"})

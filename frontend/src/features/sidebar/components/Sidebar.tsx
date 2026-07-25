@@ -7,7 +7,6 @@ import { navigationService } from '../service/navigationService';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { NavigationLabelResolver } from '../../../shared/navigation/services/NavigationLabelResolver';
 import { SidebarHeader } from './sidebar-parts/SidebarHeader';
-import { ContextPanel } from '../../../features/context/components/ContextPanel';
 import { SidebarSearch } from './SidebarSearch';
 import { FavoritesSection } from './FavoritesSection';
 import { RecentSection } from './RecentSection';
@@ -129,7 +128,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse })
     >
       <Box sx={{ flexShrink: 0 }}>
         <SidebarHeader collapsed={collapsed} onToggleCollapse={onToggleCollapse} />
-        {!loading && <ContextPanel collapsed={collapsed} />}
         {!collapsed && !loading && <SidebarSearch collapsed={collapsed} />}
         {!loading && <FavoritesSection collapsed={collapsed} />}
         {!loading && <RecentSection collapsed={collapsed} />}

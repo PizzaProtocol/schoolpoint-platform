@@ -48,7 +48,6 @@ const BLOCK_2: NavigationTarget[] = [
   'REFERENCE_SUBJECTS',
   'SUBJECT_TYPES',
   'REFERENCE_PROGRAMS',
-  'REFERENCE_CURRICULUM',
 ];
 
 // ─── Block 3: Школы ───────────────────────────────────────────────────
@@ -83,7 +82,6 @@ const HEADER_BEFORE_INDICES: Record<number, string> = {
 /** Icon string keys for injectable nodes (keys from ICON_MAP in IconResolver.ts). */
 const INJECT_ICONS: Partial<Record<NavigationTarget, string>> = {
   SUBJECT_TYPES: 'category',
-  REFERENCE_CURRICULUM: 'menu_book',
   REFERENCE_PROGRAMS: 'auto_stories',
   REFERENCE_SCHOOLS: 'location_city',
   REFERENCE_GRADES: 'grading',
@@ -92,7 +90,6 @@ const INJECT_ICONS: Partial<Record<NavigationTarget, string>> = {
 /** Title keys for injectable nodes. */
 const INJECT_TITLE_KEYS: Partial<Record<NavigationTarget, string>> = {
   SUBJECT_TYPES: 'navigation.subjectTypes',
-  REFERENCE_CURRICULUM: 'navigation.curriculum',
   REFERENCE_PROGRAMS: 'navigation.programs',
   REFERENCE_SCHOOLS: 'navigation.schools',
   REFERENCE_GRADES: 'navigation.grades',
@@ -101,7 +98,6 @@ const INJECT_TITLE_KEYS: Partial<Record<NavigationTarget, string>> = {
 /** NodeType for injectable nodes. */
 const INJECT_NODE_TYPES: Partial<Record<NavigationTarget, string>> = {
   SUBJECT_TYPES: 'menu',
-  REFERENCE_CURRICULUM: 'menu',
   REFERENCE_PROGRAMS: 'menu',
   REFERENCE_SCHOOLS: 'menu',
   REFERENCE_GRADES: 'menu',

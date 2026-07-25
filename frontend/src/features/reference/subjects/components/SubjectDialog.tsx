@@ -12,7 +12,7 @@ import {
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { useTranslation, type TranslationKeys } from '../../../../shared/i18n/useTranslation';
 import { SubjectTypeAutocomplete } from './SubjectTypeAutocomplete';
 import { LearningAreaAutocomplete } from './LearningAreaAutocomplete';
 import type { Subject } from '../types/subject';
@@ -80,7 +80,7 @@ export const SubjectDialog: React.FC<SubjectDialogProps> = ({
 
   const translateError = (key: string | undefined) => {
     if (!key) return undefined;
-    return t(key as any);
+    return t(key as TranslationKeys);
   };
 
   return (

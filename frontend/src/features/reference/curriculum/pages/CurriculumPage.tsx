@@ -11,10 +11,8 @@ export const CurriculumPage: React.FC = () => {
 
   const programIdParam = searchParams.get('programId');
   const programId = programIdParam ? Number(programIdParam) : null;
-  const curriculumIdParam = searchParams.get('curriculumId');
-  const curriculumId = curriculumIdParam ? Number(curriculumIdParam) : null;
-  const gradeIdParam = searchParams.get('curriculumGradeId');
-  const curriculumGradeId = gradeIdParam ? Number(gradeIdParam) : null;
+  const gradeSubjectIdParam = searchParams.get('gradeSubjectId');
+  const gradeSubjectId = gradeSubjectIdParam ? Number(gradeSubjectIdParam) : null;
 
   const mergeParams = useCallback(
     (params: Record<string, string>) => {
@@ -39,12 +37,11 @@ export const CurriculumPage: React.FC = () => {
 
       <CurriculumContent
         programId={programId}
-        curriculumId={curriculumId}
-        curriculumGradeId={curriculumGradeId}
+        gradeSubjectId={gradeSubjectId}
         onParamsChange={mergeParams}
       />
 
-      {!programId && !curriculumId && !curriculumGradeId && (
+      {!programId && !gradeSubjectId && (
         <Paper sx={{ textAlign: 'center', py: 8, px: 2, borderRadius: 2 }}>
           <Typography variant="h5" sx={{ fontWeight: 600, mb: 1 }}>
             {t('curriculum.selectProgram')}

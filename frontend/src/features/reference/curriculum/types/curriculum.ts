@@ -1,79 +1,50 @@
-export interface CurriculumEntry {
+export interface GradeSubjectResponse {
   id: number;
-  gradeLevelId: number;
-  gradeLevelCode: string;
-  gradeLevelName: string;
+  programId: number;
+  programTitle: string;
   subjectId: number;
   subjectName: string;
-  active: boolean;
+  gradeId: number;
+  gradeName: string;
+  code: string;
+  title: string;
+  description: string | null;
   sortOrder: number;
+  currentVersion: number;
+  publishedVersion: number | null;
+  snapshotId: string | null;
+  curricula: CurriculumResponse[];
   createdAt: string;
   updatedAt: string;
+  version: number;
 }
 
-export interface CreateCurriculumRequest {
-  gradeLevelId: number;
+export interface CurriculumResponse {
+  id: number;
+  gradeLevel: string;
+  title: string;
+  hours: number;
+  sortOrder: number;
+}
+
+export interface GradeSubjectCreateRequest {
+  programId: number;
   subjectId: number;
+  gradeId: number;
+  code: string;
+  title: string;
+  description?: string;
   sortOrder: number;
 }
 
-export interface UpdateCurriculumRequest {
+export interface GradeSubjectUpdateRequest {
+  title: string;
+  description?: string;
   sortOrder: number;
 }
 
-export interface CurriculumFilters {
+export interface GradeSubjectFilters {
   search?: string;
-  gradeLevelId?: number | null;
-  subjectId?: number | null;
-  active?: boolean | null;
   page: number;
   size: number;
 }
-
-/* ─── Curriculum Grade Subject model ──────────────────────────────── */
-
-/** Raw DTO from GET /api/v1/curriculum-grades/{id}/subjects */
-export interface CurriculumGradeSubjectResponse {
-  id: number;
-  subjectId: number;
-  subjectName: string;
-  sortOrder: number;
-  active: boolean;
-}
-
-/** Frontend model */
-export interface CurriculumGradeSubject {
-  id: number;
-  subjectId: number;
-  subjectName: string;
-  sortOrder: number;
-  active: boolean;
-}
-
-export function toCurriculumGradeSubject(dto: CurriculumGradeSubjectResponse): CurriculumGradeSubject {
-  return {
-    id: dto.id,
-    subjectId: dto.subjectId,
-    subjectName: dto.subjectName,
-    sortOrder: dto.sortOrder,
-    active: dto.active,
-  };
-}
-
-export interface AddSubjectRequest {
-  subjectId: number;
-  sortOrder: number;
-}
-
-export interface UpdateSubjectRequest {
-  sortOrder?: number;
-  active?: boolean;
-}
-
-/** API contract for PUT /curriculum-grades/{id}/subjects/reorder */
-export interface ReorderItem {
-  id: number;
-  sortOrder: number;
-}
-
-

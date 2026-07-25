@@ -64,6 +64,10 @@ export const useNavigationStore = create<NavigationState>()(
           if (id !== fetchId) return;
           const subjectsAugmented = augmentEducationSection(response.tree);
           const tree = augmentDeveloperSection(subjectsAugmented, workspaceId);
+
+          console.log('[NAVIGATION_TREE]', tree);
+          console.log('[TARGET_MAP]', collectTargets(tree));
+
           try {
             getNavigationIndex().build(tree, workspaceId);
           } catch (err) {
@@ -97,6 +101,10 @@ export const useNavigationStore = create<NavigationState>()(
           const ws = get().workspaceId;
           const subjectsAugmented = augmentEducationSection(response.tree);
           const tree = augmentDeveloperSection(subjectsAugmented, ws);
+
+          console.log('[NAVIGATION_TREE]', tree);
+          console.log('[TARGET_MAP]', collectTargets(tree));
+
           try {
             getNavigationIndex().build(tree, ws);
           } catch (err) {

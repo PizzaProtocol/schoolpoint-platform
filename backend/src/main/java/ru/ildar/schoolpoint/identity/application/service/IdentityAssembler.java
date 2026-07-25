@@ -91,8 +91,7 @@ public class IdentityAssembler {
                 primaryRole,
                 roles,
                 sortedPermissions,
-                availableWorkspaces,
-                user.getTenantId()
+                availableWorkspaces
         );
     }
 }

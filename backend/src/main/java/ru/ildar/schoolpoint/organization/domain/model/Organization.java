@@ -11,8 +11,6 @@ import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import ru.ildar.schoolpoint.tenant.TenantEntity;
-
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,7 +24,6 @@ import java.util.UUID;
  * <ul>
  *   <li>Organization information</li>
  *   <li>Organization lifecycle</li>
- *   <li>Tenant isolation boundary</li>
  * </ul>
  *
  * <p>Forbidden responsibilities:
@@ -81,10 +78,6 @@ public class Organization {
     private String createdByUsername;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "tenant_id")
-    private TenantEntity tenant;
-
-    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
     private Organization parent;
 
@@ -101,16 +94,14 @@ public class Organization {
      * @param name             organization name (required, must not be blank)
      * @param createdById      ID of the creating user (required)
      * @param createdByUsername username of the creating user (immutable audit snapshot)
-     * @param tenant           the owning tenant (required)
      * @param createdAt        creation timestamp (provided from outside, e.g. a {@link java.time.Clock})
      */
     public Organization(String name, Long createdById, String createdByUsername,
-                        TenantEntity tenant, LocalDateTime createdAt) {
+                        LocalDateTime createdAt) {
         this.id = UUID.randomUUID();
         rename(name);
         this.createdById = Objects.requireNonNull(createdById, "createdById must not be null");
         this.createdByUsername = createdByUsername;
-        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
     }
 
@@ -137,17 +128,6 @@ public class Organization {
         this.parent = parent;
     }
 
-    public void assignTenant(TenantEntity tenant) {
-        this.tenant = Objects.requireNonNull(tenant, "tenant must not be null");
-    }
-
-    /**
-     * Marks this organization as the default for its tenant.
-     *
-     * <p>This method only sets the flag on this aggregate. Ensuring that
-     * only one organization is marked as default per tenant is the
-     * responsibility of the domain service or application layer.
-     */
     public void markAsDefault() {
         this.isDefault = true;
     }

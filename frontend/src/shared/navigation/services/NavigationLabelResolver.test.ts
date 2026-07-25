@@ -23,10 +23,10 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('User Management');
     });
 
-    it('returns null when titleKey has no translation and no featureTitle', () => {
+    it('returns code as fallback when titleKey has no translation and no featureTitle', () => {
       const t = makeT({});
       const node: LabelableNode = { titleKey: 'unknown.key', code: 'SYS_DASHBOARD' };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('SYS_DASHBOARD');
     });
 
     it('validates featureTitle also through i18n before using as-is', () => {
@@ -39,10 +39,10 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Управление пользователями');
     });
 
-    it('returns null when all fallbacks are empty', () => {
+    it('returns empty code as fallback when all fallbacks are empty', () => {
       const t = makeT({});
       const node: LabelableNode = { titleKey: 'missing.key', code: '' };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('');
     });
 
     it('returns translated titleKey even when featureTitle exists', () => {
@@ -67,7 +67,7 @@ describe('NavigationLabelResolver', () => {
       const result = NavigationLabelResolver.resolveLabel(node, t);
       expect(result).not.toBe('menu.sys_dashboard');
       expect(result).not.toBe('Sys Dashboard');
-      expect(result).toBeNull();
+      expect(result).toBe('SYS_DASHBOARD');
     });
   });
 
@@ -77,9 +77,9 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBe('Поиск...');
     });
 
-    it('returns null when translation missing', () => {
+    it('returns key when translation missing', () => {
       const t = makeT({});
-      expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBeNull();
+      expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBe('navigation.search');
     });
   });
 

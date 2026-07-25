@@ -14,46 +14,44 @@ export interface LabelableNode {
 }
 
 export const NavigationLabelResolver = {
-  resolveLabel(node: LabelableNode, t: TFunction): string | null {
-    const titleKey = node.titleKey;
-
-    if (titleKey) {
-      const translation = getTranslation(titleKey, t);
-      if (translation !== null) {
-        return translation;
-      }
-      console.warn(
-        `[NavigationLabelResolver] Missing translation for titleKey="${titleKey}" ` +
-          `(code="${node.code}"). Add it to the translation dictionary.`,
-      );
+  /**
+   * Resolve a display label for a navigation node.
+   *
+   * Priority:
+   *   1. titleKey → i18n translation (localized)
+   *   2. featureTitle (backend-sent display name, raw)
+   *   3. code → i18n translation
+   *   4. code (raw, as last resort)
+   *
+   * Never returns null for displayable nodes. A missing translation
+   * must NOT make navigation items invisible.
+   */
+  resolveLabel(node: LabelableNode, t: TFunction): string {
+    if (node.titleKey) {
+      const translation = getTranslation(node.titleKey, t);
+      if (translation !== null) return translation;
     }
 
     if (node.featureTitle) {
       const translation = getTranslation(node.featureTitle, t);
-      if (translation !== null) {
-        return translation;
-      }
+      if (translation !== null) return translation;
       return node.featureTitle;
     }
 
     const codeTranslation = getTranslation(node.code, t);
-    if (codeTranslation !== null) {
-      return codeTranslation;
-    }
+    if (codeTranslation !== null) return codeTranslation;
 
-    console.warn(
-      `[NavigationLabelResolver] No translation or featureTitle for code="${node.code}". ` +
-        `Add translation key or featureTitle in backend.`,
-    );
-
-    return null;
+    return node.code;
   },
 
-  resolveRaw(key: string, t: TFunction): string | null {
+  /**
+   * Resolve a raw i18n key to a translated string.
+   * Returns the key itself as fallback (never null).
+   */
+  resolveRaw(key: string, t: TFunction): string {
     const translation = getTranslation(key, t);
     if (translation !== null) return translation;
-    console.warn(`[NavigationLabelResolver] Missing translation for key="${key}".`);
-    return null;
+    return key;
   },
 
   isTranslationAvailable(key: string, t: TFunction): boolean {

@@ -2,19 +2,20 @@ import { useEffect, type ReactNode } from 'react';
 import { useAuthState } from '../../app/providers/AuthProvider';
 import { useContextStore } from './context.store';
 import { contextApi } from './context.api';
+import { authStorageService } from '../services/auth';
 
 interface ContextProviderProps {
   children: ReactNode;
 }
 
 export const ContextProvider = ({ children }: ContextProviderProps) => {
-  const user = useAuthState().user;
+  const { user } = useAuthState();
   const initialized = useContextStore((s) => s.initialized);
   const initialize = useContextStore((s) => s.initialize);
   const markInitialized = useContextStore((s) => s.markInitialized);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !authStorageService.getAccessToken()) {
       useContextStore.getState().clear();
       return;
     }

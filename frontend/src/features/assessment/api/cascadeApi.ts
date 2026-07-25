@@ -1,13 +1,11 @@
 import { axiosClient } from '../../../shared/api/axios-client';
+import type { InternalAxiosRequestConfig } from 'axios';
 import type {
   CurriculumLookup,
   ProgramLookup,
-  CurriculumGradeLookup,
-  CurriculumGradeSubjectLookup,
   SectionLookup,
   LessonLookup,
 } from '../types/cascade';
-import type { CurriculumTopic } from '../../reference/topics/types/topics.types';
 
 interface PageContent<T> {
   content: T[];
@@ -18,20 +16,16 @@ export const cascadeApi = {
     axiosClient.get<PageContent<ProgramLookup>>('/api/v1/programs?page=0&size=100'),
 
   curricula: (programId: number) =>
-    axiosClient.get<CurriculumLookup[]>(`/api/v1/programs/${programId}/curricula`),
+    axiosClient.get<PageContent<CurriculumLookup>>(`/api/v1/grade-subjects/by-program/${programId}?page=0&size=100`)
+      .then(r => ({ ...r, data: r.data.content as unknown as CurriculumLookup[] })),
 
-  grades: (curriculumId: number) =>
-    axiosClient.get<CurriculumGradeLookup[]>(`/api/v1/curricula/${curriculumId}/grades`),
+  topics: (gradeSubjectId: number) =>
+    axiosClient.get<PageContent<unknown>>(`/api/v1/topics/by-grade-subject/${gradeSubjectId}?page=0&size=100`),
 
-  subjects: (curriculumGradeId: number) =>
-    axiosClient.get<CurriculumGradeSubjectLookup[]>(`/api/v1/curriculum-grades/${curriculumGradeId}/subjects`),
-
-  topics: (curriculumGradeSubjectId: number) =>
-    axiosClient.get<CurriculumTopic[]>(`/api/v1/curriculum-grade-subjects/${curriculumGradeSubjectId}/topics`),
-
-  sections: (topicId: number) =>
-    axiosClient.get<SectionLookup[]>(`/api/v1/topics/${topicId}/sections`),
+  sections: () =>
+    Promise.resolve({ data: [] as SectionLookup[], status: 200, statusText: 'OK', headers: {}, config: {} as InternalAxiosRequestConfig }),
 
   lessons: (sectionId: number) =>
-    axiosClient.get<LessonLookup[]>(`/api/v1/sections/${sectionId}/lessons`),
+    axiosClient.get<PageContent<LessonLookup>>(`/api/v1/lessons/by-topic/${sectionId}?page=0&size=100`)
+      .then(r => ({ ...r, data: r.data.content as unknown as LessonLookup[] })),
 };

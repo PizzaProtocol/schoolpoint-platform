@@ -7,7 +7,6 @@ import { EducationSystemDetailPage } from '../education-system/pages/EducationSy
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTypeListPage';
 import { SubjectListPage } from '../reference/subjects/pages/SubjectListPage';
-import { CurriculumPage } from '../reference/curriculum/pages/CurriculumPage';
 import { ProgramsPage } from '../reference/programs/pages/ProgramsPage';
 
 export const educationSystemRoutes: RouteObject[] = [
@@ -29,10 +28,6 @@ export const educationSystemRoutes: RouteObject[] = [
       {
         path: EDUCATION_SYSTEM_ROUTE_SEGMENTS.subjects,
         element: <GuardedEducationSystemRoute permission={PermissionCode.SUBJECT_VIEW}><SubjectListPage /></GuardedEducationSystemRoute>,
-      },
-      {
-        path: EDUCATION_SYSTEM_ROUTE_SEGMENTS.curriculum,
-        element: <GuardedEducationSystemRoute permission={PermissionCode.CURRICULUM_VIEW}><CurriculumPage /></GuardedEducationSystemRoute>,
       },
       {
         path: EDUCATION_SYSTEM_ROUTE_SEGMENTS.programs,

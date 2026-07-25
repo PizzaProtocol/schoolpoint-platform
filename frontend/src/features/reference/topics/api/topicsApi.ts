@@ -1,27 +1,40 @@
 import { axiosClient } from '../../../../shared/api/axios-client';
-import type { CurriculumTopic, CreateTopicRequest, PatchTopicRequest, ReorderItem } from '../types/topics.types';
+import type { PageResponse } from '../../../../shared/api/types';
+import type { TopicResponse, TopicCreateRequest, TopicUpdateRequest } from '../types/topics.types';
 
-const BASE = '/api/v1/curriculum-grade-subjects';
+const ENDPOINT = '/api/v1/topics';
 
 export const topicsApi = {
-  getByParent: (parentId: number) =>
-    axiosClient.get<CurriculumTopic[]>(`${BASE}/${parentId}/topics`).then((r) => r.data),
+  list: async (search?: string): Promise<PageResponse<TopicResponse>> => {
+    const params = new URLSearchParams();
+    params.append('page', '0');
+    params.append('size', '100');
+    if (search) params.append('search', search);
+    const response = await axiosClient.get<PageResponse<TopicResponse>>(`${ENDPOINT}?${params.toString()}`);
+    return response.data;
+  },
 
-  getById: (id: number) =>
-    axiosClient.get<CurriculumTopic>(`/api/v1/curriculum-topics/${id}`).then((r) => r.data),
+  getByGradeSubject: async (gradeSubjectId: number): Promise<PageResponse<TopicResponse>> => {
+    const response = await axiosClient.get<PageResponse<TopicResponse>>(`${ENDPOINT}/by-grade-subject/${gradeSubjectId}?page=0&size=100`);
+    return response.data;
+  },
 
-  create: (parentId: number, body: CreateTopicRequest) =>
-    axiosClient.post<CurriculumTopic>(`${BASE}/${parentId}/topics`, body).then((r) => r.data),
+  getById: async (id: number): Promise<TopicResponse> => {
+    const response = await axiosClient.get<TopicResponse>(`${ENDPOINT}/${id}`);
+    return response.data;
+  },
 
-  patch: (parentId: number, id: number, body: PatchTopicRequest) =>
-    axiosClient.patch<CurriculumTopic>(`${BASE}/${parentId}/topics/${id}`, body).then((r) => r.data),
+  create: async (data: TopicCreateRequest): Promise<TopicResponse> => {
+    const response = await axiosClient.post<TopicResponse>(ENDPOINT, data);
+    return response.data;
+  },
 
-  reorder: (parentId: number, items: ReorderItem[]) =>
-    axiosClient.put<CurriculumTopic[]>(`${BASE}/${parentId}/topics/reorder`, items).then((r) => r.data),
+  update: async (id: number, data: TopicUpdateRequest): Promise<TopicResponse> => {
+    const response = await axiosClient.put<TopicResponse>(`${ENDPOINT}/${id}`, data);
+    return response.data;
+  },
 
-  activate: (parentId: number, id: number) =>
-    axiosClient.post<CurriculumTopic>(`${BASE}/${parentId}/topics/${id}/activate`).then((r) => r.data),
-
-  deactivate: (parentId: number, id: number) =>
-    axiosClient.post<CurriculumTopic>(`${BASE}/${parentId}/topics/${id}/deactivate`).then((r) => r.data),
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`${ENDPOINT}/${id}`);
+  },
 };

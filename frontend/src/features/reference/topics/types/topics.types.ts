@@ -1,29 +1,32 @@
-export interface CurriculumTopic {
+export interface TopicResponse {
   id: number;
-  curriculumGradeSubjectId: number;
-  name: string;
-  code?: string;
-  description?: string;
+  gradeSubjectId: number;
+  gradeSubjectTitle: string;
+  code: string;
+  title: string;
+  description: string | null;
   sortOrder: number;
-  active: boolean;
-  version: number;
+  currentVersion: number;
+  publishedVersion: number | null;
+  snapshotId: string | null;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface CreateTopicRequest {
-  name: string;
-  code?: string;
-  description?: string;
-  sortOrder?: number;
-}
-
-export interface PatchTopicRequest {
-  name?: string;
-  code?: string;
-  description?: string;
-  sortOrder?: number;
   version: number;
+}
+
+export interface TopicCreateRequest {
+  gradeSubjectId: number;
+  code: string;
+  title: string;
+  description?: string;
+  sortOrder: number;
+}
+
+export interface TopicUpdateRequest {
+  code: string;
+  title: string;
+  description?: string;
+  sortOrder: number;
 }
 
 export interface ReorderItem {

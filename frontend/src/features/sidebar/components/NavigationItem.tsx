@@ -45,7 +45,7 @@ export const NavigationItem: React.FC<NavigationItemProps> = React.memo(({ item,
 
   if (collapsed) {
     return (
-      <Tooltip title={t(label as any)} placement="right">
+      <Tooltip title={label} placement="right">
         <ListItemButton
           onClick={handleClick}
           selected={isActive}
@@ -137,7 +137,7 @@ export const NavigationItem: React.FC<NavigationItemProps> = React.memo(({ item,
         </ListItemIcon>
 
         <ListItemText
-          primary={t(label as any)}
+          primary={label}
           primaryTypographyProps={{
             variant: 'body2',
             fontWeight: isActive ? 600 : 400,

@@ -52,11 +52,11 @@ export const ProgramTable: React.FC<ProgramTableProps> = ({
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 200 }}>
                 {t('programs.colName')}
               </TableCell>
-              <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 80 }}>
-                {t('programs.colSortOrder')}
+              <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 200 }}>
+                {t('programs.colDescription')}
               </TableCell>
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 100 }}>
-                {t('programs.colStatus')}
+                {t('programs.colVersion')}
               </TableCell>
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 130 }}>
                 {t('programs.colActions')}
@@ -67,13 +67,15 @@ export const ProgramTable: React.FC<ProgramTableProps> = ({
             {items?.map((item) => (
               <TableRow key={item.id} hover>
                 <TableCell>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.name}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.title}</Typography>
                 </TableCell>
                 <TableCell>
-                  <Typography variant="body2" color="text.secondary">{item.sortOrder}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 300,
+                  }}>{item.description ?? '—'}</Typography>
                 </TableCell>
                 <TableCell>
-                  <Typography variant="body2">{item.active ? t('common.active') : t('common.inactive')}</Typography>
+                  <Typography variant="body2">v{item.currentVersion}</Typography>
                 </TableCell>
                 <TableCell>
                   <Box sx={{ display: 'flex', gap: 0.25 }}>

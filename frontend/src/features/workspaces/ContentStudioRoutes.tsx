@@ -9,11 +9,13 @@ import { TopicsPage } from '../reference/topics/pages/TopicsPage';
 import { TopicRequestsPage } from '../reference/topics-requests/pages/TopicRequestsPage';
 import { TestsPage } from '../assessment/tests/pages/TestsPage';
 import { CreateTestPage } from '../assessment/tests/pages/CreateTestPage';
+import { ProgramsListPage } from '../programs/pages/ProgramsListPage';
+import { ProgramDetailsPage } from '../programs/pages/ProgramDetailsPage';
 
 const contentStudioRoutes: RouteObject[] = [
-  { index: true, element: <GuardedRoute permission={PermissionCode.DASHBOARD_VIEW}><ContentCenterPage /></GuardedRoute> },
-  { path: CONTENT_ROUTE_SEGMENTS.programs, element: <GuardedRoute permission={PermissionCode.PROGRAM_VIEW}><ContentPlaceholderPage title="Программы" /></GuardedRoute> },
-  { path: CONTENT_ROUTE_SEGMENTS.curriculum, element: <GuardedRoute permission={PermissionCode.CURRICULUM_VIEW}><ContentPlaceholderPage title="Учебные планы" /></GuardedRoute> },
+  { index: true, element: <ContentCenterPage /> },
+  { path: CONTENT_ROUTE_SEGMENTS.programs, element: <GuardedRoute permission={PermissionCode.PROGRAM_VIEW}><ProgramsListPage /></GuardedRoute> },
+  { path: `${CONTENT_ROUTE_SEGMENTS.programs}/:id`, element: <GuardedRoute permission={PermissionCode.PROGRAM_VIEW}><ProgramDetailsPage /></GuardedRoute> },
   { path: CONTENT_ROUTE_SEGMENTS.subjects, element: <GuardedRoute permission={PermissionCode.SUBJECT_VIEW}><ContentPlaceholderPage title="Предметы" /></GuardedRoute> },
   { path: CONTENT_ROUTE_SEGMENTS.topics, element: <GuardedRoute permission={PermissionCode.TOPIC_VIEW}><TopicsPage /></GuardedRoute> },
   { path: CONTENT_ROUTE_SEGMENTS.topicRequests, element: <GuardedRoute permission={PermissionCode.PROGRAM_CURRICULUM_REQUEST_MODERATE}><TopicRequestsPage /></GuardedRoute> },

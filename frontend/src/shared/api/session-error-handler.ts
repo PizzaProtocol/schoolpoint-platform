@@ -38,6 +38,10 @@ export function shouldLogoutOn401(url: string): boolean {
  * Call when a 401 indicates the session is invalid.
  */
 export function handleSessionLogout(): void {
+  console.error('[AUTH_DEBUG] LOGOUT TRIGGERED', {
+    url: window.location.href,
+  });
+  console.trace();
   authStorageService.clear();
   authEventBus.emit();
 }

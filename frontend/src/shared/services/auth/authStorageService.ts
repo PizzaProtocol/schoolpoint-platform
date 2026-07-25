@@ -19,13 +19,25 @@ class LocalStorageAuthStorage implements AuthStorage {
     if (typeof window === 'undefined') {
       return null;
     }
-    return localStorage.getItem(this.ACCESS_TOKEN_KEY);
+    const token = localStorage.getItem(this.ACCESS_TOKEN_KEY);
+    console.log('[AUTH_DEBUG] getAccessToken', {
+      exists: !!token,
+      length: token?.length,
+      key: this.ACCESS_TOKEN_KEY,
+      storageKeys: Object.keys(localStorage),
+    });
+    return token;
   }
 
   saveAccessToken(token: string): void {
     if (typeof window === 'undefined') {
       return;
     }
+    console.log('[AUTH_DEBUG] saveAccessToken', {
+      exists: !!token,
+      length: token?.length,
+      key: this.ACCESS_TOKEN_KEY,
+    });
     localStorage.setItem(this.ACCESS_TOKEN_KEY, token);
   }
 
@@ -59,6 +71,8 @@ class LocalStorageAuthStorage implements AuthStorage {
   }
 
   clear(): void {
+    console.warn('[AUTH_DEBUG] AUTH STORAGE CLEAR CALLED');
+    console.trace();
     this.clearToken();
     this.clearUser();
   }

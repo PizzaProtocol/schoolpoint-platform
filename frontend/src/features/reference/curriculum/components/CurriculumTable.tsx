@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Box,
+  IconButton,
   Pagination,
   Skeleton,
   Table,
@@ -9,28 +10,26 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from '@mui/material';
+import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { CurriculumStatusChip } from './CurriculumStatusChip';
-import { CurriculumActionsMenu } from './CurriculumActionsMenu';
-import type { CurriculumEntry } from '../types/curriculum';
+import type { GradeSubjectResponse } from '../types/curriculum';
 
 interface CurriculumTableProps {
-  items: CurriculumEntry[] | undefined;
+  items: GradeSubjectResponse[] | undefined;
   isLoading: boolean;
   totalPages: number;
   currentPage: number;
   onPageChange: (page: number) => void;
-  onEdit: (entry: CurriculumEntry) => void;
-  onPublish: (id: number) => void;
-  onArchive: (id: number) => void;
-  onRestore: (id: number) => void;
+  onEdit: (entry: GradeSubjectResponse) => void;
+  onDelete: (id: number) => void;
 }
 
 export const CurriculumTable: React.FC<CurriculumTableProps> = ({
   items, isLoading, totalPages, currentPage,
-  onPageChange, onEdit, onPublish, onArchive, onRestore,
+  onPageChange, onEdit, onDelete,
 }) => {
   const { t } = useTranslation();
 
@@ -56,17 +55,8 @@ export const CurriculumTable: React.FC<CurriculumTableProps> = ({
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: 200 }}>
                 {t('curriculum.colSubject')}
               </TableCell>
-              <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: 100 }}>
-                {t('curriculum.colStatus')}
-              </TableCell>
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: 80 }}>
                 {t('curriculum.colSortOrder')}
-              </TableCell>
-              <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: 130 }}>
-                {t('curriculum.colCreated')}
-              </TableCell>
-              <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: 130 }}>
-                {t('curriculum.colUpdated')}
               </TableCell>
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: 60 }}>
                 {t('curriculum.colActions')}
@@ -78,7 +68,7 @@ export const CurriculumTable: React.FC<CurriculumTableProps> = ({
               <TableRow key={entry.id} hover>
                 <TableCell>
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                    {entry.gradeLevelName}
+                    {entry.gradeName}
                   </Typography>
                 </TableCell>
                 <TableCell>
@@ -87,31 +77,21 @@ export const CurriculumTable: React.FC<CurriculumTableProps> = ({
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  <CurriculumStatusChip active={entry.active} />
-                </TableCell>
-                <TableCell>
                   <Typography variant="body2" color="text.secondary">
                     {entry.sortOrder}
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  <Typography variant="body2" color="text.secondary">
-                    {new Date(entry.createdAt).toLocaleDateString()}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <Typography variant="body2" color="text.secondary">
-                    {new Date(entry.updatedAt).toLocaleDateString()}
-                  </Typography>
-                </TableCell>
-                <TableCell>
-                  <CurriculumActionsMenu
-                    entry={entry}
-                    onEdit={onEdit}
-                    onPublish={onPublish}
-                    onArchive={onArchive}
-                    onRestore={onRestore}
-                  />
+                  <Tooltip title={t('common.edit')}>
+                    <IconButton size="small" onClick={() => onEdit(entry)}>
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title={t('common.delete')}>
+                    <IconButton size="small" onClick={() => onDelete(entry.id)}>
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                 </TableCell>
               </TableRow>
             ))}

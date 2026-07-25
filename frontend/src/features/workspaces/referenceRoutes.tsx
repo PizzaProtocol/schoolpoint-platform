@@ -8,7 +8,6 @@ import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTyp
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { EducationSystemListPage } from '../reference/education-systems/pages/EducationSystemListPage';
 import { ClassReferencePage } from '../reference/classes/pages/ClassReferencePage';
-import { CurriculumPage } from '../reference/curriculum/pages/CurriculumPage';
 import { ProgramsPage } from '../reference/programs/pages/ProgramsPage';
 import GradeLevelsPage from '../reference/grade-levels/pages/GradeLevelsPage';
 
@@ -39,10 +38,6 @@ export const referenceRoutes: RouteObject[] = [
       {
         path: REFERENCE_ROUTE_SEGMENTS.educationSystems,
         element: <GuardedRoute permission={PermissionCode.EDUCATION_SYSTEM_VIEW}><EducationSystemListPage /></GuardedRoute>,
-      },
-      {
-        path: REFERENCE_ROUTE_SEGMENTS.curriculum,
-        element: <GuardedRoute permission={PermissionCode.CURRICULUM_VIEW}><CurriculumPage /></GuardedRoute>,
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.programs,

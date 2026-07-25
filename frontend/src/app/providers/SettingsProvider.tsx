@@ -254,10 +254,6 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     [settings, isReady, isAuth, updateSettings, updateSettingsVersion, refresh, settingsVersion]
   );
 
-  if (!isReady) {
-    return null;
-  }
-
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 };
 

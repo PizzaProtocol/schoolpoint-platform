@@ -51,27 +51,27 @@ public interface MembershipQueryRepository {
     /**
      * Find all memberships for a user (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-safe query.
+     * <p>CRITICAL: This is a organization-safe query.
      * Only returns memberships for the specified user.
-     * No cross-tenant leakage possible.
+     * No cross-organization leakage possible.
      */
     Page<MembershipSummaryProjection> findByUser(UserId userId, Pageable pageable);
 
     /**
      * Find all memberships for an organization (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only returns memberships for the specified organization.
-     * No cross-tenant leakage possible.
+     * No cross-organization leakage possible.
      */
     Page<MembershipSummaryProjection> findByOrganization(OrganizationId organizationId, Pageable pageable);
 
     /**
      * Find memberships by organization and role (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only returns memberships for the specified organization.
-     * No cross-tenant leakage possible.
+     * No cross-organization leakage possible.
      */
     Page<MembershipSummaryProjection> findByOrganizationAndRole(
         OrganizationId organizationId,
@@ -82,9 +82,9 @@ public interface MembershipQueryRepository {
     /**
      * Find memberships by organization and status (paginated).
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only returns memberships for the specified organization.
-     * No cross-tenant leakage possible.
+     * No cross-organization leakage possible.
      */
     Page<MembershipSummaryProjection> findByOrganizationAndStatus(
         OrganizationId organizationId,
@@ -97,8 +97,8 @@ public interface MembershipQueryRepository {
      * 
      * <p>Supports filtering by role, status, and search term.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * OrganizationId is mandatory - no cross-tenant leakage possible.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * OrganizationId is mandatory - no cross-organization leakage possible.
      */
     Page<MembershipSummaryProjection> query(MembershipListQuery query, Pageable pageable);
 
@@ -107,7 +107,7 @@ public interface MembershipQueryRepository {
      * 
      * <p>Optimized count query for dashboard metrics.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only counts memberships for the specified organization.
      */
     long countByOrganizationAndStatus(OrganizationId organizationId, MembershipStatus status);
@@ -117,7 +117,7 @@ public interface MembershipQueryRepository {
      * 
      * <p>Optimized count query for dashboard metrics.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
+     * <p>CRITICAL: This is a organization-scoped query.
      * Only counts memberships for the specified organization.
      */
     long countByOrganizationAndRole(OrganizationId organizationId, MembershipRole role);
@@ -127,8 +127,8 @@ public interface MembershipQueryRepository {
      * 
      * <p>Full-text search for admin dashboard.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * OrganizationId is mandatory - no cross-tenant leakage possible.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * OrganizationId is mandatory - no cross-organization leakage possible.
      */
     Page<MembershipSummaryProjection> searchByDisplayName(
         OrganizationId organizationId,

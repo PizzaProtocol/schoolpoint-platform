@@ -1,10 +1,10 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
-  Alert, Box, Button, FormControl, InputLabel, MenuItem, Paper, Select, Snackbar, Stack, TextField, Typography,
+  Alert, Box, Button, Paper, Snackbar, Stack, TextField, Typography,
 } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
-import { AxiosError } from 'axios';
+import type { AxiosError } from 'axios';
 import { PageHeader } from '../../../../shared/design-system';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { ProgramTable } from '../components/ProgramTable';
@@ -31,24 +31,20 @@ export const ProgramsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const searchParam = searchParams.get('search') ?? '';
-  const activeParam = searchParams.get('active') ?? '';
   const pageParam = Math.max(0, Number(searchParams.get('page')) || 0);
 
   const [search, setSearch] = useState(searchParam);
-  const [activeFilter, setActiveFilter] = useState(activeParam);
   const debouncedSearch = useDebounce(search, 500);
 
   const filters = useMemo(() => ({
     search: debouncedSearch || undefined,
-    active: activeFilter === '' ? null : activeFilter === 'true',
     page: pageParam,
     size: PAGE_SIZE,
-  }), [debouncedSearch, activeFilter, pageParam]);
+  }), [debouncedSearch, pageParam]);
 
   useEffect(() => {
     const params: Record<string, string> = {};
     if (debouncedSearch) params.search = debouncedSearch;
-    if (activeFilter) params.active = activeFilter;
     if (pageParam > 0) params.page = String(pageParam);
     params.size = String(PAGE_SIZE);
     const current = window.location.search;
@@ -56,7 +52,7 @@ export const ProgramsPage: React.FC = () => {
     if (current !== (next ? `?${next}` : '')) {
       setSearchParams(params, { replace: true });
     }
-  }, [debouncedSearch, activeFilter, pageParam, setSearchParams]);
+  }, [debouncedSearch, pageParam, setSearchParams]);
 
   const { data: listData, isLoading, isError, refetch } = useProgramsList(filters);
   const createMutation = useCreateProgram();
@@ -103,11 +99,9 @@ export const ProgramsPage: React.FC = () => {
   const handleDialogSubmit = (data: Record<string, unknown>) => {
     if (dialogMode === 'create') {
       createMutation.mutate({
-        name: data.name as string,
-        code: data.code as string,
+        title: data.title as string,
         description: data.description as string,
-        sortOrder: data.sortOrder as number,
-        active: true,
+        goals: data.goals as string,
       }, {
         onSuccess: () => { setDialogOpen(false); showSnackbar(t('programs.createSuccess'), 'success'); },
         onError: (error) => showSnackbar(getErrorMessage(error), 'error'),
@@ -116,11 +110,9 @@ export const ProgramsPage: React.FC = () => {
       updateMutation.mutate({
         id: selectedItem.id,
         data: {
-          name: data.name as string,
-          code: data.code as string,
+          title: data.title as string,
           description: data.description as string,
-          sortOrder: data.sortOrder as number,
-          active: data.active as boolean,
+          goals: data.goals as string,
         },
       }, {
         onSuccess: () => { setDialogOpen(false); showSnackbar(t('programs.updateSuccess'), 'success'); },
@@ -157,14 +149,6 @@ export const ProgramsPage: React.FC = () => {
             value={search} onChange={(e) => setSearch(e.target.value)}
             sx={{ minWidth: 260, flex: 1 }}
           />
-          <FormControl size="small" sx={{ minWidth: 140 }}>
-            <InputLabel>{t('programs.filterActive')}</InputLabel>
-            <Select value={activeFilter} label={t('programs.filterActive')} onChange={(e) => setActiveFilter(e.target.value)}>
-              <MenuItem value="">{t('programs.filterAll')}</MenuItem>
-              <MenuItem value="true">{t('programs.statusActive')}</MenuItem>
-              <MenuItem value="false">{t('programs.statusInactive')}</MenuItem>
-            </Select>
-          </FormControl>
           <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>
             {t('programs.addButton')}
           </Button>
@@ -198,7 +182,7 @@ export const ProgramsPage: React.FC = () => {
 
       <ProgramDialog open={dialogOpen} mode={dialogMode} program={selectedItem} isPending={isPending}
         onClose={handleDialogClose} onSubmit={handleDialogSubmit} />
-      <DeleteProgramDialog open={deleteDialogOpen} programName={selectedItem?.name ?? ''} isPending={isPending}
+      <DeleteProgramDialog open={deleteDialogOpen} programName={selectedItem?.title ?? ''} isPending={isPending}
         onClose={() => setDeleteDialogOpen(false)} onConfirm={handleDeleteConfirm} />
 
       <Snackbar open={snackbar.open} autoHideDuration={4000} onClose={() => setSnackbar((s) => ({ ...s, open: false }))}>

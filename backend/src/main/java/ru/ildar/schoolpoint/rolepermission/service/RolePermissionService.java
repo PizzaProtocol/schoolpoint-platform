@@ -139,15 +139,18 @@ public class RolePermissionService {
             Long roleId,
             Set<Long> permissionIds,
             Long actorId,
-            String actorUsername) {
+            String actorUsername,
+            List<String> actorRoles) {
 
         validateActor(actorId);
+
+        boolean isSystemAdmin = actorRoles != null && actorRoles.contains(RoleCode.SYSTEM_ADMIN.name());
 
         RoleEntity role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new NotFoundException("Role not found: " + roleId));
 
-        if (role.getCode() == RoleCode.SYSTEM_ADMIN) {
-            throw new BusinessException("SYSTEM_ADMIN role permissions cannot be modified");
+        if (role.getCode() == RoleCode.SYSTEM_ADMIN && !isSystemAdmin) {
+            throw new BusinessException("Only SYSTEM_ADMIN can modify SYSTEM_ADMIN role permissions");
         }
 
         entityManager.lock(role, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
@@ -172,7 +175,7 @@ public class RolePermissionService {
             if (!p.isActive()) {
                 throw new BusinessException("Inactive permission cannot be assigned: " + p.getCode());
             }
-            if (!p.isAssignable()) {
+            if (!p.isAssignable() && !isSystemAdmin) {
                 throw new BusinessException(
                         "Non-assignable permission cannot be assigned to a role: " + p.getCode());
             }

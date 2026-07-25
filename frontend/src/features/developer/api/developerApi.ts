@@ -1,4 +1,18 @@
+/**
+ * ARCHITECTURAL EXCEPTION — Developer API client.
+ *
+ * This is the ONLY feature module authorized to create its own axios instance.
+ * Reason: the global axiosClient's response interceptor logs the user out on
+ * any 401. Developer API endpoints return 401/403 when the developer session
+ * is unavailable — this must NOT trigger a user logout.
+ *
+ * This instance re-implements auth token injection but handles errors with
+ * a specialized DeveloperSessionUnavailableError instead of clearing auth.
+ */
+
+// eslint-disable-next-line no-restricted-imports -- architectural exception (see doc block above)
 import axios from 'axios';
+
 import type { InternalAxiosRequestConfig } from 'axios';
 import { authStorageService } from '../../../shared/services/auth';
 

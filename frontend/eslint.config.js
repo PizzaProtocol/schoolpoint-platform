@@ -23,4 +23,16 @@ export default defineConfig([
       'react-refresh/only-export-components': 'off',
     },
   },
+  {
+    files: ['src/features/**'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: 'axios',
+          message: 'Use axiosClient from shared/api/axios-client instead of direct axios imports. See developerApi.ts for the only allowed exception.',
+          allowTypeImports: true,
+        }],
+      }],
+    },
+  },
 ])

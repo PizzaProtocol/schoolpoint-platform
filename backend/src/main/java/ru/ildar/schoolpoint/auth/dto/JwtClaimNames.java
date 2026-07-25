@@ -15,9 +15,6 @@ public final class JwtClaimNames {
     public static final String TOKEN_TYPE = "type";
     public static final String TOKEN_TYPE_ACCESS = "access";
 
-    // Tenant context (multi-tenant support).
-    public static final String TENANT_ID = "tenantId";
-
     private JwtClaimNames() {
     }
 }

@@ -3,6 +3,8 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
 import { ROUTES } from '../../app/router/routes';
 import { resolveWorkspace } from '../../shared/navigation/workspaces/WorkspaceResolver';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
 
 /**
  * Guards workspace-root routes so a user can only enter a workspace
@@ -20,11 +22,15 @@ export const WorkspaceAccessGuard: React.FC = () => {
   }
 
   if (!user) {
-    return null;
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+        <CircularProgress />
+      </Box>
+    );
   }
 
   if (!availableWorkspaces || availableWorkspaces.length === 0) {
-    return null;
+    return <Navigate to={ROUTES.accessDenied} replace />;
   }
 
   if (!availableWorkspaces.includes(workspaceId)) {

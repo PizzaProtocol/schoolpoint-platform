@@ -18,8 +18,9 @@ import { mapProfilePreferencesToUserSettings } from '../../../../shared/utils/pr
 import type { Language, ThemeMode as GlobalThemeMode } from '../../../../shared/types/settings';
 import type { AccentColor, ProfilePreferences, DateFormat, ThemeMode as BackendThemeMode } from '../../types/preferences.types';
 import { STORAGE_KEYS } from '../../../../shared/utils/storageKeys';
+import type { TranslationKeys } from '../../../../shared/i18n/useTranslation';
 
-const LANGUAGE_OPTIONS: { lang: Language; flag: string; nameKey: string; descKey: string }[] = [
+const LANGUAGE_OPTIONS: { lang: Language; flag: string; nameKey: TranslationKeys; descKey: TranslationKeys }[] = [
   { lang: 'RU', flag: '🇷🇺', nameKey: 'profile.preferences.languageRu', descKey: 'profile.preferences.languageRuDescription' },
   { lang: 'EN', flag: '🇬🇧', nameKey: 'profile.preferences.languageEn', descKey: 'profile.preferences.languageEnDescription' },
   { lang: 'HE', flag: '🇮🇱', nameKey: 'profile.preferences.languageHe', descKey: 'profile.preferences.languageHeDescription' },
@@ -243,8 +244,8 @@ const ProfilePreferencesForm: React.FC = () => {
               >
                 <Typography variant="body2">{flag}</Typography>
                 <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{t(nameKey as any)}</Typography>
-                  <Typography variant="caption" color="text.secondary">{t(descKey as any)}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{t(nameKey)}</Typography>
+                  <Typography variant="caption" color="text.secondary">{t(descKey)}</Typography>
                 </Box>
               </Box>
             ))}

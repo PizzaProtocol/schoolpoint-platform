@@ -135,9 +135,9 @@ export const SidebarUserCard: React.FC<SidebarUserCardProps> = React.memo(({ col
 
   const userMenuItems = useMemo(
     () => [
-      { icon: PersonIcon, label: t('profileMenu.myProfile' as any), path: '/profile' },
-      { icon: SettingsIcon, label: t('profileMenu.settings' as any), path: '/profile/preferences' },
-      { icon: SwapHorizIcon, label: t('profileMenu.switchWorkspace' as any), path: '/profile/workspaces' },
+      { icon: PersonIcon, label: t('profileMenu.myProfile'), path: '/profile' },
+      { icon: SettingsIcon, label: t('profileMenu.settings'), path: '/profile/preferences' },
+      { icon: SwapHorizIcon, label: t('profileMenu.switchWorkspace'), path: '/profile/workspaces' },
     ],
     [t],
   );

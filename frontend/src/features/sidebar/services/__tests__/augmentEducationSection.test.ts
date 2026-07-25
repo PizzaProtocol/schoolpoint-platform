@@ -59,7 +59,6 @@ const EXPECTED_TARGETS: NavigationTarget[] = [
   'REFERENCE_SUBJECTS',
   'SUBJECT_TYPES',
   'REFERENCE_PROGRAMS',
-  'REFERENCE_CURRICULUM',
   // Block 3: Школы
   'REFERENCE_SCHOOLS',
   // Block 4: Академические процессы
@@ -74,7 +73,6 @@ const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider' | 'header')[
   'REFERENCE_SUBJECTS',
   'SUBJECT_TYPES',
   'REFERENCE_PROGRAMS',
-  'REFERENCE_CURRICULUM',
   'divider',
   'REFERENCE_SCHOOLS',
   'header',
@@ -84,14 +82,13 @@ const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider' | 'header')[
 
 describe('augmentEducationSection', () => {
   describe('education group creation', () => {
-    it('creates education group with all 8 children, 3 dividers, and 1 header when all backend nodes are present', () => {
+    it('creates education group with all 7 children, 3 dividers, and 1 header when all backend nodes are present', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
           makeItem('subject_types', 'SUBJECT_TYPES'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('curriculum', 'REFERENCE_CURRICULUM'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
           makeItem('schools', 'REFERENCE_SCHOOLS'),
           makeItem('grades', 'REFERENCE_GRADES'),
@@ -110,8 +107,8 @@ describe('augmentEducationSection', () => {
       expect(educationGroup.titleKey).toBe('navigation.education');
       expect(educationGroup.icon).toBe('hub');
 
-      // 8 menu items + 3 dividers + 1 header = 12 total children
-      expect(educationGroup.children).toHaveLength(12);
+      // 7 menu items + 3 dividers + 1 header = 11 total children
+      expect(educationGroup.children).toHaveLength(11);
     });
 
     it('creates education group with mixed backend and injected nodes', () => {
@@ -128,8 +125,8 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
 
-      // 8 menu items + 3 dividers + 1 header = 12 total children
-      expect(educationGroup.children).toHaveLength(12);
+      // 7 menu items + 3 dividers + 1 header = 11 total children
+      expect(educationGroup.children).toHaveLength(11);
 
       // Verify targets, dividers, and headers are in correct order
       const items = educationGroup.children.map((c) =>
@@ -147,7 +144,6 @@ describe('augmentEducationSection', () => {
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
           makeItem('subject_types', 'SUBJECT_TYPES'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
-          makeItem('curriculum', 'REFERENCE_CURRICULUM'),
           makeItem('grades', 'REFERENCE_GRADES'),
         ]),
       ];
@@ -165,11 +161,11 @@ describe('augmentEducationSection', () => {
       );
       expect(educationGroup.children[firstDividerIdx - 1].target).toBe('REFERENCE_EDUCATION_SYSTEMS');
 
-      // Second divider after REFERENCE_CURRICULUM
+      // Second divider after REFERENCE_PROGRAMS
       const secondDividerIdx = educationGroup.children.findIndex(
         (c, i) => c.nodeType === 'divider' && i > firstDividerIdx
       );
-      expect(educationGroup.children[secondDividerIdx - 1].target).toBe('REFERENCE_CURRICULUM');
+      expect(educationGroup.children[secondDividerIdx - 1].target).toBe('REFERENCE_PROGRAMS');
 
       // Third divider before GRADES (preceded by header, then SCHOOLS)
       const thirdDividerIdx = educationGroup.children.findIndex(
@@ -226,12 +222,12 @@ describe('augmentEducationSection', () => {
         .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
         .map((c) => c.target);
 
-      // New order: EDU_SYSTEMS(0), LEARNING_AREAS(1), SUBJECTS(2), SCHOOLS(6), GRADES(7)
+      // New order: EDU_SYSTEMS(0), LEARNING_AREAS(1), SUBJECTS(2), ..., SCHOOLS(5), GRADES(6)
       expect(targets[0]).toBe('REFERENCE_EDUCATION_SYSTEMS');
       expect(targets[1]).toBe('REFERENCE_LEARNING_AREAS');
       expect(targets[2]).toBe('REFERENCE_SUBJECTS');
-      expect(targets[6]).toBe('REFERENCE_SCHOOLS');
-      expect(targets[7]).toBe('REFERENCE_GRADES');
+      expect(targets[5]).toBe('REFERENCE_SCHOOLS');
+      expect(targets[6]).toBe('REFERENCE_GRADES');
     });
   });
 
@@ -259,7 +255,7 @@ describe('augmentEducationSection', () => {
       expect(subjectTypes!.nodeType).toBe('menu');
     });
 
-    it('injects REFERENCE_CURRICULUM, REFERENCE_PROGRAMS, and REFERENCE_GRADES when missing', () => {
+    it('injects REFERENCE_PROGRAMS and REFERENCE_GRADES when missing', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
@@ -275,15 +271,9 @@ describe('augmentEducationSection', () => {
         .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
         .map((c) => c.target);
 
-      expect(targets).toContain('REFERENCE_CURRICULUM');
       expect(targets).toContain('REFERENCE_PROGRAMS');
       expect(targets).toContain('REFERENCE_GRADES');
-
-      const curriculum = educationGroup.children.find(
-        (c) => c.target === 'REFERENCE_CURRICULUM',
-      );
-      expect(curriculum!.icon).toBe('menu_book');
-      expect(curriculum!.titleKey).toBe('navigation.curriculum');
+      expect(targets).not.toContain('REFERENCE_CURRICULUM');
 
       const programs = educationGroup.children.find(
         (c) => c.target === 'REFERENCE_PROGRAMS',
@@ -307,7 +297,6 @@ describe('augmentEducationSection', () => {
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
           makeItem('subject_types', 'SUBJECT_TYPES'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('curriculum', 'REFERENCE_CURRICULUM'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
           makeItem('schools', 'REFERENCE_SCHOOLS'),
           makeItem('grades', 'REFERENCE_GRADES'),
@@ -321,7 +310,7 @@ describe('augmentEducationSection', () => {
 
       // Count only menu items (not dividers or headers)
       const menuItems = educationGroup.children.filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header');
-      expect(menuItems).toHaveLength(8);
+      expect(menuItems).toHaveLength(7);
 
       const targetCounts = menuItems.reduce(
         (acc, c) => {
@@ -393,7 +382,6 @@ describe('augmentEducationSection', () => {
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
           makeItem('subject_types', 'SUBJECT_TYPES'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('curriculum', 'REFERENCE_CURRICULUM'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
           makeItem('schools', 'REFERENCE_SCHOOLS'),
           makeItem('grades', 'REFERENCE_GRADES'),

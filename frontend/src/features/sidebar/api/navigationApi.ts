@@ -8,6 +8,9 @@ export type NavigationNode = {
   code: string;
   nodeType: NodeType;
   titleKey?: string | null;
+  /** Pre-resolved translation sent by the backend.
+   *  When present, this is the highest-priority label source. */
+  title?: string | null;
   icon?: string;
   /** Route target. Absent for non-navigable nodes (divider, header). */
   target?: NavigationTarget | null;

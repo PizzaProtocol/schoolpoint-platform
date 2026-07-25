@@ -25,11 +25,10 @@ export const API_ENDPOINTS = {
     resendVerification: '/api/v1/auth/resend-verification',
   },
 
-  /** Multi-tenant context */
+  /** Application context */
   context: {
     get: '/api/v1/context',
-    tenants: '/api/v1/tenants',
-    schools: (tenantId: number) => `/api/v1/tenants/${tenantId}/schools`,
+    schools: '/api/v1/schools',
   },
 
   /** Reference data endpoints — excluded from tenant context headers */

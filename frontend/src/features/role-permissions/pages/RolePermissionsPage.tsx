@@ -32,6 +32,7 @@ import type { RoleSummaryResponse } from '../../roles/api/roleAssignmentApi';
 import type { RoleCode } from '../../../shared/types/rbac';
 import { rolePermissionApi } from '../api/rolePermissionApi';
 import { permissionsApi } from '../../permissions/api/permissionsApi';
+import { useAuthState } from '../../../app/providers/AuthProvider';
 
 function extractBackendMessage(err: unknown): string | undefined {
   return (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -153,12 +154,12 @@ const PermissionToolbar: React.FC<{
 const PermissionRow: React.FC<{
   permission: PermissionResponse;
   checked: boolean;
-  readOnly: boolean;
+  canAssignProtected: boolean;
   onToggle: (id: number) => void;
-}> = ({ permission, checked, readOnly, onToggle }) => {
+}> = ({ permission, checked, canAssignProtected, onToggle }) => {
   const { t } = useTranslation();
   const [detailOpen, setDetailOpen] = useState(false);
-  const isDisabled = readOnly || !permission.assignable;
+  const isDisabled = !canAssignProtected && !permission.assignable;
 
   return (
     <>
@@ -299,10 +300,10 @@ const PermissionCategory: React.FC<{
   permissions: readonly PermissionResponse[];
   effectiveIds: ReadonlySet<number>;
   expanded: boolean;
-  readOnly: boolean;
+  canAssignProtected: boolean;
   onToggle: () => void;
   onPermissionToggle: (id: number) => void;
-}> = ({ name, permissions, effectiveIds, expanded, readOnly, onToggle, onPermissionToggle }) => {
+}> = ({ name, permissions, effectiveIds, expanded, canAssignProtected, onToggle, onPermissionToggle }) => {
   const { t } = useTranslation();
   const checked = permissions.filter((p) => effectiveIds.has(p.id)).length;
   const total = permissions.length;
@@ -361,7 +362,7 @@ const PermissionCategory: React.FC<{
               key={p.id}
               permission={p}
               checked={effectiveIds.has(p.id)}
-              readOnly={readOnly}
+              canAssignProtected={canAssignProtected}
               onToggle={onPermissionToggle}
             />
           ))}
@@ -373,6 +374,7 @@ const PermissionCategory: React.FC<{
 
 export const RolePermissionsPage: React.FC = () => {
   const { t } = useTranslation();
+  const { isSystemAdmin } = useAuthState();
 
   const [roles, setRoles] = useState<RoleSummaryResponse[]>([]);
   const [rolesLoading, setRolesLoading] = useState(true);
@@ -445,8 +447,6 @@ export const RolePermissionsPage: React.FC = () => {
       return next;
     });
   }, [assignedIds]);
-
-  const isSystemAdminRole = selectedRoleCode === 'SYSTEM_ADMIN';
 
   const effectiveIds = useMemo(() => pendingIds ?? assignedIds, [pendingIds, assignedIds]);
   const hasChanges = pendingIds !== null;
@@ -570,7 +570,7 @@ export const RolePermissionsPage: React.FC = () => {
                 permissions={perms}
                 effectiveIds={effectiveIds}
                 expanded={expandedCategories.has(category)}
-                readOnly={isSystemAdminRole}
+                canAssignProtected={isSystemAdmin}
                 onToggle={() => toggleCategory(category)}
                 onPermissionToggle={togglePermission}
               />

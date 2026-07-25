@@ -19,14 +19,6 @@ export function useProgram(id: number | null) {
   });
 }
 
-export function useProgramsByCurriculum(curriculumId: number | null) {
-  return useQuery({
-    queryKey: [...PROGRAM_KEY, 'byCurriculum', curriculumId],
-    queryFn: () => programsApi.getByCurriculum(curriculumId!),
-    enabled: curriculumId !== null,
-  });
-}
-
 export function useCreateProgram() {
   const queryClient = useQueryClient();
   return useMutation({

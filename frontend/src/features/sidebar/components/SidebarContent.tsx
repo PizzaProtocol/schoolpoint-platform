@@ -5,8 +5,6 @@ import { GroupRenderer } from './GroupRenderer';
 import { NavigationItem } from './NavigationItem';
 import { NavigationHeader } from './NavigationHeader';
 import { NavigationDivider } from './NavigationDivider';
-import { NavigationLabelResolver, type TFunction } from '../../../shared/navigation/services/NavigationLabelResolver';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
 import type { NavigationNode } from '../api/navigationApi';
 
 interface SidebarContentProps {
@@ -23,23 +21,22 @@ function isClickable(item: NavigationNode): boolean {
   return item.nodeType === 'menu' || item.nodeType === 'link' || item.nodeType === 'external';
 }
 
-function hasValidLabel(item: NavigationNode, t: TFunction): boolean {
+function hasValidLabel(item: NavigationNode): boolean {
   if (item.nodeType === 'divider') return true;
-  if (item.nodeType === 'header') return !!(item.titleKey && NavigationLabelResolver.resolveRaw(item.titleKey, t));
-  return NavigationLabelResolver.resolveLabel(item, t) !== null;
+  if (item.nodeType === 'header') return true;
+  return true;
 }
 
 const sorted = (items: NavigationNode[]): NavigationNode[] =>
   [...items].sort((a, b) => a.order - b.order);
 
 export const SidebarContent: React.FC<SidebarContentProps> = React.memo(({ items, depth = 0, collapsed }) => {
-  const { t } = useTranslation();
   const sortedItems = React.useMemo(() => {
     return sorted(items).filter((item) => {
       if (isClickable(item) && !item.target) return false;
-      return hasValidLabel(item, t as TFunction);
+      return hasValidLabel(item);
     });
-  }, [items, t]);
+  }, [items]);
 
   if (depth === 0) {
     const rendered: React.ReactNode[] = [];

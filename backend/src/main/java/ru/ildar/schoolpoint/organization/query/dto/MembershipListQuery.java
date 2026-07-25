@@ -10,8 +10,8 @@ import ru.ildar.schoolpoint.organization.domain.model.MembershipStatus;
  * <p>CRITICAL: This is a read-side DTO, not a domain command.
  * Used for filtering and searching in admin dashboard.
  * 
- * <p>Tenant Safety:
- * - OrganizationId is mandatory - no cross-tenant leakage possible
+ * <p>Organization Safety:
+ * - OrganizationId is mandatory - no cross-organization leakage possible
  * - All filters are scoped to organization
  */
 public record MembershipListQuery(
@@ -22,7 +22,7 @@ public record MembershipListQuery(
 ) {
     public MembershipListQuery {
         if (organizationId == null) {
-            throw new IllegalArgumentException("OrganizationId is mandatory for tenant safety");
+            throw new IllegalArgumentException("OrganizationId is mandatory for organization safety");
         }
     }
 

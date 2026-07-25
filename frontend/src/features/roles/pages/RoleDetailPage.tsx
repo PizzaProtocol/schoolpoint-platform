@@ -12,6 +12,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
+import { useAuthState } from '../../../app/providers/AuthProvider';
 import { rolePermissionApi } from '../../role-permissions/api/rolePermissionApi';
 import { permissionsApi } from '../../permissions/api/permissionsApi';
 import type { PermissionResponse } from '../../../shared/api/permissions-dto.types';
@@ -35,11 +36,12 @@ const PermissionRow: React.FC<{
   permission: PermissionResponse;
   checked: boolean;
   readOnly: boolean;
+  canAssignProtected: boolean;
   onToggle: (id: number) => void;
-}> = ({ permission, checked, readOnly, onToggle }) => {
+}> = ({ permission, checked, readOnly, canAssignProtected, onToggle }) => {
   const { t } = useTranslation();
   const [detailOpen, setDetailOpen] = useState(false);
-  const isDisabled = readOnly || !permission.assignable;
+  const isDisabled = readOnly || (!canAssignProtected && !permission.assignable);
 
   return (
     <>
@@ -173,8 +175,8 @@ const PermissionRow: React.FC<{
 
 const PermissionCategory: React.FC<{
   name: string; permissions: readonly PermissionResponse[]; effectiveIds: ReadonlySet<number>;
-  expanded: boolean; readOnly: boolean; onToggle: () => void; onPermissionToggle: (id: number) => void;
-}> = ({ name, permissions, effectiveIds, expanded, readOnly, onToggle, onPermissionToggle }) => {
+  expanded: boolean; readOnly: boolean; canAssignProtected: boolean; onToggle: () => void; onPermissionToggle: (id: number) => void;
+}> = ({ name, permissions, effectiveIds, expanded, readOnly, canAssignProtected, onToggle, onPermissionToggle }) => {
   const { t } = useTranslation();
   const checked = permissions.filter((p) => effectiveIds.has(p.id)).length;
   const total = permissions.length;
@@ -225,6 +227,7 @@ const PermissionCategory: React.FC<{
           {permissions.map((p) => (
             <PermissionRow
               key={p.id} permission={p} checked={effectiveIds.has(p.id)} readOnly={readOnly}
+              canAssignProtected={canAssignProtected}
               onToggle={onPermissionToggle}
             />
           ))}
@@ -238,6 +241,7 @@ export const RoleDetailPage: React.FC = () => {
   const { t } = useTranslation();
   const { roleCode } = useParams<{ roleCode: string }>();
   const navigate = useNavigate();
+  const { isSystemAdmin } = useAuthState();
   const [tab, setTab] = useState<TabKey>('permissions');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -279,6 +283,7 @@ export const RoleDetailPage: React.FC = () => {
 
   const isSystemAdminRole = roleCode === 'SYSTEM_ADMIN';
   const readOnly = isSystemAdminRole || false;
+  const canAssignProtected = isSystemAdmin;
 
   const effectiveIds = useMemo(() => pendingIds ?? assignedIds, [pendingIds, assignedIds]);
   const hasChanges = pendingIds !== null;
@@ -327,7 +332,7 @@ export const RoleDetailPage: React.FC = () => {
   }, []);
 
   const togglePermission = useCallback((id: number) => {
-    if (readOnly) return;
+    if (readOnly && !canAssignProtected) return;
     setPendingIds((prev) => {
       const base = prev ?? assignedIds;
       const next = new Set(base);
@@ -335,7 +340,7 @@ export const RoleDetailPage: React.FC = () => {
       else next.add(id);
       return next;
     });
-  }, [readOnly, assignedIds]);
+  }, [readOnly, canAssignProtected, assignedIds]);
 
   const handleSave = useCallback(async () => {
     if (roleId === null || pendingIds === null || !roleCode) return;
@@ -534,7 +539,8 @@ export const RoleDetailPage: React.FC = () => {
               <PermissionCategory
                 key={category} name={category} permissions={perms}
                 effectiveIds={effectiveIds} expanded={expandedCategories.has(category)}
-                readOnly={readOnly} onToggle={() => toggleCategory(category)}
+                readOnly={readOnly} canAssignProtected={canAssignProtected}
+                onToggle={() => toggleCategory(category)}
                 onPermissionToggle={togglePermission}
               />
             ))}

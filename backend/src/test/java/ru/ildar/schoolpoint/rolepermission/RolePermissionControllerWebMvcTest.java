@@ -173,7 +173,7 @@ class RolePermissionControllerWebMvcTest {
         @DisplayName("returns 200 with updated permission snapshot")
         void validRequest_returns200() throws Exception {
             var body = new ReplaceRolePermissionsRequest(Set.of(101L, 102L));
-            given(rolePermissionService.replaceRolePermissions(eq(4L), anySet(), anyLong(), any()))
+            given(rolePermissionService.replaceRolePermissions(eq(4L), anySet(), anyLong(), any(), anyList()))
                     .willReturn(RolePermissionFixtures.teacherSnapshot());
 
             // @formatter:off
@@ -200,7 +200,7 @@ class RolePermissionControllerWebMvcTest {
             // @formatter:on
 
             verify(rolePermissionService, times(1)).replaceRolePermissions(
-                    eq(4L), argThat(s -> s.containsAll(Set.of(101L, 102L))), anyLong(), any());
+                    eq(4L), argThat(s -> s.containsAll(Set.of(101L, 102L))), anyLong(), any(), anyList());
             verifyNoMoreInteractions(rolePermissionService);
         }
 
@@ -208,7 +208,7 @@ class RolePermissionControllerWebMvcTest {
         @DisplayName("returns 200 with empty permission list when no permissions assigned")
         void emptySet_returns200() throws Exception {
             var body = new ReplaceRolePermissionsRequest(Set.of());
-            given(rolePermissionService.replaceRolePermissions(eq(4L), anySet(), anyLong(), any()))
+            given(rolePermissionService.replaceRolePermissions(eq(4L), anySet(), anyLong(), any(), anyList()))
                     .willReturn(RolePermissionFixtures.emptySnapshot());
 
             mockMvc.perform(put("/api/v1/roles/4/permissions")
@@ -222,14 +222,14 @@ class RolePermissionControllerWebMvcTest {
                     .andExpect(jsonPath("$.permissions.length()").value(0));
 
             verify(rolePermissionService, times(1)).replaceRolePermissions(
-                    eq(4L), eq(Set.of()), anyLong(), any());
+                    eq(4L), eq(Set.of()), anyLong(), any(), anyList());
         }
 
         @Test
         @DisplayName("returns 500 when service throws exception")
         void serviceException_returns500() throws Exception {
             var body = new ReplaceRolePermissionsRequest(Set.of(101L));
-            given(rolePermissionService.replaceRolePermissions(eq(4L), anySet(), anyLong(), any()))
+            given(rolePermissionService.replaceRolePermissions(eq(4L), anySet(), anyLong(), any(), anyList()))
                     .willThrow(new RuntimeException("Database error"));
 
             mockMvc.perform(put("/api/v1/roles/4/permissions")
@@ -238,7 +238,7 @@ class RolePermissionControllerWebMvcTest {
                     .andExpect(status().isInternalServerError());
 
             verify(rolePermissionService, times(1)).replaceRolePermissions(
-                    eq(4L), anySet(), anyLong(), any());
+                    eq(4L), anySet(), anyLong(), any(), anyList());
         }
 
         @Test

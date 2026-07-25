@@ -323,10 +323,17 @@ export class SessionManager {
   // ─── Boot implementation ────────────────────────────────────────
 
   private async doBoot(): Promise<void> {
+    console.log('[SESSION_DEBUG] boot started');
     this.applySession(SessionPhase.BOOTING, null, null);
 
     const storedToken = this.deps.storage.getAccessToken();
     const storedUserJson = this.deps.storage.getUser();
+
+    console.log('[SESSION_DEBUG] boot storage result', {
+      hasToken: !!storedToken,
+      length: storedToken?.length,
+      hasUser: !!storedUserJson,
+    });
 
     if (storedToken && storedUserJson) {
       try {
@@ -341,6 +348,11 @@ export class SessionManager {
     if (storedToken) {
       try {
         const fetchedUser = await this.fetchIdentity(storedToken);
+        console.log('[SESSION_DEBUG] identity restored', {
+          username: fetchedUser.username,
+          roles: fetchedUser.roles,
+          workspaces: fetchedUser.availableWorkspaces,
+        });
         this.applySession(SessionPhase.AUTHENTICATED, fetchedUser, storedToken);
         return;
       } catch (err) {

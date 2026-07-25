@@ -42,6 +42,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   // React mirrors SessionManager state atomically.
   const [state, setState] = useState<SessionState>(() => manager.getState());
 
+  useEffect(() => {
+    console.log('[AUTH_PROVIDER_STATE]', {
+      phase: state.phase,
+      authenticated: state.isAuthenticated,
+      user: state.user?.username ?? null,
+    });
+  }, [state]);
+
   // Wire lifecycle: subscribe → boot.
   // NOTE: We intentionally do NOT call manager.dispose() in the cleanup.
   // React 18+ StrictMode mounts → unmounts → remounts, which would dispose
@@ -103,10 +111,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     () => ({ login, logout, refreshUser, reloadIdentity }),
     [login, logout, refreshUser, reloadIdentity],
   );
-
-  if (state.isLoading) {
-    return null;
-  }
 
   return (
     <AuthStateContext.Provider value={stateValue}>

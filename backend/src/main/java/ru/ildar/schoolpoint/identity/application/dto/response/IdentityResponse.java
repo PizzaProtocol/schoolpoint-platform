@@ -38,7 +38,6 @@ public record IdentityResponse(
         String primaryRole,
         List<String> roles,
         List<String> permissions,
-        List<String> availableWorkspaces,
-        Long tenantId
+        List<String> availableWorkspaces
 ) {
 }

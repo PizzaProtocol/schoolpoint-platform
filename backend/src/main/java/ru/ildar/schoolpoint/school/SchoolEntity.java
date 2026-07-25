@@ -25,17 +25,9 @@ import java.util.Objects;
 /**
  * School aggregate root.
  *
- * <p>A school always belongs to an {@link Organization}, which in turn
- * belongs to a {@link ru.ildar.schoolpoint.tenant.TenantEntity}.
+ * <p>A school always belongs to an {@link Organization}.
  * The education system is mandatory — every school knows which
  * education system it follows.
- *
- * <p>The {@link #educationSystem} assigned to a school must be permitted
- * for the tenant through {@link ru.ildar.schoolpoint.tenant.TenantEducationSystemEntity}.
- * This invariant is validated at the service layer, not by the entity itself.
- *
- * <p>Invariant: school.organization.tenant must exist (not enforced at DB level,
- * enforced at service layer).
  */
 @Entity(name = "SchoolEntity")
 @Table(name = "schools")

@@ -8,6 +8,17 @@ import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 
 import java.util.UUID;
 
+/**
+ * Активность — элементарная единица учебного взаимодействия в рамках
+ * урока ({@link Lesson}). Поддерживаемые типы ({@code activityType}):
+ * <ul>
+ *   <li>{@code QUIZ} — тест/викторина (ссылка на {@code quizId})</li>
+ *   <li>{@code MEDIA} — медиа-контент (ссылка на {@code mediaId})</li>
+ *   <li>{@code TASK} — задание</li>
+ *   <li>{@code ASSIGNMENT} — проверочная работа</li>
+ * </ul>
+ * Тип хранится как строка для гибкого расширения без миграций enum.
+ */
 @Entity
 @Table(name = "activity", uniqueConstraints = {
     @UniqueConstraint(name = "uk_activity_lesson_code", columnNames = {"lesson_id", "code"})

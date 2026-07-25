@@ -23,7 +23,7 @@ import java.util.UUID;
  * <p>Forbidden responsibilities:
  * - Business logic (belongs to domain)
  * - Business semantics (belongs to domain/policy)
- * - Cross-tenant queries (violates tenant isolation)
+ * - Cross-organization queries (violates isolation)
  * 
  * <p>Design principles:
  * - Only Spring Data annotations here
@@ -37,8 +37,8 @@ public interface JpaMembershipRepository extends JpaRepository<MembershipJpaEnti
     /**
      * Find membership by user and organization.
      *
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * Both userId and organizationId are required - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * Both userId and organizationId are required - no cross-organization leakage.
      */
     @Query("SELECT m FROM MembershipJpaEntity m WHERE m.userId = :userId AND m.organizationId = :organizationId")
     Optional<MembershipJpaEntity> findByUserAndOrganization(
@@ -49,8 +49,8 @@ public interface JpaMembershipRepository extends JpaRepository<MembershipJpaEnti
     /**
      * Check if membership exists for user and organization.
      *
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * Both userId and organizationId are required - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * Both userId and organizationId are required - no cross-organization leakage.
      */
     @Query("SELECT CASE WHEN COUNT(m) > 0 THEN true ELSE false END FROM MembershipJpaEntity m WHERE m.userId = :userId AND m.organizationId = :organizationId")
     boolean existsByUserAndOrganization(
@@ -87,8 +87,8 @@ public interface JpaMembershipRepository extends JpaRepository<MembershipJpaEnti
     /**
      * Count memberships by organization and status.
      *
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * OrganizationId is required - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * OrganizationId is required - no cross-organization leakage.
      */
     @Query("SELECT COUNT(m) FROM MembershipJpaEntity m WHERE m.organizationId = :organizationId AND m.status = :status")
     long countByOrganizationAndStatus(
@@ -99,8 +99,8 @@ public interface JpaMembershipRepository extends JpaRepository<MembershipJpaEnti
     /**
      * Count memberships by organization and role.
      *
-     * <p>CRITICAL: This is a tenant-scoped query.
-     * OrganizationId is required - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query.
+     * OrganizationId is required - no cross-organization leakage.
      */
     @Query("SELECT COUNT(m) FROM MembershipJpaEntity m WHERE m.organizationId = :organizationId AND m.role = :role")
     long countByOrganizationAndRole(

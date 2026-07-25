@@ -18,6 +18,8 @@ export const roles = {
   PARENT: 'Parent',
   PARENT_desc: 'Parent dashboard to monitor student progress',
   UNASSIGNED: 'Unassigned',
+  UNKNOWN: 'Unknown Role',
+  UNKNOWN_desc: 'Role is not registered in the system',
   comingSoon: 'Role management features are coming soon.',
   createRole: 'Create Role',
   manageAction: 'Manage',

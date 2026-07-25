@@ -15,6 +15,8 @@ import java.util.UUID;
 public class ProgramResponse {
 
     private Long id;
+    private Long educationSystemId;
+    private String educationSystemName;
     private String title;
     private String description;
     private String goals;

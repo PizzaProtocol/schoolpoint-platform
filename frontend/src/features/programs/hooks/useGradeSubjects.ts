@@ -1,0 +1,37 @@
+import { useQuery, useMutation, useQueryClient, skipToken } from '@tanstack/react-query';
+import { gradeSubjectsApi } from '../api/gradeSubjects.api';
+import type { CreateGradeSubjectRequest } from '../types/GradeSubject';
+
+export function useGradeSubjects(programId: number | null) {
+  return useQuery({
+    queryKey: ['grade-subjects', 'by-program', programId],
+    queryFn: programId != null ? () => gradeSubjectsApi.listByProgram(programId) : skipToken,
+  });
+}
+
+export function useGradeSubject(id: number | null) {
+  return useQuery({
+    queryKey: ['grade-subjects', 'detail', id],
+    queryFn: id != null ? () => gradeSubjectsApi.getById(id) : skipToken,
+  });
+}
+
+export function useCreateGradeSubject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: CreateGradeSubjectRequest) => gradeSubjectsApi.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['grade-subjects'] });
+    },
+  });
+}
+
+export function useDeleteGradeSubject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => gradeSubjectsApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['grade-subjects'] });
+    },
+  });
+}

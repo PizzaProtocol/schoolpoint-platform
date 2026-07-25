@@ -18,6 +18,8 @@ export const roles = {
   PARENT: 'Родитель',
   PARENT_desc: 'Панель родителя для отслеживания успеваемости',
   UNASSIGNED: 'Не назначена',
+  UNKNOWN: 'Неизвестная роль',
+  UNKNOWN_desc: 'Роль не зарегистрирована в системе',
   comingSoon: 'Управление ролями скоро будет доступно.',
   createRole: 'Создать роль',
   manageAction: 'Управление',

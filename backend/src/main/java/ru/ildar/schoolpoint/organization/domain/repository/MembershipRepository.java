@@ -23,7 +23,7 @@ import java.util.Optional;
  * - Query/pagination (belongs to QueryRepository)
  * - Business semantics (belongs to domain/policy)
  * - Analytics/reporting (belongs to query layer)
- * - Cross-tenant queries (violates tenant isolation)
+ * - Cross-organization queries (violates isolation)
  * - Hard delete (aggregate lifecycle manages removal via REMOVED state)
  * 
  * <p>Design principles:
@@ -68,7 +68,7 @@ public interface MembershipRepository {
      * <p>This is a domain query, not a business semantic.
      * The business semantic (e.g., "active") is determined by domain/policy.
      * 
-     * <p>CRITICAL: This is tenant-scoped query - cannot leak across organizations.
+     * <p>CRITICAL: This is organization-scoped query - cannot leak across organizations.
      */
     Optional<Membership> findByUserAndOrganization(UserId userId, OrganizationId organizationId);
 
@@ -77,7 +77,7 @@ public interface MembershipRepository {
      * 
      * <p>Used for duplicate prevention during invitation acceptance.
      * 
-     * <p>CRITICAL: This is tenant-scoped query - cannot leak across organizations.
+     * <p>CRITICAL: This is organization-scoped query - cannot leak across organizations.
      */
     boolean existsByUserAndOrganization(UserId userId, OrganizationId organizationId);
 }

@@ -2,8 +2,9 @@ import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { Box, Button, FormControl, InputLabel, MenuItem, Paper, Select, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { Add as AddIcon, Search as SearchIcon, Clear as ClearIcon } from '@mui/icons-material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { cascadeApi } from '../../../assessment/api/cascadeApi';
-import { useTopicsList, useActivateTopic, useDeactivateTopic, useReorderTopics } from '../hooks/useTopicsCrud';
+import { useProgramsList } from '../../../reference/programs/hooks/usePrograms';
+import { useGradeSubjectsByProgram } from '../../../reference/curriculum/hooks/useGradeSubjects';
+import { useTopicsByGradeSubject, useCreateTopic, useUpdateTopic, useDeleteTopic } from '../hooks/useTopics';
 import { TopicsTable } from '../components/TopicsTable';
 import { TopicDialog } from '../components/TopicDialog';
 import { ProposalCreateDialog } from '../../topics-requests/components/ProposalCreateDialog';
@@ -11,9 +12,8 @@ import { MyProposalsTable } from '../../topics-requests/components/MyProposalsTa
 import { usePermissions } from '../../../../auth/permissions/usePermissions';
 import { PermissionCode } from '../../../../auth/permissions/permission-codes';
 import { useCreateProposal } from '../../topics-requests/hooks/useTopicProposals';
-import type { CurriculumTopic } from '../types/topics.types';
+import type { TopicResponse } from '../types/topics.types';
 import type { CreateProposalRequest } from '../../topics-requests/api/models';
-import { useQuery } from '@tanstack/react-query';
 
 const DEBOUNCE_MS = 350;
 
@@ -31,11 +31,9 @@ export const TopicsPage: React.FC = () => {
   const { hasPermission } = usePermissions();
   const [tab, setTab] = useState<TopicsTab>(TopicsTab.Topics);
   const [programId, setProgramId] = useState<number | null>(null);
-  const [curriculumId, setCurriculumId] = useState<number | null>(null);
-  const [gradeId, setGradeId] = useState<number | null>(null);
-  const [subjectId, setSubjectId] = useState<number | null>(null);
+  const [gradeSubjectId, setGradeSubjectId] = useState<number | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
-  const [editingTopic, setEditingTopic] = useState<CurriculumTopic | null>(null);
+  const [editingTopic, setEditingTopic] = useState<TopicResponse | null>(null);
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [proposalDialogOpen, setProposalDialogOpen] = useState(false);
@@ -46,15 +44,16 @@ export const TopicsPage: React.FC = () => {
     return () => clearTimeout(timerRef.current ?? undefined);
   }, [searchText]);
 
-  const { data: programs } = useQuery({ queryKey: ['programs', 'list'], queryFn: () => cascadeApi.programs().then((r) => r.data?.content ?? []) });
-  const { data: curricula } = useQuery({ queryKey: ['curricula', programId], queryFn: () => cascadeApi.curricula(programId!).then((r) => r.data ?? []), enabled: !!programId });
-  const { data: grades } = useQuery({ queryKey: ['grades', curriculumId], queryFn: () => cascadeApi.grades(curriculumId!).then((r) => r.data ?? []), enabled: curriculumId != null });
-  const { data: subjects } = useQuery({ queryKey: ['subjects', gradeId], queryFn: () => cascadeApi.subjects(gradeId!).then((r) => r.data ?? []), enabled: !!gradeId });
+  const { data: programsData } = useProgramsList({ page: 0, size: 100 });
+  const programs = programsData?.content ?? [];
+  const { data: gradeSubjectsPage } = useGradeSubjectsByProgram(programId);
+  const gradeSubjects = gradeSubjectsPage?.content ?? [];
 
-  const { data: topics, isLoading } = useTopicsList(subjectId);
-  const activateMutation = useActivateTopic(subjectId ?? 0);
-  const deactivateMutation = useDeactivateTopic(subjectId ?? 0);
-  const reorderMutation = useReorderTopics(subjectId ?? 0);
+  const { data: topicsPage, isLoading } = useTopicsByGradeSubject(gradeSubjectId);
+  const topics = topicsPage?.content ?? [];
+  const createTopic = useCreateTopic();
+  const updateTopic = useUpdateTopic();
+  const deleteTopic = useDeleteTopic();
 
   const createProposalMutation = useCreateProposal();
 
@@ -68,7 +67,7 @@ export const TopicsPage: React.FC = () => {
     if (!topics) return [];
     if (!debouncedSearch) return topics;
     const q = debouncedSearch.toLowerCase();
-    return topics.filter((t) => t.name.toLowerCase().includes(q));
+    return topics.filter((t) => t.title.toLowerCase().includes(q));
   }, [topics, debouncedSearch]);
 
   const handleCreate = useCallback(() => {
@@ -76,42 +75,15 @@ export const TopicsPage: React.FC = () => {
     setDialogMode('create');
   }, []);
 
-  const handleEdit = useCallback((topic: CurriculumTopic) => {
+  const handleEdit = useCallback((topic: TopicResponse) => {
     setEditingTopic(topic);
     setDialogMode('edit');
   }, []);
 
-  const handleMoveUp = useCallback((topic: CurriculumTopic) => {
-    if (!topics || !subjectId) return;
-    const idx = topics.indexOf(topic);
-    if (idx <= 0) return;
-    const reordered = topics.map((t, i) => ({
-      id: t.id,
-      sortOrder: i === idx ? topics[idx - 1].sortOrder : i === idx - 1 ? topics[idx].sortOrder : t.sortOrder,
-    }));
-    reorderMutation.mutate(reordered);
-  }, [topics, subjectId, reorderMutation]);
-
-  const handleMoveDown = useCallback((topic: CurriculumTopic) => {
-    if (!topics || !subjectId) return;
-    const idx = topics.indexOf(topic);
-    if (idx < 0 || idx >= topics.length - 1) return;
-    const reordered = topics.map((t, i) => ({
-      id: t.id,
-      sortOrder: i === idx ? topics[idx + 1].sortOrder : i === idx + 1 ? topics[idx].sortOrder : t.sortOrder,
-    }));
-    reorderMutation.mutate(reordered);
-  }, [topics, subjectId, reorderMutation]);
-
-  const handleActivate = useCallback((topic: CurriculumTopic) => {
-    if (!subjectId) return;
-    activateMutation.mutate(topic.id);
-  }, [subjectId, activateMutation]);
-
-  const handleDeactivate = useCallback((topic: CurriculumTopic) => {
-    if (!subjectId) return;
-    deactivateMutation.mutate(topic.id);
-  }, [subjectId, deactivateMutation]);
+  const handleDelete = useCallback((topic: TopicResponse) => {
+    if (!gradeSubjectId) return;
+    deleteTopic.mutate({ id: topic.id, gradeSubjectId });
+  }, [gradeSubjectId, deleteTopic]);
 
   const handleCreateProposal = useCallback((data: CreateProposalRequest) => {
     createProposalMutation.mutate(data, {
@@ -122,11 +94,21 @@ export const TopicsPage: React.FC = () => {
     });
   }, [createProposalMutation]);
 
+  const handleTopicSubmit = useCallback((data: { title: string; code: string; description?: string; sortOrder: number }) => {
+    if (!gradeSubjectId) return;
+    if (editingTopic) {
+      updateTopic.mutate({ id: editingTopic.id, data, gradeSubjectId });
+    } else {
+      createTopic.mutate({ gradeSubjectId, ...data });
+    }
+    setDialogMode(null);
+    setEditingTopic(null);
+  }, [gradeSubjectId, editingTopic, createTopic, updateTopic]);
+
   const showTabs = canOpenTopicsTab || canModerate;
 
   return (
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      {/* Tabs */}
       {showTabs && (
         <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Tab value={TopicsTab.Topics} label={t('topics.tabTitle')} />
@@ -134,7 +116,6 @@ export const TopicsPage: React.FC = () => {
         </Tabs>
       )}
 
-      {/* Topics Tab */}
       {tab === TopicsTab.Topics && (
         <>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -143,12 +124,12 @@ export const TopicsPage: React.FC = () => {
               <Typography variant="body2" color="text.secondary">{t('topics.description')}</Typography>
             </Box>
             <Box sx={{ display: 'flex', gap: 1 }}>
-              {canPropose && subjectId && (
+              {canPropose && gradeSubjectId && (
                 <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setProposalDialogOpen(true)}>
                   {t('topicProposal.createButton')}
                 </Button>
               )}
-              {canCreate && subjectId && (
+              {canCreate && gradeSubjectId && (
                 <Button variant="contained" startIcon={<AddIcon />} onClick={handleCreate}>
                   {t('topics.createButton')}
                 </Button>
@@ -160,36 +141,24 @@ export const TopicsPage: React.FC = () => {
             <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
               <FormControl size="small" sx={{ minWidth: 150 }}>
                 <InputLabel>{t('topics.program')}</InputLabel>
-                <Select value={programId ?? ''} label={t('topics.program')} onChange={(e) => { const v = Number(e.target.value); setProgramId(v); setCurriculumId(null); setGradeId(null); setSubjectId(null); }}>
+                <Select value={programId ?? ''} label={t('topics.program')} onChange={(e) => { const v = Number(e.target.value); setProgramId(v); setGradeSubjectId(null); }}>
                   <MenuItem value="">—</MenuItem>
-                  {(programs ?? []).map((p: { id: number; name: string }) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+                  {programs.map((p) => <MenuItem key={p.id} value={p.id}>{p.title}</MenuItem>)}
                 </Select>
               </FormControl>
-              <FormControl size="small" sx={{ minWidth: 150 }} disabled={!programId}>
-                <InputLabel>{t('topics.curriculum')}</InputLabel>
-                <Select value={curriculumId ?? ''} label={t('topics.curriculum')} onChange={(e) => { const v = Number(e.target.value); setCurriculumId(v); setGradeId(null); setSubjectId(null); }}>
+              <FormControl size="small" sx={{ minWidth: 220 }} disabled={!programId}>
+                <InputLabel>{t('topics.gradeSubject')}</InputLabel>
+                <Select value={gradeSubjectId ?? ''} label={t('topics.gradeSubject')} onChange={(e) => setGradeSubjectId(Number(e.target.value))}>
                   <MenuItem value="">—</MenuItem>
-                  {(curricula ?? []).map((c: { id: number; name: string }) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-                </Select>
-              </FormControl>
-              <FormControl size="small" sx={{ minWidth: 120 }} disabled={!curriculumId}>
-                <InputLabel>{t('topics.grade')}</InputLabel>
-                <Select value={gradeId ?? ''} label={t('topics.grade')} onChange={(e) => { const v = Number(e.target.value); setGradeId(v); setSubjectId(null); }}>
-                  <MenuItem value="">—</MenuItem>
-                  {(grades ?? []).map((g: { id: number; gradeLevelName?: string; name?: string }) => <MenuItem key={g.id} value={g.id}>{g.gradeLevelName ?? g.name}</MenuItem>)}
-                </Select>
-              </FormControl>
-              <FormControl size="small" sx={{ minWidth: 150 }} disabled={!gradeId}>
-                <InputLabel>{t('topics.subject')}</InputLabel>
-                <Select value={subjectId ?? ''} label={t('topics.subject')} onChange={(e) => setSubjectId(Number(e.target.value))}>
-                  <MenuItem value="">—</MenuItem>
-                  {(subjects ?? []).map((s: { id: number; subjectName?: string; name?: string }) => <MenuItem key={s.id} value={s.id}>{s.subjectName ?? s.name}</MenuItem>)}
+                  {gradeSubjects.map((gs) => (
+                    <MenuItem key={gs.id} value={gs.id}>{gs.gradeName} — {gs.subjectName}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
             </Box>
           </Paper>
 
-          {subjectId && (
+          {gradeSubjectId && (
             <TextField
               size="small"
               placeholder={t('topics.searchPlaceholder')}
@@ -211,7 +180,7 @@ export const TopicsPage: React.FC = () => {
             />
           )}
 
-          {!subjectId ? (
+          {!gradeSubjectId ? (
             <Paper variant="outlined" sx={{ p: 6, borderRadius: 2, textAlign: 'center' }}>
               <Typography color="text.secondary">{t('topics.selectSubject')}</Typography>
             </Paper>
@@ -226,38 +195,34 @@ export const TopicsPage: React.FC = () => {
               topics={filteredTopics}
               loading={isLoading}
               onEdit={handleEdit}
-              onActivate={handleActivate}
-              onDeactivate={handleDeactivate}
-              onMoveUp={handleMoveUp}
-              onMoveDown={handleMoveDown}
+              onDelete={handleDelete}
             />
           )}
 
-          {subjectId && (
+          {gradeSubjectId && (
             <TopicDialog
               mode={(dialogMode ?? 'create') as 'create' | 'edit'}
-              parentId={subjectId}
+              gradeSubjectId={gradeSubjectId}
               topic={editingTopic}
               open={dialogMode !== null}
               onClose={() => setDialogMode(null)}
+              onSubmit={handleTopicSubmit}
             />
           )}
         </>
       )}
 
-      {/* My Proposals Tab */}
       {tab === TopicsTab.MyProposals && canPropose && (
         <MyProposalsTable />
       )}
 
-      {/* Proposal Create Dialog */}
       {canPropose && (
         <ProposalCreateDialog
           open={proposalDialogOpen}
           onClose={() => setProposalDialogOpen(false)}
           onCreate={handleCreateProposal}
           loading={createProposalMutation.isPending}
-          preselectedSubjectId={subjectId}
+          preselectedSubjectId={gradeSubjectId}
         />
       )}
     </Box>

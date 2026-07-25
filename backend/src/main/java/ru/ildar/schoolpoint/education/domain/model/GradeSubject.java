@@ -12,6 +12,37 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Связь учебной программы ({@link Program}), предмета ({@link SubjectEntity})
+ * и уровня обучения ({@link GradeLevelEntity}).
+ * <p>
+ * Является центральным звеном иерархии образовательного контента. Через GradeSubject
+ * реализуется связь:
+ * <ul>
+ *   <li>Program → GradeSubject</li>
+ *   <li>GradeSubject → Curriculum (календарно-тематическое планирование)</li>
+ *   <li>GradeSubject → Topic (темы)</li>
+ * </ul>
+ * <p>
+ * Каждый GradeSubject содержит набор КТП ({@link Curriculum}), упорядоченных по sortOrder:
+ * <pre>{@code
+ * Program "Основная школа"
+ *   ├── GradeSubject (Предмет "Математика", Класс "9-А")
+ *   │   ├── Curriculum (2024-2025 учебный год)
+ *   │   │   ├── Topic (Тема 1)
+ *   │   │   │   ├── Lesson
+ *   │   │   │   │   ├── Activity (QUIZ)
+ *   │   │   │   │   ├── Activity (MEDIA)
+ *   │   │   └── Topic (Тема 2)
+ * }</pre>
+ * <p>
+ * Поддерживает версионирование и публикацию:
+ * <ul>
+ *   <li>{@code currentVersion} — черновик версия</li>
+ *   <li>{@code publishedVersion} — опубликованная версия</li>
+ *   <li>{@code snapshotId} — UUID снимка CMF</li>
+ * </ul>
+ */
 @Entity
 @Table(name = "grade_subject", uniqueConstraints = {
     @UniqueConstraint(name = "uk_grade_subject_program_code", columnNames = {"program_id", "code"}),

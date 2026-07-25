@@ -54,14 +54,13 @@ export const expandedBoxSx: SystemStyleObject<Theme> = {
   pb: 1,
 };
 
-export const tenantCollapsedValueSx: SystemStyleObject<Theme> = {
+export const schoolCollapsedValueSx: SystemStyleObject<Theme> = {
   textAlign: 'center',
   fontWeight: 600,
-  fontSize: '0.75rem',
-  color: 'primary.main',
+  fontSize: '0.7rem',
 };
 
-export const schoolCollapsedValueSx: SystemStyleObject<Theme> = {
+export const tenantCollapsedValueSx: SystemStyleObject<Theme> = {
   textAlign: 'center',
   fontWeight: 600,
   fontSize: '0.7rem',

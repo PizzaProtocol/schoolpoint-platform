@@ -24,7 +24,6 @@ import java.util.Objects;
 public record JwtClaims(
         Long userId,
         Long tokenVersion,
-        Long tenantId,
         Date expiration,
         Date issuedAt
 ) {
@@ -34,7 +33,6 @@ public record JwtClaims(
         return new JwtClaims(
                 parseUserIdSubject(claims.getSubject()),
                 parseTokenVersion(claims),
-                parseTenantId(claims),
                 claims.getExpiration(),
                 claims.getIssuedAt()
         );
@@ -49,19 +47,6 @@ public record JwtClaims(
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    /**
-     * Parses tenantId from JWT claims.
-     *
-     * <p>Handles Integer, Long, and String types to support different
-     * JWT serializers. Returns null for missing or malformed values.
-     *
-     * @param claims the JWT claims
-     * @return parsed tenantId as Long, or {@code null} if absent or malformed
-     */
-    private static Long parseTenantId(Claims claims) {
-        return parseLongClaim(claims, JwtClaimNames.TENANT_ID, false);
     }
 
     private static Long parseTokenVersion(Claims claims) {

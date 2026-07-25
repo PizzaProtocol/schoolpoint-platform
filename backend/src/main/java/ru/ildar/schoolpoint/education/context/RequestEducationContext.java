@@ -18,10 +18,9 @@ import java.util.Optional;
  * <ol>
  *   <li><b>X-Education-System header</b> — set as a request attribute
  *       by {@link EducationContextFilter}. The header value is validated
- *       (tenant membership, existence) before being stored.</li>
+ *       before being stored.</li>
  *   <li><b>SchoolContext</b> — the education system assigned to the
- *       current school. This value is implicitly valid for the tenant
- *       since the school itself belongs to the tenant.</li>
+ *       current school.</li>
  *   <li>{@link Optional#empty()} — no education system context.</li>
  * </ol>
  *

@@ -43,7 +43,8 @@ public class RolePermissionController {
                 roleId,
                 request.permissionIds(),
                 currentUser.userId(),
-                currentUser.username());
+                currentUser.username(),
+                currentUser.roles());
         return ResponseEntity.ok(response);
     }
 }

@@ -7,6 +7,7 @@ export interface IndexedNode {
   code: string;
   nodeType: NodeType;
   titleKey?: string | null;
+  title?: string | null;
   icon?: string;
   target?: NavigationTarget | null;
   status: 'active' | 'disabled';
@@ -55,6 +56,7 @@ export class NavigationIndexService {
           code: node.code,
           nodeType: node.nodeType,
           titleKey: node.titleKey,
+          title: node.title,
           icon: node.icon,
           target: node.target,
           status: node.status,

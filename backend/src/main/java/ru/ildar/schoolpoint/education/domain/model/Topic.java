@@ -8,6 +8,11 @@ import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 
 import java.util.UUID;
 
+/**
+ * Тема — структурная единица содержания в рамках связки предмета и уровня
+ * обучения ({@link GradeSubject}). Содержит уроки ({@link Lesson}),
+ * упорядоченные по sortOrder.
+ */
 @Entity
 @Table(name = "topic", uniqueConstraints = {
     @UniqueConstraint(name = "uk_topic_grade_subject_code", columnNames = {"grade_subject_id", "code"})

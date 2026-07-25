@@ -1,7 +1,7 @@
 // AUTO-GENERATED from audit-event-types.yaml. DO NOT EDIT.
-import type { AuditEventType } from '../../../shared/audit/generated/AuditEventType';
-import type { AuditEventCategory } from '../../../shared/audit/generated/AuditEventCategory';
-import type { RiskLevel } from '../../../shared/audit/generated/RiskLevel';
+import { AuditEventType } from './AuditEventType.ts';
+import { AuditEventCategory } from './AuditEventCategory.ts';
+import { RiskLevel } from './RiskLevel.ts';
 
 export interface AuditEventMeta {
   category: AuditEventCategory;

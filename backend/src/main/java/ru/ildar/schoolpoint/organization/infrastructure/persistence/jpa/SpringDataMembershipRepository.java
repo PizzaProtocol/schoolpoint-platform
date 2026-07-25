@@ -19,7 +19,7 @@ import java.util.UUID;
  * <p>Forbidden responsibilities:
  * - Domain logic (belongs to domain)
  * - Business semantics (belongs to domain/policy)
- * - Cross-tenant queries (violates tenant isolation)
+ * - Cross-organization queries (violates isolation)
  * - Returning domain aggregates (belongs to adapter)
  * - Query/reporting operations (belongs to QueryRepository)
  * - Analytics/listing/counting operations (belongs to QueryRepository)
@@ -38,8 +38,8 @@ public interface SpringDataMembershipRepository extends JpaRepository<Membership
     /**
      * Find JPA entity by user and organization.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query for aggregate retrieval.
-     * Both userId and organizationId are required - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query for aggregate retrieval.
+     * Both userId and organizationId are required - no cross-organization leakage.
      * 
      * @return JPA entity (not domain aggregate)
      */
@@ -48,8 +48,8 @@ public interface SpringDataMembershipRepository extends JpaRepository<Membership
     /**
      * Check if entity exists for user and organization.
      * 
-     * <p>CRITICAL: This is a tenant-scoped query for aggregate existence check.
-     * Both userId and organizationId are required - no cross-tenant leakage.
+     * <p>CRITICAL: This is a organization-scoped query for aggregate existence check.
+     * Both userId and organizationId are required - no cross-organization leakage.
      */
     boolean existsByUserIdAndOrganizationId(Long userId, UUID organizationId);
 }

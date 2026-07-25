@@ -15,15 +15,12 @@ import java.io.IOException;
 import java.util.Set;
 
 /**
- * Reads X-Tenant and X-School-Id headers and stores them in request attributes
+ * Reads X-School-Id header and stores it in request attributes
  * for lazy resolution by context beans.
  *
  * <p>This filter runs before {@code EducationContextFilter} and before
  * Spring Security. Headers are stored as request attributes and consumed
- * later by {@link TenantContext}, {@link SchoolContext} on first access.
- *
- * <p>Only {@code X-Tenant} header is consumed here (for SYSTEM_ADMIN).
- * Regular users get tenant from JWT via {@link RequestTenantContext}.
+ * later by {@link SchoolContext} on first access.
  */
 @Component
 @Order(ContextInitializationFilter.ORDER)
@@ -48,12 +45,6 @@ public class ContextInitializationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-
-        // Store X-Tenant header value for lazy resolution
-        String tenantHeader = request.getHeader(ContextHttpHeaders.X_TENANT);
-        if (tenantHeader != null && !tenantHeader.isBlank()) {
-            request.setAttribute(ContextAttributes.TENANT_HEADER, tenantHeader.trim());
-        }
 
         // Store X-School-Id header value for lazy resolution
         String schoolHeader = request.getHeader(ContextHttpHeaders.X_SCHOOL_ID);
