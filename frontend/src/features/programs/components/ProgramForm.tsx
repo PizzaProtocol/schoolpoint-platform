@@ -75,8 +75,8 @@ export const ProgramForm: React.FC<ProgramFormProps> = ({
             <TextField
               {...register('description')}
               label={t('programs.fieldDescription')}
+              placeholder={t('programs.fieldDescriptionPlaceholder' as TranslationKeys)}
               error={!!errors.description}
-              helperText={errors.description?.message}
               fullWidth
               multiline
               rows={3}
@@ -84,7 +84,7 @@ export const ProgramForm: React.FC<ProgramFormProps> = ({
             {!isEdit && (
               <TextField
                 select
-                label={t('educationSystems.title' as TranslationKeys)}
+                label={t('programs.fieldEducationSystem' as TranslationKeys)}
                 fullWidth
                 required
                 {...register('educationSystemId', { valueAsNumber: true })}

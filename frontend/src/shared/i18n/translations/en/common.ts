@@ -27,6 +27,8 @@ export const common = {
     view: 'View',
     edit: 'Edit',
     delete: 'Delete',
+    actions: 'Actions',
+    description: 'Description',
     underDevelopment: 'Under Development',
     underDevelopmentDesc: 'This section is under development and will be available soon.',
     rowsPerPage: 'Rows per page',

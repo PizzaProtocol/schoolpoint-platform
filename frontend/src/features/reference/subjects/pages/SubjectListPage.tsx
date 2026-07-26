@@ -293,9 +293,6 @@ export const SubjectListPage: React.FC = () => {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {t('subjects.emptyDesc')}
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>
-            {t('subjects.emptyAction')}
-          </Button>
         </Paper>
       ) : (
         <SubjectTable

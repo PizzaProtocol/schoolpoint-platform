@@ -37,6 +37,13 @@ export function useUpdateGradeSubject() {
   });
 }
 
+export function useGradeSubjectsWithCurriculum(programId: number | null) {
+  return useQuery({
+    queryKey: ['grade-subjects', 'with-curriculum', programId],
+    queryFn: programId != null ? () => gradeSubjectsApi.listByProgramFull(programId) : skipToken,
+  });
+}
+
 export function useDeleteGradeSubject() {
   const queryClient = useQueryClient();
   return useMutation({

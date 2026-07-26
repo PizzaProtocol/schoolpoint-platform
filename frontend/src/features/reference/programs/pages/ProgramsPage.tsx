@@ -135,11 +135,6 @@ export const ProgramsPage: React.FC = () => {
       <PageHeader
         title={t('programs.title')}
         subtitle={t('programs.description')}
-        actions={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>
-            {t('programs.addButton')}
-          </Button>
-        }
       />
 
       <Paper sx={{ p: 2, borderRadius: 2 }}>
@@ -167,7 +162,6 @@ export const ProgramsPage: React.FC = () => {
         <Paper sx={{ textAlign: 'center', py: 8, px: 2, borderRadius: 2 }}>
           <Typography variant="h5" sx={{ fontWeight: 600, mb: 1 }}>{t('programs.emptyTitle')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('programs.emptyDesc')}</Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>{t('programs.emptyAction')}</Button>
         </Paper>
       ) : (
         <ProgramTable items={rows} isLoading={false} totalPages={totalPages} currentPage={pageParam}

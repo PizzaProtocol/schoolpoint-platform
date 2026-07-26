@@ -21,6 +21,7 @@ import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.DuplicateException;
+import ru.ildar.schoolpoint.common.exception.ErrorCodeHttpStatusResolver;
 import ru.ildar.schoolpoint.common.exception.ErrorMapper;
 import ru.ildar.schoolpoint.common.exception.GlobalExceptionHandler;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
@@ -70,7 +71,7 @@ class UserProvisioningControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
             .setValidator(validator())
-            .setControllerAdvice(new GlobalExceptionHandler())
+            .setControllerAdvice(new GlobalExceptionHandler(new ErrorCodeHttpStatusResolver()))
             .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
                 @Override
                 public boolean supportsParameter(MethodParameter parameter) {

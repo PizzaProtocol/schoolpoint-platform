@@ -157,7 +157,6 @@ export const SubjectTypeListPage: React.FC = () => {
         <Paper sx={{ textAlign: 'center', py: 8, px: 2, borderRadius: 2 }}>
           <Typography variant="h5" sx={{ fontWeight: 600, mb: 1 }}>{t('subjectTypes.emptyTitle')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('subjectTypes.emptyDesc')}</Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>{t('subjectTypes.emptyAction')}</Button>
         </Paper>
       ) : (
         <SubjectTypeTable items={rows} isLoading={false} totalPages={totalPages} currentPage={pageParam} onPageChange={handlePageChange} onView={handleOpenView} onEdit={handleOpenEdit} onDelete={handleOpenDelete} />

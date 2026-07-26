@@ -1,67 +1,162 @@
-import React, { useState } from 'react';
-import { Box } from '@mui/material';
+import React, { useMemo } from 'react';
+import { Box, Grid2, Paper, Typography, Chip, Alert, Button, Skeleton, alpha } from '@mui/material';
+import {
+  AutoStories as ProgramIcon, Book as SubjectIcon, Topic as TopicIcon,
+  School as LessonIcon, ArrowForward as ArrowIcon,
+} from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
 import { ContentCenterHeader } from '../components/ContentCenterHeader';
-
 import { QuickActions } from '../components/QuickActions';
-import { EducationalMap } from '../components/EducationalMap/EducationalMap';
-import { TopicInspector } from '../components/TopicInspector/TopicInspector';
-import { RecentMaterials } from '../components/RecentMaterials/RecentMaterials';
-import type { SubjectNode, TopicNode, ContentItem } from '../types/content-center.types';
+import { usePrograms } from '../../programs/hooks/usePrograms';
+import { useFormatDate } from '../../../shared/hooks/useFormatDate';
+import { CONTENT_ROUTES } from '../../../app/router/routes';
+import type { Program, ProgramStatus } from '../../programs/types/Program';
 
-const SUBJECTS: SubjectNode[] = [
-  {
-    id: 'math', name: 'Математика', coverage: 82,
-    sections: [{ id: 'alg', name: 'Алгебра', coverage: 75, topics: [
-      { id: 'frac', name: 'Дроби', coverage: 85, lessons: 6, exercises: 12, tests: 4, scenarios: 2, updatedAt: '2026-06-17T16:20:00', author: 'Иван Петров' },
-      { id: 'perc', name: 'Проценты', coverage: 70, lessons: 4, exercises: 8, tests: 3, scenarios: 1 },
-      { id: 'eq', name: 'Уравнения', coverage: 60, lessons: 5, exercises: 10, tests: 2, scenarios: 1 },
-    ]}, { id: 'geom', name: 'Геометрия', coverage: 60, topics: [
-      { id: 'tri', name: 'Треугольники', coverage: 65, lessons: 4, exercises: 8, tests: 2, scenarios: 0 },
-      { id: 'circ', name: 'Окружности', coverage: 55, lessons: 3, exercises: 6, tests: 2, scenarios: 1 },
-    ]}],
-  },
-  {
-    id: 'rus', name: 'Русский язык', coverage: 61,
-    sections: [{ id: 'gram', name: 'Грамматика', coverage: 65, topics: [
-      { id: 'noun', name: 'Существительные', coverage: 70, lessons: 5, exercises: 10, tests: 3, scenarios: 1 },
-      { id: 'verb', name: 'Глаголы', coverage: 60, lessons: 4, exercises: 8, tests: 2, scenarios: 2 },
-    ]}],
-  },
-  {
-    id: 'bio', name: 'Биология', coverage: 24,
-    sections: [{ id: 'plants', name: 'Растения', coverage: 30, topics: [
-      { id: 'cells', name: 'Клетки растений', coverage: 35, lessons: 2, exercises: 4, tests: 1, scenarios: 0 },
-    ]}],
-  },
-  {
-    id: 'hist', name: 'История', coverage: 45,
-    sections: [{ id: 'ancient', name: 'Древний мир', coverage: 50, topics: [
-      { id: 'egypt', name: 'Древний Египет', coverage: 55, lessons: 3, exercises: 6, tests: 2, scenarios: 1 },
-    ]}],
-  },
-];
+const PROGRAM_STATUS_COLORS: Record<ProgramStatus, 'warning' | 'success' | 'default'> = {
+  DRAFT: 'warning',
+  PUBLISHED: 'success',
+  ARCHIVED: 'default',
+};
 
-const RECENT_ITEMS: ContentItem[] = [
-  { id: '1', type: 'lesson', title: 'Введение в дроби', subject: 'Математика', status: 'published', updatedAt: '2026-06-17' },
-  { id: '2', type: 'exercise', title: 'Сложение дробей', subject: 'Математика', status: 'published', updatedAt: '2026-06-17' },
-  { id: '3', type: 'test', title: 'Дроби. Часть 1', subject: 'Математика', status: 'review', updatedAt: '2026-06-16' },
-  { id: '4', type: 'scenario', title: 'Космическое путешествие', subject: 'Математика', status: 'draft', updatedAt: '2026-06-15' },
-  { id: '5', type: 'lesson', title: 'Падежи существительных', subject: 'Русский язык', status: 'published', updatedAt: '2026-06-14' },
-  { id: '6', type: 'exercise', title: 'Склонение по падежам', subject: 'Русский язык', status: 'review', updatedAt: '2026-06-13' },
-];
+function ProgramCard({ program }: { program: Program }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const formatDate = useFormatDate();
 
-const DEFAULT_TOPIC: TopicNode = { id: 'frac', name: 'Дроби', coverage: 85, lessons: 6, exercises: 12, tests: 4, scenarios: 2, updatedAt: '2026-06-17T16:20:00', author: 'Иван Петров' };
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        p: 2, borderRadius: 2, cursor: 'pointer',
+        transition: 'all 200ms ease',
+        '&:hover': {
+          borderColor: 'primary.main',
+          bgcolor: alpha('#000', 0.02),
+          transform: 'translateY(-1px)',
+        },
+      }}
+      onClick={() => navigate(`${CONTENT_ROUTES.programs}/${program.id}`)}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+        <ProgramIcon sx={{ color: 'primary.main', fontSize: 20 }} />
+        <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {program.name}
+        </Typography>
+        <Chip
+          label={t(`education.programs.status${program.status}` as TranslationKeys)}
+          size="small"
+          color={PROGRAM_STATUS_COLORS[program.status] ?? 'default'}
+          variant="outlined"
+          sx={{ height: 20, '& .MuiChip-label': { fontSize: '0.65rem', px: 0.75 } }}
+        />
+      </Box>
+      <Box sx={{ display: 'flex', gap: 1.5, mb: 0.75 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <SubjectIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
+          <Typography variant="caption" color="text.secondary">{program.gradeSubjectsCount ?? 0}</Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <TopicIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
+          <Typography variant="caption" color="text.secondary">{program.topicsCount ?? 0}</Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <LessonIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
+          <Typography variant="caption" color="text.secondary">{program.lessonsCount ?? 0}</Typography>
+        </Box>
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+        <ArrowIcon sx={{ fontSize: 14, color: 'primary.main' }} />
+        <Typography variant="caption" color="primary.main">
+          {formatDate(program.updatedAt)}
+        </Typography>
+      </Box>
+    </Paper>
+  );
+}
+
+function ProgramCardSkeleton() {
+  return (
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+      <Skeleton variant="text" width="60%" height={20} sx={{ mb: 1 }} />
+      <Skeleton variant="text" width="40%" height={16} />
+      <Skeleton variant="text" width="30%" height={14} sx={{ mt: 0.5 }} />
+    </Paper>
+  );
+}
 
 export const ContentCenterPage: React.FC = () => {
-  const [selectedTopic, setSelectedTopic] = useState<TopicNode | null>(DEFAULT_TOPIC);
+  const { t } = useTranslation();
+  const { data: programs, isLoading, isError, refetch } = usePrograms();
+
+  const stats = useMemo(() => {
+    if (!programs) return { total: 0, published: 0, drafts: 0, archived: 0 };
+    let published = 0;
+    let drafts = 0;
+    let archived = 0;
+    for (const p of programs) {
+      if (p.status === 'PUBLISHED') published++;
+      else if (p.status === 'DRAFT') drafts++;
+      else if (p.status === 'ARCHIVED') archived++;
+    }
+    return { total: programs.length, published, drafts, archived };
+  }, [programs]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       <ContentCenterHeader />
       <QuickActions />
-      <EducationalMap subjects={SUBJECTS} selectedTopic={selectedTopic} onSelectTopic={setSelectedTopic} />
-      <TopicInspector topic={selectedTopic} />
-      <RecentMaterials items={RECENT_ITEMS} />
+
+      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+        <Paper variant="outlined" sx={{ flex: 1, minWidth: 140, p: 2, borderRadius: 2 }}>
+          <Typography variant="h4" sx={{ fontWeight: 700, color: 'primary.main' }}>{stats.total || '—'}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t('contentCenter.stats.totalPrograms' as TranslationKeys)}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ flex: 1, minWidth: 140, p: 2, borderRadius: 2 }}>
+          <Typography variant="h4" sx={{ fontWeight: 700, color: 'success.main' }}>{stats.published}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t('contentCenter.stats.published' as TranslationKeys)}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ flex: 1, minWidth: 140, p: 2, borderRadius: 2 }}>
+          <Typography variant="h4" sx={{ fontWeight: 700, color: 'warning.main' }}>{stats.drafts}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t('contentCenter.stats.drafts' as TranslationKeys)}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ flex: 1, minWidth: 140, p: 2, borderRadius: 2 }}>
+          <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.disabled' }}>{stats.archived}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t('contentCenter.stats.archived' as TranslationKeys)}
+          </Typography>
+        </Paper>
+      </Box>
+
+      {isError && (
+        <Alert severity="error" action={<Button size="small" onClick={() => refetch()}>{t('common.retry')}</Button>}>
+          {t('contentCenter.loadFailed' as TranslationKeys)}
+        </Alert>
+      )}
+
+      {isLoading ? (
+        <Grid2 container spacing={2}>
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Grid2 key={i} size={{ xs: 12, sm: 6, md: 4 }}>
+              <ProgramCardSkeleton />
+            </Grid2>
+          ))}
+        </Grid2>
+      ) : (
+        <Grid2 container spacing={2}>
+          {programs?.map((program) => (
+            <Grid2 key={program.id} size={{ xs: 12, sm: 6, md: 4 }}>
+              <ProgramCard program={program} />
+            </Grid2>
+          ))}
+        </Grid2>
+      )}
     </Box>
   );
 };

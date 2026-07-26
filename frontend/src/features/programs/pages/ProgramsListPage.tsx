@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import {
-  Box, Grid, Alert, Button, Typography,
+  Box, Grid, Alert, Button, Paper, Stack, Typography,
 } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
 import { PageHeader } from '../../../shared/design-system';
@@ -62,13 +62,6 @@ export const ProgramsListPage: React.FC = () => {
     <PageHeader
       title={t('education.programs.title' as TranslationKeys)}
       subtitle={t('education.programs.description' as TranslationKeys)}
-      actions={
-        <PermissionGuard permission={PermissionCode.PROGRAM_CREATE}>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setFormOpen(true)}>
-            {t('education.programs.addButton' as TranslationKeys)}
-          </Button>
-        </PermissionGuard>
-      }
     />
   );
 
@@ -88,12 +81,21 @@ export const ProgramsListPage: React.FC = () => {
   return (
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
       {header}
-      <ProgramFilters
-        search={search}
-        status={statusFilter}
-        onSearchChange={setSearch}
-        onStatusChange={setStatusFilter}
-      />
+      <Paper sx={{ p: 2, borderRadius: 2 }}>
+        <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+          <ProgramFilters
+            search={search}
+            status={statusFilter}
+            onSearchChange={setSearch}
+            onStatusChange={setStatusFilter}
+          />
+          <PermissionGuard permission={PermissionCode.PROGRAM_CREATE}>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setFormOpen(true)}>
+              {t('education.programs.addButton' as TranslationKeys)}
+            </Button>
+          </PermissionGuard>
+        </Stack>
+      </Paper>
       {isLoading || !programs ? (
         <Grid container spacing={2}>
           {Array.from({ length: 6 }).map((_, i) => (
@@ -110,13 +112,7 @@ export const ProgramsListPage: React.FC = () => {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {programs.length === 0 ? t('programs.emptyDesc') : t('education.programs.noResultsDesc' as TranslationKeys)}
           </Typography>
-          {programs.length === 0 && (
-            <PermissionGuard permission={PermissionCode.PROGRAM_CREATE}>
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setFormOpen(true)}>
-                {t('programs.emptyAction')}
-              </Button>
-            </PermissionGuard>
-          )}
+
         </Box>
       ) : (
         <Grid container spacing={2}>

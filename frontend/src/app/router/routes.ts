@@ -211,6 +211,10 @@ export const CONTENT_ROUTES = {
 export const CONTENT_ROUTE_SEGMENTS = {
   dashboard:       '',
   programs:        'programs',
+  overview:        'overview',
+  content:         'content',
+  curriculum:      'curriculum',
+  approval:        'approval',
   subjects:        'subjects',
   topics:          'topics',
   topicRequests:   'topic-requests',

@@ -5,7 +5,7 @@ import {
   Box, Button, Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress,
   TextField, Autocomplete,
 } from '@mui/material';
-import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../../shared/i18n/useTranslation';
 import type { GradeSubject } from '../types/GradeSubject';
 
 const createSchema = z.object({
@@ -21,22 +21,35 @@ const editSchema = z.object({
 type CreateFormData = z.infer<typeof createSchema>;
 type EditFormData = z.infer<typeof editSchema>;
 
-interface GradeSubjectFormProps {
+export type CreateGradeSubjectPayload = CreateFormData;
+export type EditGradeSubjectPayload = EditFormData;
+
+type CreateGradeSubjectFormProps = {
+  mode: 'create';
   open: boolean;
-  mode: 'create' | 'edit';
-  gradeSubject?: GradeSubject | null;
-  subjects?: { id: number; name: string }[];
-  grades?: { id: number; name: string }[];
+  subjects: { id: number; name: string }[];
+  grades: { id: number; name: string }[];
   isPending: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateFormData | EditFormData) => void;
-}
+  onSubmit: (data: CreateGradeSubjectPayload) => void;
+};
 
-export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
-  open, mode, gradeSubject, subjects = [], grades = [], isPending, onClose, onSubmit,
-}) => {
+type EditGradeSubjectFormProps = {
+  mode: 'edit';
+  open: boolean;
+  gradeSubject: GradeSubject;
+  isPending: boolean;
+  onClose: () => void;
+  onSubmit: (data: EditGradeSubjectPayload) => void;
+};
+
+type GradeSubjectFormProps = CreateGradeSubjectFormProps | EditGradeSubjectFormProps;
+
+export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = (props) => {
   const { t } = useTranslation();
-  const isEdit = mode === 'edit';
+  const { mode, open, isPending, onClose } = props;
+
+  const gradeSubject = mode === 'edit' ? props.gradeSubject : undefined;
 
   const createForm = useForm<CreateFormData>({
     resolver: zodResolver(createSchema),
@@ -51,11 +64,22 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
     },
   });
 
-  if (isEdit) {
+  const common = (
+    <DialogActions sx={{ px: 3, pb: 2 }}>
+      <Button onClick={onClose} disabled={isPending}>{t('common.cancel')}</Button>
+      <Button type="submit" variant="contained" disabled={isPending}>
+        {isPending ? <CircularProgress size={20} color="inherit" /> : (
+          mode === 'create' ? t('common.create') : t('common.save')
+        )}
+      </Button>
+    </DialogActions>
+  );
+
+  if (mode === 'edit') {
     return (
       <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 600 }}>{t('common.edit')}</DialogTitle>
-        <Box component="form" onSubmit={editForm.handleSubmit(onSubmit)} noValidate>
+        <Box component="form" onSubmit={editForm.handleSubmit(props.onSubmit)} noValidate>
           <DialogContent>
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
               <TextField
@@ -77,12 +101,7 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
               />
             </Box>
           </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button onClick={onClose} disabled={isPending}>{t('common.cancel')}</Button>
-            <Button type="submit" variant="contained" disabled={isPending}>
-              {isPending ? <CircularProgress size={20} color="inherit" /> : t('common.save')}
-            </Button>
-          </DialogActions>
+          {common}
         </Box>
       </Dialog>
     );
@@ -91,7 +110,7 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 600 }}>{t('education.gradeSubjects.createTitle' as TranslationKeys)}</DialogTitle>
-      <Box component="form" onSubmit={createForm.handleSubmit(onSubmit)} noValidate>
+      <Box component="form" onSubmit={createForm.handleSubmit(props.onSubmit)} noValidate>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
             <Controller
@@ -99,7 +118,7 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
               control={createForm.control}
               render={({ field }) => (
                 <Autocomplete
-                  options={subjects}
+                  options={props.subjects}
                   getOptionLabel={(o) => o.name}
                   onChange={(_, v) => field.onChange(v?.id ?? null)}
                   renderInput={(params) => (
@@ -119,7 +138,7 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
               control={createForm.control}
               render={({ field }) => (
                 <Autocomplete
-                  options={grades}
+                  options={props.grades}
                   getOptionLabel={(o) => o.name}
                   onChange={(_, v) => field.onChange(v?.id ?? null)}
                   renderInput={(params) => (
@@ -136,12 +155,7 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
             />
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={onClose} disabled={isPending}>{t('common.cancel')}</Button>
-          <Button type="submit" variant="contained" disabled={isPending}>
-            {isPending ? <CircularProgress size={20} color="inherit" /> : t('common.create')}
-          </Button>
-        </DialogActions>
+        {common}
       </Box>
     </Dialog>
   );

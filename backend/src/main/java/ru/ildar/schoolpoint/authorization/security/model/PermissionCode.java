@@ -303,4 +303,14 @@ public final class PermissionCode {
     public static final String REPORT_VIEW = "REPORT_VIEW";
     public static final String REPORT_GENERATE = "REPORT_GENERATE";
 
+    // ---- APPROVAL_REQUEST ----
+    public static final String APPROVAL_REQUEST_CREATE = "APPROVAL_REQUEST_CREATE";
+    public static final String APPROVAL_REQUEST_VIEW_OWN = "APPROVAL_REQUEST_VIEW_OWN";
+    public static final String APPROVAL_REQUEST_VIEW_ALL = "APPROVAL_REQUEST_VIEW_ALL";
+    public static final String APPROVAL_REQUEST_REVIEW = "APPROVAL_REQUEST_REVIEW";
+    public static final String APPROVAL_REQUEST_APPROVE = "APPROVAL_REQUEST_APPROVE";
+    public static final String APPROVAL_REQUEST_REJECT = "APPROVAL_REQUEST_REJECT";
+    public static final String APPROVAL_REQUEST_CANCEL = "APPROVAL_REQUEST_CANCEL";
+    public static final String APPROVAL_REQUEST_EXECUTE = "APPROVAL_REQUEST_EXECUTE";
+
 }

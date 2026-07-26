@@ -45,10 +45,4 @@ export interface ContentItem {
   updatedAt: string;
 }
 
-export type QuickActionType = 'lesson' | 'exercise' | 'test' | 'scenario';
-
-export interface QuickActionDef {
-  id: QuickActionType;
-  label: string;
-  description: string;
-}
+export type ActionId = 'lesson' | 'exercise' | 'test' | 'scenario';

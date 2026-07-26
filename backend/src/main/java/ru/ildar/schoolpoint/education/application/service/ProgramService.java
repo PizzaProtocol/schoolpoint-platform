@@ -40,6 +40,10 @@ public class ProgramService {
     private final Audit audit;
 
     public Page<ProgramResponse> search(String search, Pageable pageable) {
+        if (search == null || search.isBlank()) {
+            return programRepository.findByIsDeletedFalse(pageable)
+                    .map(programMapper::toResponse);
+        }
         return programRepository.search(search, pageable)
                 .map(programMapper::toResponse);
     }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Paper, Typography, LinearProgress, Chip, Button, useTheme, alpha, type Theme } from '@mui/material';
 import { OpenInNew as OpenIcon, Edit as EditIcon, Add as AddIcon, AutoStories, PlayCircle, Quiz, Psychology } from '@mui/icons-material';
+import { useTranslation, type TranslationKeys } from '../../../../shared/i18n/useTranslation';
 import type { TopicNode as TopicNodeType } from '../../types/content-center.types';
 
 function getCoverageColor(v: number, theme: Theme): string {
@@ -16,6 +17,7 @@ interface TopicNodeProps {
 }
 
 export const TopicNode: React.FC<TopicNodeProps> = ({ topic, selected, onSelect }) => {
+  const { t } = useTranslation();
   const theme = useTheme();
   const color = getCoverageColor(topic.coverage, theme);
 
@@ -40,22 +42,28 @@ export const TopicNode: React.FC<TopicNodeProps> = ({ topic, selected, onSelect 
           sx={{ height: 3, borderRadius: 2, mb: 1, bgcolor: alpha(color, 0.1), '& .MuiLinearProgress-bar': { bgcolor: color } }} />
         <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
           {[
-            { icon: <AutoStories sx={{ fontSize: 13 }} />, value: topic.lessons, label: 'уроков' },
-            { icon: <PlayCircle sx={{ fontSize: 13 }} />, value: topic.exercises, label: 'упр.' },
-            { icon: <Quiz sx={{ fontSize: 13 }} />, value: topic.tests, label: 'тестов' },
-            { icon: <Psychology sx={{ fontSize: 13 }} />, value: topic.scenarios, label: 'сцен.' },
+            { icon: <AutoStories sx={{ fontSize: 13 }} />, value: topic.lessons, labelKey: 'contentCenter.topicNode.lessons' as TranslationKeys },
+            { icon: <PlayCircle sx={{ fontSize: 13 }} />, value: topic.exercises, labelKey: 'contentCenter.topicNode.exercises' as TranslationKeys },
+            { icon: <Quiz sx={{ fontSize: 13 }} />, value: topic.tests, labelKey: 'contentCenter.topicNode.tests' as TranslationKeys },
+            { icon: <Psychology sx={{ fontSize: 13 }} />, value: topic.scenarios, labelKey: 'contentCenter.topicNode.scenarios' as TranslationKeys },
           ].map((s) => (
-            <Box key={s.label} sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+            <Box key={s.labelKey} sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
               <Box sx={{ color: 'text.secondary', display: 'flex' }}>{s.icon}</Box>
-              <Typography variant="caption" color="text.secondary">{s.value} {s.label}</Typography>
+              <Typography variant="caption" color="text.secondary">{s.value} {t(s.labelKey)}</Typography>
             </Box>
           ))}
         </Box>
         {selected && (
           <Box sx={{ display: 'flex', gap: 0.75, mt: 1, pt: 1, borderTop: 1, borderColor: 'divider' }}>
-            <Button size="small" variant="outlined" startIcon={<OpenIcon />} sx={{ fontSize: '0.65rem', py: 0.25 }}>Открыть</Button>
-            <Button size="small" variant="text" startIcon={<EditIcon />} sx={{ fontSize: '0.65rem', py: 0.25 }}>Редактировать</Button>
-            <Button size="small" variant="text" startIcon={<AddIcon />} sx={{ fontSize: '0.65rem', py: 0.25 }}>Создать</Button>
+            <Button size="small" variant="outlined" startIcon={<OpenIcon />} sx={{ fontSize: '0.65rem', py: 0.25 }}>
+              {t('contentCenter.topicNode.open' as TranslationKeys)}
+            </Button>
+            <Button size="small" variant="text" startIcon={<EditIcon />} sx={{ fontSize: '0.65rem', py: 0.25 }}>
+              {t('contentCenter.topicNode.edit' as TranslationKeys)}
+            </Button>
+            <Button size="small" variant="text" startIcon={<AddIcon />} sx={{ fontSize: '0.65rem', py: 0.25 }}>
+              {t('contentCenter.topicNode.create' as TranslationKeys)}
+            </Button>
           </Box>
         )}
       </Paper>

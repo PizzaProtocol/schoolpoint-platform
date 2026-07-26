@@ -26,6 +26,8 @@ export const common = {
     view: 'Просмотр',
     edit: 'Редактировать',
     delete: 'Удалить',
+    actions: 'Действия',
+    description: 'Описание',
     underDevelopment: 'Раздел в разработке',
     underDevelopmentDesc: 'Этот раздел находится в разработке и будет доступен в ближайшее время.',
     rowsPerPage: 'Строк на странице',

@@ -190,6 +190,8 @@ export const AUDIT_EVENT_META: Record<AuditEventType, AuditEventMeta> = {
   [AuditEventType.PROGRAM_CREATE_FAILED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'FAILED', description: 'Program creation failed' },
   [AuditEventType.PROGRAM_UPDATED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'SUCCESS', description: 'Program updated' },
   [AuditEventType.PROGRAM_UPDATE_FAILED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'FAILED', description: 'Program update failed' },
+  [AuditEventType.PROGRAM_PUBLISHED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'SUCCESS', description: 'Program published' },
+  [AuditEventType.PROGRAM_PUBLISH_FAILED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'FAILED', description: 'Program publish failed' },
   [AuditEventType.PROGRAM_ARCHIVED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'SUCCESS', description: 'Program archived' },
   [AuditEventType.PROGRAM_ARCHIVE_FAILED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'FAILED', description: 'Program archive failed' },
   [AuditEventType.PROGRAM_DELETED]: { category: 'CONTENT', risk: 'MEDIUM', kind: 'SUCCESS', description: 'Program deleted' },

@@ -5,7 +5,7 @@ const ENDPOINT = '/api/v1/programs';
 
 export const programsApi = {
   list: (): Promise<Program[]> => {
-    return axiosClient.get<Program[]>(ENDPOINT).then((r) => r.data);
+    return axiosClient.get(ENDPOINT).then((r) => r.data.content ?? r.data);
   },
 
   getById: (id: number): Promise<Program> => {

@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -15,23 +16,26 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    private final ErrorCodeHttpStatusResolver errorCodeHttpStatusResolver;
+
+    public GlobalExceptionHandler(ErrorCodeHttpStatusResolver errorCodeHttpStatusResolver) {
+        this.errorCodeHttpStatusResolver = errorCodeHttpStatusResolver;
+    }
+
     @ExceptionHandler(BaseException.class)
     public ResponseEntity<ErrorResponse> handleBaseException(BaseException ex) {
         log.error("Error occurred: {}", ex.getMessage(), ex);
         return ResponseEntity
-                .status(resolveStatus(ex))
+                .status(errorCodeHttpStatusResolver.resolve(ex.getCode()))
                 .body(new ErrorResponse(ex.getMessage(), ex.getCode()));
     }
 
-    private HttpStatus resolveStatus(BaseException ex) {
-        return switch (ex.getCode()) {
-            case "NOT_FOUND" -> HttpStatus.NOT_FOUND;
-            case "FORBIDDEN" -> HttpStatus.FORBIDDEN;
-            case "BUSINESS_ERROR" -> HttpStatus.BAD_REQUEST;
-            case "BUSINESS_CONFLICT" -> HttpStatus.CONFLICT;
-            case "EDUCATION_SYSTEM_NOT_FOUND" -> HttpStatus.BAD_REQUEST;
-            default -> HttpStatus.INTERNAL_SERVER_ERROR;
-        };
+    @ExceptionHandler(AuthorizationDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAuthorizationDenied(AuthorizationDeniedException ex) {
+        log.error("Authorization denied: {}", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
+                .body(new ErrorResponse("Access denied", "ACCESS_DENIED"));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

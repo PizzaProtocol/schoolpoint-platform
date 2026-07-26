@@ -181,6 +181,8 @@ export const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
   [AuditEventType.PROGRAM_CREATE_FAILED]: 'audit.eventProgramCreateFailed',
   [AuditEventType.PROGRAM_UPDATED]: 'audit.eventProgramUpdated',
   [AuditEventType.PROGRAM_UPDATE_FAILED]: 'audit.eventProgramUpdateFailed',
+  [AuditEventType.PROGRAM_PUBLISHED]: 'audit.eventProgramPublished',
+  [AuditEventType.PROGRAM_PUBLISH_FAILED]: 'audit.eventProgramPublishFailed',
   [AuditEventType.PROGRAM_ARCHIVED]: 'audit.eventProgramArchived',
   [AuditEventType.PROGRAM_ARCHIVE_FAILED]: 'audit.eventProgramArchiveFailed',
   [AuditEventType.PROGRAM_DELETED]: 'audit.eventProgramDeleted',

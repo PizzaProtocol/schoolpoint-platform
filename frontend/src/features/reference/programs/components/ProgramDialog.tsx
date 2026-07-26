@@ -12,7 +12,7 @@ import {
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { useTranslation, type TranslationKeys } from '../../../../shared/i18n/useTranslation';
 import type { Program } from '../types/program';
 
 type DialogMode = 'create' | 'edit';
@@ -27,7 +27,7 @@ interface ProgramDialogProps {
 }
 
 const schema = z.object({
-  title: z.string().min(2, 'Minimum 2 characters').max(255),
+  title: z.string().min(2, 'programs.validationTitleMin').max(255, 'programs.validationTitleMax'),
   description: z.string().max(2000).optional().or(z.literal('')),
   goals: z.string().max(2000).optional().or(z.literal('')),
 });
@@ -80,8 +80,9 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
                 {...field}
                 fullWidth size="small"
                 label={t('programs.fieldName')}
+                placeholder={t('programs.fieldNamePlaceholder' as TranslationKeys)}
                 error={!!errors.title}
-                helperText={errors.title?.message}
+                helperText={errors.title?.message ? t(errors.title.message as TranslationKeys) : undefined}
               />
             )}
           />
@@ -94,6 +95,7 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
                 fullWidth size="small"
                 multiline rows={3}
                 label={t('programs.fieldDescription')}
+                placeholder={t('programs.fieldDescriptionPlaceholder' as TranslationKeys)}
                 error={!!errors.description}
               />
             )}
@@ -107,6 +109,8 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
                 fullWidth size="small"
                 multiline rows={3}
                 label={t('programs.fieldGoals')}
+                placeholder={t('programs.fieldGoalsPlaceholder')}
+                helperText={t('programs.fieldGoalsHelper')}
                 error={!!errors.goals}
               />
             )}
