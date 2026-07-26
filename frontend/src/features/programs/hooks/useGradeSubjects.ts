@@ -26,6 +26,17 @@ export function useCreateGradeSubject() {
   });
 }
 
+export function useUpdateGradeSubject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: { title?: string; description?: string | null } }) =>
+      gradeSubjectsApi.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['grade-subjects'] });
+    },
+  });
+}
+
 export function useDeleteGradeSubject() {
   const queryClient = useQueryClient();
   return useMutation({

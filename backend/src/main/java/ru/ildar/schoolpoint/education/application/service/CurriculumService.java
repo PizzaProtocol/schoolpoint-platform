@@ -2,6 +2,7 @@ package ru.ildar.schoolpoint.education.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -10,8 +11,10 @@ import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.CurriculumRestoreRequest;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumResponse;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.CurriculumMapper;
@@ -20,6 +23,7 @@ import ru.ildar.schoolpoint.education.domain.model.CurriculumStatus;
 import ru.ildar.schoolpoint.education.domain.model.GradeSubject;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationGradeSubjectRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 
 @Slf4j
 @Service
@@ -31,6 +35,7 @@ public class CurriculumService {
 
     private final EducationCurriculumRepository curriculumRepository;
     private final EducationGradeSubjectRepository gradeSubjectRepository;
+    private final EducationProgramRepository programRepository;
     private final CurriculumMapper curriculumMapper;
     private final Audit audit;
 
@@ -161,6 +166,48 @@ public class CurriculumService {
             .commit();
 
         return curriculumMapper.toResponse(saved);
+    }
+
+    @Transactional
+    public CurriculumResponse restore(Long id, CurriculumRestoreRequest request, Long userId) {
+        Curriculum curriculum = findCurriculumById(id);
+
+        if (!curriculum.isDeleted()) {
+            return curriculumMapper.toResponse(curriculum);
+        }
+
+        GradeSubject gradeSubject = gradeSubjectRepository.findByIdAndIsDeletedFalse(curriculum.getGradeSubject().getId())
+                .orElseThrow(() -> new NotFoundException("GradeSubject not found: " + curriculum.getGradeSubject().getId()));
+
+        programRepository.findByIdAndIsDeletedFalse(gradeSubject.getProgram().getId())
+                .orElseThrow(() -> new NotFoundException("Program not found: " + gradeSubject.getProgram().getId()));
+
+        curriculum.restore(userId);
+
+        try {
+            curriculumRepository.saveAndFlush(curriculum);
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflictException(
+                    "Active curriculum already exists for this grade subject and grade level.",
+                    "CURRICULUM_RESTORE_CONFLICT"
+            );
+        }
+
+        log.info("CURRICULUM_RESTORED id={} title={}", curriculum.getId(), curriculum.getTitle());
+
+        audit.record()
+                .custom(AuditEventType.CURRICULUM_RESTORED, RESOURCE_TYPE,
+                        String.valueOf(curriculum.getId()), curriculum.getTitle(),
+                        ContentDetails.restored(RESOURCE_TYPE, String.valueOf(curriculum.getId()), curriculum.getTitle()))
+                .by(userId, null, null, null)
+                .commit();
+
+        return curriculumMapper.toResponse(curriculum);
+    }
+
+    private Curriculum findCurriculumById(Long id) {
+        return curriculumRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Curriculum not found: " + id));
     }
 
     private Curriculum getCurriculum(Long id) {

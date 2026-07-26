@@ -7,6 +7,7 @@ import { PageHeader } from '../../../shared/design-system';
 import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
 import { PermissionGuard } from '../../../auth/permissions/PermissionGuard';
 import { PermissionCode } from '../../../auth/permissions/permission-codes';
+import { useEducationSystemsList } from '../../reference/education-systems/hooks/useEducationSystems';
 import { usePrograms, useCreateProgram, useUpdateProgram, useDeleteProgram } from '../hooks/usePrograms';
 import { ProgramCard, ProgramCardSkeleton } from '../components/ProgramCard';
 import { ProgramFilters } from '../components/ProgramFilters';
@@ -23,6 +24,7 @@ export const ProgramsListPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<Program | null>(null);
 
   const { data: programs, isLoading, isError, refetch } = usePrograms();
+  const { data: educationSystems = [] } = useEducationSystemsList();
   const createProgram = useCreateProgram();
   const updateProgram = useUpdateProgram();
   const deleteProgram = useDeleteProgram();
@@ -129,7 +131,7 @@ export const ProgramsListPage: React.FC = () => {
       {formOpen && (
         <ProgramForm
           open={formOpen}
-          educationSystems={[]}
+          educationSystems={educationSystems}
           isPending={createProgram.isPending}
           onClose={() => setFormOpen(false)}
           onSubmit={handleCreate}
@@ -139,7 +141,7 @@ export const ProgramsListPage: React.FC = () => {
         <ProgramForm
           open={!!editingProgram}
           program={editingProgram}
-          educationSystems={[]}
+          educationSystems={educationSystems}
           isPending={updateProgram.isPending}
           onClose={() => setEditingProgram(null)}
           onSubmit={handleUpdate}

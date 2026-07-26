@@ -175,6 +175,7 @@ public final class PermissionCode {
     public static final String TOPIC_EDIT = "TOPIC_EDIT";
     public static final String TOPIC_DELETE = "TOPIC_DELETE";
     public static final String TOPIC_PUBLISH = "TOPIC_PUBLISH";
+    public static final String TOPIC_UNPUBLISH = "TOPIC_UNPUBLISH";
     public static final String TOPIC_ARCHIVE = "TOPIC_ARCHIVE";
     public static final String TOPIC_RESTORE = "TOPIC_RESTORE";
 
@@ -235,6 +236,7 @@ public final class PermissionCode {
     public static final String PROGRAM_DELETE = "PROGRAM_DELETE";
     public static final String PROGRAM_ACTIVATE = "PROGRAM_ACTIVATE";
     public static final String PROGRAM_DEACTIVATE = "PROGRAM_DEACTIVATE";
+    public static final String PROGRAM_RESTORE = "PROGRAM_RESTORE";
 
     // ---- CURRICULUM ----
     public static final String CURRICULUM_VIEW = "CURRICULUM_VIEW";

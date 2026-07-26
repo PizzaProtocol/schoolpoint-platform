@@ -24,25 +24,14 @@ export const useLoginMutation = () => {
 
       // 2) Reload the canonical identity from /api/v1/identity/me.
       let canonicalUser: typeof response.user = response.user;
-      let identityLoaded = false;
       try {
         const reloaded = await reloadIdentity();
         if (reloaded) {
           canonicalUser = reloaded;
-          identityLoaded = true;
         }
       } catch (err) {
         console.error('useLoginMutation: failed to refresh identity from /identity/me', err);
       }
-
-      // ── Diagnostic logging ──────────────────────────────────────────
-      console.log('[LOGIN_FLOW] user shape', {
-        source: identityLoaded ? 'identity/me' : 'login-response',
-        id: canonicalUser.id,
-        primaryRole: canonicalUser.primaryRole,
-        roles: canonicalUser.roles,
-        availableWorkspaces: canonicalUser.availableWorkspaces,
-      });
 
       try {
         await refresh();
@@ -57,14 +46,6 @@ export const useLoginMutation = () => {
       //    the current page, which is the correct contract-violation
       //    response.
       const targetRoute = getDefaultRoute(canonicalUser);
-
-      console.log('[LOGIN_FLOW] routing decision', {
-        from: '/login',
-        to: targetRoute,
-        primaryRole: canonicalUser.primaryRole,
-        availableWorkspaces: canonicalUser.availableWorkspaces,
-        roles: canonicalUser.roles,
-      });
 
       navigate(targetRoute, { replace: true });
     },

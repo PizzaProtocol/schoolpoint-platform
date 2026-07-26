@@ -34,6 +34,18 @@ import java.util.UUID;
 @Table(name = "curriculum", uniqueConstraints = {
     @UniqueConstraint(name = "uk_curriculum_grade_subject_grade_level", columnNames = {"grade_subject_id", "grade_level"})
 })
+@NamedEntityGraph(name = "Curriculum.withGradeSubject",
+    attributeNodes = {
+        @NamedAttributeNode(value = "gradeSubject", subgraph = "gradeSubject-details")
+    },
+    subgraphs = {
+        @NamedSubgraph(name = "gradeSubject-details",
+            attributeNodes = {
+                @NamedAttributeNode("program"),
+                @NamedAttributeNode("subject"),
+                @NamedAttributeNode("grade")
+            })
+    })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Curriculum extends ContentBaseEntity {

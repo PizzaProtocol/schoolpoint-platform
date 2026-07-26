@@ -6,41 +6,97 @@ import {
   TextField, Autocomplete,
 } from '@mui/material';
 import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
+import type { GradeSubject } from '../types/GradeSubject';
 
-const schema = z.object({
+const createSchema = z.object({
   subjectId: z.number({ required_error: 'validation.required' }),
   gradeId: z.number({ required_error: 'validation.required' }),
 });
 
-export type GradeSubjectFormData = z.infer<typeof schema>;
+const editSchema = z.object({
+  title: z.string().min(1, 'validation.required'),
+  description: z.string().optional(),
+});
+
+type CreateFormData = z.infer<typeof createSchema>;
+type EditFormData = z.infer<typeof editSchema>;
 
 interface GradeSubjectFormProps {
   open: boolean;
-  subjects: { id: number; name: string }[];
-  grades: { id: number; name: string }[];
+  mode: 'create' | 'edit';
+  gradeSubject?: GradeSubject | null;
+  subjects?: { id: number; name: string }[];
+  grades?: { id: number; name: string }[];
   isPending: boolean;
   onClose: () => void;
-  onSubmit: (data: GradeSubjectFormData) => void;
+  onSubmit: (data: CreateFormData | EditFormData) => void;
 }
 
 export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
-  open, subjects, grades, isPending, onClose, onSubmit,
+  open, mode, gradeSubject, subjects = [], grades = [], isPending, onClose, onSubmit,
 }) => {
   const { t } = useTranslation();
-  const { control, handleSubmit, formState: { errors } } = useForm<GradeSubjectFormData>({
-    resolver: zodResolver(schema),
+  const isEdit = mode === 'edit';
+
+  const createForm = useForm<CreateFormData>({
+    resolver: zodResolver(createSchema),
     defaultValues: { subjectId: undefined, gradeId: undefined },
   });
+
+  const editForm = useForm<EditFormData>({
+    resolver: zodResolver(editSchema),
+    defaultValues: {
+      title: gradeSubject?.subjectName ?? '',
+      description: '',
+    },
+  });
+
+  if (isEdit) {
+    return (
+      <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 600 }}>{t('common.edit')}</DialogTitle>
+        <Box component="form" onSubmit={editForm.handleSubmit(onSubmit)} noValidate>
+          <DialogContent>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+              <TextField
+                {...editForm.register('title')}
+                label={t('education.gradeSubjects.fieldTitle' as TranslationKeys) || 'Title'}
+                error={!!editForm.formState.errors.title}
+                helperText={editForm.formState.errors.title?.message}
+                fullWidth
+                required
+              />
+              <TextField
+                {...editForm.register('description')}
+                label={t('common.description' as TranslationKeys) || 'Description'}
+                error={!!editForm.formState.errors.description}
+                helperText={editForm.formState.errors.description?.message}
+                fullWidth
+                multiline
+                rows={3}
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={onClose} disabled={isPending}>{t('common.cancel')}</Button>
+            <Button type="submit" variant="contained" disabled={isPending}>
+              {isPending ? <CircularProgress size={20} color="inherit" /> : t('common.save')}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 600 }}>{t('education.gradeSubjects.createTitle' as TranslationKeys)}</DialogTitle>
-      <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
+      <Box component="form" onSubmit={createForm.handleSubmit(onSubmit)} noValidate>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
             <Controller
               name="subjectId"
-              control={control}
+              control={createForm.control}
               render={({ field }) => (
                 <Autocomplete
                   options={subjects}
@@ -50,8 +106,8 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
                     <TextField
                       {...params}
                       label={t('education.gradeSubjects.fieldSubject' as TranslationKeys)}
-                      error={!!errors.subjectId}
-                      helperText={errors.subjectId?.message}
+                      error={!!createForm.formState.errors.subjectId}
+                      helperText={createForm.formState.errors.subjectId?.message}
                       required
                     />
                   )}
@@ -60,7 +116,7 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
             />
             <Controller
               name="gradeId"
-              control={control}
+              control={createForm.control}
               render={({ field }) => (
                 <Autocomplete
                   options={grades}
@@ -70,8 +126,8 @@ export const GradeSubjectForm: React.FC<GradeSubjectFormProps> = ({
                     <TextField
                       {...params}
                       label={t('education.gradeSubjects.fieldGrade' as TranslationKeys)}
-                      error={!!errors.gradeId}
-                      helperText={errors.gradeId?.message}
+                      error={!!createForm.formState.errors.gradeId}
+                      helperText={createForm.formState.errors.gradeId?.message}
                       required
                     />
                   )}

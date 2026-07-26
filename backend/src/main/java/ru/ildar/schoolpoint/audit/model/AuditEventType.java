@@ -177,6 +177,10 @@ public enum AuditEventType {
     TOPIC_MOVE_FAILED(AuditEventCategory.CONTENT),
     TOPIC_DELETED(AuditEventCategory.CONTENT),
     TOPIC_DELETE_FAILED(AuditEventCategory.CONTENT),
+    TOPIC_PUBLISHED(AuditEventCategory.CONTENT),
+    TOPIC_PUBLISH_FAILED(AuditEventCategory.CONTENT),
+    TOPIC_UNPUBLISHED(AuditEventCategory.CONTENT),
+    TOPIC_UNPUBLISH_FAILED(AuditEventCategory.CONTENT),
 
     SECTION_CREATED(AuditEventCategory.CONTENT),
     SECTION_CREATE_FAILED(AuditEventCategory.CONTENT),
@@ -218,8 +222,12 @@ public enum AuditEventType {
     PROGRAM_CREATE_FAILED(AuditEventCategory.CONTENT),
     PROGRAM_UPDATED(AuditEventCategory.CONTENT),
     PROGRAM_UPDATE_FAILED(AuditEventCategory.CONTENT),
+    PROGRAM_PUBLISHED(AuditEventCategory.CONTENT),
+    PROGRAM_PUBLISH_FAILED(AuditEventCategory.CONTENT),
     PROGRAM_ARCHIVED(AuditEventCategory.CONTENT),
     PROGRAM_ARCHIVE_FAILED(AuditEventCategory.CONTENT),
+    PROGRAM_RESTORED(AuditEventCategory.CONTENT),
+    PROGRAM_RESTORE_FAILED(AuditEventCategory.CONTENT),
     PROGRAM_DELETED(AuditEventCategory.CONTENT),
     PROGRAM_DELETE_FAILED(AuditEventCategory.CONTENT),
 

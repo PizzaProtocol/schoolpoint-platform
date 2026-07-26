@@ -7,7 +7,7 @@ import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTr
 import { PermissionGuard } from '../../../auth/permissions/PermissionGuard';
 import { PermissionCode } from '../../../auth/permissions/permission-codes';
 import { useGradeSubjects, useCreateGradeSubject, useDeleteGradeSubject } from '../hooks/useGradeSubjects';
-import { GradeSubjectForm, type GradeSubjectFormData } from './GradeSubjectForm';
+import { GradeSubjectForm } from './GradeSubjectForm';
 import { GradeSubjectNode } from './GradeSubjectNode';
 import type { Program } from '../types/Program';
 
@@ -25,8 +25,8 @@ export const ProgramTree: React.FC<ProgramTreeProps> = ({ program, subjects, gra
   const createGS = useCreateGradeSubject();
   const deleteGS = useDeleteGradeSubject();
 
-  const handleCreateGS = (data: GradeSubjectFormData) => {
-    createGS.mutate({ ...data, programId: program.id }, {
+  const handleCreateGS = (data: Record<string, unknown>) => {
+    createGS.mutate({ ...data, programId: program.id } as never, {
       onSuccess: () => { setGsFormOpen(false); },
     });
   };
@@ -90,6 +90,7 @@ export const ProgramTree: React.FC<ProgramTreeProps> = ({ program, subjects, gra
 
       <GradeSubjectForm
         open={gsFormOpen}
+        mode="create"
         subjects={subjects}
         grades={grades}
         isPending={createGS.isPending}

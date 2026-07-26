@@ -10,7 +10,7 @@ import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEnt
 import java.util.UUID;
 
 /**
- * Учебная программа (Educational Program) — определяет структуру
+ * Учебная программа (Educational Program) — Aggregate Root, определяющий структуру
  * образовательного содержания в рамках конкретной образовательной системы
  * ({@link EducationSystemEntity}).
  * <p>
@@ -22,15 +22,35 @@ import java.util.UUID;
  *   <li>Lesson → Activity</li>
  * </ul>
  * <p>
- * Программа поддерживает версионирование и публикацию через:
+ * <b>Жизненный цикл:</b>
+ * <pre>
+ *   NEW (currentVersion=0, publishedVersion=null)
+ *     ↓ publish()
+ *   PUBLISHED (currentVersion=N, publishedVersion=N)
+ *     ↓ archive()
+ *   ARCHIVED (publishedVersion=null, snapshotId=null)
+ *     ↓ restore()
+ *   PUBLISHED (восстановлен)
+ *     ↓ delete()
+ *   DELETED (isDeleted=true)
+ * </pre>
+ * <p>
+ * <b>Инварианты:</b>
  * <ul>
- *   <li>{@code currentVersion} — текущая версия (черновик)</li>
- *   <li>{@code publishedVersion} — опубликованная версия</li>
- *   <li>{@code snapshotId} — UUID снимка при публикации</li>
+ *   <li>Архивированная программа не может быть опубликована</li>
+ *   <li>Архивированная программа не может быть изменена</li>
+ *   <li>Архивирование автоматически снимает публикацию</li>
+ *   <li>Версия увеличивается только при публикации</li>
+ *   <li>publishedVersion всегда соответствует currentVersion после публикации</li>
  * </ul>
  * <p>
- * Интеграция с CMF (Content Management Framework) через versioning,
- * snapshot и workflow состояния.
+ * <b>Версионирование:</b>
+ * <ul>
+ *   <li>{@code currentVersion = 0} — черновик до первой публикации</li>
+ *   <li>{@code currentVersion = N} — после N публикаций</li>
+ *   <li>{@code publishedVersion} — последняя опубликованная версия</li>
+ *   <li>{@code snapshotId} — UUID снимка CMF (опционально)</li>
+ * </ul>
  */
 @Entity
 @Table(name = "program")
@@ -60,6 +80,9 @@ public class Program extends ContentBaseEntity {
     @Column(name = "snapshot_id")
     private UUID snapshotId;
 
+    @Column(name = "is_archived", nullable = false)
+    private Boolean isArchived = false;
+
     public Program(EducationSystemEntity educationSystem, String title, String description, String goals, Long createdBy) {
         this.educationSystem = educationSystem;
         this.title = title;
@@ -70,31 +93,116 @@ public class Program extends ContentBaseEntity {
         this.updatedBy = createdBy;
     }
 
-    public void changeEducationSystem(EducationSystemEntity educationSystem, Long userId) {
-        this.educationSystem = educationSystem;
-        this.updatedBy = userId;
-    }
-
+    /**
+     * Обновление содержания программы.
+     * <p>
+     * Запрещено для архивированной программы.
+     *
+     * @throws IllegalStateException если программа архивирована
+     */
     public void update(String title, String description, String goals, Long updatedBy) {
+        if (isArchived()) {
+            throw new IllegalStateException("Cannot update archived program");
+        }
         this.title = title;
         this.description = description;
         this.goals = goals;
         this.updatedBy = updatedBy;
     }
 
-    public void incrementVersion() {
-        this.currentVersion++;
+    /**
+     * Смена образовательной системы.
+     * <p>
+     * Запрещено для архивированной программы.
+     *
+     * @throws IllegalStateException если программа архивирована
+     */
+    public void changeEducationSystem(EducationSystemEntity educationSystem, Long userId) {
+        if (isArchived()) {
+            throw new IllegalStateException("Cannot change education system of archived program");
+        }
+        this.educationSystem = educationSystem;
+        this.updatedBy = userId;
     }
 
-    public void publish(Integer version, UUID snapshotId, Long publishedBy) {
-        this.publishedVersion = version;
+    /**
+     * Публикация программы.
+     * <p>
+     * Инкрементирует версию и фиксирует публикацию. Инварианты:
+     * <ul>
+     *   <li>Программа не может быть архивирована</li>
+     *   <li>Программа не может быть удалена</li>
+     *   <li>Версия инкрементируется автоматически</li>
+     * </ul>
+     *
+     * @param snapshotId UUID снимка CMF (опционально, допускается null при отсутствии интеграции)
+     * @param publishedBy ID пользователя, выполняющего публикацию
+     * @throws IllegalStateException если программа архивирована или удалена
+     */
+    public void publish(UUID snapshotId, Long publishedBy) {
+        if (isArchived()) {
+            throw new IllegalStateException("Cannot publish archived program");
+        }
+        if (isDeleted()) {
+            throw new IllegalStateException("Cannot publish deleted program");
+        }
+        this.currentVersion++;
+        this.publishedVersion = this.currentVersion;
         this.snapshotId = snapshotId;
         this.updatedBy = publishedBy;
     }
 
+    /**
+     * Снятие публикации.
+     * <p>
+     * Очищает publishedVersion и snapshotId.
+     *
+     * @param userId ID пользователя
+     */
     public void unpublish(Long userId) {
         this.publishedVersion = null;
         this.snapshotId = null;
         this.updatedBy = userId;
+    }
+
+    /**
+     * Архивирование программы.
+     * <p>
+     * Архивирование автоматически снимает публикацию (publishedVersion → null, snapshotId → null).
+     * Это осознанное бизнес-решение: архивированная программа не может иметь опубликованную версию.
+     *
+     * @param userId ID пользователя
+     */
+    public void archive(Long userId) {
+        this.isArchived = true;
+        this.publishedVersion = null;
+        this.snapshotId = null;
+        this.updatedBy = userId;
+    }
+
+    /**
+     * Восстановление программы из архива или soft delete.
+     * <p>
+     * Если программа была удалена (isDeleted=true) — восстанавливает.
+     * Если программа была заархивирована (isArchived=true) — снимает архив.
+     * Оба состояния могут быть сняты одновременно.
+     *
+     * @param userId ID пользователя
+     */
+    public void restore(Long userId) {
+        if (Boolean.TRUE.equals(this.isDeleted)) {
+            this.isDeleted = false;
+            this.deletedAt = null;
+        }
+        this.isArchived = false;
+        this.updatedBy = userId;
+    }
+
+    public boolean isArchived() {
+        return Boolean.TRUE.equals(isArchived);
+    }
+
+    public boolean isPublished() {
+        return publishedVersion != null;
     }
 }

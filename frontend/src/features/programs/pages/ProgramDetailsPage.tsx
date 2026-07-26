@@ -5,7 +5,7 @@ import {
 } from '@mui/material';
 import {
   ArrowBack as BackIcon, Edit as EditIcon, Publish as PublishIcon,
-  Archive as ArchiveIcon,
+  Archive as ArchiveIcon, Restore as RestoreIcon, Delete as DeleteIcon,
 } from '@mui/icons-material';
 import { PageHeader } from '../../../shared/design-system';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
@@ -13,8 +13,11 @@ import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTr
 import { PermissionGuard } from '../../../auth/permissions/PermissionGuard';
 import { PermissionCode } from '../../../auth/permissions/permission-codes';
 import {
-  useProgram, useUpdateProgram, usePublishProgram, useArchiveProgram,
+  useProgram, useUpdateProgram, usePublishProgram, useArchiveProgram, useRestoreProgram, useDeleteProgram,
 } from '../hooks/usePrograms';
+import { useEducationSystemsList } from '../../reference/education-systems/hooks/useEducationSystems';
+import { useSubjects } from '../hooks/useSubjects';
+import { useGradeLevels } from '../hooks/useGradeLevels';
 import { ProgramTree } from '../components/ProgramTree';
 import { ProgramForm } from '../components/ProgramForm';
 import type { UpdateProgramRequest } from '../types/Program';
@@ -32,13 +35,20 @@ export const ProgramDetailsPage: React.FC = () => {
   const programId = id ? Number(id) : null;
 
   const { data: program, isLoading, isError, refetch } = useProgram(programId);
+  const { data: educationSystems = [] } = useEducationSystemsList();
+  const { data: subjects = [] } = useSubjects();
+  const { data: grades = [] } = useGradeLevels();
   const updateProgram = useUpdateProgram();
   const publishProgram = usePublishProgram();
   const archiveProgram = useArchiveProgram();
+  const restoreProgram = useRestoreProgram();
+  const deleteProgram = useDeleteProgram();
 
   const [editFormOpen, setEditFormOpen] = useState(false);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const handleEdit = (data: UpdateProgramRequest) => {
     if (!programId) return;
@@ -58,6 +68,23 @@ export const ProgramDetailsPage: React.FC = () => {
     if (!programId) return;
     archiveProgram.mutate(programId, {
       onSuccess: () => setArchiveConfirmOpen(false),
+    });
+  };
+
+  const handleRestore = () => {
+    if (!programId) return;
+    restoreProgram.mutate(programId, {
+      onSuccess: () => setRestoreConfirmOpen(false),
+    });
+  };
+
+  const handleDelete = () => {
+    if (!programId) return;
+    deleteProgram.mutate(programId, {
+      onSuccess: () => {
+        setDeleteConfirmOpen(false);
+        navigate('/content/programs', { replace: true });
+      },
     });
   };
 
@@ -147,21 +174,45 @@ export const ProgramDetailsPage: React.FC = () => {
                 </Button>
               </PermissionGuard>
             )}
+            {program.status === 'ARCHIVED' && (
+              <>
+                <PermissionGuard permission={PermissionCode.PROGRAM_UPDATE}>
+                  <Button
+                    variant="outlined"
+                    color="primary"
+                    startIcon={<RestoreIcon />}
+                    onClick={() => setRestoreConfirmOpen(true)}
+                  >
+                    {t('education.programs.restoreButton' as TranslationKeys)}
+                  </Button>
+                </PermissionGuard>
+                <PermissionGuard permission={PermissionCode.PROGRAM_DELETE}>
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    startIcon={<DeleteIcon />}
+                    onClick={() => setDeleteConfirmOpen(true)}
+                  >
+                    {t('common.delete')}
+                  </Button>
+                </PermissionGuard>
+              </>
+            )}
           </Box>
         }
       />
 
       <ProgramTree
         program={program}
-        subjects={[]}
-        grades={[]}
+        subjects={subjects}
+        grades={grades}
       />
 
       {editFormOpen && (
         <ProgramForm
           open={editFormOpen}
           program={program}
-          educationSystems={[]}
+          educationSystems={educationSystems}
           isPending={updateProgram.isPending}
           onClose={() => setEditFormOpen(false)}
           onSubmit={handleEdit}
@@ -186,6 +237,27 @@ export const ProgramDetailsPage: React.FC = () => {
         isPending={archiveProgram.isPending}
         onConfirm={handleArchive}
         onCancel={() => setArchiveConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={restoreConfirmOpen}
+        title={t('education.programs.restoreConfirmTitle' as TranslationKeys)}
+        message={t('education.programs.restoreConfirmMessage' as TranslationKeys)}
+        confirmLabel={t('education.programs.restoreButton' as TranslationKeys)}
+        isPending={restoreProgram.isPending}
+        onConfirm={handleRestore}
+        onCancel={() => setRestoreConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        title={t('programs.deleteTitle')}
+        message={t('programs.deleteConfirm', { name: program.name })}
+        confirmLabel={t('common.delete')}
+        confirmColor="error"
+        isPending={deleteProgram.isPending}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteConfirmOpen(false)}
       />
     </Box>
   );

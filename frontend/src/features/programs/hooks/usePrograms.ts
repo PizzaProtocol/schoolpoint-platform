@@ -67,3 +67,13 @@ export function useArchiveProgram() {
     },
   });
 }
+
+export function useRestoreProgram() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => programsApi.restore(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+    },
+  });
+}

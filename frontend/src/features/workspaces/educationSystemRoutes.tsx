@@ -1,13 +1,13 @@
 import type { RouteObject } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { GuardedRoute } from '../../auth/permissions/GuardedRoute';
 import { GuardedEducationSystemRoute } from '../education-system/components/GuardedEducationSystemRoute';
 import { PermissionCode } from '../../auth/permissions/permission-codes';
-import { EDUCATION_SYSTEM_ROUTE_SEGMENTS } from '../../app/router/routes';
+import { EDUCATION_SYSTEM_ROUTE_SEGMENTS, ROUTES } from '../../app/router/routes';
 import { EducationSystemDetailPage } from '../education-system/pages/EducationSystemDetailPage';
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTypeListPage';
 import { SubjectListPage } from '../reference/subjects/pages/SubjectListPage';
-import { ProgramsPage } from '../reference/programs/pages/ProgramsPage';
 
 export const educationSystemRoutes: RouteObject[] = [
   {
@@ -31,7 +31,7 @@ export const educationSystemRoutes: RouteObject[] = [
       },
       {
         path: EDUCATION_SYSTEM_ROUTE_SEGMENTS.programs,
-        element: <GuardedEducationSystemRoute permission={PermissionCode.PROGRAM_VIEW}><ProgramsPage /></GuardedEducationSystemRoute>,
+        element: <Navigate to={`${ROUTES.content}/programs`} replace />,
       },
     ],
   },

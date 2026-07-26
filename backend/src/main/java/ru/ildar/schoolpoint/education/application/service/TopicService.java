@@ -116,6 +116,42 @@ public class TopicService {
             .commit();
     }
 
+    @Transactional
+    public TopicResponse publish(Long id, Long userId) {
+        Topic topic = topicRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new NotFoundException("Topic not found: " + id));
+
+        topic.publish(null, userId);
+        Topic saved = topicRepository.save(topic);
+        log.info("Published Topic: id={}", saved.getId());
+
+        audit.record()
+            .custom(AuditEventType.TOPIC_PUBLISHED, "TOPIC", String.valueOf(saved.getId()), saved.getTitle(),
+                    ContentDetails.updated("TOPIC", String.valueOf(saved.getId()), saved.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+
+        return topicMapper.toResponse(saved);
+    }
+
+    @Transactional
+    public TopicResponse unpublish(Long id, Long userId) {
+        Topic topic = topicRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new NotFoundException("Topic not found: " + id));
+
+        topic.unpublish(userId);
+        Topic saved = topicRepository.save(topic);
+        log.info("Unpublished Topic: id={}", saved.getId());
+
+        audit.record()
+            .custom(AuditEventType.TOPIC_UNPUBLISHED, "TOPIC", String.valueOf(saved.getId()), saved.getTitle(),
+                    ContentDetails.updated("TOPIC", String.valueOf(saved.getId()), saved.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+
+        return topicMapper.toResponse(saved);
+    }
+
     private void validateCodeUniqueness(Long gradeSubjectId, String code, Long excludeId) {
         if (excludeId == null) {
             if (topicRepository.existsByGradeSubjectIdAndCodeAndIsDeletedFalse(gradeSubjectId, code)) {

@@ -941,6 +941,16 @@ categories:
         risk: MEDIUM
         description: "Program update failed"
 
+      - code: PROGRAM_PUBLISHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Program published"
+
+      - code: PROGRAM_PUBLISH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Program publish failed"
+
       - code: PROGRAM_ARCHIVED
         kind: SUCCESS
         risk: MEDIUM

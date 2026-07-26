@@ -31,4 +31,8 @@ export const programsApi = {
   archive: (id: number): Promise<Program> => {
     return axiosClient.post<Program>(`${ENDPOINT}/${id}/archive`).then((r) => r.data);
   },
+
+  restore: (id: number): Promise<Program> => {
+    return axiosClient.post<Program>(`${ENDPOINT}/${id}/restore`).then((r) => r.data);
+  },
 };

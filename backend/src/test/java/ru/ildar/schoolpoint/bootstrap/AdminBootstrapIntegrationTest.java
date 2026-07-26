@@ -201,7 +201,7 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
         UserEntity existingAdmin = createTestAdmin("testadmin", "oldemail@schoolpoint.local");
         existingAdmin.updatePersonalInfo("Operator-chosen display name", null, null, null, null, null);
         String userPassword = "UserChosenPassword#2026";
-        existingAdmin.updatePassword(passwordEncoder.encode(userPassword));
+        existingAdmin.updatePassword(passwordEncoder.encode(userPassword), java.time.Instant.now());
         String originalHash = existingAdmin.getPasswordHash();
         Long originalTokenVersion = existingAdmin.getTokenVersion();
         userRepository.saveAndFlush(existingAdmin);
@@ -507,7 +507,7 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
         // Arrange: admin created with the bootstrap password, then changed it
         UserEntity existingAdmin = createTestAdmin("testadmin", "testadmin@schoolpoint.local");
         String userChosenPassword = "UserChosenPassword#2026";
-        existingAdmin.updatePassword(passwordEncoder.encode(userChosenPassword));
+        existingAdmin.updatePassword(passwordEncoder.encode(userChosenPassword), java.time.Instant.now());
         String originalHash = existingAdmin.getPasswordHash();
         Long originalTokenVersion = existingAdmin.getTokenVersion();
         userRepository.saveAndFlush(existingAdmin);
@@ -627,7 +627,7 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
 
         // Arrange: admin with bootstrapAccount=false (e.g. after migration)
         UserEntity existingAdmin = createTestAdmin("testadmin", "testadmin@schoolpoint.local");
-        existingAdmin.setBootstrapAccount(false);
+        org.springframework.test.util.ReflectionTestUtils.setField(existingAdmin, "bootstrapAccount", false);
         userRepository.saveAndFlush(existingAdmin);
 
         AdminProperties newConfigProps = new AdminProperties(

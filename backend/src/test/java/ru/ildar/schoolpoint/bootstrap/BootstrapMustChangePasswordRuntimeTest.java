@@ -150,7 +150,7 @@ class BootstrapMustChangePasswordRuntimeTest {
 
         // ===== VERIFICATION: Confirm updatePassword() resets correctly =====
         System.out.println("\n=== VERIFICATION: Password change resets mustChangePassword ===");
-        admin.updatePassword("$2a$10$new_hashed_password");
+        admin.updatePassword("$2a$10$new_hashed_password", java.time.Instant.now());
         boolean afterPasswordChange = admin.isMustChangePassword();
         System.out.println("After updatePassword(): mustChangePassword=" + afterPasswordChange);
         assertThat(afterPasswordChange).as("updatePassword() must set mustChangePassword=false").isFalse();
@@ -217,7 +217,7 @@ class BootstrapMustChangePasswordRuntimeTest {
 
         Long originalTokenVersion = user.getTokenVersion();
 
-        user.updatePassword("$2a$10$new_hash");
+        user.updatePassword("$2a$10$new_hash", java.time.Instant.now());
 
         assertThat(user.isMustChangePassword()).isFalse();
         assertThat(user.getTokenVersion()).isEqualTo(originalTokenVersion + 1);

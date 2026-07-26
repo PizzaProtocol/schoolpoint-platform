@@ -68,8 +68,9 @@ public class Topic extends ContentBaseEntity {
         this.currentVersion++;
     }
 
-    public void publish(Integer version, UUID snapshotId, Long publishedBy) {
-        this.publishedVersion = version;
+    public void publish(UUID snapshotId, Long publishedBy) {
+        this.currentVersion++;
+        this.publishedVersion = this.currentVersion;
         this.snapshotId = snapshotId;
         this.updatedBy = publishedBy;
     }

@@ -5,10 +5,12 @@ import {
 } from '@mui/material';
 import {
   ExpandMore, ChevronRight, MoreVert as MoreIcon,
-  Delete as DeleteIcon, Add as AddIcon,
+  Edit as EditIcon, Delete as DeleteIcon, Add as AddIcon,
 } from '@mui/icons-material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useTopics, useCreateTopic, useDeleteTopic, useUpdateTopic } from '../hooks/useTopics';
+import { useUpdateGradeSubject } from '../hooks/useGradeSubjects';
+import { GradeSubjectForm } from './GradeSubjectForm';
 import { TopicForm } from './TopicForm';
 import { TopicNode } from './TopicNode';
 import type { GradeSubject } from '../types/GradeSubject';
@@ -24,10 +26,12 @@ export const GradeSubjectNode: React.FC<GradeSubjectNodeProps> = ({ gradeSubject
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [gsEditOpen, setGsEditOpen] = useState(false);
   const [topicFormOpen, setTopicFormOpen] = useState(false);
   const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
 
   const { data: topics, isLoading: topicsLoading, isError: topicsError, refetch: refetchTopics } = useTopics(expanded ? gradeSubject.id : null);
+  const updateGradeSubject = useUpdateGradeSubject();
   const createTopic = useCreateTopic();
   const deleteTopic = useDeleteTopic();
   const updateTopic = useUpdateTopic();
@@ -47,6 +51,12 @@ export const GradeSubjectNode: React.FC<GradeSubjectNodeProps> = ({ gradeSubject
 
   const handleDeleteTopic = (id: number) => {
     deleteTopic.mutate(id);
+  };
+
+  const handleEdit = (data: { title?: string; description?: string | null }) => {
+    updateGradeSubject.mutate({ id: gradeSubject.id, data }, {
+      onSuccess: () => { setGsEditOpen(false); },
+    });
   };
 
   return (
@@ -80,6 +90,10 @@ export const GradeSubjectNode: React.FC<GradeSubjectNodeProps> = ({ gradeSubject
           <MoreIcon fontSize="small" />
         </IconButton>
         <Menu anchorEl={anchorEl} open={!!anchorEl} onClose={() => setAnchorEl(null)}>
+          <MenuItem onClick={() => { setAnchorEl(null); setGsEditOpen(true); }}>
+            <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>{t('common.edit')}</ListItemText>
+          </MenuItem>
           <MenuItem onClick={() => { setAnchorEl(null); setTopicFormOpen(true); }}>
             <ListItemIcon><AddIcon fontSize="small" /></ListItemIcon>
             <ListItemText>{t('education.topics.createButton')}</ListItemText>
@@ -120,6 +134,14 @@ export const GradeSubjectNode: React.FC<GradeSubjectNodeProps> = ({ gradeSubject
           ))}
         </Box>
       </Collapse>
+      <GradeSubjectForm
+        open={gsEditOpen}
+        mode="edit"
+        gradeSubject={gradeSubject}
+        isPending={updateGradeSubject.isPending}
+        onClose={() => setGsEditOpen(false)}
+        onSubmit={handleEdit}
+      />
       <TopicForm
         open={topicFormOpen}
         isPending={createTopic.isPending}

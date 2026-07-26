@@ -73,6 +73,28 @@ public class TopicController {
         return topicService.update(id, request, currentUser.userId());
     }
 
+    @PostMapping("/{id}/publish")
+    @ResponseStatus(HttpStatus.OK)
+    @Operation(summary = "Publish topic", description = "Publish a topic, making it available")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).TOPIC_PUBLISH)")
+    public TopicResponse publish(
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return topicService.publish(id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/unpublish")
+    @ResponseStatus(HttpStatus.OK)
+    @Operation(summary = "Unpublish topic", description = "Unpublish a topic, removing it from active use")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).TOPIC_UNPUBLISH)")
+    public TopicResponse unpublish(
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return topicService.unpublish(id, currentUser.userId());
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Delete topic", description = "Soft delete a topic")

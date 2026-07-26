@@ -20,8 +20,8 @@ export function useCreateTopic() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: CreateTopicRequest) => topicsApi.create(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['topics'] });
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['topics', 'by-grade-subject', variables.gradeSubjectId] });
     },
   });
 }
@@ -42,6 +42,26 @@ export function useDeleteTopic() {
     mutationFn: (id: number) => topicsApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['topics'] });
+    },
+  });
+}
+
+export function usePublishTopic(gradeSubjectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => topicsApi.publish(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['topics', 'by-grade-subject', gradeSubjectId] });
+    },
+  });
+}
+
+export function useUnpublishTopic(gradeSubjectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => topicsApi.unpublish(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['topics', 'by-grade-subject', gradeSubjectId] });
     },
   });
 }

@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.authorization.security.model.PermissionCode;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.CurriculumRestoreRequest;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumResponse;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumUpdateRequest;
 import ru.ildar.schoolpoint.education.application.service.CurriculumService;
@@ -123,5 +124,17 @@ public class CurriculumController {
             CurrentUser currentUser
     ) {
         return curriculumService.archive(id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/restore")
+    @ResponseStatus(HttpStatus.OK)
+    @Operation(summary = "Restore curriculum", description = "Restore a soft-deleted curriculum")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).CURRICULUM_RESTORE)")
+    public CurriculumResponse restore(
+            @PathVariable Long id,
+            @RequestBody(required = false) CurriculumRestoreRequest request,
+            CurrentUser currentUser
+    ) {
+        return curriculumService.restore(id, request, currentUser.userId());
     }
 }
