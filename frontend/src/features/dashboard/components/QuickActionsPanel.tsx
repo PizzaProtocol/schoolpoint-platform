@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Card, CardContent, Stack, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../auth/permissions/usePermissions';
+import { usePermissions } from '../../../shared/rbac';
 import { getVisibleActions } from '../services/quick-action-visibility.service';
 import { QuickActionGroup } from '../config/quick-actions.types';
 import { QuickActionIconResolver } from './QuickActionIcon';

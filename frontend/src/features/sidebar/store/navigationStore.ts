@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigationApi, type NavigationNode } from '../api/navigationApi';
 import { getNavigationIndex } from '../../../shared/navigation/services/NavigationIndexService';
 import { cleanupRegistry } from '../../../shared/core/cleanupRegistry';
-import { augmentEducationSection, augmentDeveloperSection } from '../services/augmentNavigationTree';
+import { augmentEducationSection, augmentDeveloperSection, augmentContentDashboard } from '../services/navigation';
 
 type TargetMap = Record<string, string | null>;
 
@@ -17,6 +17,12 @@ function collectTargets(tree: NavigationNode[]): TargetMap {
   };
   walk(tree);
   return map;
+}
+
+function logDebug(...args: unknown[]) {
+  if (import.meta.env.DEV) {
+    console.debug('[NavigationStore]', ...args);
+  }
 }
 
 interface NavigationState {
@@ -36,9 +42,52 @@ interface NavigationState {
   expandGroup: (code: string) => void;
   collapseGroup: (code: string) => void;
   toggleGroup: (code: string) => void;
+
+  /** @internal used to cancel in-flight requests */
+  _abortController: AbortController | null;
 }
 
-let fetchId = 0;
+async function fetchNavigationTree(
+  workspaceId: string | undefined,
+  markLoaded: boolean,
+  set: (partial: Partial<NavigationState>) => void,
+  get: () => NavigationState,
+): Promise<void> {
+  get()._abortController?.abort();
+  const abortController = new AbortController();
+  set({ _abortController: abortController, loading: true, error: null });
+
+  try {
+    const response = await navigationApi.getTree(abortController.signal);
+    const subjectsAugmented = augmentEducationSection(response.tree);
+    const withDashboard = augmentContentDashboard(subjectsAugmented, workspaceId);
+    const tree = augmentDeveloperSection(withDashboard, workspaceId);
+
+    logDebug('Tree loaded', tree);
+    logDebug('Target map', collectTargets(tree));
+
+    try {
+      getNavigationIndex().build(tree, workspaceId);
+    } catch (err) {
+      logDebug('Failed to build navigation index:', err);
+    }
+
+    set({
+      tree,
+      targetByCode: collectTargets(tree),
+      version: response.version,
+      workspaceId,
+      loading: false,
+      loaded: markLoaded,
+      error: null,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') return;
+
+    const message = err instanceof Error ? err.message : 'Failed to load navigation';
+    set({ loading: false, loaded: markLoaded, error: message });
+  }
+}
 
 export const useNavigationStore = create<NavigationState>()(
   persist(
@@ -51,81 +100,15 @@ export const useNavigationStore = create<NavigationState>()(
       version: null,
       expandedGroups: {},
       workspaceId: undefined,
+      _abortController: null,
 
       loadNavigation: async (workspaceId?: string) => {
-        const state = get();
-        if (state.loading) return;
-
-        const id = ++fetchId;
-        set({ loading: true, error: null });
-
-        try {
-          const response = await navigationApi.getTree();
-          if (id !== fetchId) return;
-          const subjectsAugmented = augmentEducationSection(response.tree);
-          const tree = augmentDeveloperSection(subjectsAugmented, workspaceId);
-
-          console.log('[NAVIGATION_TREE]', tree);
-          console.log('[TARGET_MAP]', collectTargets(tree));
-
-          try {
-            getNavigationIndex().build(tree, workspaceId);
-          } catch (err) {
-            console.error('[NavigationStore] Failed to build navigation index:', err);
-          }
-          set({
-            tree,
-            targetByCode: collectTargets(tree),
-            version: response.version,
-            loading: false,
-            loaded: true,
-            error: null,
-          });
-        } catch (err) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : 'Failed to load navigation';
-
-          set({ loading: false, loaded: true, error: message });
-        }
+        await fetchNavigationTree(workspaceId, true, set, get);
       },
 
       refreshNavigation: async () => {
-        const id = ++fetchId;
-        set({ loading: true, error: null });
-
-        try {
-          const response = await navigationApi.getTree();
-          if (id !== fetchId) return;
-          const ws = get().workspaceId;
-          const subjectsAugmented = augmentEducationSection(response.tree);
-          const tree = augmentDeveloperSection(subjectsAugmented, ws);
-
-          console.log('[NAVIGATION_TREE]', tree);
-          console.log('[TARGET_MAP]', collectTargets(tree));
-
-          try {
-            getNavigationIndex().build(tree, ws);
-          } catch (err) {
-            console.error('[NavigationStore] Failed to build navigation index:', err);
-          }
-          set({
-            tree,
-            targetByCode: collectTargets(tree),
-            version: response.version,
-            loading: false,
-            loaded: true,
-            error: null,
-          });
-        } catch (err) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : 'Failed to refresh navigation';
-
-          set({ loading: false, error: message });
-        }
+        const ws = get().workspaceId;
+        await fetchNavigationTree(ws, false, set, get);
       },
 
       setWorkspace: (workspaceId: string | undefined) => {

@@ -1,7 +1,6 @@
 import type { RouteObject } from 'react-router-dom';
 import { Navigate } from 'react-router-dom';
-import { GuardedRoute } from '../../auth/permissions/GuardedRoute';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
+import { GuardedRoute, PermissionCode } from '../../shared/rbac';
 import { ADMIN_ROUTES, REFERENCE_ROUTE_SEGMENTS, ROUTES } from '../../app/router/routes';
 import { SubjectListPage } from '../reference/subjects/pages/SubjectListPage';
 import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTypeListPage';
@@ -20,10 +19,6 @@ export const referenceRoutes: RouteObject[] = [
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.subjectTypes,
-        element: <GuardedRoute permission={PermissionCode.SUBJECT_TYPE_VIEW}><SubjectTypeListPage /></GuardedRoute>,
-      },
-      {
-        path: REFERENCE_ROUTE_SEGMENTS.subjectCategories,
         element: <GuardedRoute permission={PermissionCode.SUBJECT_TYPE_VIEW}><SubjectTypeListPage /></GuardedRoute>,
       },
       {
@@ -48,7 +43,7 @@ export const referenceRoutes: RouteObject[] = [
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.grades,
-        element: <GradeLevelsPage />,
+        element: <GuardedRoute permission={PermissionCode.GRADE_LEVEL_VIEW}><GradeLevelsPage /></GuardedRoute>,
       },
     ],
   },

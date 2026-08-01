@@ -10,21 +10,15 @@ import { AuditActivityChart } from '../components/AuditActivityChart';
 import type { AuditEventDto } from '../api/models/AuditEventDto';
 import type { AuditSearchRequest } from '../api/models/AuditSearchRequest';
 import { DEFAULT_AUDIT_PAGE_SIZE } from '../config/defaults';
-import { getResultColor } from '../config/colors';
 import { AuditTable } from '../components/table/AuditTable';
 import { AuditTableFilters } from '../components/table/AuditTableFilters';
 import { AuditEventDrawer } from '../components/AuditEventDrawer';
 import { PageHeader } from '../../../shared/design-system';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { resolveResultDisplay } from '../resolver/auditResultResolver';
 
 const AUDIT_RESULTS = ['SUCCESS', 'FAILURE', 'WARNING'] as const;
 type AuditResult = (typeof AUDIT_RESULTS)[number];
-
-const RESULT_LABEL_KEYS: Record<AuditResult, string> = {
-  SUCCESS: 'audit.successResult',
-  FAILURE: 'audit.failureResult',
-  WARNING: 'audit.warningResult',
-};
 
 export const AuditEventsPage: React.FC = () => {
   const { t } = useTranslation();
@@ -148,17 +142,20 @@ export const AuditEventsPage: React.FC = () => {
           onClick={() => setResultFilter(null)}
           sx={{ fontWeight: 600, cursor: 'pointer' }}
         />
-        {AUDIT_RESULTS.map((r) => (
-          <Chip
-            key={r}
-            label={t(RESULT_LABEL_KEYS[r] as 'audit.successResult')}
-            size="small"
-            color={getResultColor(r)}
-            variant={filters.result === r ? 'filled' : 'outlined'}
-            onClick={() => setResultFilter(r)}
-            sx={{ fontWeight: 600, cursor: 'pointer' }}
-          />
-        ))}
+        {AUDIT_RESULTS.map((r) => {
+          const rd = resolveResultDisplay(t, r);
+          return (
+            <Chip
+              key={r}
+              label={rd.label}
+              size="small"
+              color={rd.color === '#22C55E' ? 'success' : rd.color === '#EF4444' ? 'error' : 'warning'}
+              variant={filters.result === r ? 'filled' : 'outlined'}
+              onClick={() => setResultFilter(r)}
+              sx={{ fontWeight: 600, cursor: 'pointer' }}
+            />
+          );
+        })}
         <Button
           size="small"
           variant={showFilters ? 'contained' : 'outlined'}

@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { HardDeleteReport } from '../types/users.types';
 import type { UserId } from '../../../shared/types';
 
@@ -14,7 +14,6 @@ export const developmentApi = {
   hardDelete: async (id: UserId, dryRun: boolean): Promise<HardDeleteReport> => {
     assertValidId(id);
     const params = dryRun ? '?dryRun=true' : '';
-    const response = await axiosClient.post<HardDeleteReport>(`${DEV_ENDPOINT}/${id}/hard-delete${params}`);
-    return response.data;
+    return apiClient.post<HardDeleteReport>(`${DEV_ENDPOINT}/${id}/hard-delete${params}`);
   },
 };

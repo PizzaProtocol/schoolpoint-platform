@@ -42,11 +42,16 @@ export const RoleDetailsPanel: React.FC<RoleDetailsPanelProps> = ({
       ) : roleDetails && selectedRoleCode ? (
         <>
           <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-            {roleDetails.name}
+            {roleDetails.displayName}
           </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
             {roleDetails.code}
           </Typography>
+          {roleDetails.description && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, lineHeight: 1.4 }}>
+              {roleDetails.description}
+            </Typography>
+          )}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
             {t('roleAssignment.totalPermissions')}: {roleDetails.permissions.length}
           </Typography>

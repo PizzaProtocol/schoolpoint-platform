@@ -1,21 +1,21 @@
 import React from 'react';
+import { Tooltip } from '@mui/material';
 import { MaterialSymbol } from '../../../../../shared/design-system/components/MaterialSymbol';
 import type { AuditResult } from '../../../api/models/AuditEventDto';
-import { getResultColor } from '../../../config/colors';
+import { useTranslation } from '../../../../../shared/i18n/useTranslation';
+import { resolveResultDisplay } from '../../../resolver/auditResultResolver';
 
 interface StatusCellProps {
   result: AuditResult;
 }
 
 export const StatusCell: React.FC<StatusCellProps> = ({ result }) => {
-  const color = getResultColor(result);
-  const iconName = result === 'SUCCESS' ? 'check_circle'
-    : result === 'FAILURE' ? 'error'
-    : 'warning';
+  const { t } = useTranslation();
+  const display = resolveResultDisplay(t, result);
 
-  const muiColor = color === 'success' ? '#22C55E'
-    : color === 'error' ? '#EF4444'
-    : '#F59E0B';
-
-  return <MaterialSymbol name={iconName} size={18} style={{ color: muiColor }} />;
+  return (
+    <Tooltip title={display.label} arrow>
+      <MaterialSymbol name={display.icon} size={18} style={{ color: display.color }} />
+    </Tooltip>
+  );
 };

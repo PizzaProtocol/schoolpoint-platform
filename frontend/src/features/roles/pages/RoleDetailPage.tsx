@@ -13,6 +13,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
 import { useAuthState } from '../../../app/providers/AuthProvider';
+import { getLocalizedPermissionDisplayName, getLocalizedPermissionDescription } from '../../../shared/rbac/utils/localizePermission';
 import { rolePermissionApi } from '../../role-permissions/api/rolePermissionApi';
 import { permissionsApi } from '../../permissions/api/permissionsApi';
 import type { PermissionResponse } from '../../../shared/api/permissions-dto.types';
@@ -42,6 +43,8 @@ const PermissionRow: React.FC<{
   const { t } = useTranslation();
   const [detailOpen, setDetailOpen] = useState(false);
   const isDisabled = readOnly || (!canAssignProtected && !permission.assignable);
+  const localizedName = getLocalizedPermissionDisplayName(t, permission.code, permission.displayName);
+  const localizedDesc = getLocalizedPermissionDescription(t, permission.code, permission.shortDescription || permission.longDescription || '');
 
   return (
     <>
@@ -72,7 +75,7 @@ const PermissionRow: React.FC<{
                 color: 'text.primary',
               }}
             >
-              {permission.displayName}
+              {localizedName}
             </Typography>
             {isDisabled && (
               <LockOutlinedIcon sx={{ fontSize: 14, color: 'action.disabled', flexShrink: 0 }} />
@@ -112,7 +115,7 @@ const PermissionRow: React.FC<{
           >
             {permission.code}
           </Typography>
-          {permission.shortDescription && (
+          {localizedDesc && (
             <Typography
               variant="caption"
               sx={{
@@ -123,7 +126,7 @@ const PermissionRow: React.FC<{
                 mt: 0.25,
               }}
             >
-              {permission.shortDescription}
+              {localizedDesc}
             </Typography>
           )}
           {permission.replacementPermissionCode && (
@@ -142,7 +145,7 @@ const PermissionRow: React.FC<{
             </Typography>
           )}
         </Box>
-        {permission.longDescription && (
+        {localizedDesc && (
           <IconButton
             size="small"
             onClick={(e) => { e.stopPropagation(); setDetailOpen(true); }}
@@ -158,10 +161,10 @@ const PermissionRow: React.FC<{
       </Box>
       <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} maxWidth="sm" fullWidth>
         <DialogContent sx={{ pb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>{permission.displayName}</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>{localizedName}</Typography>
           <Chip label={permission.code} size="small" variant="outlined" sx={{ fontFamily: 'monospace', fontSize: '0.65rem', mb: 1.5 }} />
           <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-            {permission.longDescription}
+            {localizedDesc}
           </Typography>
           <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap' }}>
             <Chip label={`${t('rolePermissions.category')}: ${permission.category}`} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} />
@@ -246,6 +249,8 @@ export const RoleDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [roleId, setRoleId] = useState<number | null>(null);
+  const [roleDisplayName, setRoleDisplayName] = useState<string>('');
+  const [roleDescription, setRoleDescription] = useState<string>('');
   const [catalog, setCatalog] = useState<PermissionResponse[]>([]);
   const [assignedIds, setAssignedIds] = useState<Set<number>>(new Set());
   const [pendingIds, setPendingIds] = useState<Set<number> | null>(null);
@@ -265,6 +270,8 @@ export const RoleDetailPage: React.FC = () => {
       .then(([permRes, catalogData]) => {
         if (cancelled) return;
         setRoleId(permRes.roleId);
+        setRoleDisplayName(permRes.displayName);
+        setRoleDescription(permRes.description);
         setAssignedIds(new Set(
           (Array.isArray(permRes.assignedPermissions) ? permRes.assignedPermissions : []).map((p) => p.id),
         ));
@@ -300,9 +307,13 @@ export const RoleDetailPage: React.FC = () => {
     if (!search) return catalog;
     const q = search.toLowerCase();
     return catalog.filter((p) => {
-      return p.code.toLowerCase().includes(q) || p.displayName.toLowerCase().includes(q) || p.shortDescription.toLowerCase().includes(q);
+      const localizedName = getLocalizedPermissionDisplayName(t, p.code, p.displayName);
+      const localizedDesc = getLocalizedPermissionDescription(t, p.code, p.shortDescription || '');
+      return p.code.toLowerCase().includes(q)
+        || localizedName.toLowerCase().includes(q)
+        || localizedDesc.toLowerCase().includes(q);
     });
-  }, [catalog, search]);
+  }, [catalog, search, t]);
 
   const grouped = useMemo(() => {
     if (!Array.isArray(filtered)) return [];
@@ -414,16 +425,27 @@ export const RoleDetailPage: React.FC = () => {
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2, fontSize: '1.15rem', wordBreak: 'break-word' }}>
-            {roleCode}
+            {roleDisplayName || roleCode}
           </Typography>
+          {roleDescription && (
+            <Typography
+              variant="body2"
+              sx={{
+                mt: 0.5, fontSize: '0.8rem', lineHeight: 1.5,
+                color: 'text.secondary', maxWidth: 480,
+              }}
+            >
+              {roleDescription}
+            </Typography>
+          )}
           <Typography
             variant="caption"
             sx={{
-              display: 'block', mt: 0.25, fontFamily: 'monospace', fontSize: '0.65rem',
-              color: 'text.secondary',
+              display: 'inline-block', mt: 1, fontFamily: 'monospace', fontSize: '0.65rem',
+              color: 'text.disabled', letterSpacing: '0.02em',
             }}
           >
-            {roleCode}
+            {t('roles.tableCode')}: {roleCode}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 2, flexShrink: 0 }}>

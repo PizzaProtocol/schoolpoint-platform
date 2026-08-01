@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { RoleAuditPageResponse, RoleAuditSearchRequest } from '../types/roleAudit.types';
 
 const ENDPOINT = '/api/v1/system/roles';
@@ -21,9 +21,8 @@ export const roleAuditApi = {
     if (request.dateFrom) params.append('dateFrom', request.dateFrom);
     if (request.dateTo) params.append('dateTo', request.dateTo);
 
-    const response = await axiosClient.get<RoleAuditPageResponse>(
+    return apiClient.get<RoleAuditPageResponse>(
       `${ENDPOINT}/${encodeURIComponent(roleCode)}/audit?${params.toString()}`,
     );
-    return response.data;
   },
 };

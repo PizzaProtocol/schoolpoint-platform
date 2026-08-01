@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { AuditStatisticsDto } from './models/AuditStatisticsDto';
 import type { AuditDashboardDto, TopActorDto, TopErrorDto, ActivityByTimeDto } from './models/AuditDashboardDto';
 
@@ -7,10 +7,9 @@ export const auditAnalyticsApi = {
     const params = new URLSearchParams();
     if (from) params.append('from', from);
     if (to) params.append('to', to);
-    const response = await axiosClient.get<AuditStatisticsDto>(
+    return await apiClient.get<AuditStatisticsDto>(
       `/api/v1/admin/audit/analytics/statistics?${params.toString()}`,
     );
-    return response.data;
   },
 
   getTopActors: async (from?: string, to?: string, limit = 10): Promise<TopActorDto[]> => {
@@ -18,10 +17,9 @@ export const auditAnalyticsApi = {
     if (from) params.append('from', from);
     if (to) params.append('to', to);
     params.append('limit', String(limit));
-    const response = await axiosClient.get<TopActorDto[]>(
+    return await apiClient.get<TopActorDto[]>(
       `/api/v1/admin/audit/analytics/top-actors?${params.toString()}`,
     );
-    return response.data;
   },
 
   getTopErrors: async (from?: string, to?: string, limit = 10): Promise<TopErrorDto[]> => {
@@ -29,36 +27,32 @@ export const auditAnalyticsApi = {
     if (from) params.append('from', from);
     if (to) params.append('to', to);
     params.append('limit', String(limit));
-    const response = await axiosClient.get<TopErrorDto[]>(
+    return await apiClient.get<TopErrorDto[]>(
       `/api/v1/admin/audit/analytics/top-errors?${params.toString()}`,
     );
-    return response.data;
   },
 
   getActivityByHour: async (from?: string, to?: string): Promise<ActivityByTimeDto[]> => {
     const params = new URLSearchParams();
     if (from) params.append('from', from);
     if (to) params.append('to', to);
-    const response = await axiosClient.get<ActivityByTimeDto[]>(
+    return await apiClient.get<ActivityByTimeDto[]>(
       `/api/v1/admin/audit/analytics/activity-by-hour?${params.toString()}`,
     );
-    return response.data;
   },
 
   getActivityByDay: async (from?: string, to?: string): Promise<ActivityByTimeDto[]> => {
     const params = new URLSearchParams();
     if (from) params.append('from', from);
     if (to) params.append('to', to);
-    const response = await axiosClient.get<ActivityByTimeDto[]>(
+    return await apiClient.get<ActivityByTimeDto[]>(
       `/api/v1/admin/audit/analytics/activity-by-day?${params.toString()}`,
     );
-    return response.data;
   },
 
   getDashboard: async (): Promise<AuditDashboardDto> => {
-    const response = await axiosClient.get<AuditDashboardDto>(
+    return await apiClient.get<AuditDashboardDto>(
       '/api/v1/admin/audit/analytics/dashboard',
     );
-    return response.data;
   },
 };

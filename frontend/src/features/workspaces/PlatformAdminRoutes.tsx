@@ -1,7 +1,6 @@
 import React from 'react';
 import { useRoutes, Navigate, type RouteObject } from 'react-router-dom';
-import { GuardedRoute } from '../../auth/permissions/GuardedRoute';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
+import { GuardedRoute, PermissionCode } from '../../shared/rbac';
 import { ADMIN_ROUTES, ADMIN_PATH_SEGMENTS } from '../../app/router/routes';
 import { PlatformAdminDashboardPage } from '../dashboard/pages/PlatformAdminDashboardPage';
 import { PageLayout } from '../../app/layouts/PageLayout';

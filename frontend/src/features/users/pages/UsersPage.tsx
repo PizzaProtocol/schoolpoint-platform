@@ -13,7 +13,7 @@ import { ResetPasswordDialog } from '../components/ResetPasswordDialog';
 import { HardDeleteDialog } from '../components/HardDeleteDialog';
 import { useUsers, useLockUser, useUnlockUser, useResetPassword, useDeleteUser } from '../hooks/useUsers';
 import { useUserStatistics } from '../hooks/useUserManagement';
-import { usePermissions } from '../../../auth/permissions/usePermissions';
+import { usePermissions } from '../../../shared/rbac';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
 import type { UserAction, UserListFilters } from '../types/users.types';
@@ -171,11 +171,6 @@ export const UsersPage: React.FC = () => {
       <PageHeader
         title={t('users.title')}
         subtitle={t('users.subtitle')}
-        actions={canCreateStaff ? (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setStaffDialogOpen(true)}>
-            {t('users.createStaff')}
-          </Button>
-        ) : undefined}
       />
 
       <Typography variant="caption" sx={{ fontWeight: 700, fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'text.secondary' }}>
@@ -228,7 +223,16 @@ export const UsersPage: React.FC = () => {
         <Typography sx={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.12em', color: 'text.secondary', mb: 1.5 }}>
           {t('users.filters')}
         </Typography>
-        <UsersFilters filters={filters} onFiltersChange={updateFilters} />
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
+          <Box sx={{ flex: 1 }}>
+            <UsersFilters filters={filters} onFiltersChange={updateFilters} />
+          </Box>
+          {canCreateStaff && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setStaffDialogOpen(true)} sx={{ flexShrink: 0, alignSelf: { sm: 'flex-end' } }}>
+              {t('users.createStaff')}
+            </Button>
+          )}
+        </Stack>
       </Box>
 
       {isLoading ? (

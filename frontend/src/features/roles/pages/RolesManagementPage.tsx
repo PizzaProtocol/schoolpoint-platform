@@ -54,7 +54,7 @@ export const RolesManagementPage: React.FC = () => {
     if (!search) return roles;
     const q = search.toLowerCase();
     return roles.filter((role) => {
-      return role.code.toLowerCase().includes(q) || role.name.toLowerCase().includes(q);
+      return role.code.toLowerCase().includes(q) || role.displayName.toLowerCase().includes(q) || role.description.toLowerCase().includes(q);
     });
   }, [roles, search]);
 
@@ -76,16 +76,6 @@ export const RolesManagementPage: React.FC = () => {
       <PageHeader
         title={t('roles.title')}
         subtitle={t('roles.subtitle')}
-        actions={
-          <Button
-            variant="outlined"
-            size="small"
-            disabled
-            sx={{ borderRadius: 1, color: 'text.disabled', borderColor: 'divider', opacity: 0.5, fontSize: '0.75rem', textTransform: 'none', fontWeight: 500 }}
-          >
-            {t('roles.createRole')}
-          </Button>
-        }
       />
 
       <TextField
@@ -148,11 +138,13 @@ export const RolesManagementPage: React.FC = () => {
                 >
                   <TableCell sx={{ borderBottom: '1px solid', borderColor: 'divider', py: 1.25 }}>
                     <Typography sx={{ fontWeight: 600, fontSize: '0.875rem', lineHeight: 1.3, color: 'text.primary' }}>
-                      {role.name}
+                      {role.displayName}
                     </Typography>
-                    <Typography variant="caption" sx={{ fontSize: '0.65rem', mt: 0.15, display: 'block', lineHeight: 1.3, color: 'text.secondary' }}>
-                      {role.code}
-                    </Typography>
+                    {role.description && (
+                      <Typography variant="caption" sx={{ fontSize: '0.7rem', mt: 0.1, display: 'block', lineHeight: 1.3, color: 'text.secondary' }}>
+                        {role.description}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell sx={{ borderBottom: '1px solid', borderColor: 'divider', py: 1.25 }}>
                     <Chip

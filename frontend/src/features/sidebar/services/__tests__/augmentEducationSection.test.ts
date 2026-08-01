@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { NavigationTarget } from '../../../../shared/navigation/NavigationTarget';
-import { augmentEducationSection } from '../augmentNavigationTree';
+import { augmentEducationSection } from '../navigation';
 import type { NavigationNode } from '../../api/navigationApi';
 
 function makeModule(code: string, children: NavigationNode[] = []): NavigationNode {
@@ -49,21 +49,6 @@ function makeItem(code: string, target?: string, options?: { icon?: string; titl
     deprecated: null,
   };
 }
-
-/** Expected order of education targets after augmentation. */
-const EXPECTED_TARGETS: NavigationTarget[] = [
-  // Block 1: Корневая академическая конфигурация
-  'REFERENCE_EDUCATION_SYSTEMS',
-  // Block 2: Академическое наполнение
-  'REFERENCE_LEARNING_AREAS',
-  'REFERENCE_SUBJECTS',
-  'SUBJECT_TYPES',
-  'REFERENCE_PROGRAMS',
-  // Block 3: Школы
-  'REFERENCE_SCHOOLS',
-  // Block 4: Академические процессы
-  'REFERENCE_GRADES',
-];
 
 /** Expected order including dividers and headers. */
 const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider' | 'header')[] = [
@@ -285,7 +270,7 @@ describe('augmentEducationSection', () => {
         (c) => c.target === 'REFERENCE_GRADES',
       );
       expect(grades!.icon).toBe('grading');
-      expect(grades!.titleKey).toBe('navigation.grades');
+      expect(grades!.titleKey).toBe('navigation.gradeLevels');
     });
   });
 

@@ -1,13 +1,11 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { ProfilePreferences } from '../types/preferences.types';
 
 const ENDPOINT = '/api/v1/profile/preferences';
 
 export const preferencesApi = {
   get: async (): Promise<ProfilePreferences> => {
-    const response = await axiosClient.get<ProfilePreferences>(ENDPOINT);
-    const data = response.data;
-    // Normalize nullable notification fields to boolean for new users
+    const data = await apiClient.get<ProfilePreferences>(ENDPOINT);
     return {
       ...data,
       emailNotificationsEnabled: data.emailNotificationsEnabled ?? false,
@@ -16,7 +14,6 @@ export const preferencesApi = {
   },
 
   put: async (data: ProfilePreferences): Promise<ProfilePreferences> => {
-    const response = await axiosClient.put<ProfilePreferences>(ENDPOINT, data);
-    return response.data;
+    return apiClient.put<ProfilePreferences>(ENDPOINT, data);
   },
 };

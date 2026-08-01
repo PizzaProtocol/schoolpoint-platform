@@ -5,7 +5,8 @@ import { motion } from 'framer-motion';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
+import { ApiError, ConflictError } from '../../../shared/api';
 import { API_ENDPOINTS } from '../../../shared/api/endpoints';
 import { tokens } from '../../../shared/design-system';
 import { LoadingState } from '../../../shared/design-system/components/States';
@@ -56,34 +57,15 @@ export const VerifyEmailPage: React.FC = () => {
 
     const verify = async () => {
       try {
-        const response = await axiosClient.post(API_ENDPOINTS.email.verify, { token });
-        if (response.status === 204) {
-          postEmailVerified();
-          setState('success');
-        } else if (response.status === 409) {
+        await apiClient.post(API_ENDPOINTS.email.verify, { token });
+        postEmailVerified();
+        setState('success');
+      } catch (err: unknown) {
+        if (err instanceof ConflictError) {
           postEmailVerified();
           setState('already_verified');
-        } else {
-          setState('invalid_token');
-        }
-      } catch (err: unknown) {
-        if (err && typeof err === 'object' && 'response' in err) {
-          const axiosErr = err as { response?: { status?: number; data?: { code?: string } } };
-          const httpStatus = axiosErr.response?.status;
-          const code = axiosErr.response?.data?.code;
-
-          if (httpStatus === 409) {
-            postEmailVerified();
-            setState('already_verified');
-          } else if (httpStatus === 400) {
-            if (code === 'VERIFICATION_TOKEN_EXPIRED') {
-              setState('expired_token');
-            } else {
-              setState('invalid_token');
-            }
-          } else {
-            setState('invalid_token');
-          }
+        } else if (err instanceof ApiError && err.status === 400 && err.code === 'VERIFICATION_TOKEN_EXPIRED') {
+          setState('expired_token');
         } else {
           setState('invalid_token');
         }
@@ -101,7 +83,7 @@ export const VerifyEmailPage: React.FC = () => {
 
   const resendButton = (
     <Button variant="outlined" color="primary" size="large" onClick={() => {
-      axiosClient.post(API_ENDPOINTS.email.resendVerification).then(() => {
+      apiClient.post(API_ENDPOINTS.email.resendVerification).then(() => {
         alert('Verification email sent.');
       }).catch(() => {
         alert('Failed to send verification email.');

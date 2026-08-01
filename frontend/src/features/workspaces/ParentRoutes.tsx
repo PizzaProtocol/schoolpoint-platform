@@ -1,7 +1,6 @@
 import React from 'react';
 import { useRoutes, type RouteObject } from 'react-router-dom';
-import { PermissionGuard } from '../../auth/permissions/PermissionGuard';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
+import { PermissionGuard, PermissionCode } from '../../shared/rbac';
 import { ParentWorkspace } from './ParentWorkspace';
 import { ContentPlaceholderPage } from '../content-center/pages/ContentPlaceholderPage';
 

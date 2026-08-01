@@ -1,8 +1,7 @@
 import type { RouteObject } from 'react-router-dom';
 import { Navigate } from 'react-router-dom';
-import { GuardedRoute } from '../../auth/permissions/GuardedRoute';
+import { GuardedRoute, PermissionCode } from '../../shared/rbac';
 import { GuardedEducationSystemRoute } from '../education-system/components/GuardedEducationSystemRoute';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
 import { EDUCATION_SYSTEM_ROUTE_SEGMENTS, ROUTES } from '../../app/router/routes';
 import { EducationSystemDetailPage } from '../education-system/pages/EducationSystemDetailPage';
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';

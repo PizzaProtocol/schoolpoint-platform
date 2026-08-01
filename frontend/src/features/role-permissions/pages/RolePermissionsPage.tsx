@@ -27,6 +27,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
 import { PageHeader } from '../../../shared/design-system';
+import { getLocalizedPermissionDisplayName, getLocalizedPermissionDescription } from '../../../shared/rbac/utils/localizePermission';
 import type { PermissionResponse } from '../../../shared/api/permissions-dto.types';
 import type { RoleSummaryResponse } from '../../roles/api/roleAssignmentApi';
 import type { RoleCode } from '../../../shared/types/rbac';
@@ -60,7 +61,7 @@ const RoleSelector: React.FC<{
         <MenuItem value="" disabled sx={{ fontSize: '0.8rem' }}>{t('rolePermissions.selectPlaceholder')}</MenuItem>
         {roles.map((r) => (
           <MenuItem key={r.code} value={r.code} sx={{ fontSize: '0.8rem' }}>
-            {r.name}
+            {r.displayName}
             <Typography component="span" variant="caption" sx={{ ml: 0.5, fontFamily: 'monospace', fontSize: '0.65rem', color: 'text.secondary' }}>
               {r.code}
             </Typography>
@@ -160,6 +161,8 @@ const PermissionRow: React.FC<{
   const { t } = useTranslation();
   const [detailOpen, setDetailOpen] = useState(false);
   const isDisabled = !canAssignProtected && !permission.assignable;
+  const localizedName = getLocalizedPermissionDisplayName(t, permission.code, permission.displayName);
+  const localizedDesc = getLocalizedPermissionDescription(t, permission.code, permission.shortDescription || permission.longDescription || '');
 
   return (
     <>
@@ -194,7 +197,7 @@ const PermissionRow: React.FC<{
                 color: 'text.primary',
               }}
             >
-              {permission.displayName}
+              {localizedName}
             </Typography>
             {isDisabled && (
               <LockOutlinedIcon sx={{ fontSize: 14, color: 'action.disabled', flexShrink: 0 }} />
@@ -234,7 +237,7 @@ const PermissionRow: React.FC<{
           >
             {permission.code}
           </Typography>
-          {permission.shortDescription && (
+          {localizedDesc && (
             <Typography
               variant="caption"
               sx={{
@@ -245,7 +248,7 @@ const PermissionRow: React.FC<{
                 mt: 0.25,
               }}
             >
-              {permission.shortDescription}
+              {localizedDesc}
             </Typography>
           )}
           {permission.replacementPermissionCode && (
@@ -264,7 +267,7 @@ const PermissionRow: React.FC<{
             </Typography>
           )}
         </Box>
-        {permission.longDescription && (
+        {localizedDesc && (
           <IconButton
             size="small"
             onClick={(e) => { e.stopPropagation(); setDetailOpen(true); }}
@@ -280,10 +283,10 @@ const PermissionRow: React.FC<{
       </Box>
       <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} maxWidth="sm" fullWidth>
         <DialogContent sx={{ pb: 3 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>{permission.displayName}</Typography>
+          <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>{localizedName}</Typography>
           <Chip label={permission.code} size="small" variant="outlined" sx={{ fontFamily: 'monospace', fontSize: '0.65rem', mb: 1.5 }} />
           <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-            {permission.longDescription}
+            {localizedDesc}
           </Typography>
           <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap' }}>
             <Chip label={`${t('rolePermissions.category')}: ${permission.category}`} size="small" variant="outlined" sx={{ fontSize: '0.7rem' }} />
@@ -463,9 +466,13 @@ export const RolePermissionsPage: React.FC = () => {
     if (!search) return catalog;
     const q = search.toLowerCase();
     return catalog.filter((p: PermissionResponse) => {
-      return p.code.toLowerCase().includes(q) || p.displayName.toLowerCase().includes(q) || p.shortDescription.toLowerCase().includes(q);
+      const localizedName = getLocalizedPermissionDisplayName(t, p.code, p.displayName);
+      const localizedDesc = getLocalizedPermissionDescription(t, p.code, p.shortDescription || '');
+      return p.code.toLowerCase().includes(q)
+        || localizedName.toLowerCase().includes(q)
+        || localizedDesc.toLowerCase().includes(q);
     });
-  }, [catalog, search]);
+  }, [catalog, search, t]);
 
   const grouped = useMemo(() => {
     if (!Array.isArray(filtered)) return [];

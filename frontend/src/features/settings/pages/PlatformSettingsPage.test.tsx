@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { PlatformSettingsPage } from './PlatformSettingsPage';
 import { Role } from '../../../shared/types/rbac';
-import { PermissionCode } from '../../../auth/permissions/permission-codes';
+import { PermissionCode } from '../../../shared/rbac';
 import { NotifierProvider } from '../../../app/providers/NotifierProvider';
 import { SettingsProvider } from '../../../app/providers/SettingsProvider';
 import { LanguageProvider } from '../../../app/providers/LanguageProvider';

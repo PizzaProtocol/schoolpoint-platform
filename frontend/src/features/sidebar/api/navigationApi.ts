@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import { NavigationTarget } from '../../../shared/navigation/NavigationTarget';
 
 export type NodeType = 'group' | 'menu' | 'link' | 'header' | 'divider' | 'external';
@@ -84,14 +84,12 @@ function normalizeTree(tree: NavigationNode[]): NavigationNode[] {
 
 export const navigationApi = {
   getTree: async (signal?: AbortSignal): Promise<NavigationResponse> => {
-    const response = await axiosClient.get<NavigationResponse>('/api/navigation', { signal });
-    const data = response.data;
+    const data = await apiClient.get<NavigationResponse>('/api/navigation', { signal });
     const tree = normalizeTree(data.tree);
     return { version: data.version, tree };
   },
 
   getVersion: async (signal?: AbortSignal): Promise<NavigationVersionResponse> => {
-    const response = await axiosClient.get<NavigationVersionResponse>('/api/navigation/version', { signal });
-    return response.data;
+    return apiClient.get<NavigationVersionResponse>('/api/navigation/version', { signal });
   },
 };

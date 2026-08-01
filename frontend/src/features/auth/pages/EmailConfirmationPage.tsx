@@ -4,7 +4,8 @@ import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import { motion } from 'framer-motion';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
+import { ApiError } from '../../../shared/api';
 import { tokens } from '../../../shared/design-system';
 import { LoadingState } from '../../../shared/design-system/components/States';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
@@ -37,25 +38,15 @@ export const EmailConfirmationPage: React.FC = () => {
 
     const confirmEmail = async () => {
       try {
-        const response = await axiosClient.get('/api/v1/account/email/confirm', { params: { token } });
+        await apiClient.get('/api/v1/account/email/confirm', { params: { token } });
         if (!cancelled) {
-          if (response.status >= 200 && response.status < 300) {
-            setStatus('success');
-          } else {
-            setStatus('error');
-            setErrorMessage(t(getErrorMessageKey(response.status) as 'auth.tokenExpired'));
-          }
+          setStatus('success');
         }
       } catch (err: unknown) {
         if (!cancelled) {
           setStatus('error');
-          if (err && typeof err === 'object' && 'response' in err) {
-            const axiosErr = err as { response?: { status?: number } };
-            if (axiosErr.response?.status) {
-              setErrorMessage(t(getErrorMessageKey(axiosErr.response.status) as 'auth.tokenExpired'));
-            } else {
-              setErrorMessage(t('auth.networkError'));
-            }
+          if (err instanceof ApiError && err.status) {
+            setErrorMessage(t(getErrorMessageKey(err.status) as 'auth.tokenExpired'));
           } else {
             setErrorMessage(t('auth.networkError'));
           }

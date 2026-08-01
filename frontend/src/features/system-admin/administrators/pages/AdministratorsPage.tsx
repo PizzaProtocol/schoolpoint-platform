@@ -4,7 +4,7 @@ import { Add as AddIcon } from '@mui/icons-material';
 import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../../../shared/design-system';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../../auth/permissions/usePermissions';
+import { usePermissions } from '../../../../shared/rbac';
 
 import { useAdministrators, useAdministratorStats } from '../hooks/useAdministrators';
 import { AdministratorStatsCards } from '../components/AdministratorStatsCards';

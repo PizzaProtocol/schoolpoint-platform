@@ -8,10 +8,11 @@ import { RiskLevel } from '../../../../shared/audit/generated/RiskLevel';
 import { ResourceType } from '../../../../shared/audit/generated/ResourceType';
 import type { AuditSearchRequest } from '../../api/models/AuditSearchRequest';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { AUDIT_CATEGORY_CONFIG } from '../../../audit/config/categories';
+import { resolveCategoryLabel } from '../../../audit/resolver/auditCategoryResolver';
+import { resolveEventLabel } from '../../../audit/resolver/auditEventResolver';
+import { resolveResourceLabel } from '../../../audit/resolver/auditResourceResolver';
 import { RISK_LEVEL_CONFIG } from '../../../audit/config/riskLevels';
-import { RESOURCE_CONFIG } from '../../../audit/config/resources';
-import { AUDIT_EVENT_LABELS } from '../../../audit/i18n/generated/auditEventLabels';
+import { AUDIT_RESULT_LABEL_KEYS } from '../../../audit/config/defaults';
 
 interface AuditTableFiltersProps {
   filters: AuditSearchRequest;
@@ -39,12 +40,9 @@ export const AuditTableFilters: React.FC<AuditTableFiltersProps> = ({ filters, o
               onChange={(e) => update({ category: (e.target.value || null) as AuditEventCategory | null })}
             >
               <MenuItem value="">{t('audit.all')}</MenuItem>
-              {Object.values(AuditEventCategory).map((cat) => {
-                const labelKey = AUDIT_CATEGORY_CONFIG[cat]?.labelKey;
-                return (
-                  <MenuItem key={cat} value={cat}>{labelKey ? t(labelKey as 'audit.categoryAuthentication') : cat}</MenuItem>
-                );
-              })}
+              {Object.values(AuditEventCategory).map((cat) => (
+                <MenuItem key={cat} value={cat}>{resolveCategoryLabel(t, cat)}</MenuItem>
+              ))}
             </Select>
           </FormControl>
 
@@ -56,12 +54,9 @@ export const AuditTableFilters: React.FC<AuditTableFiltersProps> = ({ filters, o
               onChange={(e) => update({ eventType: (e.target.value || null) as AuditEventType | null })}
             >
               <MenuItem value="">{t('audit.all')}</MenuItem>
-              {Object.values(AuditEventType).map((type) => {
-                const labelKey = AUDIT_EVENT_LABELS[type];
-                return (
-                  <MenuItem key={type} value={type}>{labelKey ? t(labelKey as 'audit.eventLoginSuccess') : type}</MenuItem>
-                );
-              })}
+              {Object.values(AuditEventType).map((type) => (
+                <MenuItem key={type} value={type}>{resolveEventLabel(t, type)}</MenuItem>
+              ))}
             </Select>
           </FormControl>
 
@@ -87,9 +82,9 @@ export const AuditTableFilters: React.FC<AuditTableFiltersProps> = ({ filters, o
               onChange={(e) => update({ result: (e.target.value || null) as 'SUCCESS' | 'FAILURE' | 'WARNING' | null })}
             >
               <MenuItem value="">{t('audit.all')}</MenuItem>
-              <MenuItem value="SUCCESS">{t('audit.successResult')}</MenuItem>
-              <MenuItem value="FAILURE">{t('audit.failureResult')}</MenuItem>
-              <MenuItem value="WARNING">{t('audit.warningResult')}</MenuItem>
+              {AUDIT_RESULT_LABEL_KEYS.map(({ value, key }) => (
+                <MenuItem key={value} value={value}>{t(key)}</MenuItem>
+              ))}
             </Select>
           </FormControl>
 
@@ -101,12 +96,9 @@ export const AuditTableFilters: React.FC<AuditTableFiltersProps> = ({ filters, o
               onChange={(e) => update({ resourceType: (e.target.value || null) as ResourceType | null })}
             >
               <MenuItem value="">{t('audit.all')}</MenuItem>
-              {Object.values(ResourceType).map((rt) => {
-                const labelKey = RESOURCE_CONFIG[rt]?.labelKey;
-                return (
-                  <MenuItem key={rt} value={rt}>{labelKey ? t(labelKey as 'audit.targetTypeUser') : rt}</MenuItem>
-                );
-              })}
+              {Object.values(ResourceType).map((rt) => (
+                <MenuItem key={rt} value={rt}>{resolveResourceLabel(t, rt)}</MenuItem>
+              ))}
             </Select>
           </FormControl>
         </Stack>

@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { AuditSearchRequest } from './models/AuditSearchRequest';
 import type { AuditSearchResponse } from './models/AuditSearchResponse';
 
@@ -29,7 +29,6 @@ export const auditApi = {
     if (request.dateTo) params.append('dateTo', request.dateTo);
     if (request.sortBy) params.append('sort', `${request.sortBy},${request.sortOrder ?? 'desc'}`);
 
-    const response = await axiosClient.get<AuditSearchResponse>(`${ENDPOINT}?${params.toString()}`);
-    return response.data;
+    return await apiClient.get<AuditSearchResponse>(`${ENDPOINT}?${params.toString()}`);
   },
 };

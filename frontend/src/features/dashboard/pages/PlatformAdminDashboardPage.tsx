@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useAdminDashboardStats, useAdminRecentActivity } from '../hooks/useAdminDashboard';
 import { useFormatDate } from '../../../shared/hooks/useFormatDate';
-import { usePermissions } from '../../../auth/permissions/usePermissions';
+import { usePermissions } from '../../../shared/rbac';
 import { getVisibleActions } from '../services/quick-action-visibility.service';
 import { QuickActionGroup } from '../config/quick-actions.types';
 import { QuickActionIconResolver } from '../components/QuickActionIcon';

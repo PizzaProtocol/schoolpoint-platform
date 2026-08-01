@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { SettingsProvider } from '../../../../app/providers/SettingsProvider';
 import { LanguageProvider } from '../../../../app/providers/LanguageProvider';
 import { ThemeProvider } from '../../../../app/providers/ThemeProvider';
 import { STORAGE_KEYS } from '../../../../shared/utils/storageKeys';
+import { preferencesApi } from '../../api/preferences-api';
 
 const CACHE_KEY = STORAGE_KEYS.SETTINGS_CACHE;
 
@@ -68,7 +69,7 @@ vi.mock('../../api/preferences-api', () => ({
       emailNotificationsEnabled: false,
       pushNotificationsEnabled: false,
     }),
-    put: async (data: Record<string, unknown>) => data,
+    put: vi.fn(async (data: Record<string, unknown>) => data),
   },
 }));
 
@@ -148,5 +149,89 @@ describe('ProfilePreferencesSection', () => {
 
     const darkButton = screen.getByRole('button', { name: 'Dark' });
     expect(darkButton).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('calls preferencesApi.put when the user changes a setting and clicks Save', async () => {
+    const putSpy = preferencesApi.put as ReturnType<typeof vi.fn>;
+    putSpy.mockClear();
+
+    render(<ProfilePreferencesSection />, { wrapper: buildWrapper() });
+    const user = userEvent.setup();
+
+    const darkButton = await screen.findByRole('button', { name: 'Dark' });
+    await user.click(darkButton);
+
+    const saveButton = await screen.findByRole('button', { name: 'Save changes' });
+    expect(saveButton).not.toBeDisabled();
+
+    await user.click(saveButton);
+
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(putSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        theme: 'DARK',
+      }),
+    );
+  });
+
+  it('does NOT call preferencesApi.put when no changes were made', async () => {
+    const putSpy = preferencesApi.put as ReturnType<typeof vi.fn>;
+    putSpy.mockClear();
+
+    render(<ProfilePreferencesSection />, { wrapper: buildWrapper() });
+    const user = userEvent.setup();
+
+    const saveButton = await screen.findByRole('button', { name: 'Save changes' });
+    expect(saveButton).toBeDisabled();
+
+    await expect(user.click(saveButton)).rejects.toThrow(/pointer-events: none/);
+
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it('clears unsaved-changes state when the server response omits notification flags', async () => {
+    localStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({
+        language: 'EN',
+        theme: 'light',
+        timezone: 'Europe/Moscow',
+        dateFormat: 'DD_MM_YYYY',
+        sidebarCollapsed: false,
+        emailNotificationsEnabled: false,
+        pushNotificationsEnabled: false,
+        accentColor: 'GREEN',
+      }),
+    );
+
+    const putSpy = preferencesApi.put as ReturnType<typeof vi.fn>;
+    putSpy.mockClear();
+    const originalImpl = putSpy.getMockImplementation();
+    putSpy.mockImplementation(async (data: Record<string, unknown>) => {
+      const rest = { ...data };
+      delete rest.emailNotificationsEnabled;
+      delete rest.pushNotificationsEnabled;
+      return rest;
+    });
+
+    render(<ProfilePreferencesSection />, { wrapper: buildWrapper() });
+    const user = userEvent.setup();
+
+    const darkButton = await screen.findByRole('button', { name: 'Dark' });
+    await user.click(darkButton);
+
+    expect(screen.getByText('You have unsaved changes')).toBeInTheDocument();
+
+    const saveButton = screen.getByRole('button', { name: 'Save changes' });
+    await user.click(saveButton);
+
+    await waitFor(() => expect(saveButton).toBeDisabled());
+
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('You have unsaved changes')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(saveButton).toBeDisabled();
+
+    putSpy.mockImplementation(originalImpl as typeof putSpy);
   });
 });

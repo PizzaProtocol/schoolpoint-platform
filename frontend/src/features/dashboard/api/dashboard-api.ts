@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api';
+import { apiClient } from '../../../shared/api';
 
 export interface DashboardStatistics {
   totalUsers: number;
@@ -15,7 +15,6 @@ export interface DashboardStatistics {
 
 export const dashboardApi = {
   getStatistics: async (): Promise<DashboardStatistics> => {
-    const response = await axiosClient.get<DashboardStatistics>('/api/v1/dashboard/statistics');
-    return response.data;
+    return apiClient.get<DashboardStatistics>('/api/v1/dashboard/statistics');
   },
 };

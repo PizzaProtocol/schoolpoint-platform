@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from '../../../../../shared/i18n/useTranslation';
 import type { AuditEventCategory } from '../../../../../shared/audit/generated/AuditEventCategory';
-import { AUDIT_CATEGORY_CONFIG } from '../../../config/categories';
+import { resolveCategoryDisplay } from '../../../resolver/auditCategoryResolver';
 import { EntityChip } from '../../../../../shared/components/EntityChip';
 
 interface CategoryCellProps {
@@ -10,13 +10,13 @@ interface CategoryCellProps {
 
 export const CategoryCell: React.FC<CategoryCellProps> = ({ category }) => {
   const { t } = useTranslation();
-  const config = AUDIT_CATEGORY_CONFIG[category];
-  if (!config) return <EntityChip label={category} />;
+  const display = resolveCategoryDisplay(t, category);
+
   return (
     <EntityChip
-      icon={config.icon}
-      chipColor={config.color}
-      label={t(config.labelKey as 'audit.categoryAuthentication')}
+      icon={display.icon}
+      chipColor={display.color}
+      label={display.label}
     />
   );
 };

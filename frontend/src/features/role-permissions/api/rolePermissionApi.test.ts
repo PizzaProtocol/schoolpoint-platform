@@ -14,20 +14,20 @@ describe('rolePermissionApi', () => {
   });
 
   describe('getRoles', () => {
-    it('returns RoleSummaryResponse[] with code and name fields', async () => {
+    it('returns RoleSummaryResponse[] with code, displayName, and description fields', async () => {
       const { axiosClient } = await import('../../../shared/api/axios-client');
       (axiosClient.get as ReturnType<typeof vi.fn>).mockResolvedValue({
         data: [
-          { code: 'ADMINISTRATOR', name: 'Administrator' },
-          { code: 'TEACHER', name: 'Teacher' },
-          { code: 'STUDENT', name: 'Student' },
+          { code: 'ADMINISTRATOR', displayName: 'Administrator', description: 'Platform administration' },
+          { code: 'TEACHER', displayName: 'Teacher', description: 'Teaching staff' },
+          { code: 'STUDENT', displayName: 'Student', description: 'Learning access' },
         ],
       });
 
       const result = await rolePermissionApi.getRoles();
       expect(result).toHaveLength(3);
-      expect(result[0]).toEqual({ code: 'ADMINISTRATOR', name: 'Administrator' });
-      expect(result[1]).toEqual({ code: 'TEACHER', name: 'Teacher' });
+      expect(result[0]).toEqual({ code: 'ADMINISTRATOR', displayName: 'Administrator', description: 'Platform administration' });
+      expect(result[1]).toEqual({ code: 'TEACHER', displayName: 'Teacher', description: 'Teaching staff' });
 
       expect(axiosClient.get).toHaveBeenCalledWith('/api/v1/roles');
     });
@@ -40,6 +40,8 @@ describe('rolePermissionApi', () => {
         data: {
           roleId: 5,
           roleCode: 'TEACHER',
+          displayName: 'Teacher',
+          description: 'Teaching staff',
           assignedPermissions: [],
           availablePermissions: [],
         },
@@ -51,6 +53,8 @@ describe('rolePermissionApi', () => {
       );
       expect(result.roleId).toBe(5);
       expect(result.roleCode).toBe('TEACHER');
+      expect(result.displayName).toBe('Teacher');
+      expect(result.description).toBe('Teaching staff');
     });
 
     it('returns assignedPermissions and availablePermissions from backend', async () => {
@@ -59,6 +63,8 @@ describe('rolePermissionApi', () => {
         data: {
           roleId: 3,
           roleCode: 'STUDENT',
+          displayName: 'Student',
+          description: 'Learning access',
           assignedPermissions: [
             { id: 10, code: 'USER_VIEW', displayName: 'View Users', shortDescription: 'View user list', longDescription: '', category: 'USERS', domain: 'GENERAL', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
             { id: 11, code: 'HOMEWORK_VIEW', displayName: 'View Homework', shortDescription: '', longDescription: '', category: 'CURRICULUM', domain: 'ACADEMIC', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },

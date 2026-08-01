@@ -1,4 +1,4 @@
-import type { PermissionCodeValue } from '../../../auth/permissions/permission-codes';
+import type { PermissionCodeValue } from '../../../shared/rbac';
 import ACTIONS from '../config/quick-actions';
 import {
   QuickActionGroup,

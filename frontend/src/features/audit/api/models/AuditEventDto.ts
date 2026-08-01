@@ -8,6 +8,14 @@ import type { AuditTargetDto } from './AuditTargetDto';
 
 export type AuditResult = 'SUCCESS' | 'FAILURE' | 'WARNING';
 
+export interface ChangeEntry {
+  type: 'ADD' | 'REMOVE' | 'UPDATE' | 'INFO';
+  label: string;
+  value: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+}
+
 export interface AuditEventDto {
   id: number;
   eventId: string;
@@ -31,4 +39,9 @@ export interface AuditEventDto {
   correlationId: string | null;
   ipAddress: string | null;
   userAgent: string | null;
+
+  summary: string | null;
+  entityDisplayName: string | null;
+  entityDisplayType: string | null;
+  changeSet: ChangeEntry[] | null;
 }

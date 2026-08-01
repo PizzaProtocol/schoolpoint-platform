@@ -1,6 +1,6 @@
 import type { RoleCode } from '../../../shared/types/rbac';
 import type { UserStatus } from '../../../shared/types';
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 
 export interface UserSearchResult {
   id: number;
@@ -19,12 +19,14 @@ export interface UserSearchResponse {
 
 export interface RoleSummaryResponse {
   code: RoleCode;
-  name: string;
+  displayName: string;
+  description: string;
 }
 
 export interface RoleDetailsResponse {
   code: string;
-  name: string;
+  displayName: string;
+  description: string;
   permissions: string[];
 }
 
@@ -48,11 +50,10 @@ export const roleAssignmentApi = {
     const params = new URLSearchParams();
     params.append('page', String(page));
     params.append('size', String(size));
-    const response = await axiosClient.get<UserSearchResponse>(
+    return apiClient.get<UserSearchResponse>(
       `/api/v1/users/search?${params.toString()}`,
       { signal },
     );
-    return response.data;
   },
 
   searchUsers: async (
@@ -65,32 +66,29 @@ export const roleAssignmentApi = {
     params.append('q', query);
     params.append('page', String(page));
     params.append('size', String(size));
-    const response = await axiosClient.get<UserSearchResponse>(
+    return apiClient.get<UserSearchResponse>(
       `/api/v1/users/search?${params.toString()}`,
       { signal },
     );
-    return response.data;
   },
 
   getRoleAssignment: async (userId: number): Promise<RoleAssignmentResponse> => {
-    const response = await axiosClient.get<RoleAssignmentResponse>(
+    return apiClient.get<RoleAssignmentResponse>(
       `/api/v1/users/${userId}/role-assignment`,
     );
-    return response.data;
   },
 
   assignRole: async (userId: number, roleCode: RoleCode): Promise<void> => {
-    await axiosClient.post(`/api/v1/users/${userId}/roles`, { roleCode });
+    await apiClient.post(`/api/v1/users/${userId}/roles`, { roleCode });
   },
 
   removeRole: async (userId: number, roleCode: RoleCode): Promise<void> => {
-    await axiosClient.delete(`/api/v1/users/${userId}/roles/${roleCode}`);
+    await apiClient.delete(`/api/v1/users/${userId}/roles/${roleCode}`);
   },
 
   getRoleDetails: async (roleCode: RoleCode): Promise<RoleDetailsResponse> => {
-    const response = await axiosClient.get<RoleDetailsResponse>(
+    return apiClient.get<RoleDetailsResponse>(
       `/api/v1/roles/code/${roleCode}`,
     );
-    return response.data;
   },
 };

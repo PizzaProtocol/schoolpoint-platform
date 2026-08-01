@@ -29,8 +29,6 @@ export const NavigationItem: React.FC<NavigationItemProps> = React.memo(({ item,
   const IconComponent = React.useMemo(() => resolveIconWithFallback(item.icon), [item.icon]);
   const label = React.useMemo(() => NavigationLabelResolver.resolveLabel(item, t), [item, t]);
 
-  if (label === null) return null;
-
   const handleClick = React.useCallback(() => {
     if (isExternal && route) {
       window.open(route, '_blank', 'noopener,noreferrer');
@@ -41,7 +39,13 @@ export const NavigationItem: React.FC<NavigationItemProps> = React.memo(({ item,
     }
   }, [route, navigate, isExternal]);
 
-  const isActive = route ? location.pathname.startsWith(route) : false;
+  const isActive = route
+    ? (item.metadata?.matchExact === 'true'
+        ? location.pathname === route
+        : location.pathname.startsWith(route))
+    : false;
+
+  if (label === null) return null;
 
   if (collapsed) {
     return (

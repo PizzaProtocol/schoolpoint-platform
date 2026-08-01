@@ -1,12 +1,10 @@
-import { axiosClient } from '../../../shared/api';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { UserListFilters, UserPageResponse, CreateStaffRequest, CreateStaffResponse, PasswordResetRequest, PasswordResetResponse } from '../types/users.types';
 import type { UpdateUserRequest, UserDetailsResponse, UserStatisticsResponse } from '../types/user-management.types';
 import type { UserId } from '../../../shared/types';
 
 function assertValidId(id: UserId, label = 'id'): asserts id is number {
-  console.log("[ASSERT]", id);
   if (!Number.isFinite(id)) {
-    console.error("[ASSERT] invalid id", id);
     throw new Error(`Invalid user ${label}: ${id}`);
   }
 }
@@ -23,80 +21,70 @@ export const usersApi = {
     params.append('page', String(backendPage));
     if (filters.pageSize != null) params.append('size', filters.pageSize.toString());
     const url = `${ENDPOINT}?${params.toString()}`;
-    const response = await axiosClient.get<UserPageResponse>(url);
-    return response.data;
+    return apiClient.get<UserPageResponse>(url);
   },
 
   getUser: async (id: UserId): Promise<UserDetailsResponse> => {
     assertValidId(id);
-    const response = await axiosClient.get<UserDetailsResponse>(`${ENDPOINT}/${id}`);
-    return response.data;
+    return apiClient.get<UserDetailsResponse>(`${ENDPOINT}/${id}`);
   },
 
   updateUser: async (id: UserId, data: UpdateUserRequest): Promise<UserDetailsResponse> => {
-    console.log("[API] before assertValidId", id);
     assertValidId(id);
-    console.log("[API] after assertValidId");
-    console.log("[API] before PUT", id, data);
-    const response = await axiosClient.put<UserDetailsResponse>(`${ENDPOINT}/${id}`, data);
-    console.log("[API] response", response.status);
-    return response.data;
+    return apiClient.put<UserDetailsResponse>(`${ENDPOINT}/${id}`, data);
   },
 
   getUserStatistics: async (): Promise<UserStatisticsResponse> => {
-    const response = await axiosClient.get<UserStatisticsResponse>(`${ENDPOINT}/statistics`);
-    return response.data;
+    return apiClient.get<UserStatisticsResponse>(`${ENDPOINT}/statistics`);
   },
 
   createUser: async (data: CreateStaffRequest): Promise<CreateStaffResponse> => {
-    const response = await axiosClient.post<CreateStaffResponse>('/api/v1/admin/users', data);
-    return response.data;
+    return apiClient.post<CreateStaffResponse>('/api/v1/admin/users', data);
   },
 
   activateUser: async (id: UserId): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/activate`);
+    await apiClient.post(`${ENDPOINT}/${id}/activate`);
   },
 
   deactivateUser: async (id: UserId): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/deactivate`);
+    await apiClient.post(`${ENDPOINT}/${id}/deactivate`);
   },
 
   lockUser: async (id: UserId, reason?: string): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/lock`, { reason: reason || '' });
+    await apiClient.post(`${ENDPOINT}/${id}/lock`, { reason: reason || '' });
   },
 
   unlockUser: async (id: UserId): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/unlock`);
+    await apiClient.post(`${ENDPOINT}/${id}/unlock`);
   },
 
   deleteUser: async (id: UserId, reason?: string): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/delete`, { reason: reason || '' });
+    await apiClient.post(`${ENDPOINT}/${id}/delete`, { reason: reason || '' });
   },
 
   restoreUser: async (id: UserId): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/restore`);
+    await apiClient.post(`${ENDPOINT}/${id}/restore`);
   },
 
   changeRole: async (id: UserId, role: string): Promise<void> => {
     assertValidId(id);
-    await axiosClient.put(`${ENDPOINT}/${id}/role`, { role });
+    await apiClient.put(`${ENDPOINT}/${id}/role`, { role });
   },
 
   resetPassword: async (id: UserId, newPassword?: string): Promise<PasswordResetResponse> => {
     assertValidId(id);
     const body = newPassword ? { newPassword } as PasswordResetRequest : undefined;
-    const response = await axiosClient.post<PasswordResetResponse>(`${ENDPOINT}/${id}/reset-password`, body);
-    return response.data;
+    return apiClient.post<PasswordResetResponse>(`${ENDPOINT}/${id}/reset-password`, body);
   },
 
   verifyEmail: async (id: UserId): Promise<void> => {
     assertValidId(id);
-    await axiosClient.post(`${ENDPOINT}/${id}/verify-email`);
+    await apiClient.post(`${ENDPOINT}/${id}/verify-email`);
   },
 };

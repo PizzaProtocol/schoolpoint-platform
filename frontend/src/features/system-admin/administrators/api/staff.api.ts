@@ -1,4 +1,5 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
+import { NotFoundError } from '../../../../shared/api/errors';
 import type { StaffStats, StaffDetails, StaffAuditEvent, StaffListResponse, StaffListRequest, ResetPasswordResponse } from '../types/staff.types';
 
 const ENDPOINT = '/api/v1/admin/staff';
@@ -19,71 +20,64 @@ const EMPTY_DETAILS: StaffDetails = {
   assignedAt: '', lastLogin: null, lastActivity: null, roles: [], effectivePermissions: [],
 };
 
-function isNotFound(err: unknown): boolean {
-  return (err as { response?: { status?: number } })?.response?.status === 404;
-}
-
 export const staffApi = {
   list: async (request: StaffListRequest): Promise<StaffListResponse> => {
     try {
       const qs = buildListParams(request);
-      const response = await axiosClient.get<StaffListResponse>(`${ENDPOINT}?${qs}`);
-      return response.data;
+      return await apiClient.get<StaffListResponse>(`${ENDPOINT}?${qs}`);
     } catch (err) {
-      if (isNotFound(err)) return EMPTY_LIST;
+      if (NotFoundError.isInstance(err)) return EMPTY_LIST;
       throw err;
     }
   },
 
   getStats: async (): Promise<StaffStats> => {
     try {
-      const response = await axiosClient.get<StaffStats>(`${ENDPOINT}/stats`);
-      return response.data;
+      return await apiClient.get<StaffStats>(`${ENDPOINT}/stats`);
     } catch (err) {
-      if (isNotFound(err)) return EMPTY_STATS;
+      if (NotFoundError.isInstance(err)) return EMPTY_STATS;
       throw err;
     }
   },
 
   getById: async (id: number): Promise<StaffDetails> => {
     try {
-      const response = await axiosClient.get<StaffDetails>(`${ENDPOINT}/${id}`);
-      return response.data;
+      return await apiClient.get<StaffDetails>(`${ENDPOINT}/${id}`);
     } catch (err) {
-      if (isNotFound(err)) return EMPTY_DETAILS;
+      if (NotFoundError.isInstance(err)) return EMPTY_DETAILS;
       throw err;
     }
   },
 
   assign: async (userId: number, roleCode: string): Promise<void> => {
     try {
-      await axiosClient.post(ENDPOINT, { userId, roleCode });
+      await apiClient.post(ENDPOINT, { userId, roleCode });
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   removeRole: async (userId: number, roleCode: string): Promise<void> => {
     try {
-      await axiosClient.delete(`${ENDPOINT}/${userId}/roles/${roleCode}`);
+      await apiClient.delete(`${ENDPOINT}/${userId}/roles/${roleCode}`);
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   lock: async (id: number, reason: string): Promise<void> => {
     try {
-      await axiosClient.post(`${ENDPOINT}/${id}/lock`, { reason });
+      await apiClient.post(`${ENDPOINT}/${id}/lock`, { reason });
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   unlock: async (id: number): Promise<void> => {
     try {
-      await axiosClient.post(`${ENDPOINT}/${id}/unlock`);
+      await apiClient.post(`${ENDPOINT}/${id}/unlock`);
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
@@ -92,16 +86,14 @@ export const staffApi = {
       throw new Error('User id is required for password reset');
     }
     console.log('Reset password userId:', userId);
-    const response = await axiosClient.post<ResetPasswordResponse>(`/api/v1/admin/staff/${userId}/password-reset`, { newPassword });
-    return response.data;
+    return await apiClient.post<ResetPasswordResponse>(`/api/v1/admin/staff/${userId}/password-reset`, { newPassword });
   },
 
   getAuditLog: async (id: number): Promise<StaffAuditEvent[]> => {
     try {
-      const response = await axiosClient.get<StaffAuditEvent[]>(`${ENDPOINT}/${id}/audit`);
-      return response.data;
+      return await apiClient.get<StaffAuditEvent[]>(`${ENDPOINT}/${id}/audit`);
     } catch (err) {
-      if (isNotFound(err)) return [];
+      if (NotFoundError.isInstance(err)) return [];
       throw err;
     }
   },

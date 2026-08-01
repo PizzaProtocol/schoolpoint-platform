@@ -1,19 +1,18 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { PermissionResponse, PermissionCatalogResponse } from '../../../shared/api/permissions-dto.types';
 
 export const permissionsApi = {
   getAllPermissions: async (signal?: AbortSignal): Promise<PermissionResponse[]> => {
-    const response = await axiosClient.get<PermissionCatalogResponse>('/api/v1/permissions', { signal });
-    return response.data.permissions ?? [];
+    const data = await apiClient.get<PermissionCatalogResponse>('/api/v1/permissions', { signal });
+    return data.permissions ?? [];
   },
 
   getActivePermissions: async (signal?: AbortSignal): Promise<PermissionResponse[]> => {
-    const response = await axiosClient.get<unknown>('/api/v1/permissions/active', { signal });
-    const data = response.data;
-    if (data && typeof data === 'object' && 'permissions' in (data as Record<string, unknown>)) {
-      return (data as PermissionCatalogResponse).permissions ?? [];
+    const data = await apiClient.get<PermissionCatalogResponse>('/api/v1/permissions/active', { signal });
+    if (data && typeof data === 'object' && 'permissions' in data) {
+      return data.permissions ?? [];
     }
-    if (Array.isArray(data)) return data as PermissionResponse[];
+    if (Array.isArray(data)) return data;
     return [];
   },
 };

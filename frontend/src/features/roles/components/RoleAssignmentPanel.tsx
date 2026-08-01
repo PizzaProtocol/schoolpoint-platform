@@ -63,7 +63,7 @@ const RoleCard: React.FC<{
     >
       <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
         <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.8125rem' }}>
-          {role.name}
+          {role.displayName}
         </Typography>
         <Typography variant="caption" color="text.secondary">
           {role.code}
@@ -137,7 +137,7 @@ export const RoleAssignmentPanel: React.FC<RoleAssignmentPanelProps> = ({
           </Typography>
           <StatusBadge status={assignmentData.user.status} />
           {assignmentData.currentRole && (
-            <Chip label={assignmentData.currentRole.name} size="small" color="primary" variant="outlined" />
+            <Chip label={assignmentData.currentRole.displayName} size="small" color="primary" variant="outlined" />
           )}
         </Box>
         <Typography variant="caption" color="text.secondary">

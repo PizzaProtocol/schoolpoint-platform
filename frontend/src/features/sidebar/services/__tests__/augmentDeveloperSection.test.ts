@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { NavigationTarget } from '../../../../shared/navigation/NavigationTarget';
-import { augmentDeveloperSection } from '../augmentNavigationTree';
+import { augmentDeveloperSection } from '../navigation';
 import type { NavigationNode } from '../../api/navigationApi';
 
 function makeModule(code: string, children: NavigationNode[] = []): NavigationNode {

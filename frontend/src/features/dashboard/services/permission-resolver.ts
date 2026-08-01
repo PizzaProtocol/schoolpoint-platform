@@ -20,7 +20,7 @@
  * =============================================================================
  */
 
-import { PermissionCode } from '../../../auth/permissions/permission-codes';
+import { PermissionCode } from '../../../shared/rbac';
 import { Capability } from '../config/quick-actions.types';
 
 const CAPABILITY_MAP: Record<Capability, readonly string[]> = {

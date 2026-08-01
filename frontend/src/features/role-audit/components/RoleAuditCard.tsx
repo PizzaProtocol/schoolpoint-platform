@@ -3,10 +3,10 @@ import { Box, Chip, Collapse, Typography, alpha } from '@mui/material';
 import { MaterialSymbol } from '../../../shared/design-system/components/MaterialSymbol';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useLanguage } from '../../../app/providers/LanguageProvider';
-import { EVENT_TYPE_STYLES } from '../config/roleAuditLabels';
+import { resolveEventDisplay } from '../../audit/resolver/auditEventResolver';
+import { resolveActorDisplay } from '../../audit/resolver/auditActorResolver';
 import { normalizeAuditEvent } from '../config/normalizeAuditEvent';
-import { getRoleMetadata } from '../../../shared/rbac/utils/getRoleMetadata';
-import type { Role } from '../../../shared/types/rbac';
+import type { AuditEventType } from '../../../shared/audit/generated/AuditEventType';
 import { RoleAuditDiff } from './RoleAuditDiff';
 import { RoleAuditTechnical } from './RoleAuditTechnical';
 import type { RoleAuditEvent } from '../types/roleAudit.types';
@@ -14,20 +14,6 @@ import type { RoleAuditEvent } from '../types/roleAudit.types';
 interface Props {
   event: RoleAuditEvent;
   contextMode?: 'role' | 'global';
-}
-
-const FALLBACK = { icon: 'history' as const, color: 'primary.main', labelKey: 'roleAudit.permissionsUpdated' as const };
-
-function getStyle(eventType: string) {
-  return EVENT_TYPE_STYLES[eventType as keyof typeof EVENT_TYPE_STYLES] ?? FALLBACK;
-}
-
-function localizedRoleName(code: string | null, t: (key: string) => string): string {
-  if (!code) return '';
-  try {
-    const meta = getRoleMetadata(code as Role);
-    return t(meta.translationKey);
-  } catch { return code; }
 }
 
 function fmtRel(iso: string, lang: string): string {
@@ -119,22 +105,8 @@ function buildHeader(event: ReturnType<typeof normalizeAuditEvent>, t: ReturnTyp
     case 'ROLE_RESTORED':
       return t('roleAudit.roleRestored');
     default:
-      return t(FALLBACK.labelKey);
+      return t('roleAudit.permissionsUpdated');
   }
-}
-
-function DetailRow({ icon, label, value }: { icon: string; label: string; value: string }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-      <MaterialSymbol name={icon as 'person' | 'badge' | 'shield'} size={14} style={{ color: 'text.disabled', flexShrink: 0 }} aria-hidden />
-      <Typography variant="caption" sx={{ fontSize: '0.7rem', fontWeight: 500, color: 'text.disabled', minWidth: 80 }}>
-        {label}
-      </Typography>
-      <Typography variant="body2" sx={{ fontSize: '0.8rem', color: 'text.primary', fontWeight: 500 }}>
-        {value}
-      </Typography>
-    </Box>
-  );
 }
 
 export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role' }) => {
@@ -144,16 +116,15 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
   const [techOpen, setTechOpen] = useState(false);
 
   const audit = normalizeAuditEvent(event);
-  const style = getStyle(audit?.eventType ?? '');
+  const eventType = (audit?.eventType ?? '') as AuditEventType;
+  const eventDisplay = resolveEventDisplay(t, eventType);
+
   const rel = audit ? fmtRel(audit.occurredAt, language) : '';
   const dateStr = audit ? fmtDate(audit.occurredAt) : '';
   const timeStr = audit ? fmtTime(audit.occurredAt) : '';
-  const isSuccess = audit?.result === 'SUCCESS';
   const accColor = audit ? getAccent(audit) : 'primary.main';
-  const actorName = audit?.actor?.username ?? null;
-  const actorDisplayName = audit?.actor?.displayName ?? null;
-  const actorRoleCode = audit?.actor?.roles?.[0] ?? null;
-  const actorRoleLabel = actorRoleCode ? localizedRoleName(actorRoleCode, t as (key: string) => string) : null;
+
+  const actorInfo = resolveActorDisplay(t, null, null, audit?.actor ? { id: audit.actor.id, username: audit.actor.username, displayName: audit.actor.displayName, roles: audit.actor.roles } : null);
 
   const summary = useMemo(() => {
     if (audit?.eventType !== 'ROLE_PERMISSIONS_REPLACED') return null;
@@ -182,7 +153,7 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
   if (!audit) return null;
 
   const header = buildHeader(audit, t, language);
-  const roleName = audit.target?.name ? localizedRoleName(audit.target.name, t as (key: string) => string) : '';
+  const isSuccess = audit?.result === 'SUCCESS';
 
   return (
     <Box
@@ -204,30 +175,22 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
       onKeyDown={hasExpandable ? (e) => { if (e.key === 'Enter') handleToggle(); } : undefined}
       aria-expanded={hasExpandable ? open : undefined}
     >
-      {/* Accent bar */}
       <Box sx={{ width: 3, flexShrink: 0, bgcolor: accColor, borderRadius: '6px 0 0 6px' }} />
       <Box sx={{ flex: 1, minWidth: 0, px: 1.25, py: 0.75 }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
-          <MaterialSymbol name={style.icon} size={18} filled style={{ color: 'text.secondary', flexShrink: 0, marginTop: 1 }} aria-hidden />
+          <MaterialSymbol name={eventDisplay.icon} size={18} filled style={{ color: 'text.secondary', flexShrink: 0, marginTop: 1 }} aria-hidden />
 
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            {/* Header */}
             <Typography sx={{ fontWeight: 600, fontSize: '0.8125rem', color: 'text.primary', lineHeight: 1.3 }}>
               {header}
             </Typography>
-            {contextMode === 'global' && roleName && (
-              <Typography variant="caption" sx={{ fontSize: '0.7rem', color: 'text.secondary', fontWeight: 500, display: 'block', mt: 0.05 }}>
-                {roleName}
-              </Typography>
-            )}
 
-            {/* Meta line: who (username) • date • time • relative */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.35, flexWrap: 'wrap' }}>
-              {actorName && (
+              {actorInfo.displayName !== t('audit.deletedUser') && (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
                   <MaterialSymbol name="person" size={13} style={{ color: 'text.disabled' }} aria-hidden />
                   <Typography variant="body2" sx={{ fontSize: '0.8125rem', color: 'text.secondary', fontWeight: 400 }}>
-                    {actorName}
+                    {actorInfo.displayName}
                   </Typography>
                 </Box>
               )}
@@ -259,14 +222,13 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
             </Box>
           </Box>
 
-          {/* Right: summary chips */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0, mt: 0.25 }}>
             {summary && (
               <Chip
                 size="small"
                 label={summary.added > 0 && summary.removed > 0
-                  ? `+${summary.added}/−${summary.removed}`
-                  : summary.added > 0 ? `+${summary.added}` : `−${summary.removed}`}
+                  ? `+${summary.added}/\u2212${summary.removed}`
+                  : summary.added > 0 ? `+${summary.added}` : `\u2212${summary.removed}`}
                 sx={{
                   fontSize: '0.6rem', height: 20, fontWeight: 600, fontFamily: 'monospace',
                   color: summary.added > 0 && summary.removed === 0 ? 'success.main'
@@ -310,28 +272,9 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role
           </Box>
         </Box>
 
-        {/* Expanded */}
         {hasExpandable && (
           <Collapse in={open} timeout={150} unmountOnExit>
             <Box sx={{ mt: 0.75, ml: 3 }}>
-              {/* Actor details */}
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1, p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
-                {actorName && (
-                  <DetailRow icon="person" label={t('roleAudit.username')} value={actorName} />
-                )}
-                {actorDisplayName && actorDisplayName !== actorName && (
-                  <DetailRow icon="badge" label={t('roleAudit.displayName')} value={actorDisplayName} />
-                )}
-                {actorRoleLabel && (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <MaterialSymbol name="shield" size={14} style={{ color: 'text.disabled', flexShrink: 0 }} aria-hidden />
-                    <Typography variant="caption" sx={{ fontSize: '0.7rem', fontWeight: 500, color: 'text.disabled', minWidth: 80 }}>
-                      {t('roleAudit.role')}
-                    </Typography>
-                    <Chip label={actorRoleLabel} size="small" sx={{ fontSize: '0.65rem', height: 20, fontWeight: 500, color: 'text.secondary', bgcolor: 'action.selected', '& .MuiChip-label': { px: 0.6 } }} />
-                  </Box>
-                )}
-              </Box>
               <RoleAuditDiff event={audit} />
               <Box
                 onClick={handleTech}

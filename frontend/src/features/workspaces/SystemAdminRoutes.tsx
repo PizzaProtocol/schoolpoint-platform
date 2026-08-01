@@ -1,7 +1,6 @@
 import React from 'react';
 import { useRoutes, type RouteObject } from 'react-router-dom';
-import { PermissionGuard } from '../../auth/permissions/PermissionGuard';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
+import { PermissionGuard, PermissionCode } from '../../shared/rbac';
 import { DeveloperProvider, DeveloperLayout, DeveloperPage, ArchivedUsersPage } from '../developer';
 import { SystemAdminDashboardPage } from '../system-admin/dashboard/pages/SystemAdminDashboardPage';
 import { UsersPage } from '../users/pages/UsersPage';
@@ -18,17 +17,17 @@ import { AccessRecoveryPage } from '../access-recovery/pages/AccessRecoveryPage'
 
 const systemAdminRoutes: RouteObject[] = [
   { index: true, element: <PermissionGuard permission={PermissionCode.DASHBOARD_VIEW} behavior="redirect"><SystemAdminDashboardPage /></PermissionGuard> },
-  { path: 'users', element: <PermissionGuard permission={PermissionCode.USER_MANAGE} behavior="redirect"><UsersPage /></PermissionGuard> },
-  { path: 'users/:id', element: <PermissionGuard permission={PermissionCode.USER_MANAGE} behavior="redirect"><UserDetailsPage /></PermissionGuard> },
+  { path: 'users', element: <PermissionGuard permission={PermissionCode.USER_VIEW} behavior="redirect"><UsersPage /></PermissionGuard> },
+  { path: 'users/:id', element: <PermissionGuard permission={PermissionCode.USER_VIEW} behavior="redirect"><UserDetailsPage /></PermissionGuard> },
   { path: 'roles', element: <PermissionGuard permission={PermissionCode.ROLE_VIEW} behavior="redirect"><RolesManagementPage /></PermissionGuard> },
   { path: 'roles/:roleCode', element: <PermissionGuard permission={PermissionCode.ROLE_VIEW} behavior="redirect"><RoleDetailPage /></PermissionGuard> },
   { path: 'permissions', element: <PermissionGuard permission={PermissionCode.PERMISSION_VIEW} behavior="redirect"><RolePermissionsPage /></PermissionGuard> },
   { path: 'role-assignment', element: <PermissionGuard permission={PermissionCode.ROLE_VIEW} behavior="redirect"><RoleAssignmentPage /></PermissionGuard> },
-  { path: 'staff', element: <PermissionGuard permission={PermissionCode.USER_MANAGE} behavior="redirect"><StaffPage /></PermissionGuard> },
-  { path: 'audit', element: <PermissionGuard permission={PermissionCode.AUDIT_READ} behavior="redirect"><AuditEventsPage /></PermissionGuard> },
+  { path: 'staff', element: <PermissionGuard permission={PermissionCode.USER_VIEW} behavior="redirect"><StaffPage /></PermissionGuard> },
+  { path: 'audit', element: <PermissionGuard permission={PermissionCode.AUDIT_VIEW} behavior="redirect"><AuditEventsPage /></PermissionGuard> },
   { path: 'system-health', element: <PermissionGuard permission={PermissionCode.SYSTEM_HEALTH_VIEW} behavior="redirect"><SystemHealthPage /></PermissionGuard> },
   { path: 'settings', element: <PermissionGuard permission={PermissionCode.SETTINGS_VIEW} behavior="redirect"><PlatformSettingsPage /></PermissionGuard> },
-  { path: 'access-recovery', element: <PermissionGuard permission={PermissionCode.ACCESS_RECOVERY_MANAGE} behavior="redirect"><AccessRecoveryPage /></PermissionGuard> },
+  { path: 'access-recovery', element: <PermissionGuard permission={PermissionCode.ACCESS_RECOVERY_VIEW} behavior="redirect"><AccessRecoveryPage /></PermissionGuard> },
   {
     path: 'developer',
     element: <DeveloperLayout />,

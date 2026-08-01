@@ -2,8 +2,7 @@ import React from 'react';
 import { Alert, Box, Button, Grid, Typography } from '@mui/material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { useSystemHealth } from '../hooks/useSystemHealth';
-import { usePermissions } from '../../../../auth/permissions/usePermissions';
-import { PermissionCode } from '../../../../auth/permissions/permission-codes';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import { SystemHealthCard } from './SystemHealthCard';
 
 const COMPONENTS = [

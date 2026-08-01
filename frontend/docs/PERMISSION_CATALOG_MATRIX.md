@@ -149,7 +149,7 @@
 | `PROGRAM_CREATE` | ✅ | ❌ never used | ✅ | ⚠️ Frontend missing |
 | `PROGRAM_EDIT` | ✅ | ❌ never used | ✅ | ⚠️ |
 | `PROGRAM_DELETE` | ✅ | ❌ never used | ✅ | ⚠️ |
-| `PROGRAM_CURRICULUM_VIEW` | ✅ | ✅ hasPermission (TopicsPage!) | ✅ | ⚠️ Used by TopicsPage incorrectly |
+| `PROGRAM_CURRICULUM_VIEW` | ✅ | ❌ never used | ✅ | ⚠️ TopicsPage deleted (dead code removed in hierarchy migration) |
 | `PROGRAM_CURRICULUM_CREATE` | ✅ | ❌ never used | ✅ | ⚠️ |
 | `PROGRAM_CURRICULUM_EDIT` | ✅ | ❌ never used | ✅ | ⚠️ |
 | `PROGRAM_CURRICULUM_DELETE` | ✅ | ❌ never used | ✅ | ⚠️ |

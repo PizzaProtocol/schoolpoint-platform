@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { PermissionResponse } from '../../../shared/api/permissions-dto.types';
 
 export interface UserPermissionsResponse {
@@ -70,15 +70,15 @@ function validateResponse(raw: unknown): UserPermissionsResponse {
 
 export const userPermissionApi = {
   getUserPermissions: async (userId: number, signal?: AbortSignal): Promise<UserPermissionsResponse> => {
-    const response = await axiosClient.get<unknown>(`/api/v1/users/${userId}/permissions`, { signal });
-    return validateResponse(response.data);
+    const data = await apiClient.get<unknown>(`/api/v1/users/${userId}/permissions`, { signal });
+    return validateResponse(data);
   },
 
   assignPermission: async (userId: number, permissionId: number): Promise<void> => {
-    await axiosClient.post(`/api/v1/users/${userId}/permissions`, { permissionId });
+    await apiClient.post(`/api/v1/users/${userId}/permissions`, { permissionId });
   },
 
   removePermission: async (userId: number, permissionId: number): Promise<void> => {
-    await axiosClient.delete(`/api/v1/users/${userId}/permissions/${permissionId}`);
+    await apiClient.delete(`/api/v1/users/${userId}/permissions/${permissionId}`);
   },
 };

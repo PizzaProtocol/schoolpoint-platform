@@ -11,7 +11,8 @@ import {
   Stack,
 } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../auth/permissions/usePermissions';
+import { usePermissions } from '../../../shared/rbac';
+import { getLocalizedPermissionDisplayName, getLocalizedPermissionDescription } from '../../../shared/rbac/utils/localizePermission';
 
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { userPermissionApi, type UserPermissionsResponse } from '../api/userPermissionApi';
@@ -44,14 +45,19 @@ function normalizeResponse(data: Partial<UserPermissionsResponse>): UserPermissi
 const filterBySearch = <T extends PermissionResponse>(
   items: readonly T[],
   search: string,
+  t: (key: string) => string,
 ): T[] => {
   if (!search.trim()) return [...items];
   const q = search.toLowerCase();
   return items.filter(
-    (p) =>
-      p.code.toLowerCase().includes(q) ||
-      p.displayName.toLowerCase().includes(q) ||
-      p.category.toLowerCase().includes(q),
+    (p) => {
+      const localizedName = getLocalizedPermissionDisplayName(t, p.code, p.displayName);
+      const localizedDesc = getLocalizedPermissionDescription(t, p.code, p.shortDescription || '');
+      return p.code.toLowerCase().includes(q) ||
+        localizedName.toLowerCase().includes(q) ||
+        localizedDesc.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q);
+    },
   );
 };
 
@@ -127,13 +133,13 @@ export const UserPermissionPanel: React.FC<UserPermissionPanelProps> = ({ userId
   }, [userId, confirmRemove, actionLoading, reload, t]);
 
   const filteredDirect = useMemo(
-    () => filterBySearch(data?.directPermissions ?? EMPTY, permissionSearch),
-    [data?.directPermissions, permissionSearch],
+    () => filterBySearch(data?.directPermissions ?? EMPTY, permissionSearch, t),
+    [data?.directPermissions, permissionSearch, t],
   );
 
   const filteredEffective = useMemo(
-    () => filterBySearch(data?.effectivePermissions ?? EMPTY, permissionSearch),
-    [data?.effectivePermissions, permissionSearch],
+    () => filterBySearch(data?.effectivePermissions ?? EMPTY, permissionSearch, t),
+    [data?.effectivePermissions, permissionSearch, t],
   );
 
   const confirmRemovePermission = (data?.directPermissions ?? EMPTY).find(

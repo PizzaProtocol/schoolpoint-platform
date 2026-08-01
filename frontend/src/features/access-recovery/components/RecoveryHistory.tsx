@@ -22,17 +22,15 @@ import { useFormatDate } from '../../../shared/hooks/useFormatDate';
 import { useRecoveryHistory } from '../hooks/useAccessRecovery';
 
 const eventTypeToLabel: Record<string, string> = {
-  ACCESS_RECOVERY_TEMP_PASSWORD_CREATED: 'Создан временный пароль',
   ACCESS_RECOVERY_RESET_LINK_SENT: 'Отправлена ссылка восстановления',
   ACCESS_RECOVERY_ACCOUNT_UNLOCKED: 'Разблокировка аккаунта',
-  STAFF_PASSWORD_RESET: 'Сброс пароля',
+  PASSWORD_RESET_BY_ADMIN: 'Сброс пароля',
 };
 
 const eventTypeToIcon: Record<string, React.ReactNode> = {
-  ACCESS_RECOVERY_TEMP_PASSWORD_CREATED: <ResetPasswordIcon fontSize="small" />,
   ACCESS_RECOVERY_RESET_LINK_SENT: <EmailIcon fontSize="small" />,
   ACCESS_RECOVERY_ACCOUNT_UNLOCKED: <UnlockIcon fontSize="small" />,
-  STAFF_PASSWORD_RESET: <ResetPasswordIcon fontSize="small" />,
+  PASSWORD_RESET_BY_ADMIN: <ResetPasswordIcon fontSize="small" />,
 };
 
 const resultColors: Record<string, 'success' | 'error' | 'warning'> = {

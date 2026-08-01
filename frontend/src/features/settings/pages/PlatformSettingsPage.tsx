@@ -4,8 +4,7 @@ import {
   SettingsLayout,
   type SettingsNavSection,
 } from '../../account/components/SettingsLayout';
-import { PermissionGuard } from '../../../auth/permissions/PermissionGuard';
-import { PermissionCode } from '../../../auth/permissions/permission-codes';
+import { PermissionGuard, PermissionCode } from '../../../shared/rbac';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 
 const PlatformSettingsContent: React.FC = () => {

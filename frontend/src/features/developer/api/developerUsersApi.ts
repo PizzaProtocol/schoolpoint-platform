@@ -1,5 +1,5 @@
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import { DEVELOPER_API_PREFIX } from '../constants/developer';
-import { developerAxiosClient } from './developerApi';
 import type { UserPageResponse, UserListFilters } from '../../users/types/users.types';
 import type { UserDetailsResponse, UpdateUserRequest, UserStatisticsResponse } from '../../users/types/user-management.types';
 import type { UserId } from '../../../shared/types';
@@ -22,8 +22,7 @@ export const developerUsersApi = {
     params.append('page', String(backendPage));
     if (filters.pageSize != null) params.append('size', filters.pageSize.toString());
     const url = `${ENDPOINT}?${params.toString()}`;
-    const response = await developerAxiosClient.get<UserPageResponse>(url);
-    return response.data;
+    return await apiClient.get<UserPageResponse>(url);
   },
 
   getDeletedUsers: async (filters: { search?: string; page?: number; pageSize?: number }): Promise<UserPageResponse> => {
@@ -32,24 +31,20 @@ export const developerUsersApi = {
     const backendPage = filters.page != null ? Math.max(0, filters.page - 1) : 0;
     params.append('page', String(backendPage));
     if (filters.pageSize != null) params.append('size', filters.pageSize.toString());
-    const response = await developerAxiosClient.get<UserPageResponse>(`${ENDPOINT}/deleted?${params.toString()}`);
-    return response.data;
+    return await apiClient.get<UserPageResponse>(`${ENDPOINT}/deleted?${params.toString()}`);
   },
 
   getUser: async (id: UserId): Promise<UserDetailsResponse> => {
     assertValidId(id);
-    const response = await developerAxiosClient.get<UserDetailsResponse>(`${ENDPOINT}/${id}`);
-    return response.data;
+    return await apiClient.get<UserDetailsResponse>(`${ENDPOINT}/${id}`);
   },
 
   updateUser: async (id: UserId, data: UpdateUserRequest): Promise<UserDetailsResponse> => {
     assertValidId(id);
-    const response = await developerAxiosClient.put<UserDetailsResponse>(`${ENDPOINT}/${id}`, data);
-    return response.data;
+    return await apiClient.put<UserDetailsResponse>(`${ENDPOINT}/${id}`, data);
   },
 
   getUserStatistics: async (): Promise<UserStatisticsResponse> => {
-    const response = await developerAxiosClient.get<UserStatisticsResponse>(`${ENDPOINT}/statistics`);
-    return response.data;
+    return await apiClient.get<UserStatisticsResponse>(`${ENDPOINT}/statistics`);
   },
 };

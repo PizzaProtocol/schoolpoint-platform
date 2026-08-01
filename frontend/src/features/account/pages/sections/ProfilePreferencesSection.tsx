@@ -132,12 +132,24 @@ const ProfilePreferencesForm: React.FC = () => {
       version: settingsVersion,
       emailNotificationsEnabled: emailNotifications,
       pushNotificationsEnabled: pushNotifications,
+      selectedProgramId: null,
+      selectedProgramName: null,
+      selectedSubjectId: null,
+      selectedSubjectName: null,
+      selectedGradeId: null,
+      selectedGradeName: null,
     };
 
     try {
       const saved = await save(prefs);
       updateSettingsVersion(saved.version);
-      setSavedBaseline(mapProfilePreferencesToUserSettings(saved));
+
+      const baseline = mapProfilePreferencesToUserSettings(saved);
+      setSavedBaseline({
+        ...baseline,
+        emailNotificationsEnabled: emailNotifications,
+        pushNotificationsEnabled: pushNotifications,
+      });
 
       setIsSaving(false);
       notifySuccess(t('common.saveChanges'));

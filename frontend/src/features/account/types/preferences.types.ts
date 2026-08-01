@@ -30,6 +30,15 @@ export interface ProfilePreferences {
   emailNotificationsEnabled: boolean;
   pushNotificationsEnabled: boolean;
   version: number;
+
+  selectedEducationSystemId?: number | null;
+  selectedEducationSystemName?: string | null;
+  selectedProgramId?: number | null;
+  selectedProgramName?: string | null;
+  selectedSubjectId?: number | null;
+  selectedSubjectName?: string | null;
+  selectedGradeId?: number | null;
+  selectedGradeName?: string | null;
 }
 
 export interface PreferencesState {

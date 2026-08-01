@@ -9,8 +9,7 @@ import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useUser, userKeys } from '../hooks/useUserManagement';
 import { useLockUser } from '../hooks/useUsers';
 import { ResetPasswordDialog } from '../components/ResetPasswordDialog';
-import { usePermissions } from '../../../auth/permissions/usePermissions';
-import { PermissionCode } from '../../../auth/permissions/permission-codes';
+import { usePermissions, PermissionCode } from '../../../shared/rbac';
 import { useFormatDate } from '../../../shared/hooks/useFormatDate';
 import { getRoleMetadata } from '../../../shared/rbac/utils/getRoleMetadata';
 import { Role } from '../../../shared/types/rbac';
@@ -75,7 +74,7 @@ export const UserDetailsPage: React.FC = () => {
 
   const isAdmin = hasPermission('EMAIL_VERIFICATION_MANAGE');
   const canEditUser = hasPermission('USER_EDIT');
-  const canResetPassword = hasPermission(PermissionCode.USER_MANAGE);
+  const canResetPassword = hasPermission(PermissionCode.USER_VIEW);
   const canLockUser = hasPermission('USER_LOCK');
   const isVerified = user?.emailVerified === true;
 

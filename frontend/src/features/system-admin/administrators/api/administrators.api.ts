@@ -1,4 +1,5 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
+import { NotFoundError } from '../../../../shared/api/errors';
 import type { AdministratorStats, AdministratorDetails, AdministratorAuditEvent, AdministratorListResponse, AdministratorListRequest } from '../types/administrators.types';
 
 const ENDPOINT = '/api/v1/admin/administrators';
@@ -19,80 +20,72 @@ const EMPTY_DETAILS: AdministratorDetails = {
   assignedAt: '', lastLogin: null, lastActivity: null, roles: [], effectivePermissions: [],
 };
 
-function isNotFound(err: unknown): boolean {
-  return (err as { response?: { status?: number } })?.response?.status === 404;
-}
-
 export const administratorsApi = {
   list: async (request: AdministratorListRequest): Promise<AdministratorListResponse> => {
     try {
       const qs = buildListParams(request);
-      const response = await axiosClient.get<AdministratorListResponse>(`${ENDPOINT}?${qs}`);
-      return response.data;
+      return await apiClient.get<AdministratorListResponse>(`${ENDPOINT}?${qs}`);
     } catch (err) {
-      if (isNotFound(err)) return EMPTY_LIST;
+      if (NotFoundError.isInstance(err)) return EMPTY_LIST;
       throw err;
     }
   },
 
   getStats: async (): Promise<AdministratorStats> => {
     try {
-      const response = await axiosClient.get<AdministratorStats>(`${ENDPOINT}/stats`);
-      return response.data;
+      return await apiClient.get<AdministratorStats>(`${ENDPOINT}/stats`);
     } catch (err) {
-      if (isNotFound(err)) return EMPTY_STATS;
+      if (NotFoundError.isInstance(err)) return EMPTY_STATS;
       throw err;
     }
   },
 
   getById: async (id: number): Promise<AdministratorDetails> => {
     try {
-      const response = await axiosClient.get<AdministratorDetails>(`${ENDPOINT}/${id}`);
-      return response.data;
+      return await apiClient.get<AdministratorDetails>(`${ENDPOINT}/${id}`);
     } catch (err) {
-      if (isNotFound(err)) return EMPTY_DETAILS;
+      if (NotFoundError.isInstance(err)) return EMPTY_DETAILS;
       throw err;
     }
   },
 
   assign: async (userId: number): Promise<void> => {
     try {
-      await axiosClient.post(ENDPOINT, { userId });
+      await apiClient.post(ENDPOINT, { userId });
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   removeRole: async (id: number): Promise<void> => {
     try {
-      await axiosClient.delete(`${ENDPOINT}/${id}/role`);
+      await apiClient.delete(`${ENDPOINT}/${id}/role`);
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   lock: async (id: number, reason: string): Promise<void> => {
     try {
-      await axiosClient.post(`${ENDPOINT}/${id}/lock`, { reason });
+      await apiClient.post(`${ENDPOINT}/${id}/lock`, { reason });
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   unlock: async (id: number): Promise<void> => {
     try {
-      await axiosClient.post(`${ENDPOINT}/${id}/unlock`);
+      await apiClient.post(`${ENDPOINT}/${id}/unlock`);
     } catch (err) {
-      if (!isNotFound(err)) throw err;
+      if (!NotFoundError.isInstance(err)) throw err;
     }
   },
 
   getAuditLog: async (id: number): Promise<AdministratorAuditEvent[]> => {
     try {
-      const response = await axiosClient.get<AdministratorAuditEvent[]>(`${ENDPOINT}/${id}/audit`);
-      return response.data;
+      return await apiClient.get<AdministratorAuditEvent[]>(`${ENDPOINT}/${id}/audit`);
     } catch (err) {
-      if (isNotFound(err)) return [];
+      if (NotFoundError.isInstance(err)) return [];
       throw err;
     }
   },

@@ -8,38 +8,44 @@ import type { RoleSummaryResponse, RoleDetailsResponse } from './roleAssignmentA
 import type { RoleCode } from '../../../shared/types/rbac';
 
 describe('RoleSummaryResponse contract (GET /api/v1/roles)', () => {
-  it('has code and name as required fields', () => {
+  it('has code, displayName and description as required fields', () => {
     const backendMock: RoleSummaryResponse = {
       code: 'ADMINISTRATOR' as RoleCode,
-      name: 'Administrator',
+      displayName: 'Administrator',
+      description: 'Platform administration and management',
     };
     expect(backendMock.code).toBe('ADMINISTRATOR');
-    expect(backendMock.name).toBe('Administrator');
+    expect(backendMock.displayName).toBe('Administrator');
+    expect(backendMock.description).toBe('Platform administration and management');
   });
 
   it('does NOT have roleId', () => {
-    const entry: RoleSummaryResponse = { code: 'TEACHER' as RoleCode, name: 'Teacher' };
+    const entry: RoleSummaryResponse = { code: 'TEACHER' as RoleCode, displayName: 'Teacher', description: '' };
     const keys = Object.keys(entry);
     expect(keys).not.toContain('roleId');
   });
 
   it('does NOT have id', () => {
-    const entry: RoleSummaryResponse = { code: 'STUDENT' as RoleCode, name: 'Student' };
+    const entry: RoleSummaryResponse = { code: 'STUDENT' as RoleCode, displayName: 'Student', description: '' };
     const keys = Object.keys(entry);
     expect(keys).not.toContain('id');
   });
 });
 
 describe('RolePermissionsResponse contract (GET /api/v1/roles/{roleCode}/permissions)', () => {
-  it('has roleId, roleCode, assignedPermissions, availablePermissions', () => {
+  it('has roleId, roleCode, displayName, description, assignedPermissions, availablePermissions', () => {
     const response = {
       roleId: 10,
       roleCode: 'TEACHER',
+      displayName: 'Teacher',
+      description: 'Teaching staff with classroom access',
       assignedPermissions: [],
       availablePermissions: [],
     };
     expect(response).toHaveProperty('roleId');
     expect(response).toHaveProperty('roleCode');
+    expect(response).toHaveProperty('displayName');
+    expect(response).toHaveProperty('description');
     expect(response).toHaveProperty('assignedPermissions');
     expect(response).toHaveProperty('availablePermissions');
     expect(response).not.toHaveProperty('permissionIds');
@@ -49,6 +55,8 @@ describe('RolePermissionsResponse contract (GET /api/v1/roles/{roleCode}/permiss
     const response = {
       roleId: 5,
       roleCode: 'STUDENT',
+      displayName: 'Student',
+      description: 'Student access to learning materials and assessments',
       assignedPermissions: [
         {
           id: 1,
@@ -79,14 +87,16 @@ describe('RolePermissionsResponse contract (GET /api/v1/roles/{roleCode}/permiss
 });
 
 describe('RoleDetailsResponse contract (GET /api/v1/roles/code/{roleCode})', () => {
-  it('has code, name, and permissions list', () => {
+  it('has code, displayName, description, and permissions list', () => {
     const response: RoleDetailsResponse = {
       code: 'TEACHER',
-      name: 'Teacher',
+      displayName: 'Teacher',
+      description: 'Teaching staff with classroom access',
       permissions: ['USER_VIEW', 'USER_EDIT'],
     };
     expect(response.code).toBe('TEACHER');
-    expect(response.name).toBe('Teacher');
+    expect(response.displayName).toBe('Teacher');
+    expect(response.description).toBe('Teaching staff with classroom access');
     expect(response.permissions).toEqual(['USER_VIEW', 'USER_EDIT']);
   });
 });

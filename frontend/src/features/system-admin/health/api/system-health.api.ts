@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type { SystemHealthResponse } from '../types/system-health.types';
 
 const ENDPOINT = '/api/v1/admin/system-health';
@@ -11,11 +11,10 @@ export interface CreateSystemAdminRequest {
 
 export const systemHealthApi = {
   get: async (): Promise<SystemHealthResponse> => {
-    const response = await axiosClient.get<SystemHealthResponse>(ENDPOINT);
-    return response.data;
+    return apiClient.get<SystemHealthResponse>(ENDPOINT);
   },
 
   createSystemAdmin: async (data: CreateSystemAdminRequest): Promise<void> => {
-    await axiosClient.post('/api/v1/admin/system-admins', data);
+    await apiClient.post('/api/v1/admin/system-admins', data);
   },
 };

@@ -7,7 +7,7 @@ import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { getRoleMetadata } from '../../../../shared/rbac/utils/getRoleMetadata';
 import { useNavigate } from 'react-router-dom';
 import { ADMIN_ROUTES } from '../../../../app/router/routes';
-import { usePermissions } from '../../../../auth/permissions/usePermissions';
+import { usePermissions } from '../../../../shared/rbac';
 
 import { Role } from '../../../../shared/types/rbac';
 import { useStaffList, useStaffStats } from '../hooks/useStaff';

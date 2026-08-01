@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 
 interface StatsData {
   schools: number;
@@ -15,8 +15,7 @@ const formatNum = (n: number): string => {
 };
 
 const fetchStats = async (): Promise<StatsData> => {
-  const { data } = await axiosClient.get<StatsData>('/api/public/platform-stats');
-  return data;
+  return apiClient.get<StatsData>('/api/public/platform-stats');
 };
 
 const statsConfig = [

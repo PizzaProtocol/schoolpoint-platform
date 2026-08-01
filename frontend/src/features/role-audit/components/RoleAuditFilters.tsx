@@ -3,8 +3,10 @@ import {
   Box, Button, FormControl, Grid, InputLabel, MenuItem, Select, TextField,
 } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { ROLE_AUDIT_EVENT_TYPES, EVENT_TYPE_STYLES } from '../config/roleAuditLabels';
+import { ROLE_AUDIT_EVENT_TYPES } from '../config/roleAuditLabels';
 import type { RoleAuditEventType, RoleAuditSearchRequest } from '../types/roleAudit.types';
+import type { AuditEventType } from '../../../shared/audit/generated/AuditEventType';
+import { resolveEventLabel } from '../../audit/resolver/auditEventResolver';
 
 interface RoleAuditFiltersProps {
   filters: RoleAuditSearchRequest;
@@ -47,7 +49,7 @@ export const RoleAuditFilters: React.FC<RoleAuditFiltersProps> = ({ filters, onA
             >
               <MenuItem value="">{t('roleAudit.all')}</MenuItem>
               {ROLE_AUDIT_EVENT_TYPES.map((et) => (
-                <MenuItem key={et} value={et}>{t(EVENT_TYPE_STYLES[et].labelKey)}</MenuItem>
+                <MenuItem key={et} value={et}>{resolveEventLabel(t as (key: string) => string, et as unknown as AuditEventType)}</MenuItem>
               ))}
             </Select>
           </FormControl>

@@ -40,7 +40,7 @@ export const RoleAssignmentPage: React.FC = () => {
     const role = state.assignmentData.availableRoles.find(r => r.code === roleCode);
     if (!role) return;
 
-    openConfirmDialog(role.name, roleCode);
+    openConfirmDialog(role.displayName, roleCode);
   }, [state.assignmentData, openConfirmDialog]);
 
   const handleConfirmAssign = useCallback(async () => {
@@ -112,13 +112,13 @@ export const RoleAssignmentPage: React.FC = () => {
             <Box>
               <Typography variant="caption" color="text.secondary">{t('roleAssignment.currentRole')}</Typography>
               <Box sx={{ mt: 0.5 }}>
-                <Chip label={state.assignmentData?.currentRole?.name ?? state.assignmentData?.currentRole?.code ?? t('roleAssignment.noRole')} size="small" color="primary" variant="outlined" />
+                <Chip label={state.assignmentData?.currentRole?.displayName ?? state.assignmentData?.currentRole?.code ?? t('roleAssignment.noRole')} size="small" color="primary" variant="outlined" />
               </Box>
             </Box>
             <Box>
               <Typography variant="caption" color="text.secondary">{t('roleAssignment.newRole')}</Typography>
               <Box sx={{ mt: 0.5 }}>
-                <Chip label={state.confirmDialog?.roleCode ?? ''} size="small" color="primary" />
+                <Chip label={state.confirmDialog?.roleName ?? state.confirmDialog?.roleCode ?? ''} size="small" color="primary" />
               </Box>
             </Box>
             <DialogContentText sx={{ mt: 1 }}>{t('roleAssignment.confirmWarning')}</DialogContentText>

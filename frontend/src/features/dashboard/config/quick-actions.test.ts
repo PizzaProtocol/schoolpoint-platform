@@ -5,7 +5,7 @@ import {
   QuickActionGroup,
   Capability,
 } from './quick-actions.types';
-import type { PermissionCodeValue } from '../../../auth/permissions/permission-codes';
+import type { PermissionCodeValue } from '../../../shared/rbac';
 
 const mockHasPermission =
   (allowed: PermissionCodeValue[]) =>
