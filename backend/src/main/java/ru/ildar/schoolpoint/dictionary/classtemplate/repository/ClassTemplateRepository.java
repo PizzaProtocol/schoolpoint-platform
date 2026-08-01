@@ -19,7 +19,7 @@ public interface ClassTemplateRepository extends JpaRepository<ClassTemplateEnti
             FROM ClassTemplateEntity ct
             JOIN FETCH ct.gradeLevel
             JOIN FETCH ct.classLetter
-            ORDER BY ct.gradeLevel.level, ct.classLetter.sortOrder, ct.classLetter.name
+            ORDER BY ct.gradeLevel.sortOrder, ct.classLetter.sortOrder, ct.classLetter.name
             """)
     List<ClassTemplateEntity> findAllWithReferences();
 
@@ -29,7 +29,7 @@ public interface ClassTemplateRepository extends JpaRepository<ClassTemplateEnti
             JOIN FETCH ct.gradeLevel
             JOIN FETCH ct.classLetter
             WHERE ct.active = true
-            ORDER BY ct.gradeLevel.level, ct.classLetter.sortOrder, ct.classLetter.name
+            ORDER BY ct.gradeLevel.sortOrder, ct.classLetter.sortOrder, ct.classLetter.name
             """)
     List<ClassTemplateEntity> findAllActiveWithReferences();
 
@@ -39,7 +39,7 @@ public interface ClassTemplateRepository extends JpaRepository<ClassTemplateEnti
             JOIN FETCH ct.gradeLevel
             JOIN FETCH ct.classLetter
             WHERE ct.active = false
-            ORDER BY ct.gradeLevel.level, ct.classLetter.sortOrder, ct.classLetter.name
+            ORDER BY ct.gradeLevel.sortOrder, ct.classLetter.sortOrder, ct.classLetter.name
             """)
     List<ClassTemplateEntity> findAllInactiveWithReferences();
 

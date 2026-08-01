@@ -8,6 +8,6 @@ import java.util.List;
 
 public interface SchoolClassRepository extends JpaRepository<SchoolClassEntity, Long> {
 
-    @Query("SELECT sc FROM SchoolClassEntity sc JOIN FETCH sc.classTemplate ct JOIN FETCH ct.gradeLevel JOIN FETCH ct.classLetter ORDER BY ct.gradeLevel.level, ct.classLetter.sortOrder")
+    @Query("SELECT sc FROM SchoolClassEntity sc JOIN FETCH sc.classTemplate ct JOIN FETCH ct.gradeLevel JOIN FETCH ct.classLetter ORDER BY ct.gradeLevel.sortOrder, ct.classLetter.sortOrder")
     List<SchoolClassEntity> findAllOrdered();
 }

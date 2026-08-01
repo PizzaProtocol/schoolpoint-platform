@@ -72,7 +72,7 @@ public class SchoolClassEntity extends BaseEntity implements AcademicContext {
             return "";
         }
         String level = classTemplate.getGradeLevel() != null
-                ? String.valueOf(classTemplate.getGradeLevel().getLevel())
+                ? String.valueOf(classTemplate.getGradeLevel().getSortOrder())
                 : "";
         String letter = classTemplate.getClassLetter() != null
                 ? classTemplate.getClassLetter().getName()

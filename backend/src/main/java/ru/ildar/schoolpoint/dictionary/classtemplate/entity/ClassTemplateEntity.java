@@ -52,7 +52,7 @@ public class ClassTemplateEntity extends BaseEntity {
 
     public String getDisplayName() {
         if (gradeLevel == null || classLetter == null) return "";
-        return gradeLevel.getLevel() + classLetter.getName();
+        return gradeLevel.getSortOrder() + classLetter.getName();
     }
 
     private void setGradeLevel(GradeLevelEntity gradeLevel) {
