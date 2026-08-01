@@ -5,6 +5,7 @@ import {
 import { OpenInNew as OpenIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { ROUTES } from '../../../app/router/routes';
 import { EducationSystemBreadcrumbs } from '../components/EducationSystemBreadcrumbs';
 import { EducationSystemRouteProvider, useEducationSystemRoute } from '../context/EducationSystemRouteContext';
 
@@ -13,6 +14,7 @@ interface SectionCardConfig {
   title: string;
   description: string;
   path: string;
+  href?: string;
 }
 
 const SECTIONS: SectionCardConfig[] = [
@@ -39,12 +41,14 @@ const SECTIONS: SectionCardConfig[] = [
     title: 'Учебные планы',
     description: 'Управление учебными планами',
     path: 'curriculum',
+    href: `${ROUTES.content}/programs`,
   },
   {
     key: 'programs',
     title: 'Образовательные программы',
     description: 'Управление образовательными программами',
     path: 'programs',
+    href: `${ROUTES.content}/programs`,
   },
 ];
 
@@ -100,7 +104,9 @@ const EducationSystemDetailInner: React.FC = () => {
                   size="small"
                   variant="outlined"
                   endIcon={<OpenIcon />}
-                  onClick={() => navigate(`/education-systems/${educationSystemId}/${section.path}`)}
+                  onClick={() => navigate(
+                    section.href ?? `${ROUTES.admin}/education-systems/${educationSystemId}/${section.path}`,
+                  )}
                 >
                   Открыть
                 </Button>
