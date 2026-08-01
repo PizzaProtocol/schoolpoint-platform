@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.authorization.security.entity.PermissionEntity;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.authorization.security.model.PermissionCategory;
@@ -101,7 +102,7 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
     private UserLifecycleService userLifecycleService;
 
     @Autowired
-    private AdminPasswordPolicyValidator adminPasswordPolicyValidator;
+    private PasswordService passwordService;
 
     @Autowired
     private ru.ildar.schoolpoint.preference.service.UserPreferenceService userPreferenceService;
@@ -127,6 +128,8 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
     @BeforeEach
     @org.springframework.transaction.annotation.Transactional
     void cleanDatabase() {
+        entityManager.createNativeQuery("DELETE FROM user_status_history").executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM password_history").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM user_preferences").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM users").executeUpdate();
     }
@@ -134,6 +137,8 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
     @AfterEach
     @org.springframework.transaction.annotation.Transactional
     void cleanup() {
+        entityManager.createNativeQuery("DELETE FROM user_status_history").executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM password_history").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM user_preferences").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM users").executeUpdate();
     }
@@ -337,7 +342,7 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
                 "short",
                 "Test Administrator",
                 false,
-                false,
+                true,
                 true
         );
 
@@ -355,10 +360,10 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
         AdminProperties weakPasswordProps = new AdminProperties(
                 "testadmin",
                 "testadmin@schoolpoint.local",
-                "alllowercase",
+                "alllowercasewords",
                 "Test Administrator",
                 false,
-                false,
+                true,
                 true
         );
 
@@ -379,7 +384,7 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
                 "weak",
                 "Test Administrator",
                 false,
-                true,
+                false,
                 true
         );
 
@@ -696,9 +701,8 @@ public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {
     private AdminBootstrapService createService(AdminProperties properties) {
         return new AdminBootstrapService(
                 userRepository,
-                passwordEncoder,
+                passwordService,
                 properties,
-                adminPasswordPolicyValidator,
                 userFactory,
                 roleRepository,
                 userPreferenceService,

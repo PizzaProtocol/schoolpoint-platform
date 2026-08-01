@@ -1,16 +1,13 @@
 package ru.ildar.schoolpoint.user.service;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.admin.event.StaffPasswordResetEvent;
-import ru.ildar.schoolpoint.audit.dsl.Audit;
-import ru.ildar.schoolpoint.audit.model.AuditEventType;
-import ru.ildar.schoolpoint.audit.model.SecurityDetails;
+import ru.ildar.schoolpoint.auth.model.PasswordChangeActor;
+import ru.ildar.schoolpoint.auth.model.PasswordChangeReason;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.user.dto.PasswordResetResponse;
@@ -24,23 +21,17 @@ import java.time.Clock;
 public class PasswordResetService {
 
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordService passwordService;
     private final ApplicationEventPublisher eventPublisher;
-    private final Audit audit;
     private final Clock clock;
 
-    @PersistenceContext
-    private EntityManager entityManager;
-
     public PasswordResetService(UserRepository userRepository,
-                                 PasswordEncoder passwordEncoder,
+                                 PasswordService passwordService,
                                  ApplicationEventPublisher eventPublisher,
-                                 Audit audit,
                                  Clock clock) {
         this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
+        this.passwordService = passwordService;
         this.eventPublisher = eventPublisher;
-        this.audit = audit;
         this.clock = clock;
     }
 
@@ -71,22 +62,11 @@ public class PasswordResetService {
         log.info("PASSWORD_RESET_GENERATED userId={} username={} passwordLength={}",
                 targetUserId, user.getUsername(), rawPassword.length());
 
-        String hashedPassword = passwordEncoder.encode(rawPassword);
-        user.adminResetPassword(hashedPassword, clock.instant());
+        passwordService.adminResetPassword(user, rawPassword,
+                PasswordChangeReason.ADMIN_RESET, true,
+                new PasswordChangeActor(actorId, actorUsername));
 
-        userRepository.saveAndFlush(user);
-        entityManager.clear();
-
-        UserEntity reloaded = userRepository.findByIdWithRole(targetUserId).orElseThrow();
-        boolean verify = passwordEncoder.matches(rawPassword, reloaded.getPasswordHash());
-        log.info("PASSWORD_RESET_SAVED userId={} username={} matches={}",
-                reloaded.getId(), reloaded.getUsername(), verify);
-
-        if (!verify) {
-            log.error("PASSWORD_RESET_FAILURE userId={} — stored password hash verification failed",
-                    targetUserId);
-            throw new IllegalStateException("Stored password hash verification failed");
-        }
+        userRepository.save(user);
 
         boolean hasEmail = user.getEmail() != null && !user.getEmail().isBlank();
 
@@ -100,11 +80,6 @@ public class PasswordResetService {
                     user.getId(), event.eventId(), event.occurredAt());
             eventPublisher.publishEvent(event);
         }
-
-        audit.record()
-            .custom(AuditEventType.STAFF_PASSWORD_RESET, "USER", targetUserId.toString(), user.getUsername(),
-                    SecurityDetails.passwordReset(user.getUsername()))
-            .commit();
 
         log.info("STAFF_PASSWORD_RESET_SUCCESS userId={} actorId={} hasEmail={}", targetUserId, actorId, hasEmail);
 

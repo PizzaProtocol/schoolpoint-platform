@@ -53,8 +53,10 @@ public record AdminProperties(
          * <p>Validation occurs in {@link AdminBootstrapService} when actually creating
          * the admin — not at configuration binding time. This allows bootstrap to be
          * disabled without requiring a password.
-         * <p>In production, must not be a weak or default password.
-         * Must be provided via environment variable, never hardcoded.
+         * <p>Single source of this value is the {@code BOOTSTRAP_ADMIN_INITIAL_PASSWORD}
+         * environment variable, referenced by {@code application-{profile}.yml}.
+         * It is never read directly by business code — only through this property.
+         * In production, must not be a weak or default password.
          */
         String password,
 
@@ -71,8 +73,9 @@ public record AdminProperties(
         /**
          * Enable synchronization of existing admin user on startup.
          * <p>When true, existing admin will be checked for structural consistency
-         * (role assignment, bootstrap password detection). When false, bootstrap
-         * only creates a missing admin without modifying existing user data.
+         * (role assignment only — credentials are never touched). When false,
+         * bootstrap only creates a missing admin without modifying existing
+         * user data.
          * <p>Default is false to prevent accidental modifications in production.
          */
         @DefaultValue("false")

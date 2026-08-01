@@ -2,12 +2,12 @@ package ru.ildar.schoolpoint.systemadmin;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import org.springframework.context.ApplicationEventPublisher;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.common.exception.DuplicateException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.infrastructure.outbox.OutboxService;
@@ -21,6 +21,7 @@ import ru.ildar.schoolpoint.user.entity.UserEntity;
 import ru.ildar.schoolpoint.user.entity.UserStatus;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.user.service.UserCreator;
+import ru.ildar.schoolpoint.user.identity.UserIdentityValidator;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -35,12 +36,14 @@ import static org.mockito.Mockito.*;
 class SystemAdminManagementServiceTest {
 
     private UserRepository userRepository;
-    private PasswordEncoder passwordEncoder;
+    private PasswordService passwordService;
     private ApplicationEventPublisher eventPublisher;
     private Audit audit;
+    private ru.ildar.schoolpoint.audit.dsl.AuditDsl auditDsl;
     private OutboxService outboxService;
     private MailProperties mailProperties;
     private UserCreator userCreator;
+    private UserIdentityValidator userIdentityValidator;
     private SystemAdminManagementService service;
 
     private UserEntity actorUser;
@@ -50,13 +53,16 @@ class SystemAdminManagementServiceTest {
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
-        passwordEncoder = mock(PasswordEncoder.class);
-        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
+        passwordService = mock(PasswordService.class);
+        when(passwordService.matches(anyString(), anyString())).thenReturn(true);
         eventPublisher = mock(ApplicationEventPublisher.class);
         audit = mock(Audit.class);
+        auditDsl = mock(ru.ildar.schoolpoint.audit.dsl.AuditDsl.class, RETURNS_SELF);
+        when(audit.record()).thenReturn(auditDsl);
         outboxService = mock(OutboxService.class);
         mailProperties = mock(MailProperties.class);
         userCreator = mock(UserCreator.class);
+        userIdentityValidator = mock(UserIdentityValidator.class);
 
         actorUser = mock(UserEntity.class);
         when(actorUser.getId()).thenReturn(1L);
@@ -66,8 +72,8 @@ class SystemAdminManagementServiceTest {
         when(systemAdminRole.getCode()).thenReturn(RoleCode.SYSTEM_ADMIN);
 
         service = new SystemAdminManagementService(
-            userRepository, passwordEncoder, audit, outboxService,
-            mailProperties, FIXED_CLOCK, userCreator
+            userRepository, passwordService, audit, outboxService,
+            mailProperties, FIXED_CLOCK, userCreator, userIdentityValidator
         );
     }
 
@@ -90,10 +96,8 @@ class SystemAdminManagementServiceTest {
         var request = new CreateSystemAdminRequest("newadmin", "newadmin@test.com", "New Admin", false);
         UserEntity saved = mockSavedUser(100L, "newadmin", "newadmin@test.com", "New Admin");
 
-        when(userRepository.existsByUsernameIgnoreCase("newadmin")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("newadmin@test.com")).thenReturn(false);
         when(userRepository.findById(1L)).thenReturn(Optional.of(actorUser));
-        when(passwordEncoder.encode(anyString())).thenReturn("hashedPassword");
+        when(passwordService.createPasswordHash(anyString())).thenReturn("hashedPassword");
         when(userCreator.create(any(UserCreationSpec.class), any(UserCreationPolicy.class), eq(RoleCode.SYSTEM_ADMIN)))
             .thenReturn(saved);
         when(mailProperties.frontendUrl()).thenReturn("http://localhost:3000");
@@ -108,9 +112,7 @@ class SystemAdminManagementServiceTest {
         assertNull(response.temporaryPassword());
 
         verify(userCreator).create(any(UserCreationSpec.class), any(UserCreationPolicy.class), eq(RoleCode.SYSTEM_ADMIN));
-        verify(eventPublisher).publishEvent(argThat((Object cmd) ->
-            ((ru.ildar.schoolpoint.audit.event.AuditDomainEvent) cmd).eventType() == AuditEventType.SYSTEM_ADMIN_CREATED
-        ));
+        verify(auditDsl).custom(eq(AuditEventType.SYSTEM_ADMIN_CREATED), eq("User"), eq("100"), eq("newadmin"), any());
         verify(outboxService).append(eq("User"), eq("100"), anyList());
     }
 
@@ -119,10 +121,8 @@ class SystemAdminManagementServiceTest {
         var request = new CreateSystemAdminRequest("newadmin", "newadmin@test.com", "New Admin", true);
         UserEntity saved = mockSavedUser(101L, "newadmin", "newadmin@test.com", "New Admin");
 
-        when(userRepository.existsByUsernameIgnoreCase("newadmin")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("newadmin@test.com")).thenReturn(false);
         when(userRepository.findById(1L)).thenReturn(Optional.of(actorUser));
-        when(passwordEncoder.encode(anyString())).thenReturn("hashedPassword");
+        when(passwordService.createPasswordHash(anyString())).thenReturn("hashedPassword");
         when(userCreator.create(any(UserCreationSpec.class), any(UserCreationPolicy.class), eq(RoleCode.SYSTEM_ADMIN)))
             .thenReturn(saved);
         when(mailProperties.frontendUrl()).thenReturn("http://localhost:3000");
@@ -144,7 +144,8 @@ class SystemAdminManagementServiceTest {
     @Test
     void throwsDuplicateException_whenUsernameExists() {
         var request = new CreateSystemAdminRequest("existing", "new@test.com", "Existing User", false);
-        when(userRepository.existsByUsernameIgnoreCase("existing")).thenReturn(true);
+        doThrow(new DuplicateException("Username is already in use"))
+            .when(userIdentityValidator).validateUniqueness(anyString(), anyString());
 
         assertThrows(DuplicateException.class, () ->
             service.createSystemAdmin(request, 1L));
@@ -156,8 +157,8 @@ class SystemAdminManagementServiceTest {
     @Test
     void throwsDuplicateException_whenEmailExists() {
         var request = new CreateSystemAdminRequest("newadmin", "existing@test.com", "New Admin", false);
-        when(userRepository.existsByUsernameIgnoreCase("newadmin")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("existing@test.com")).thenReturn(true);
+        doThrow(new DuplicateException("Email is already in use"))
+            .when(userIdentityValidator).validateUniqueness(anyString(), anyString());
 
         assertThrows(DuplicateException.class, () ->
             service.createSystemAdmin(request, 1L));
@@ -171,10 +172,8 @@ class SystemAdminManagementServiceTest {
         var request = new CreateSystemAdminRequest("newadmin", "newadmin@test.com", "New Admin", true);
         UserEntity saved = mockSavedUser(102L, "newadmin", "newadmin@test.com", "New Admin");
 
-        when(userRepository.existsByUsernameIgnoreCase("newadmin")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("newadmin@test.com")).thenReturn(false);
         when(userRepository.findById(1L)).thenReturn(Optional.of(actorUser));
-        when(passwordEncoder.encode(anyString())).thenReturn("someHash");
+        when(passwordService.createPasswordHash(anyString())).thenReturn("someHash");
         when(userCreator.create(any(UserCreationSpec.class), any(UserCreationPolicy.class), eq(RoleCode.SYSTEM_ADMIN)))
             .thenReturn(saved);
         when(mailProperties.frontendUrl()).thenReturn("http://localhost:3000");
@@ -194,10 +193,8 @@ class SystemAdminManagementServiceTest {
         var request = new CreateSystemAdminRequest("newadmin", "newadmin@test.com", "New Admin", false);
         UserEntity saved = mockSavedUser(103L, "newadmin", "newadmin@test.com", "New Admin");
 
-        when(userRepository.existsByUsernameIgnoreCase("newadmin")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("newadmin@test.com")).thenReturn(false);
         when(userRepository.findById(1L)).thenReturn(Optional.of(actorUser));
-        when(passwordEncoder.encode(anyString())).thenReturn("hash");
+        when(passwordService.createPasswordHash(anyString())).thenReturn("hash");
         when(userCreator.create(any(UserCreationSpec.class), any(UserCreationPolicy.class), eq(RoleCode.SYSTEM_ADMIN)))
             .thenReturn(saved);
         when(mailProperties.frontendUrl()).thenReturn("http://localhost:3000");
@@ -205,15 +202,8 @@ class SystemAdminManagementServiceTest {
 
         service.createSystemAdmin(request, 1L);
 
-        verify(eventPublisher).publishEvent(argThat((Object o) -> {
-            var cmd = (ru.ildar.schoolpoint.audit.event.AuditDomainEvent) o;
-            assertEquals(AuditEventType.SYSTEM_ADMIN_CREATED, cmd.eventType());
-            assertEquals("User", cmd.resourceType());
-            assertEquals("103", cmd.resourceId());
-            assertEquals("newadmin", cmd.resourceName());
-            assertNotNull(cmd.details());
-            return true;
-        }));
+        verify(auditDsl).custom(eq(AuditEventType.SYSTEM_ADMIN_CREATED), eq("User"),
+                eq("103"), eq("newadmin"), argThat(details -> details != null));
     }
 
     @Test
@@ -221,10 +211,8 @@ class SystemAdminManagementServiceTest {
         var request = new CreateSystemAdminRequest("newadmin", "newadmin@test.com", "New Admin", false);
         UserEntity saved = mockSavedUser(104L, "newadmin", "newadmin@test.com", "New Admin");
 
-        when(userRepository.existsByUsernameIgnoreCase("newadmin")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("newadmin@test.com")).thenReturn(false);
         when(userRepository.findById(1L)).thenReturn(Optional.of(actorUser));
-        when(passwordEncoder.encode(anyString())).thenReturn("hash");
+        when(passwordService.createPasswordHash(anyString())).thenReturn("hash");
         when(userCreator.create(any(UserCreationSpec.class), any(UserCreationPolicy.class), eq(RoleCode.SYSTEM_ADMIN)))
             .thenReturn(saved);
         when(mailProperties.frontendUrl()).thenReturn("http://localhost:3000");
@@ -245,7 +233,7 @@ class SystemAdminManagementServiceTest {
         when(existingAdmin.getRole()).thenReturn(systemAdminRole);
         when(mailProperties.frontendUrl()).thenReturn("http://localhost:3000");
         when(userRepository.findById(50L)).thenReturn(Optional.of(existingAdmin));
-        when(passwordEncoder.encode(anyString())).thenReturn("newHashedPassword");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actorUser));
 
         service.resendInvitation(50L, 1L);
 

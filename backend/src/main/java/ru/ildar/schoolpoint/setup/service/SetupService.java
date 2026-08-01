@@ -2,13 +2,13 @@ package ru.ildar.schoolpoint.setup.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.SecurityDetails;
 import ru.ildar.schoolpoint.authorization.security.service.RoleAssignmentService;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.preference.service.UserPreferenceService;
 import ru.ildar.schoolpoint.setup.dto.InitialAdminRequest;
 import ru.ildar.schoolpoint.setup.dto.SetupStatusResponse;
@@ -25,7 +25,7 @@ public class SetupService {
     private static final Logger log = LoggerFactory.getLogger(SetupService.class);
 
     private final AdministratorIntegrityService administratorIntegrityService;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordService passwordService;
     private final UserFactory userFactory;
     private final BootstrapPersistenceService bootstrapPersistenceService;
     private final RoleAssignmentService roleAssignmentService;
@@ -34,14 +34,14 @@ public class SetupService {
 
     public SetupService(
             AdministratorIntegrityService administratorIntegrityService,
-            PasswordEncoder passwordEncoder,
+            PasswordService passwordService,
             UserFactory userFactory,
             BootstrapPersistenceService bootstrapPersistenceService,
             RoleAssignmentService roleAssignmentService,
             UserPreferenceService userPreferenceService,
             Audit audit) {
         this.administratorIntegrityService = administratorIntegrityService;
-        this.passwordEncoder = passwordEncoder;
+        this.passwordService = passwordService;
         this.userFactory = userFactory;
         this.bootstrapPersistenceService = bootstrapPersistenceService;
         this.roleAssignmentService = roleAssignmentService;
@@ -61,7 +61,7 @@ public class SetupService {
             throw new SetupAlreadyCompletedException("System admin already exists");
         }
 
-        String encodedPassword = passwordEncoder.encode(request.password());
+        String encodedPassword = passwordService.createPasswordHash(request.password());
 
         UserCreationSpec spec = new UserCreationSpec(
                 request.username(),
@@ -75,7 +75,6 @@ public class SetupService {
         UserEntity user = userFactory.create(spec, UserCreationPolicy.bootstrapAdmin());
 
         roleAssignmentService.assignSystemAdmin(user);
-        user.requirePasswordChange();
 
         bootstrapPersistenceService.saveInitialAdmin(user);
 

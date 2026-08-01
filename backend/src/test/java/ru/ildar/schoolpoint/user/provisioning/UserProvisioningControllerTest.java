@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
@@ -19,6 +20,7 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
+import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.DuplicateException;
 import ru.ildar.schoolpoint.common.exception.ErrorCodeHttpStatusResolver;
@@ -71,7 +73,9 @@ class UserProvisioningControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
             .setValidator(validator())
-            .setControllerAdvice(new GlobalExceptionHandler(new ErrorCodeHttpStatusResolver()))
+            .setControllerAdvice(new GlobalExceptionHandler(new ErrorCodeHttpStatusResolver(),
+                    Mockito.mock(AuthorizationDiagnosticService.class),
+                    Mockito.mock(AuditFailureHandler.class)))
             .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
                 @Override
                 public boolean supportsParameter(MethodParameter parameter) {

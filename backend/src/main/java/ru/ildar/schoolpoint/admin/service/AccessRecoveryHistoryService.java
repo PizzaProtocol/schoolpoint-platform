@@ -26,11 +26,10 @@ import java.util.Set;
 public class AccessRecoveryHistoryService {
 
     private static final Set<AuditEventType> RECOVERY_EVENT_TYPES = Set.of(
-            AuditEventType.ACCESS_RECOVERY_TEMP_PASSWORD_CREATED,
+            AuditEventType.PASSWORD_RESET_BY_ADMIN,
             AuditEventType.ACCESS_RECOVERY_RESET_LINK_SENT,
             AuditEventType.ACCESS_RECOVERY_ACCOUNT_UNLOCKED,
             AuditEventType.ACCESS_RECOVERY_LOGIN_ATTEMPTS_RESET,
-            AuditEventType.STAFF_PASSWORD_RESET,
             AuditEventType.ACCESS_RECOVERY_BULK_RESET
     );
 
@@ -90,7 +89,7 @@ public class AccessRecoveryHistoryService {
         Instant thirtyDaysAgo = now.minus(30, ChronoUnit.DAYS);
 
         long todayTempPasswords = countByTypeSince(
-                AuditEventType.ACCESS_RECOVERY_TEMP_PASSWORD_CREATED, todayStart);
+                AuditEventType.PASSWORD_RESET_BY_ADMIN, todayStart);
         long todayResetLinks = countByTypeSince(
                 AuditEventType.ACCESS_RECOVERY_RESET_LINK_SENT, todayStart);
         long todayUnlocks = countByTypeSince(

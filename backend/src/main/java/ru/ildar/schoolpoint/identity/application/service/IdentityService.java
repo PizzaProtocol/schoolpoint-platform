@@ -1,10 +1,8 @@
 package ru.ildar.schoolpoint.identity.application.service;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.mail.EmailService;
@@ -16,8 +14,12 @@ import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.AuthenticationDetails;
 import ru.ildar.schoolpoint.audit.model.UserManagementDetails;
+import ru.ildar.schoolpoint.auth.model.PasswordChangeActor;
+import ru.ildar.schoolpoint.auth.model.PasswordChangeReason;
+import ru.ildar.schoolpoint.auth.model.PasswordStatus;
+import ru.ildar.schoolpoint.auth.service.PasswordExpirationPolicy;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
-import ru.ildar.schoolpoint.common.exception.DuplicateException;
 import ru.ildar.schoolpoint.common.exception.UnauthorizedException;
 import ru.ildar.schoolpoint.config.JwtService;
 import ru.ildar.schoolpoint.identity.application.dto.command.ChangePasswordCommand;
@@ -42,10 +44,10 @@ import ru.ildar.schoolpoint.user.identity.InvalidIdentifierException;
 import ru.ildar.schoolpoint.user.identity.LoginIdentifier;
 import ru.ildar.schoolpoint.user.identity.LoginIdentifierResolver;
 import ru.ildar.schoolpoint.user.identity.UserCreationContext;
+import ru.ildar.schoolpoint.user.identity.UserIdentityValidator;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.user.service.UserCreator;
 
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,11 +59,11 @@ public class IdentityService {
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordService passwordService;
+    private final PasswordExpirationPolicy passwordExpirationPolicy;
     private final LoginIdentifierResolver loginIdentifierResolver;
     private final ApplicationEventPublisher eventPublisher;
     private final Audit audit;
-    private final ru.ildar.schoolpoint.auth.service.PasswordPolicyValidator passwordPolicyValidator;
     private final InitialRoleResolver initialRoleResolver;
     private final UserCreator userCreator;
     private final EmailService emailService;
@@ -70,17 +72,15 @@ public class IdentityService {
     private final Clock clock;
     private final PermissionService permissionService;
     private final IdentityAssembler identityAssembler;
-
-    @PersistenceContext
-    private EntityManager entityManager;
+    private final UserIdentityValidator userIdentityValidator;
 
     public IdentityService(JwtService jwtService,
                            UserRepository userRepository,
-                           PasswordEncoder passwordEncoder,
+                           PasswordService passwordService,
+                           PasswordExpirationPolicy passwordExpirationPolicy,
                            LoginIdentifierResolver loginIdentifierResolver,
                            ApplicationEventPublisher eventPublisher,
                            Audit audit,
-                           ru.ildar.schoolpoint.auth.service.PasswordPolicyValidator passwordPolicyValidator,
                            InitialRoleResolver initialRoleResolver,
                            UserCreator userCreator,
                            EmailService emailService,
@@ -88,14 +88,15 @@ public class IdentityService {
                             MailProperties mailProperties,
                              Clock clock,
                              PermissionService permissionService,
-                             IdentityAssembler identityAssembler) {
+                             IdentityAssembler identityAssembler,
+                             UserIdentityValidator userIdentityValidator) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
+        this.passwordService = passwordService;
+        this.passwordExpirationPolicy = passwordExpirationPolicy;
         this.loginIdentifierResolver = loginIdentifierResolver;
         this.eventPublisher = eventPublisher;
         this.audit = audit;
-        this.passwordPolicyValidator = passwordPolicyValidator;
         this.initialRoleResolver = initialRoleResolver;
         this.userCreator = userCreator;
         this.emailService = emailService;
@@ -104,27 +105,35 @@ public class IdentityService {
         this.clock = clock;
         this.permissionService = permissionService;
         this.identityAssembler = identityAssembler;
+        this.userIdentityValidator = userIdentityValidator;
     }
 
     @Transactional
     public LoginResponse login(LoginCommand command, String clientIp) {
         String correlationId = UUID.randomUUID().toString();
+        String rawPassword = command.password();
+        String rawIdentifier = command.identifier();
 
         log.atInfo()
-            .addKeyValue("identifier", command.identifier())
+            .addKeyValue("identifier", rawIdentifier)
             .log("LOGIN_REQUEST");
 
-        String normalizedInput = command.identifier().trim().toLowerCase(java.util.Locale.ROOT);
+        String normalizedInput = rawIdentifier != null ? rawIdentifier.trim().toLowerCase(java.util.Locale.ROOT) : "";
 
-        UserEntity user = userRepository.findNonDeletedByUsername(normalizedInput)
+        UserEntity user;
+        try {
+            user = userRepository.findNonDeletedByUsername(normalizedInput)
                 .or(() -> userRepository.findNonDeletedByEmail(normalizedInput))
                 .orElseThrow(() -> {
                     log.atWarn()
-                        .addKeyValue("identifier", maskIdentifierForAudit(command.identifier()))
+                        .addKeyValue("identifier", maskIdentifierForAudit(rawIdentifier))
                         .log("LOGIN_FAILED reason=USER_NOT_FOUND");
-                    auditAnonymousFailure(maskIdentifierForAudit(command.identifier()), "USER_NOT_FOUND", correlationId);
+                    auditAnonymousFailure(maskIdentifierForAudit(rawIdentifier), "USER_NOT_FOUND", correlationId);
                     return new UnauthorizedException("Invalid credentials");
                 });
+        } catch (UnauthorizedException e) {
+            throw e;
+        }
 
         log.atDebug()
             .addKeyValue("userId", user.getId())
@@ -134,7 +143,7 @@ public class IdentityService {
             .addKeyValue("mustChangePassword", user.isMustChangePassword())
             .log("LOGIN_USER_LOADED");
 
-        boolean passwordMatches = passwordEncoder.matches(command.password(), user.getPasswordHash());
+        boolean passwordMatches = passwordService.matches(rawPassword, user.getPasswordHash());
 
         if (!passwordMatches) {
             log.atWarn()
@@ -160,6 +169,14 @@ public class IdentityService {
                 .log("LOGIN_FAILED reason=ROLE_MISSING");
             auditKnownUserFailure(user, "NO_ASSIGNED_ROLES", correlationId);
             throw new BusinessException("User has no assigned roles");
+        }
+
+        // Password lifetime policy: if expired and the flag is not yet set, mark it
+        // once (idempotent). MustChangeAuthorizationManager then forces the password
+        // change page. The audit (PASSWORD_EXPIRED) is recorded exactly once.
+        if (passwordExpirationPolicy.evaluate(user).status() == PasswordStatus.EXPIRED) {
+            passwordService.markPasswordExpired(user,
+                    new PasswordChangeActor(user.getId(), user.getUsername()));
         }
 
         user.recordSuccessfulLogin(clock.instant(), clientIp);
@@ -272,9 +289,9 @@ public class IdentityService {
 
     @Transactional
     public UserEntity createUser(CreateUserCommand command, UserCreationContext context) {
-        validateUniqueness(command.email(), command.username());
+        userIdentityValidator.validateUniqueness(command.email(), command.username());
 
-        String passwordHash = passwordEncoder.encode(command.password());
+        String passwordHash = passwordService.createPasswordHash(command.password());
 
         UserCreationSpec spec = new UserCreationSpec(
                 command.username(),
@@ -343,26 +360,14 @@ public class IdentityService {
         }
 
         String newPassword = command.newPassword();
-        passwordPolicyValidator.validate(newPassword);
-
-        String encoded = passwordEncoder.encode(newPassword);
-        user.updatePassword(encoded, clock.instant());
+        passwordService.changePasswordByUser(user, newPassword, PasswordChangeReason.USER_CHANGE,
+                new PasswordChangeActor(user.getId(), user.getUsername()));
         user.setPasswordResetToken(null);
         user.setPasswordResetTokenExpiresAt(null);
 
-        userRepository.saveAndFlush(user);
-        entityManager.clear();
+        userRepository.save(user);
 
-        UserEntity reloaded = userRepository.findById(user.getId()).orElseThrow();
-        boolean verify = passwordEncoder.matches(newPassword, reloaded.getPasswordHash());
-        log.info("PASSWORD_RESET_VERIFY userId={} matches={} tokenVersion={} mustChangePassword={}",
-                reloaded.getId(), verify, reloaded.getTokenVersion(), reloaded.isMustChangePassword());
-
-        if (!verify) {
-            throw new BusinessException("Password reset failed due to internal error");
-        }
-
-        log.info("PASSWORD_RESET_SUCCESS userId={} username={}", reloaded.getId(), reloaded.getUsername());
+        log.info("PASSWORD_RESET_SUCCESS userId={} username={}", user.getId(), user.getUsername());
     }
 
     @Transactional
@@ -376,7 +381,7 @@ public class IdentityService {
             if (command.currentPassword() == null || command.currentPassword().isBlank()) {
                 throw new UnauthorizedException("Current password is required");
             }
-            if (!passwordEncoder.matches(command.currentPassword(), user.getPasswordHash())) {
+            if (!passwordService.matches(command.currentPassword(), user.getPasswordHash())) {
                 throw new UnauthorizedException("Invalid current password");
             }
             if (command.newPassword().equals(command.currentPassword())) {
@@ -384,17 +389,10 @@ public class IdentityService {
             }
         }
 
-        passwordPolicyValidator.validate(command.newPassword());
+        passwordService.changePasswordByUser(user, command.newPassword(), PasswordChangeReason.USER_CHANGE,
+                new PasswordChangeActor(userId, user.getUsername()));
 
-        String encoded = passwordEncoder.encode(command.newPassword());
-        user.updatePassword(encoded, clock.instant());
-
-        userRepository.saveAndFlush(user);
-        entityManager.clear();
-        UserEntity reloaded = userRepository.findNonDeletedById(userId).orElseThrow();
-        boolean verify = passwordEncoder.matches(command.newPassword(), reloaded.getPasswordHash());
-        log.info("PASSWORD_CHANGE_VERIFY userId={} matches={} tokenVersion={} mustChangePassword={}",
-                reloaded.getId(), verify, reloaded.getTokenVersion(), reloaded.isMustChangePassword());
+        userRepository.save(user);
     }
 
     @Transactional
@@ -406,32 +404,13 @@ public class IdentityService {
             throw new BusinessException("Mandatory password change is not required for this user");
         }
 
-        log.info("PASSWORD_CHANGE_REQUEST userId={} passwordLength={}",
-                userId, command.newPassword().length());
+        passwordService.changePasswordByUser(user, command.newPassword(), PasswordChangeReason.PASSWORD_ROTATED,
+                new PasswordChangeActor(userId, user.getUsername()));
 
-        passwordPolicyValidator.validate(command.newPassword());
+        userRepository.save(user);
 
-        Long oldTokenVersion = user.getTokenVersion();
-        String encoded = passwordEncoder.encode(command.newPassword());
-        log.info("PASSWORD_CHANGE_HASH_CREATED userId={} hashPrefix={}",
-                userId, encoded.substring(0, Math.min(15, encoded.length())));
-        user.updatePassword(encoded, clock.instant());
-
-        log.info("PASSWORD_CHANGE_SUCCESS userId={} tokenVersionBefore={} tokenVersionAfter={}",
-                userId, oldTokenVersion, user.getTokenVersion());
-
-        userRepository.saveAndFlush(user);
-        entityManager.clear();
-        UserEntity reloaded = userRepository.findNonDeletedById(userId).orElseThrow();
-        boolean verify = passwordEncoder.matches(command.newPassword(), reloaded.getPasswordHash());
-        log.info("PASSWORD_CHANGE_VERIFY userId={} matches={} hashPrefix={}",
-                userId, verify, reloaded.getPasswordHash().substring(0, Math.min(15, reloaded.getPasswordHash().length())));
-
-        String token = jwtService.generateAccessToken(reloaded);
-        IdentityResponse identity = identityAssembler.assemble(reloaded);
-
-        log.info("PASSWORD_CHANGE_NEW_TOKEN userId={} tokenVersion={}",
-                userId, reloaded.getTokenVersion());
+        String token = jwtService.generateAccessToken(user);
+        IdentityResponse identity = identityAssembler.assemble(user);
 
         return new LoginResponse(token, "Bearer", jwtService.getExpirationMillis(), identity);
     }
@@ -464,14 +443,6 @@ public class IdentityService {
         UserEntity user = userRepository.findByIdWithRole(userId)
             .orElseThrow(() -> new BusinessException("User not found"));
 
-        log.info("===== DIAG: IdentityService.getIdentity() =====");
-        log.info("User ID       = {}", userId);
-        log.info("Username      = {}", user.getUsername());
-        log.info("Role ID       = {}", user.getRole() != null ? user.getRole().getId() : null);
-        log.info("Role Code     = {}", user.getRole() != null ? user.getRole().getCode() : null);
-        log.info("User loaded via = UserRepository.findByIdWithRole()");
-        log.info("================================================");
-
         return identityAssembler.assemble(user);
     }
 
@@ -484,19 +455,6 @@ public class IdentityService {
             .orElseThrow(() -> new BusinessException("User not found"));
 
         return jwtService.generateAccessToken(user);
-    }
-
-    private void validateUniqueness(String email, String username) {
-        if (email != null && !email.isBlank()) {
-            if (userRepository.existsByEmailIgnoreCase(email)) {
-                throw new DuplicateException("Email is already in use");
-            }
-        }
-        if (username != null && !username.isBlank()) {
-            if (userRepository.existsByUsernameIgnoreCase(username)) {
-                throw new DuplicateException("Username is already in use");
-            }
-        }
     }
 
 }

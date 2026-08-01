@@ -7,8 +7,7 @@ import ru.ildar.schoolpoint.admin.dto.PasswordResetResult;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.SecurityDetails;
-import ru.ildar.schoolpoint.audit.model.UserManagementDetails;
-import ru.ildar.schoolpoint.auth.service.PasswordPolicyValidator;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.user.service.PasswordResetService;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
@@ -35,16 +34,16 @@ public class AccessRecoveryService {
     private final PasswordResetService passwordResetService;
     private final Audit audit;
     private final SecureRandom secureRandom;
-    private final PasswordPolicyValidator passwordPolicyValidator;
+    private final PasswordService passwordService;
 
     public AccessRecoveryService(PasswordResetService passwordResetService,
                                   Audit audit,
                                   SecureRandom secureRandom,
-                                  PasswordPolicyValidator passwordPolicyValidator) {
+                                  PasswordService passwordService) {
         this.passwordResetService = passwordResetService;
         this.audit = audit;
         this.secureRandom = secureRandom;
-        this.passwordPolicyValidator = passwordPolicyValidator;
+        this.passwordService = passwordService;
     }
 
     public List<PasswordResetResult> bulkResetPasswords(
@@ -76,7 +75,7 @@ public class AccessRecoveryService {
                 if (newPassword.trim().length() != newPassword.length()) {
                     throw new BusinessException("Password must not contain leading or trailing whitespace");
                 }
-                passwordPolicyValidator.validate(newPassword);
+                passwordService.validateUserPassword(newPassword);
             }
             case AUTO -> {
                 if (newPassword != null && !newPassword.isBlank()) {
@@ -96,30 +95,20 @@ public class AccessRecoveryService {
             processSingleUser(actorId, actorUsername, userId, results, mode, newPassword);
         }
 
-        long successCount = results.stream().filter(PasswordResetResult::success).count();
-        long failCount = results.size() - successCount;
-
-        AuditEventType eventType = results.stream().allMatch(PasswordResetResult::success)
-                ? AuditEventType.ACCESS_RECOVERY_TEMP_PASSWORD_CREATED
-                : AuditEventType.ACCESS_RECOVERY_BULK_RESET;
-
+        // Per-user password resets are audited by the password subsystem as
+        // PASSWORD_RESET_BY_ADMIN. Only failures are reported here.
         for (PasswordResetResult r : results) {
             if (r.success()) {
-                audit.record()
-                    .custom(AuditEventType.ACCESS_RECOVERY_TEMP_PASSWORD_CREATED, "USER",
-                            r.userId() != null ? r.userId().toString() : null, r.username(),
-                            r.userId() != null ? UserManagementDetails.passwordReset(r.userId(), r.username()) : null)
-                    .commit();
-            } else {
-                audit.record()
-                    .custom(eventType, "USER",
-                            r.userId() != null ? r.userId().toString() : null, r.username(),
-                            r.error() != null
-                                    ? SecurityDetails.of("USER", r.userId() != null ? r.userId().toString() : null,
-                                            r.username(), "ACCESS_RECOVERY_FAILED", null, null, r.error())
-                                    : null)
-                    .commit();
+                continue;
             }
+            audit.record()
+                .custom(AuditEventType.ACCESS_RECOVERY_BULK_RESET, "USER",
+                        r.userId() != null ? r.userId().toString() : null, r.username(),
+                        r.error() != null
+                                ? SecurityDetails.of("USER", r.userId() != null ? r.userId().toString() : null,
+                                        r.username(), "ACCESS_RECOVERY_FAILED", null, null, r.error())
+                                : null)
+                .commit();
         }
 
         return results;

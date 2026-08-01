@@ -1,4 +1,4 @@
-package ru.ildar.schoolpoint.auth.service;
+package ru.ildar.schoolpoint.auth.policy;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -7,7 +7,7 @@ import ru.ildar.schoolpoint.common.exception.BusinessException;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Unit tests for PasswordPolicyValidator.
+ * Unit tests for StandardPasswordPolicy.
  *
  * <p>Tests cover:
  * <ul>
@@ -18,13 +18,13 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>Passwords with invalid characters not in whitelist</li>
  * </ul>
  */
-class PasswordPolicyValidatorTest {
+class StandardPasswordPolicyTest {
 
-    private PasswordPolicyValidator validator;
+    private StandardPasswordPolicy validator;
 
     @BeforeEach
     void setUp() {
-        validator = new PasswordPolicyValidator();
+        validator = new StandardPasswordPolicy();
     }
 
     // ===== Valid passwords =====

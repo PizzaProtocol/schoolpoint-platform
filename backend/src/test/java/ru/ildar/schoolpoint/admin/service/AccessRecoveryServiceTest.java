@@ -13,7 +13,7 @@ import ru.ildar.schoolpoint.admin.dto.PasswordResetResult;
 import ru.ildar.schoolpoint.user.dto.PasswordResetResponse;
 import ru.ildar.schoolpoint.audit.event.AuditDomainEvent;
 import ru.ildar.schoolpoint.user.service.PasswordResetService;
-import ru.ildar.schoolpoint.auth.service.PasswordPolicyValidator;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
 import java.security.SecureRandom;
@@ -39,14 +39,16 @@ class AccessRecoveryServiceTest {
 
     @Mock private PasswordResetService passwordResetService;
     @Mock private Audit audit;
-    @Mock private PasswordPolicyValidator passwordPolicyValidator;
+    @Mock private PasswordService passwordService;
     @Captor private ArgumentCaptor<AuditDomainEvent> auditCaptor;
 
     private AccessRecoveryService service;
 
     @BeforeEach
     void setUp() {
-        service = new AccessRecoveryService(passwordResetService, audit, new SecureRandom(), passwordPolicyValidator);
+        lenient().when(audit.record()).thenAnswer(invocation ->
+                mock(ru.ildar.schoolpoint.audit.dsl.AuditDsl.class, RETURNS_DEEP_STUBS));
+        service = new AccessRecoveryService(passwordResetService, audit, new SecureRandom(), passwordService);
     }
 
     @Test
@@ -58,7 +60,7 @@ class AccessRecoveryServiceTest {
         assertEquals(1, results.size());
         assertTrue(results.get(0).success());
         assertEquals(MANUAL_PWD, results.get(0).temporaryPassword());
-        verify(passwordPolicyValidator).validate(MANUAL_PWD);
+        verify(passwordService).validateUserPassword(MANUAL_PWD);
     }
 
     @Test

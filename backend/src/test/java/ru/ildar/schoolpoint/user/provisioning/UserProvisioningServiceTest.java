@@ -2,11 +2,10 @@ package ru.ildar.schoolpoint.user.provisioning;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.context.ApplicationEventPublisher;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
-import ru.ildar.schoolpoint.auth.service.PasswordPolicyValidator;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
@@ -18,6 +17,7 @@ import ru.ildar.schoolpoint.user.entity.UserEntity;
 import ru.ildar.schoolpoint.user.entity.UserStatus;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.user.service.UserCreator;
+import ru.ildar.schoolpoint.user.identity.UserIdentityValidator;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -27,18 +27,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.*;
 
 class UserProvisioningServiceTest {
 
     private UserRepository userRepository;
-    private PasswordEncoder passwordEncoder;
+    private PasswordService passwordService;
     private UserCreator userCreator;
     private ApplicationEventPublisher eventPublisher;
     private Audit audit;
-    private PasswordPolicyValidator passwordPolicyValidator;
+    private ru.ildar.schoolpoint.audit.dsl.AuditDsl auditDsl;
+    private UserIdentityValidator userIdentityValidator;
     private UserProvisioningService service;
 
     private UserEntity savedUser;
@@ -47,11 +48,13 @@ class UserProvisioningServiceTest {
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
-        passwordEncoder = mock(PasswordEncoder.class);
+        passwordService = mock(PasswordService.class);
         userCreator = mock(UserCreator.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         audit = mock(Audit.class);
-        passwordPolicyValidator = mock(PasswordPolicyValidator.class);
+        auditDsl = mock(ru.ildar.schoolpoint.audit.dsl.AuditDsl.class, RETURNS_SELF);
+        when(audit.record()).thenReturn(auditDsl);
+        userIdentityValidator = mock(UserIdentityValidator.class);
 
         role = mock(RoleEntity.class);
         when(role.getCode()).thenReturn(RoleCode.ADMINISTRATOR);
@@ -69,9 +72,9 @@ class UserProvisioningServiceTest {
         when(savedUser.getUpdatedAt()).thenReturn(Instant.now());
         when(userCreator.create(any(UserCreationSpec.class), any(UserCreationPolicy.class), any(RoleCode.class)))
             .thenReturn(savedUser);
-        when(passwordEncoder.encode(anyString())).thenReturn("encodedPwd");
+        when(passwordService.createPasswordHash(anyString())).thenReturn("encodedPwd");
 
-        service = new UserProvisioningService(userRepository, passwordEncoder, userCreator, audit, passwordPolicyValidator);
+        service = new UserProvisioningService(userRepository, passwordService, userCreator, audit, userIdentityValidator);
     }
 
     @Test
@@ -184,22 +187,16 @@ class UserProvisioningServiceTest {
 
         service.createUser(request, 1L, "admin");
 
-        verify(eventPublisher).publishEvent(argThat((Object o) -> {
-            var cmd = (ru.ildar.schoolpoint.audit.event.AuditDomainEvent) o;
-            assertThat(cmd.eventType()).isEqualTo(AuditEventType.USER_CREATED_BY_ADMIN);
-            assertThat(cmd.resourceType()).isEqualTo("User");
-            assertThat(cmd.resourceId()).isEqualTo("1");
-            assertThat(cmd.resourceName()).isEqualTo("author1");
-            assertThat(cmd.details()).isNotNull();
-            return true;
-        }));
+        verify(audit.record()).custom(eq(AuditEventType.USER_CREATED_BY_ADMIN),
+                eq("USER"), eq("1"), eq("author1"), argThat(details -> details != null));
     }
 
     @Test
     void rejectsDuplicateEmail() {
         var request = new CreateUserByAdminRequest(
             "author1", "existing@test.com", "Password1!", "Author One", RoleCode.ADMINISTRATOR);
-        when(userRepository.existsByEmailIgnoreCase("existing@test.com")).thenReturn(true);
+        doThrow(new DuplicateException("Email is already in use"))
+            .when(userIdentityValidator).validateUniqueness(any(), any());
 
         assertThatThrownBy(() -> service.createUser(request, 1L, "admin"))
             .isInstanceOf(DuplicateException.class);
@@ -211,7 +208,8 @@ class UserProvisioningServiceTest {
     void rejectsDuplicateUsername() {
         var request = new CreateUserByAdminRequest(
             "existing", "author@test.com", "Password1!", "Author One", RoleCode.ADMINISTRATOR);
-        when(userRepository.existsByUsernameIgnoreCase("existing")).thenReturn(true);
+        doThrow(new DuplicateException("Username is already in use"))
+            .when(userIdentityValidator).validateUniqueness(any(), any());
 
         assertThatThrownBy(() -> service.createUser(request, 1L, "admin"))
             .isInstanceOf(DuplicateException.class);
@@ -240,11 +238,7 @@ class UserProvisioningServiceTest {
         UserDetailsResponse result = service.createUser(request, 1L, null);
 
         assertThat(result.id()).isEqualTo(1L);
-        verify(eventPublisher).publishEvent(argThat((Object o) -> {
-            var cmd = (ru.ildar.schoolpoint.audit.event.AuditDomainEvent) o;
-            assertThat(cmd.eventType()).isNotNull();
-            return true;
-        }));
+        verify(audit.record()).custom(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -252,7 +246,7 @@ class UserProvisioningServiceTest {
         var request = new CreateUserByAdminRequest(
             "author1", "author@test.com", "123456", "Author One", RoleCode.ADMINISTRATOR);
         doThrow(new BusinessException("Password must be at least 8 characters long"))
-            .when(passwordPolicyValidator).validate("123456");
+            .when(passwordService).validateUserPassword("123456");
 
         assertThatThrownBy(() -> service.createUser(request, 1L, "admin"))
             .isInstanceOf(BusinessException.class)
@@ -269,27 +263,7 @@ class UserProvisioningServiceTest {
 
         service.createUser(request, 1L, "admin");
 
-        verify(passwordPolicyValidator).validate("Str0ng!Pass");
-    }
-
-    @Test
-    void normalizesEmailBeforeUniquenessCheck() {
-        var request = new CreateUserByAdminRequest(
-            "author1", "  Test@Example.COM  ", "Password1!", "Author One", RoleCode.ADMINISTRATOR);
-
-        service.createUser(request, 1L, "admin");
-
-        verify(userRepository).existsByEmailIgnoreCase("test@example.com");
-    }
-
-    @Test
-    void normalizesUsernameBeforeUniquenessCheck() {
-        var request = new CreateUserByAdminRequest(
-            "  TestUser  ", "author@test.com", "Password1!", "Author One", RoleCode.ADMINISTRATOR);
-
-        service.createUser(request, 1L, "admin");
-
-        verify(userRepository).existsByUsernameIgnoreCase("testuser");
+        verify(passwordService).validateUserPassword("Str0ng!Pass");
     }
 
     @Test
@@ -297,7 +271,7 @@ class UserProvisioningServiceTest {
         var request = new CreateUserByAdminRequest(
             "author1", "author@test.com", "Password1!", "Author One", RoleCode.ADMINISTRATOR);
         doThrow(new RuntimeException("Audit DB unavailable"))
-            .when(eventPublisher).publishEvent(any(Object.class));
+            .when(auditDsl).commit();
 
         assertThatThrownBy(() -> service.createUser(request, 1L, "admin"))
             .isInstanceOf(RuntimeException.class)

@@ -27,3 +27,9 @@ spring:
       - classpath:config/features.yml
       - classpath:config/outbox.yml
       - classpath:config/resilience.yml
+      - classpath:config/password.yml
+
+schoolpoint:
+  authorization:
+    diagnostics:
+      enabled: false

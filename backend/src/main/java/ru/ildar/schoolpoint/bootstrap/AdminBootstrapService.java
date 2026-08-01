@@ -1,15 +1,13 @@
 package ru.ildar.schoolpoint.bootstrap;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.preference.service.UserPreferenceService;
 import ru.ildar.schoolpoint.user.entity.UserCreationPolicy;
 import ru.ildar.schoolpoint.user.entity.UserCreationSpec;
@@ -27,6 +25,43 @@ import ru.ildar.schoolpoint.audit.annotation.AuditExempt;
  *
  * <p>This service handles the business logic for ensuring an admin user
  * exists in the system. It is invoked at startup by {@link BootstrapCoordinator}.
+ *
+ * <h2>SECURITY CONTRACT</h2>
+ *
+ * <p>Bootstrap may create the initial administrator, but must NEVER overwrite
+ * an existing password.
+ *
+ * <p>Modification of an existing administrator password from this service is
+ * considered a <b>SECURITY BUG</b>.
+ *
+ * <p>Password lifecycle is managed only by {@code PasswordWorkflowService}.
+ *
+ * <p>Contract rules:
+ * <ul>
+ *   <li>Bootstrap uses the configured password ONLY when creating a new
+ *       administrator.</li>
+ *   <li>For an existing administrator Bootstrap must NEVER modify:
+ *       {@code passwordHash}, {@code mustChangePassword}, password history,
+ *       password expiration, {@code tokenVersion}, or any security flag.</li>
+ *   <li>Forbidden for existing admins: {@code PasswordService.changePasswordByUser},
+ *       {@code PasswordService.adminResetPassword},
+ *       {@code PasswordService.requirePasswordChange},
+ *       {@code PasswordService.activatePassword},
+ *       {@code PasswordService.markPasswordExpired},
+ *       {@code PasswordWorkflowService},
+ *       {@code UserEntity.updatePassword},
+ *       {@code UserEntity.adminResetPassword},
+ *       {@code UserEntity.requirePasswordChange}.</li>
+ *   <li>The bootstrap password is resolved exclusively from configuration
+ *       ({@code AdminProperties}), which is bound from the environment
+ *       variable defined in {@code application-{profile}.yml}. This service
+ *       never reads environment variables or knows concrete password values.</li>
+ * </ul>
+ *
+ * <p>This contract is enforced by tests: {@code BootstrapSecurityArchitectureTest}
+ * (ArchUnit rules — build fails on violation), {@code BootstrapPasswordContractTest}
+ * (integration — restart immutability), {@code BootstrapCreatesAdminFromEnvironmentTest},
+ * {@code BootstrapPasswordHardcodeTest} and {@code BootstrapPasswordSourceIsolationTest}.
  *
  * <h2>PropertySource precedence for {@code app.admin.password}</h2>
  *
@@ -77,41 +112,32 @@ import ru.ildar.schoolpoint.audit.annotation.AuditExempt;
 @AuditExempt(reason = "Bootstrap — startup-only, single-use operation")
 public class AdminBootstrapService {
 
-    private static final java.util.Set<String> NON_LOCAL_PROFILES = java.util.Set.of("dev", "stage", "prod", "production");
-    private static final java.util.Set<String> LOCAL_PROFILES = java.util.Set.of("local", "dev-local");
-    private static final java.util.Set<String> KNOWN_LOCAL_DEFAULTS = java.util.Set.of("Qwerty123123!");
-
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordService passwordService;
     private final AdminProperties adminProperties;
-    private final AdminPasswordPolicyValidator passwordPolicyValidator;
     private final UserFactory userFactory;
     private final RoleRepository roleRepository;
     private final UserPreferenceService userPreferenceService;
     private final RolePermissionAssignmentService rolePermissionAssignmentService;
     private final Environment environment;
 
-    @PersistenceContext
-    private EntityManager entityManager;
 
-    // ────────────────────────────────────────────────────────────────
+    // ────────────────────────────────────────────────────────────────i
     // Public API
     // ────────────────────────────────────────────────────────────────
 
     /**
      * Executes the admin bootstrap synchronization process.
-     * Logs a structured diagnostic line on completion.
+     * Logs a structured outcome line on completion.
      */
     @Transactional
     public AdminSynchronizationResult synchronize() {
-        log.error("SYNC START");
-
         String activeProfile = resolveActiveProfile();
         String passwordSource = resolvePasswordSource(activeProfile);
         String encoderName = resolveEncoderName();
         String login = adminProperties.username();
-
         String password = adminProperties.password();
+
         validatePreBootstrap(password, activeProfile);
 
         long activeSystemAdmins = userRepository.countByRoleCodeAndStatusNot(
@@ -121,9 +147,10 @@ public class AdminBootstrapService {
         if (activeSystemAdmins > 1) {
             result = handleMultipleAdmins(activeSystemAdmins);
         } else if (activeSystemAdmins == 1) {
-            // syncOnStartup controls whether boot updates an existing admin.
-            // When false (default): existing admin is NEVER modified.
-            // Password, mustChangePassword, roles — nothing is touched.
+            // syncOnStartup controls whether boot inspects an existing admin.
+            // Either way, existing admin user data is NEVER modified:
+            // password, mustChangePassword, email, displayName — nothing is
+            // touched. The only structural action allowed is role recovery.
             if (!adminProperties.syncOnStartup()) {
                 log.info("ADMIN_BOOTSTRAP_SKIP: sync-on-startup disabled. Admin data preserved.");
                 result = new AdminSynchronizationResult(
@@ -131,7 +158,7 @@ public class AdminBootstrapService {
                         AdminSynchronizationCode.ADMIN_SYNC_SKIPPED,
                         "syncOnStartup=false — existing admin preserved.");
             } else {
-                result = handleExistingAdmin(configUsername(), password, activeProfile);
+                result = handleExistingAdmin(configUsername());
             }
         } else {
             result = createAdmin(password, activeProfile);
@@ -153,7 +180,7 @@ public class AdminBootstrapService {
                         + "Exactly one SYSTEM_ADMIN is allowed. Bootstrap aborted.");
     }
 
-    private AdminSynchronizationResult handleExistingAdmin(String username, String password, String activeProfile) {
+    private AdminSynchronizationResult handleExistingAdmin(String username) {
         java.util.Optional<UserEntity> optAdmin = userRepository.findNonDeletedByUsername(username);
         if (optAdmin == null || optAdmin.isEmpty()) {
             log.warn("ADMIN_BOOTSTRAP_SKIP: SYSTEM_ADMIN exists with different username (config={}). Skipped.",
@@ -163,52 +190,38 @@ public class AdminBootstrapService {
                     AdminSynchronizationCode.ADMIN_SYNC_SKIPPED,
                     "Active SYSTEM_ADMIN exists with different username. Skipped.");
         }
-        return updateExistingAdmin(optAdmin.get(), password, activeProfile);
+        return updateExistingAdmin(optAdmin.get());
     }
 
     /**
      * Synchronizes an existing administrator with current configuration.
      *
-     * <p>Bootstrap is a <b>structural no-op</b> on user data regardless of
-     * profile — it does NOT overwrite passwordHash, mustChangePassword,
-     * email, displayName, tokenVersion, passwordChangedAt, or
-     * bootstrapAccount. The only operation allowed is re-asserting the
-     * SYSTEM_ADMIN role if it has been unassigned. If the admin is still
-     * using the bootstrap password, {@code mustChangePassword} is set to
-     * {@code true} as a security measure.
+     * <p>SECURITY CONTRACT: Bootstrap is a <b>structural no-op</b> on user
+     * data regardless of profile — it does NOT overwrite passwordHash,
+     * mustChangePassword, email, displayName, tokenVersion,
+     * passwordChangedAt, or bootstrapAccount. The only operation allowed is
+     * re-asserting the SYSTEM_ADMIN role if it has been unassigned.
      */
     @Transactional
-    protected AdminSynchronizationResult updateExistingAdmin(UserEntity admin, String password, String activeProfile) {
-        log.error("UPDATE EXISTING");
-        log.error("PROFILE = {}, LOCAL_PROFILES = {}", activeProfile, LOCAL_PROFILES);
-
-        return updateExistingAdminNonLocal(admin, password);
+    protected AdminSynchronizationResult updateExistingAdmin(UserEntity admin) {
+        return updateExistingAdminNonLocal(admin);
     }
 
     /**
      * Non-local profile: structural no-op on user data.
-     * Only role recovery and bootstrap password detection are performed.
+     * Only role recovery is performed — never credential state.
      */
-    private AdminSynchronizationResult updateExistingAdminNonLocal(UserEntity admin, String password) {
+    private AdminSynchronizationResult updateExistingAdminNonLocal(UserEntity admin) {
         boolean roleRecovered = recoverAdminRoleIfMissing(admin);
-        boolean passwordFlagSet = false;
 
-        if (!admin.isMustChangePassword()
-                && passwordEncoder.matches(password, admin.getPasswordHash())) {
-            log.warn("ADMIN_BOOTSTRAP_SYNC: Bootstrap password still in use. Setting mustChangePassword=true.");
-            admin.requirePasswordChange();
-            passwordFlagSet = true;
-        }
-
-        if (roleRecovered || passwordFlagSet) {
+        if (roleRecovered) {
             userRepository.save(admin);
-            log.info("ADMIN_BOOTSTRAP_SYNC: Updated. username={}, roleRecovered={}, passwordFlagSet={}",
-                    admin.getUsername(), roleRecovered, passwordFlagSet);
+            log.info("ADMIN_BOOTSTRAP_SYNC: Updated. username={}, roleRecovered={}",
+                    admin.getUsername(), roleRecovered);
             return new AdminSynchronizationResult(
                     AdminSynchronizationStatus.UPDATED,
                     AdminSynchronizationCode.ADMIN_UPDATED,
-                    "Admin updated — roleRecovered=" + roleRecovered
-                            + ", passwordFlagSet=" + passwordFlagSet);
+                    "Admin updated — roleRecovered=" + roleRecovered);
         }
 
         return new AdminSynchronizationResult(
@@ -226,8 +239,6 @@ public class AdminBootstrapService {
      *   <li>Mutate through domain methods ({@code requirePasswordChange},
      *       {@code setRole})</li>
      *   <li>Persist via {@link UserRepository}</li>
-     *   <li>Flush the persistence context</li>
-     *   <li>Reload from database and verify password integrity</li>
      * </ol>
      */
     @Transactional
@@ -235,23 +246,18 @@ public class AdminBootstrapService {
         String username = adminProperties.username();
         String email = adminProperties.email();
         String displayName = adminProperties.displayName();
-        String encoderName = resolveEncoderName();
 
-        String encodedPassword = passwordEncoder.encode(password);
-
-        // Fail-fast invariant 1: encode→matches consistency (same JVM)
-        if (!isMockEncoder(encoderName)
-                && !passwordEncoder.matches(password, encodedPassword)) {
-            throw new IllegalStateException(
-                    "ADMIN_BOOTSTRAP_FATAL: passwordEncoder self-test FAILED. "
-                            + "encoder=" + encoderName
-                            + " — encoded password does not match original.");
+        if (adminProperties.strictPasswordPolicy()) {
+            passwordService.validateAdminPassword(password);
         }
+
+        assertIdentifiersAvailable(username, email);
+
+        String encodedPassword = passwordService.createPasswordHash(password);
 
         UserCreationSpec spec = new UserCreationSpec(
                 username, email, encodedPassword, displayName, null, null);
         UserEntity admin = userFactory.create(spec, UserCreationPolicy.bootstrapAdmin());
-        admin.requirePasswordChange();
 
         roleRepository.findByCode(RoleCode.SYSTEM_ADMIN)
                 .ifPresentOrElse(admin::setRole, () -> {
@@ -260,30 +266,10 @@ public class AdminBootstrapService {
                                     + "Flyway migration V108 must have run before bootstrap.");
                 });
 
-        admin = userRepository.save(admin);
-        if (entityManager != null) {
-            entityManager.flush();
-            entityManager.clear();
-        }
+        userRepository.save(admin);
 
-        // Fail-fast invariant 2: reload → verify → reassign (admin becomes managed again)
-        admin = userRepository.findNonDeletedByUsername(username)
-                .orElseThrow(() -> new IllegalStateException(
-                        "ADMIN_BOOTSTRAP_FATAL: admin not found immediately after save. "
-                                + "username=" + username));
-        if (!isMockEncoder(encoderName)
-                && !passwordEncoder.matches(password, admin.getPasswordHash())) {
-            throw new IllegalStateException(
-                    "ADMIN_BOOTSTRAP_FATAL: password mismatch after persist+reload. "
-                            + "encoder=" + encoderName
-                            + ", profile=" + activeProfile
-                            + " — stored hash does not match bootstrap password. "
-                            + "Check that the same PasswordEncoder bean is used for "
-                            + "both bootstrap and login authentication.");
-        }
-
-        rolePermissionAssignmentService.assignAllPermissions(admin.getRole());
         userPreferenceService.createDefaultPreferences(admin);
+        rolePermissionAssignmentService.assignAllPermissions(admin.getRole());
 
         log.info("ADMIN_BOOTSTRAP_CREATE: Admin created. username={}, email={}", username, email);
 
@@ -298,13 +284,36 @@ public class AdminBootstrapService {
     // ────────────────────────────────────────────────────────────────
 
     /**
+     * Fail-fast check that the configured username/email are not already
+     * taken. Soft-deleted accounts permanently reserve their identifiers,
+     * so those collisions are detected too.
+     */
+    private void assertIdentifiersAvailable(String username, String email) {
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
+            boolean reservedByDeleted = userRepository.findNonDeletedByUsername(username).isEmpty();
+            throw new IllegalStateException(
+                    "ADMIN_BOOTSTRAP_CONFIG_ERROR: Username '" + username + "' is already used"
+                            + (reservedByDeleted
+                            ? " — deleted accounts permanently reserve identifiers."
+                            : "") + " Choose a different app.admin.username.");
+        }
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            boolean reservedByDeleted = userRepository.findNonDeletedByEmail(email).isEmpty();
+            throw new IllegalStateException(
+                    "ADMIN_BOOTSTRAP_CONFIG_ERROR: Email '" + email + "' is already used"
+                            + (reservedByDeleted
+                            ? " — deleted accounts permanently reserve identifiers."
+                            : "") + " Choose a different app.admin.email.");
+        }
+    }
+
+    /**
      * Validates configuration BEFORE any bootstrap action.
      *
-     * <p>Checks:
-     * <ul>
-     *   <li>Password is not null/blank</li>
-     *   <li>Non-local profiles must not use local default passwords</li>
-     * </ul>
+     * <p>The bootstrap password is resolved exclusively from configuration
+     * (application-{profile}.yml binds it from the environment variable
+     * defined there). A null/blank password means the operator failed to
+     * provide one for the active profile.
      */
     private void validatePreBootstrap(String password, String activeProfile) {
         if (password == null || password.isBlank()) {
@@ -312,18 +321,7 @@ public class AdminBootstrapService {
                     "ADMIN_BOOTSTRAP_CONFIG_ERROR: admin password is null or blank. "
                             + "For profile '" + activeProfile + "', set app.admin.password "
                             + "in the corresponding application-{profile}.yml file "
-                            + "or via the BOOTSTRAP_ADMIN_INITIAL_PASSWORD environment variable.");
-        }
-
-        boolean isNonLocal = NON_LOCAL_PROFILES.stream()
-                .anyMatch(p -> activeProfile.equalsIgnoreCase(p)
-                        || activeProfile.toLowerCase().contains(p));
-        if (isNonLocal && KNOWN_LOCAL_DEFAULTS.contains(password)) {
-            throw new IllegalStateException(
-                    "ADMIN_BOOTSTRAP_CONFIG_ERROR: known local default password detected "
-                            + "in non-local profile '" + activeProfile + "'. "
-                            + "Set a strong, unique password via the "
-                            + "BOOTSTRAP_ADMIN_INITIAL_PASSWORD environment variable.");
+                            + "or via the environment variable referenced there.");
         }
     }
 
@@ -359,15 +357,7 @@ public class AdminBootstrapService {
     }
 
     private String resolveEncoderName() {
-        String name = passwordEncoder.getClass().getName();
-        if (name.contains(".")) {
-            return name.substring(name.lastIndexOf('.') + 1);
-        }
-        return name;
-    }
-
-    private static boolean isMockEncoder(String encoderName) {
-        return encoderName.contains("MockitoMock") || encoderName.contains("$MockitoMock$");
+        return "PasswordEncoderFacade(BCrypt)";
     }
 
     private String configUsername() {

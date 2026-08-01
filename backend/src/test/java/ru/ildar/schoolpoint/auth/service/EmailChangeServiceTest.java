@@ -8,7 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
@@ -59,7 +59,7 @@ class EmailChangeServiceTest {
     private EmailChangeRateLimiter rateLimiter;
 
     @Mock
-    private PasswordEncoder passwordEncoder;
+    private PasswordService passwordService;
 
     @Mock
     private Audit audit;
@@ -86,6 +86,7 @@ class EmailChangeServiceTest {
     void setUp() {
         clock = Clock.fixed(Instant.parse("2024-01-01T00:00:00Z"), ZoneOffset.UTC);
         lenient().when(meterRegistry.counter(any())).thenReturn(mock(Counter.class));
+        lenient().when(audit.record()).thenReturn(mock(ru.ildar.schoolpoint.audit.dsl.AuditDsl.class, RETURNS_SELF));
         emailChangeService = new EmailChangeService(
                 emailChangeRequestRepository,
                 userRepository,
@@ -93,7 +94,7 @@ class EmailChangeServiceTest {
                 secureRandom,
                 clock,
                 rateLimiter,
-                passwordEncoder,
+                passwordService,
                 meterRegistry,
                 emailVerificationService,
                 audit
@@ -136,7 +137,7 @@ class EmailChangeServiceTest {
         when(userRepository.existsByEmailIgnoreCase(NEW_EMAIL.toLowerCase())).thenReturn(false);
         when(emailChangeRequestRepository.existsByNewEmailIgnoreCaseAndStatus(any(), any())).thenReturn(false);
         when(emailChangeRequestRepository.findActivePendingRequestByUserId(any(), any())).thenReturn(Optional.empty());
-        when(passwordEncoder.matches(eq(CORRECT_PASSWORD), any())).thenReturn(true);
+        when(passwordService.matches(eq(CORRECT_PASSWORD), any())).thenReturn(true);
 
         emailChangeService.createRequest(USER_ID, dto(NEW_EMAIL, CORRECT_PASSWORD), IP_ADDRESS);
 
@@ -176,7 +177,7 @@ class EmailChangeServiceTest {
                 .withEmail(CURRENT_EMAIL)
                 .build();
         when(userRepository.findByIdWithRole(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("wrongPassword", user.getPasswordHash())).thenReturn(false);
+        when(passwordService.matches("wrongPassword", user.getPasswordHash())).thenReturn(false);
 
         assertThrows(UnauthorizedException.class,
                 () -> emailChangeService.createRequest(USER_ID, dto(NEW_EMAIL, "wrongPassword"), IP_ADDRESS));
@@ -190,7 +191,7 @@ class EmailChangeServiceTest {
                 .withEmail(CURRENT_EMAIL)
                 .build();
         when(userRepository.findByIdWithRole(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
+        when(passwordService.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
         when(userRepository.existsByEmailIgnoreCase(NEW_EMAIL)).thenReturn(true);
 
         assertThrows(DuplicateException.class,
@@ -205,7 +206,7 @@ class EmailChangeServiceTest {
                 .withEmail(CURRENT_EMAIL)
                 .build();
         when(userRepository.findByIdWithRole(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
+        when(passwordService.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
 
         assertThrows(BusinessException.class,
                 () -> emailChangeService.createRequest(USER_ID, dto(CURRENT_EMAIL, CORRECT_PASSWORD), IP_ADDRESS));
@@ -224,7 +225,7 @@ class EmailChangeServiceTest {
         );
 
         when(userRepository.findByIdWithRole(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
+        when(passwordService.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
         when(userRepository.existsByEmailIgnoreCase(NEW_EMAIL)).thenReturn(false);
         when(emailChangeRequestRepository.existsByNewEmailIgnoreCaseAndStatus(NEW_EMAIL, EmailChangeStatus.PENDING)).thenReturn(false);
         when(emailChangeRequestRepository.findActivePendingRequestByUserId(USER_ID, EmailChangeStatus.PENDING)).thenReturn(Optional.of(oldRequest));
@@ -243,7 +244,7 @@ class EmailChangeServiceTest {
                 .build();
 
         when(userRepository.findByIdWithRole(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
+        when(passwordService.matches(CORRECT_PASSWORD, user.getPasswordHash())).thenReturn(true);
         when(userRepository.existsByEmailIgnoreCase(NEW_EMAIL)).thenReturn(false);
         when(emailChangeRequestRepository.existsByNewEmailIgnoreCaseAndStatus(NEW_EMAIL, EmailChangeStatus.PENDING)).thenReturn(false);
         when(emailChangeRequestRepository.findActivePendingRequestByUserId(USER_ID, EmailChangeStatus.PENDING)).thenReturn(Optional.empty());
@@ -528,7 +529,7 @@ class EmailChangeServiceTest {
     }
 
     private void mockPasswordMatch(String password, boolean matches) {
-        when(passwordEncoder.matches(eq(password), any())).thenReturn(matches);
+        when(passwordService.matches(eq(password), any())).thenReturn(matches);
     }
 
     private void mockNoEmailConflict(String email) {

@@ -101,6 +101,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- ArchUnit (architecture contract tests) -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>1.4.2</version>
+            <scope>test</scope>
+        </dependency>
+
         <!-- Spring Security -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

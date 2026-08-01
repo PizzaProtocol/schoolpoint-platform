@@ -95,7 +95,7 @@ public class IdentityController {
     public ResponseEntity<?> changePassword(
             @Valid @RequestBody ChangePasswordCommand command,
             CurrentUser currentUser) {
-        log.info("[PASSWORD_CHANGE] request received: userId={}, payload={}", currentUser.userId(), command);
+        log.info("[PASSWORD_CHANGE] request received: userId={}", currentUser.userId());
         identityService.changePassword(currentUser.userId(), command);
         return ResponseEntity.ok().build();
     }

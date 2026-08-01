@@ -6,7 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.env.Environment;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import ru.ildar.schoolpoint.auth.service.PasswordService;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.authorization.security.repository.RoleRepository;
@@ -31,8 +31,7 @@ class AdminBootstrapServiceUnitTest {
     private static final String PASSWORD = "TestPassword123!";
 
     @Mock private UserRepository userRepository;
-    @Mock private PasswordEncoder passwordEncoder;
-    @Mock private AdminPasswordPolicyValidator passwordPolicyValidator;
+    @Mock private PasswordService passwordService;
     @Mock private UserFactory userFactory;
     @Mock private RoleRepository roleRepository;
     @Mock private UserPreferenceService userPreferenceService;
@@ -45,11 +44,11 @@ class AdminBootstrapServiceUnitTest {
     void setUp() {
         AdminProperties enabledProps = new AdminProperties(
             USERNAME, "testadmin@schoolpoint.local", PASSWORD,
-            "Test Administrator", false, false, true
+            "Test Administrator", true, true, true
         );
         adminBootstrapService = new AdminBootstrapService(
-            userRepository, passwordEncoder, enabledProps,
-            passwordPolicyValidator, userFactory, roleRepository,
+            userRepository, passwordService, enabledProps,
+            userFactory, roleRepository,
             userPreferenceService, rolePermissionAssignmentService,
             environment
         );
@@ -64,7 +63,8 @@ class AdminBootstrapServiceUnitTest {
     }
 
     private UserEntity mockCreateAdmin() {
-        lenient().when(passwordEncoder.encode(PASSWORD)).thenReturn("encoded");
+        lenient().when(passwordService.createPasswordHash(PASSWORD)).thenReturn("encoded");
+        lenient().when(passwordService.matches(any(), any())).thenReturn(true);
         UserEntity mockAdmin = mock(UserEntity.class);
         lenient().when(userFactory.create(any(UserCreationSpec.class), any(UserCreationPolicy.class)))
                 .thenReturn(mockAdmin);
@@ -75,6 +75,13 @@ class AdminBootstrapServiceUnitTest {
     @Test
     void synchronize_whenAdminExists_skips() {
         mockSystemAdminCount(1);
+        UserEntity existingAdmin = mock(UserEntity.class);
+        RoleEntity adminRole = mock(RoleEntity.class);
+        when(adminRole.getCode()).thenReturn(RoleCode.SYSTEM_ADMIN);
+        when(existingAdmin.getRole()).thenReturn(adminRole);
+        when(existingAdmin.isMustChangePassword()).thenReturn(true);
+        when(userRepository.findNonDeletedByUsername(USERNAME))
+                .thenReturn(Optional.of(existingAdmin));
 
         AdminSynchronizationResult result = adminBootstrapService.synchronize();
 
@@ -101,12 +108,9 @@ class AdminBootstrapServiceUnitTest {
         mockSystemAdminCount(0);
         UserEntity mockAdmin = mockCreateAdmin();
         RoleEntity mockRole = mock(RoleEntity.class);
+        lenient().when(mockAdmin.getRole()).thenReturn(mockRole);
         lenient().when(roleRepository.findByCode(RoleCode.SYSTEM_ADMIN))
                 .thenReturn(Optional.of(mockRole));
-        UserEntity reloadedAdmin = mock(UserEntity.class);
-        lenient().when(reloadedAdmin.getRole()).thenReturn(mockRole);
-        lenient().when(userRepository.findNonDeletedByUsername(USERNAME))
-                .thenReturn(Optional.of(reloadedAdmin));
 
         AdminSynchronizationResult result = adminBootstrapService.synchronize();
 
@@ -114,7 +118,7 @@ class AdminBootstrapServiceUnitTest {
         assertThat(result.code()).isEqualTo(AdminSynchronizationCode.ADMIN_CREATED);
         verify(userFactory).create(any(UserCreationSpec.class), any(UserCreationPolicy.class));
         verify(userRepository).save(any(UserEntity.class));
-        verify(rolePermissionAssignmentService).assignAllPermissions(any(RoleEntity.class));
+        verify(rolePermissionAssignmentService).assignAllPermissions(mockRole);
     }
 
     @Test
@@ -125,8 +129,8 @@ class AdminBootstrapServiceUnitTest {
 
         UserEntity existingAdmin = mock(UserEntity.class);
         RoleEntity adminRole = mock(RoleEntity.class);
-        when(adminRole.getCode()).thenReturn(RoleCode.SYSTEM_ADMIN);
-        when(existingAdmin.getRole()).thenReturn(adminRole);
+        lenient().when(adminRole.getCode()).thenReturn(RoleCode.SYSTEM_ADMIN);
+        lenient().when(existingAdmin.getRole()).thenReturn(adminRole);
         when(existingAdmin.isMustChangePassword()).thenReturn(true);
 
         when(userRepository.findNonDeletedByUsername(USERNAME))
@@ -141,28 +145,31 @@ class AdminBootstrapServiceUnitTest {
     }
 
     @Test
-    void synchronize_whenAdminExistsWithBootstrapPassword_setsMustChangePasswordTrue() {
-        // Администратор существует, пароль не менялся (совпадает с bootstrap),
-        // mustChangePassword=false → updateExistingAdmin() должен установить true
+    void synchronize_whenAdminExistsWithBootstrapPassword_preservesPasswordState() {
+        // SECURITY CONTRACT: bootstrap must never call requirePasswordChange()
+        // (or any password mutation) on an existing admin — not even when the
+        // configured password matches the current hash. Credential state is
+        // owned exclusively by PasswordWorkflowService.
         mockSystemAdminCount(1);
 
         UserEntity existingAdmin = mock(UserEntity.class);
         RoleEntity adminRole = mock(RoleEntity.class);
         when(adminRole.getCode()).thenReturn(RoleCode.SYSTEM_ADMIN);
         when(existingAdmin.getRole()).thenReturn(adminRole);
-        when(existingAdmin.getUsername()).thenReturn(USERNAME);
         when(existingAdmin.isMustChangePassword()).thenReturn(false);
-        when(existingAdmin.getPasswordHash()).thenReturn("encoded");
-        when(passwordEncoder.matches(PASSWORD, "encoded")).thenReturn(true);
         when(userRepository.findNonDeletedByUsername(USERNAME))
                 .thenReturn(Optional.of(existingAdmin));
 
         AdminSynchronizationResult result = adminBootstrapService.synchronize();
 
-        assertThat(result.status()).isEqualTo(AdminSynchronizationStatus.UPDATED);
-        assertThat(result.code()).isEqualTo(AdminSynchronizationCode.ADMIN_UPDATED);
-        verify(existingAdmin).requirePasswordChange();
-        verify(userRepository).save(existingAdmin);
+        assertThat(result.status()).isEqualTo(AdminSynchronizationStatus.SKIPPED);
+        assertThat(result.code()).isEqualTo(AdminSynchronizationCode.ADMIN_SYNC_SKIPPED);
+        verify(passwordService, never()).requirePasswordChange(any(), any(), any());
+        verify(passwordService, never()).changePasswordByUser(any(), any(), any(), any());
+        verify(passwordService, never()).adminResetPassword(any(), any(), any(), anyBoolean(), any());
+        verify(passwordService, never()).activatePassword(any(), any(), any());
+        verify(passwordService, never()).markPasswordExpired(any(), any());
+        verify(userRepository, never()).save(any());
     }
 
     @Test

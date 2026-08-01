@@ -2,7 +2,7 @@ package ru.ildar.schoolpoint.auth.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.crypto.password.PasswordEncoder;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
@@ -41,14 +41,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 
-enum AuditEvent {
-    EMAIL_CHANGE_REQUESTED,
-    EMAIL_CHANGE_RESENT,
-    EMAIL_CHANGE_CONFIRMED,
-    EMAIL_CHANGE_CANCELLED,
-    EMAIL_CHANGE_EXPIRED
-}
-
 @Slf4j
 @Service
 public class EmailChangeService {
@@ -64,7 +56,7 @@ public class EmailChangeService {
     private final SecureRandom secureRandom;
     private final Clock clock;
     private final EmailChangeRateLimiter rateLimiter;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordService passwordService;
     private final MeterRegistry meterRegistry;
     private final EmailVerificationService emailVerificationService;
     private final Audit audit;
@@ -81,17 +73,17 @@ public class EmailChangeService {
                               SecureRandom secureRandom,
                               Clock clock,
                               EmailChangeRateLimiter rateLimiter,
-                              PasswordEncoder passwordEncoder,
-                              MeterRegistry meterRegistry,
-                              EmailVerificationService emailVerificationService,
-                               Audit audit) {
+                               PasswordService passwordService,
+                               MeterRegistry meterRegistry,
+                               EmailVerificationService emailVerificationService,
+                                Audit audit) {
         this.emailChangeRequestRepository = emailChangeRequestRepository;
         this.userRepository = userRepository;
         this.outboxService = outboxService;
         this.secureRandom = secureRandom;
         this.clock = clock;
         this.rateLimiter = rateLimiter;
-        this.passwordEncoder = passwordEncoder;
+        this.passwordService = passwordService;
         this.meterRegistry = meterRegistry;
         this.emailVerificationService = emailVerificationService;
         this.audit = audit;
@@ -118,37 +110,6 @@ public class EmailChangeService {
         return HexFormat.of().formatHex(tokenBytes);
     }
 
-    private static String maskEmail(String email) {
-        if (email == null || email.isEmpty()) {
-            return "***";
-        }
-        int atIndex = email.indexOf('@');
-        if (atIndex <= 0) {
-            return "***";
-        }
-        String localPart = email.substring(0, atIndex);
-        String domain = email.substring(atIndex);
-        if (localPart.length() <= 2) {
-            return "***" + domain;
-        }
-        return localPart.charAt(0) + "***" + localPart.charAt(localPart.length() - 1) + domain;
-    }
-
-    private static String maskIp(String ip) {
-        if (ip == null || ip.isBlank()) {
-            return "***.***.***.***";
-        }
-        if (ip.contains(".")) {
-            // IPv4: mask last two octets
-            String[] parts = ip.split("\\.");
-            if (parts.length == 4) {
-                return parts[0] + "." + parts[1] + ".xxx.xxx";
-            }
-        }
-        // For IPv6 or unknown format, return masked
-        return "***.***.***.***";
-    }
-
     @Transactional
     public void createRequest(Long userId, EmailChangeRequestDto dto, String ipAddress) {
         if (!rateLimiter.tryAcquire(userId)) {
@@ -161,7 +122,7 @@ public class EmailChangeService {
         if (dto.currentPassword() == null || dto.currentPassword().isBlank()) {
             throw new BusinessException("Требуется текущий пароль");
         }
-        if (!passwordEncoder.matches(dto.currentPassword(), user.getPasswordHash())) {
+        if (!passwordService.matches(dto.currentPassword(), user.getPasswordHash())) {
             throw new UnauthorizedException("Текущий пароль указан неверно");
         }
 
@@ -376,11 +337,5 @@ public class EmailChangeService {
         );
 
         return "CONFIRMED";
-    }
-
-    private void auditLog(AuditEvent event, Long userId, String ipAddress, String email) {
-        String masked = maskEmail(email);
-        String maskedIp = maskIp(ipAddress);
-        log.info("AUDIT: event={}, userId={}, email={}, ip={}", event, userId, masked, maskedIp);
     }
 }
