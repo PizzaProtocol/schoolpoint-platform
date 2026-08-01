@@ -1,4 +1,3 @@
-import { menu } from './menu';
 import { navigation } from './navigation';
 import { workspace } from './workspace';
 import { workspaceError } from './workspaceError';
@@ -39,8 +38,6 @@ import { reference } from './reference';
 import { teacher } from './teacher';
 import { student } from './student';
 import { parent } from './parent';
-import { topicProposal } from './topicProposal';
-import { topics } from './topics';
 import { administrators } from './administrators';
 import { categories } from './categories';
 import { roleAudit } from './roleAudit';
@@ -49,11 +46,9 @@ import { educationSystems } from './educationSystems';
 import { context } from './context';
 import { viewScope } from './viewScope';
 import { education } from './education';
-import { contentCenter } from './content-center';
 import { gradeLevels } from './gradeLevels';
 
 export const en = {
-  menu,
   navigation,
   workspace,
   workspaceError,
@@ -94,8 +89,6 @@ export const en = {
   teacher,
   student,
   parent,
-  topicProposal,
-  topics,
   administrators,
   categories,
   roleAudit,
@@ -104,6 +97,5 @@ export const en = {
   context,
   viewScope,
   education,
-  contentCenter,
   gradeLevels,
 };
