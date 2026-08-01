@@ -138,7 +138,12 @@ public final class PermissionCode {
 
     // ---- GRADE_LEVEL ----
     public static final String GRADE_LEVEL_VIEW = "GRADE_LEVEL_VIEW";
-    public static final String GRADE_LEVEL_MANAGE = "GRADE_LEVEL_MANAGE";
+    public static final String GRADE_LEVEL_CREATE = "GRADE_LEVEL_CREATE";
+    public static final String GRADE_LEVEL_EDIT = "GRADE_LEVEL_EDIT";
+    public static final String GRADE_LEVEL_SOFT_DELETE = "GRADE_LEVEL_SOFT_DELETE";
+    public static final String GRADE_LEVEL_ACTIVATE = "GRADE_LEVEL_ACTIVATE";
+    public static final String GRADE_LEVEL_DEACTIVATE = "GRADE_LEVEL_DEACTIVATE";
+    public static final String GRADE_LEVEL_EXPORT = "GRADE_LEVEL_EXPORT";
 
     // ---- CLASS_TEMPLATE ----
     public static final String CLASS_TEMPLATE_VIEW = "CLASS_TEMPLATE_VIEW";
