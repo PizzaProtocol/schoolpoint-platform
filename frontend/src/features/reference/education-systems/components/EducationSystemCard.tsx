@@ -28,8 +28,7 @@ const readinessConfig: Record<EducationSystemReadiness, { label: string; color: 
 const statItems = [
   { key: 'learningAreas' as const, label: 'Учебные области' },
   { key: 'subjects' as const, label: 'Предметы' },
-  { key: 'curricula' as const, label: 'Учебные планы' },
-  { key: 'gradeScales' as const, label: 'Шкалы оценивания' },
+  { key: 'programs' as const, label: 'Учебные программы' },
   { key: 'schoolsCount' as const, label: 'Школ используют' },
 ];
 
@@ -115,8 +114,8 @@ export const EducationSystemCard: React.FC<EducationSystemCardProps> = ({ system
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.5 }}>
             {statItems.map((item) => {
               const val = stats?.[item.key];
-              const displayVal = val !== undefined ? val : '—';
-              const isPlaceholder = val === undefined;
+              const displayVal = val ?? 0;
+              const isPlaceholder = false;
               return (
                 <Box key={item.key}>
                   <Typography sx={{ fontSize: '1.15rem', fontWeight: 700, lineHeight: 1.2, color: isPlaceholder ? 'text.disabled' : 'text.primary' }}>
@@ -142,7 +141,7 @@ export const EducationSystemCard: React.FC<EducationSystemCardProps> = ({ system
           <Box sx={{ display: 'flex', gap: 3 }}>
             <Box>
               <Typography sx={{ fontSize: '1rem', fontWeight: 700, lineHeight: 1.2 }}>
-                {stats?.schoolsCount ?? '—'}
+                {stats?.schoolsCount ?? 0}
               </Typography>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.65rem' }}>
                 Школы
@@ -150,7 +149,7 @@ export const EducationSystemCard: React.FC<EducationSystemCardProps> = ({ system
             </Box>
             <Box>
               <Typography sx={{ fontSize: '1rem', fontWeight: 700, lineHeight: 1.2 }}>
-                {stats?.classesWithOverride ?? '—'}
+                {stats?.classesWithOverride ?? 0}
               </Typography>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.65rem' }}>
                 Классы с override

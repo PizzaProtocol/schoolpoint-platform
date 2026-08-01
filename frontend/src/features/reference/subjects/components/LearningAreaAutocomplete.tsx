@@ -1,8 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { Snackbar, Alert } from '@mui/material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../../auth/permissions/usePermissions';
-import { PermissionCode } from '../../../../auth/permissions/permission-codes';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import { useActiveLearningAreas, useCreateLearningArea } from '../../learning-areas/hooks/useLearningAreas';
 import { LearningAreaDialog } from '../../learning-areas/components/LearningAreaDialog';
 import { ReferenceSelect } from './ReferenceSelect';

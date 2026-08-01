@@ -1,8 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { Snackbar, Alert } from '@mui/material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../../auth/permissions/usePermissions';
-import { PermissionCode } from '../../../../auth/permissions/permission-codes';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import { useSubjectTypesList, useCreateSubjectType } from '../../subject-types/hooks/useSubjectTypes';
 import { SubjectTypeDialog } from '../../subject-types/components/SubjectTypeDialog';
 import { ReferenceSelect } from './ReferenceSelect';

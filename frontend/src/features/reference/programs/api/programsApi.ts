@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type {
   Program,
   ProgramFilters,
@@ -11,30 +11,31 @@ const ENDPOINT = '/api/v1/programs';
 
 export const programsApi = {
   list: async (filters: ProgramFilters): Promise<PageResponse<Program>> => {
+    if (filters.educationSystemId) {
+      return apiClient.get<PageResponse<Program>>(
+        `${ENDPOINT}/by-education-system/${filters.educationSystemId}?page=${filters.page}&size=${filters.size}`,
+      );
+    }
     const params = new URLSearchParams();
     params.append('page', String(filters.page));
     params.append('size', String(filters.size));
     if (filters.search) params.append('search', filters.search);
-    const response = await axiosClient.get<PageResponse<Program>>(`${ENDPOINT}?${params.toString()}`);
-    return response.data;
+    return apiClient.get<PageResponse<Program>>(`${ENDPOINT}?${params.toString()}`);
   },
 
   getById: async (id: number): Promise<Program> => {
-    const response = await axiosClient.get<Program>(`${ENDPOINT}/${id}`);
-    return response.data;
+    return apiClient.get<Program>(`${ENDPOINT}/${id}`);
   },
 
   create: async (data: CreateProgramRequest): Promise<Program> => {
-    const response = await axiosClient.post<Program>(ENDPOINT, data);
-    return response.data;
+    return apiClient.post<Program>(ENDPOINT, data);
   },
 
   update: async (id: number, data: UpdateProgramRequest): Promise<Program> => {
-    const response = await axiosClient.put<Program>(`${ENDPOINT}/${id}`, data);
-    return response.data;
+    return apiClient.put<Program>(`${ENDPOINT}/${id}`, data);
   },
 
   delete: async (id: number): Promise<void> => {
-    await axiosClient.delete(`${ENDPOINT}/${id}`);
+    await apiClient.delete(`${ENDPOINT}/${id}`);
   },
 };

@@ -1,21 +1,9 @@
 export interface EducationSystemStats {
   learningAreas: number;
   subjects: number;
-  curricula: number;
-  gradeScales: number;
+  programs: number;
   schoolsCount: number;
   classesWithOverride: number;
-}
-
-export interface EducationSystemEnvironmentStatus {
-  learningAreas: boolean;
-  subjects: boolean;
-  curriculum: boolean;
-  gradeScale: boolean;
-  academicCalendar: boolean;
-  assessmentPolicy: boolean;
-  attendanceRules: boolean;
-  achievementRules: boolean;
 }
 
 export interface EducationSystem {
@@ -25,7 +13,7 @@ export interface EducationSystem {
   description: string;
   active: boolean;
   stats?: EducationSystemStats;
-  environmentStatus?: EducationSystemEnvironmentStatus;
+  readiness?: 'CONFIGURED' | 'PARTIALLY_CONFIGURED' | 'NOT_CONFIGURED';
 }
 
 export type EducationSystemReadiness = 'ready' | 'needs_config' | 'not_configured';

@@ -25,10 +25,11 @@ export interface ProgramFilters {
   search?: string;
   page: number;
   size: number;
+  educationSystemId?: number;
 }
 
 export interface CreateProgramRequest {
-  educationSystemId?: number | null;
+  educationSystemId: number;
   title: string;
   description?: string;
   goals?: string;

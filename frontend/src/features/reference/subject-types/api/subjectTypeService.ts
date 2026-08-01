@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type { SubjectType, SubjectTypeListResponse, SubjectTypeFilters, CreateSubjectTypeRequest, UpdateSubjectTypeRequest } from '../types/subjectType';
 
 const ENDPOINT = '/api/v1/subject-types';
@@ -12,29 +12,26 @@ export const subjectTypeService = {
     }
     const qs = params.toString();
     const url = qs ? `${ENDPOINT}?${qs}` : ENDPOINT;
-    const response = await axiosClient.get<SubjectTypeListResponse | SubjectType[]>(url);
-    if (Array.isArray(response.data)) {
-      return { content: response.data, totalElements: response.data.length, totalPages: 1, size: response.data.length, number: 0 };
+    const data = await apiClient.get<SubjectTypeListResponse | SubjectType[]>(url);
+    if (Array.isArray(data)) {
+      return { content: data, totalElements: data.length, totalPages: 1, size: data.length, number: 0 };
     }
-    return response.data;
+    return data;
   },
 
   getById: async (id: number): Promise<SubjectType> => {
-    const response = await axiosClient.get<SubjectType>(`${ENDPOINT}/${id}`);
-    return response.data;
+    return apiClient.get<SubjectType>(`${ENDPOINT}/${id}`);
   },
 
   create: async (data: CreateSubjectTypeRequest): Promise<SubjectType> => {
-    const response = await axiosClient.post<SubjectType>(ENDPOINT, data);
-    return response.data;
+    return apiClient.post<SubjectType>(ENDPOINT, data);
   },
 
   update: async (id: number, data: UpdateSubjectTypeRequest): Promise<SubjectType> => {
-    const response = await axiosClient.put<SubjectType>(`${ENDPOINT}/${id}`, data);
-    return response.data;
+    return apiClient.put<SubjectType>(`${ENDPOINT}/${id}`, data);
   },
 
   delete: async (id: number): Promise<void> => {
-    await axiosClient.delete(`${ENDPOINT}/${id}`);
+    await apiClient.delete(`${ENDPOINT}/${id}`);
   },
 };

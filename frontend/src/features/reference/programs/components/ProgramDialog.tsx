@@ -6,6 +6,7 @@ import {
   DialogContent,
   DialogTitle,
   TextField,
+  MenuItem,
   Stack,
   CircularProgress,
 } from '@mui/material';
@@ -21,26 +22,35 @@ interface ProgramDialogProps {
   open: boolean;
   mode: DialogMode;
   program: Program | null;
+  educationSystems: { id: number; name: string }[];
   isPending: boolean;
   onClose: () => void;
   onSubmit: (data: Record<string, unknown>) => void;
 }
 
-const schema = z.object({
+const createSchema = z.object({
+  educationSystemId: z.number({ required_error: 'Выберите образовательную систему.' }),
+  title: z.string().min(2, 'programs.validationTitleMin').max(255, 'programs.validationTitleMax'),
+  description: z.string().max(2000).optional().or(z.literal('')),
+  goals: z.string().max(2000).optional().or(z.literal('')),
+});
+
+const editSchema = z.object({
   title: z.string().min(2, 'programs.validationTitleMin').max(255, 'programs.validationTitleMax'),
   description: z.string().max(2000).optional().or(z.literal('')),
   goals: z.string().max(2000).optional().or(z.literal('')),
 });
 
 export const ProgramDialog: React.FC<ProgramDialogProps> = ({
-  open, mode, program, isPending, onClose, onSubmit,
+  open, mode, program, educationSystems, isPending, onClose, onSubmit,
 }) => {
   const { t } = useTranslation();
   const isEdit = mode === 'edit';
 
   const { control, handleSubmit, reset, formState: { errors } } = useForm({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(isEdit ? editSchema : createSchema),
     defaultValues: {
+      educationSystemId: undefined,
       title: '',
       description: '',
       goals: '',
@@ -56,7 +66,7 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
           goals: program.goals ?? '',
         });
       } else {
-        reset({ title: '', description: '', goals: '' });
+        reset({ title: '', description: '', goals: '', educationSystemId: undefined });
       }
     }
   }, [open, program, reset]);
@@ -72,6 +82,42 @@ export const ProgramDialog: React.FC<ProgramDialogProps> = ({
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
+          {isEdit ? (
+            <TextField
+              select
+              fullWidth size="small"
+              label="Образовательная система"
+              value={program?.educationSystemId ?? ''}
+              disabled
+            >
+              {educationSystems.map((es) => (
+                <MenuItem key={es.id} value={es.id}>{es.name}</MenuItem>
+              ))}
+            </TextField>
+          ) : (
+            <Controller
+              name="educationSystemId"
+              control={control}
+              render={({ field }) => (
+                <TextField
+                  {...field}
+                  select
+                  fullWidth size="small"
+                  label="Образовательная система"
+                  required
+                  error={!!errors.educationSystemId}
+                  helperText={errors.educationSystemId ? 'Выберите образовательную систему.' : undefined}
+                  value={field.value ?? ''}
+                  onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
+                >
+                  <MenuItem value="">Выберите...</MenuItem>
+                  {educationSystems.map((es) => (
+                    <MenuItem key={es.id} value={es.id}>{es.name}</MenuItem>
+                  ))}
+                </TextField>
+              )}
+            />
+          )}
           <Controller
             name="title"
             control={control}

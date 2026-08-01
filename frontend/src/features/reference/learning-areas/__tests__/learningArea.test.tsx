@@ -17,7 +17,7 @@ vi.mock('../../../../shared/i18n/useTranslation', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock('../../../../auth/permissions/usePermissions', () => ({
+vi.mock('../../../../shared/rbac', () => ({
   usePermissions: () => ({
     hasPermission: () => true,
   }),

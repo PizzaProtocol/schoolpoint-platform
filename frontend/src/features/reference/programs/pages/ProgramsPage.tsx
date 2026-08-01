@@ -1,12 +1,13 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
-  Alert, Box, Button, Paper, Snackbar, Stack, TextField, Typography,
+  Alert, Box, Button, FormControl, InputLabel, MenuItem, Paper, Select, Snackbar, Stack, TextField, Typography,
 } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
 import type { AxiosError } from 'axios';
 import { PageHeader } from '../../../../shared/design-system';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { useEducationSystemsList } from '../../education-systems/hooks/useEducationSystems';
 import { ProgramTable } from '../components/ProgramTable';
 import { ProgramDialog } from '../components/ProgramDialog';
 import { DeleteProgramDialog } from '../components/DeleteProgramDialog';
@@ -34,13 +35,16 @@ export const ProgramsPage: React.FC = () => {
   const pageParam = Math.max(0, Number(searchParams.get('page')) || 0);
 
   const [search, setSearch] = useState(searchParam);
+  const [educationSystemFilter, setEducationSystemFilter] = useState<number | ''>('');
   const debouncedSearch = useDebounce(search, 500);
 
+  const filterEsId = educationSystemFilter || undefined;
   const filters = useMemo(() => ({
     search: debouncedSearch || undefined,
     page: pageParam,
     size: PAGE_SIZE,
-  }), [debouncedSearch, pageParam]);
+    educationSystemId: filterEsId,
+  }), [debouncedSearch, pageParam, filterEsId]);
 
   useEffect(() => {
     const params: Record<string, string> = {};
@@ -55,6 +59,7 @@ export const ProgramsPage: React.FC = () => {
   }, [debouncedSearch, pageParam, setSearchParams]);
 
   const { data: listData, isLoading, isError, refetch } = useProgramsList(filters);
+  const { data: educationSystems = [] } = useEducationSystemsList();
   const createMutation = useCreateProgram();
   const updateMutation = useUpdateProgram();
   const deleteMutation = useDeleteProgram();
@@ -78,7 +83,16 @@ export const ProgramsPage: React.FC = () => {
     return axiosError?.response?.data?.message ?? t('programs.errorGeneric');
   };
 
-  const rows = listData?.content ?? [];
+  const rows = useMemo(() => {
+    const items = listData?.content ?? [];
+    return [...items].sort((a, b) => {
+      const systemA = a.educationSystemName ?? '';
+      const systemB = b.educationSystemName ?? '';
+      const cmp = systemA.localeCompare(systemB);
+      if (cmp !== 0) return cmp;
+      return a.title.localeCompare(b.title);
+    });
+  }, [listData?.content]);
   const totalPages = listData?.totalPages ?? 0;
   const isFirstLoad = isLoading && rows.length === 0;
 
@@ -99,6 +113,7 @@ export const ProgramsPage: React.FC = () => {
   const handleDialogSubmit = (data: Record<string, unknown>) => {
     if (dialogMode === 'create') {
       createMutation.mutate({
+        educationSystemId: data.educationSystemId as number,
         title: data.title as string,
         description: data.description as string,
         goals: data.goals as string,
@@ -144,6 +159,20 @@ export const ProgramsPage: React.FC = () => {
             value={search} onChange={(e) => setSearch(e.target.value)}
             sx={{ minWidth: 260, flex: 1 }}
           />
+          <FormControl size="small" sx={{ minWidth: 200 }}>
+            <InputLabel id="edu-system-filter-label">Образовательная система</InputLabel>
+            <Select
+              labelId="edu-system-filter-label"
+              value={educationSystemFilter}
+              label="Образовательная система"
+              onChange={(e) => setEducationSystemFilter(e.target.value as number | '')}
+            >
+              <MenuItem value="">Все системы</MenuItem>
+              {educationSystems.map((es) => (
+                <MenuItem key={es.id} value={es.id}>{es.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
           <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>
             {t('programs.addButton')}
           </Button>
@@ -174,7 +203,7 @@ export const ProgramsPage: React.FC = () => {
         />
       )}
 
-      <ProgramDialog open={dialogOpen} mode={dialogMode} program={selectedItem} isPending={isPending}
+      <ProgramDialog open={dialogOpen} mode={dialogMode} program={selectedItem} educationSystems={educationSystems} isPending={isPending}
         onClose={handleDialogClose} onSubmit={handleDialogSubmit} />
       <DeleteProgramDialog open={deleteDialogOpen} programName={selectedItem?.title ?? ''} isPending={isPending}
         onClose={() => setDeleteDialogOpen(false)} onConfirm={handleDeleteConfirm} />

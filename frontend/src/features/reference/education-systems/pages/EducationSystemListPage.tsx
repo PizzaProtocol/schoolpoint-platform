@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import {
-  Alert, Box, Button, Typography, Grid, Skeleton, CircularProgress,
+  Alert, Box, Typography, Grid, Skeleton, CircularProgress, Button,
 } from '@mui/material';
-import { Add as AddIcon } from '@mui/icons-material';
 import { PageHeader } from '../../../../shared/design-system';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { useEducationSystemsList } from '../hooks/useEducationSystems';
@@ -10,12 +9,6 @@ import { EducationSystemCard } from '../components/EducationSystemCard';
 import { EducationSystemStatsHeader } from '../components/EducationSystemStatsHeader';
 import { EducationSystemViewDialog } from '../components/EducationSystemViewDialog';
 import type { EducationSystem } from '../types/educationSystem';
-
-const addButton = (t: (key: string) => string) => (
-  <Button variant="contained" startIcon={<AddIcon />}>
-    {t('educationSystems.addButton')}
-  </Button>
-);
 
 export const EducationSystemListPage: React.FC = () => {
   const { t } = useTranslation();
@@ -37,7 +30,6 @@ export const EducationSystemListPage: React.FC = () => {
     <PageHeader
       title={t('educationSystems.title')}
       subtitle={t('educationSystems.description')}
-      actions={addButton(t)}
     />
   );
 

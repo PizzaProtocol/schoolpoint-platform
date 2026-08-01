@@ -13,8 +13,7 @@ import {
   useLearningAreasList, useCreateLearningArea, useUpdateLearningArea, useDeleteLearningArea,
 } from '../hooks/useLearningAreas';
 import type { LearningArea } from '../types/learningArea';
-import { usePermissions } from '../../../../auth/permissions/usePermissions';
-import { PermissionCode } from '../../../../auth/permissions/permission-codes';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 
 const PAGE_SIZE = 10;
 

@@ -1,32 +1,27 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type { ClassTemplate, CreateClassTemplateRequest, GenerateTemplatesRequest } from '../types/classReference';
 
 const ENDPOINT = '/api/v1/class-templates';
 
 export const classTemplateApi = {
   getAll: async (active?: boolean): Promise<ClassTemplate[]> => {
-    const params = active !== undefined ? `?active=${active}` : '';
-    const response = await axiosClient.get<ClassTemplate[]>(`${ENDPOINT}${params}`);
-    return response.data;
+    const options = active !== undefined ? { params: { active } } : undefined;
+    return apiClient.get<ClassTemplate[]>(ENDPOINT, options);
   },
 
   create: async (data: CreateClassTemplateRequest): Promise<ClassTemplate> => {
-    const response = await axiosClient.post<ClassTemplate>(ENDPOINT, data);
-    return response.data;
+    return apiClient.post<ClassTemplate>(ENDPOINT, data);
   },
 
   generate: async (data: GenerateTemplatesRequest): Promise<ClassTemplate[]> => {
-    const response = await axiosClient.post<ClassTemplate[]>(`${ENDPOINT}/generate`, data);
-    return response.data;
+    return apiClient.post<ClassTemplate[]>(`${ENDPOINT}/generate`, data);
   },
 
   activate: async (id: number): Promise<ClassTemplate> => {
-    const response = await axiosClient.post<ClassTemplate>(`${ENDPOINT}/${id}/activate`);
-    return response.data;
+    return apiClient.post<ClassTemplate>(`${ENDPOINT}/${id}/activate`);
   },
 
   deactivate: async (id: number): Promise<ClassTemplate> => {
-    const response = await axiosClient.post<ClassTemplate>(`${ENDPOINT}/${id}/deactivate`);
-    return response.data;
+    return apiClient.post<ClassTemplate>(`${ENDPOINT}/${id}/deactivate`);
   },
 };

@@ -1,32 +1,27 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type { ClassLetter, CreateClassLetterRequest, UpdateClassLetterRequest } from '../types/classReference';
 
 const ENDPOINT = '/api/v1/class-letters';
 
 export const classLetterApi = {
   getAll: async (active?: boolean): Promise<ClassLetter[]> => {
-    const params = active !== undefined ? `?active=${active}` : '';
-    const response = await axiosClient.get<ClassLetter[]>(`${ENDPOINT}${params}`);
-    return response.data;
+    const options = active !== undefined ? { params: { active } } : undefined;
+    return apiClient.get<ClassLetter[]>(ENDPOINT, options);
   },
 
   create: async (data: CreateClassLetterRequest): Promise<ClassLetter> => {
-    const response = await axiosClient.post<ClassLetter>(ENDPOINT, data);
-    return response.data;
+    return apiClient.post<ClassLetter>(ENDPOINT, data);
   },
 
   update: async (id: number, data: UpdateClassLetterRequest): Promise<ClassLetter> => {
-    const response = await axiosClient.put<ClassLetter>(`${ENDPOINT}/${id}`, data);
-    return response.data;
+    return apiClient.put<ClassLetter>(`${ENDPOINT}/${id}`, data);
   },
 
   activate: async (id: number): Promise<ClassLetter> => {
-    const response = await axiosClient.post<ClassLetter>(`${ENDPOINT}/${id}/activate`);
-    return response.data;
+    return apiClient.post<ClassLetter>(`${ENDPOINT}/${id}/activate`);
   },
 
   deactivate: async (id: number): Promise<ClassLetter> => {
-    const response = await axiosClient.post<ClassLetter>(`${ENDPOINT}/${id}/deactivate`);
-    return response.data;
+    return apiClient.post<ClassLetter>(`${ENDPOINT}/${id}/deactivate`);
   },
 };

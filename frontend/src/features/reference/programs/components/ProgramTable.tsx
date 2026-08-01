@@ -49,6 +49,9 @@ export const ProgramTable: React.FC<ProgramTableProps> = ({
         <Table>
           <TableHead>
             <TableRow>
+              <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 180 }}>
+                Образовательная система
+              </TableCell>
               <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', textTransform: 'uppercase', minWidth: 200 }}>
                 {t('programs.colName')}
               </TableCell>
@@ -66,6 +69,9 @@ export const ProgramTable: React.FC<ProgramTableProps> = ({
           <TableBody>
             {items?.map((item) => (
               <TableRow key={item.id} hover>
+                <TableCell>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.educationSystemName || '-'}</Typography>
+                </TableCell>
                 <TableCell>
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>{item.title}</Typography>
                 </TableCell>
