@@ -55,28 +55,34 @@ public class ResourceTypeFormatter {
 
     public String format(ResourceType resourceType, TargetDto target) {
         if (resourceType == null) {
-            return formatFromTarget(target);
+            return null;
         }
-
-        if (resourceType == ResourceType.UNKNOWN) {
-            String fromTarget = formatFromTarget(target);
-            if (fromTarget != null) {
-                return fromTarget;
-            }
-            return resolveTypeName(resourceType);
-        }
-
-        String typeName = resolveTypeName(resourceType);
-        String identifier = extractIdentifier(target);
-
-        if (identifier != null) {
-            return typeName + ": " + identifier;
-        }
-        return typeName;
+        return resolveTypeName(resourceType);
     }
 
     public String resourceTypeDisplayName(ResourceType resourceType) {
-        if (resourceType == null) return "—";
+        if (resourceType == null) return "\u2014";
+        return resolveTypeName(resourceType);
+    }
+
+    /**
+     * Returns the full display name of the affected entity.
+     * Priority: target name > target code > resource type display name.
+     */
+    public String resolveEntityDisplayName(ResourceType resourceType, TargetDto target) {
+        if (target == null) return null;
+        if (target.name() != null && !target.name().isBlank()) return target.name();
+        if (target.code() != null && !target.code().isBlank()) return target.code();
+        if (resourceType != null) return resolveTypeName(resourceType);
+        return null;
+    }
+
+    /**
+     * Returns the human-readable type name of the affected entity.
+     * Example: "Пользователь", "Роль", "Учебная программа".
+     */
+    public String resolveEntityDisplayType(ResourceType resourceType) {
+        if (resourceType == null) return null;
         return resolveTypeName(resourceType);
     }
 
@@ -89,24 +95,5 @@ public class ResourceTypeFormatter {
         return DISPLAY_NAMES.getOrDefault(resourceType, resourceType.name());
     }
 
-    private static String formatFromTarget(TargetDto target) {
-        if (target == null) return null;
-        String identifier = extractIdentifier(target);
-        return identifier;
-    }
 
-    private static String extractIdentifier(TargetDto target) {
-        if (target == null) return null;
-
-        if (target.name() != null && !target.name().isBlank()) {
-            return target.name();
-        }
-        if (target.code() != null && !target.code().isBlank()) {
-            return target.code();
-        }
-        if (target.id() != null && !target.id().isBlank()) {
-            return target.id();
-        }
-        return null;
-    }
 }

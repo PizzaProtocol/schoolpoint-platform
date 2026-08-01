@@ -10,6 +10,7 @@ import ru.ildar.schoolpoint.audit.model.ResourceType;
 import ru.ildar.schoolpoint.audit.model.RiskLevel;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Schema(description = "Audit event record")
@@ -35,6 +36,11 @@ public record AuditEventResponse(
     @Schema(description = "Request path (e.g. /api/v1/subject-types)", nullable = true) String requestPath,
     @Schema(description = "Correlation ID linking related events") String correlationId,
     @Schema(description = "Client IP address") String ipAddress,
-    @Schema(description = "User-Agent header value") String userAgent
+    @Schema(description = "User-Agent header value") String userAgent,
+
+    @Schema(description = "Short human-readable summary of what happened (e.g. 'Добавлено разрешение QUESTION_DELETE')") String summary,
+    @Schema(description = "Full display name of the affected entity (e.g. 'Administrator', 'Иван Петров')") String entityDisplayName,
+    @Schema(description = "Human-readable entity type (e.g. 'Пользователь', 'Роль', 'Учебная программа')") String entityDisplayType,
+    @Schema(description = "Universal list of changes for UI rendering") List<ChangeEntry> changeSet
 ) {
 }

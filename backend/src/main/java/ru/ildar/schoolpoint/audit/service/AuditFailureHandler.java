@@ -130,6 +130,7 @@ public class AuditFailureHandler {
         );
 
         persistence.persist(command, context);
+        attemptContext.markDispatched();
 
         log.info("AUDIT_FAILURE_RECORDED eventType={} reason={} uri={} {} actor={}",
             eventType, details.reason(), request.getMethod(), originalUri, context.actorUsername());

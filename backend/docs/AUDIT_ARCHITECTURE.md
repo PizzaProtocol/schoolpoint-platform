@@ -139,8 +139,7 @@ Business Service (may or may not have transaction)
 | Delegation rule created | DELEGATION_RULE_CREATED | SECURITY | Yes |
 | Delegation rule removed | DELEGATION_RULE_REMOVED | SECURITY | Yes |
 | Delegation rule denied | DELEGATION_RULE_CREATE_DENIED | SECURITY | Yes |
-| Staff password reset | STAFF_PASSWORD_RESET | SECURITY | Yes |
-| Access recovery | ACCESS_RECOVERY_TEMP_PASSWORD_CREATED | SECURITY | Yes |
+| Password reset by admin | PASSWORD_RESET_BY_ADMIN | SECURITY | Yes |
 | User deleted (admin) | USER_DELETED | USER_MANAGEMENT | Yes |
 | User restored (admin) | USER_RESTORED | USER_MANAGEMENT | Yes |
 | User updated (admin) | USER_UPDATED_BY_ADMIN | USER_MANAGEMENT | Yes |

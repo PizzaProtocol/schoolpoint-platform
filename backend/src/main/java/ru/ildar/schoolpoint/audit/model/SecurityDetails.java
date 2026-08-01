@@ -73,10 +73,6 @@ public record SecurityDetails(
         return new SecurityDetails(SCHEMA, "SYSTEM", null, null, "BOOTSTRAP_COMPLETED", null, null, null);
     }
 
-    public static SecurityDetails passwordReset(String username) {
-        return new SecurityDetails(SCHEMA, "USER", null, username, "STAFF_PASSWORD_RESET", null, null, null);
-    }
-
     public static SecurityDetails of(String entityType, String entityId, String entityName, String action, String role, List<String> permissionCodes, String reason) {
         return new SecurityDetails(SCHEMA, entityType, entityId, entityName, action, role, permissionCodes, reason);
     }

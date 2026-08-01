@@ -108,7 +108,7 @@ class AuditDetailsRoundTripTest {
     void roundTrip_ErrorAuditDetails() throws Exception {
         ErrorAuditDetails original = new ErrorAuditDetails(
             "error@1", "Category already exists", "DuplicateException: ...",
-            "DuplicateException", ErrorCode.DUPLICATE_ENTITY, "POST", "/api/v1/categories", 409, true
+            "DuplicateException", ErrorCode.DUPLICATE_ENTITY, "POST", "/api/v1/categories", 409, true, null
         );
 
         String json = objectMapper.writeValueAsString(original);

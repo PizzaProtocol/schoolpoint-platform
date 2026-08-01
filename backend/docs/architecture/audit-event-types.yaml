@@ -3,7 +3,11 @@
 # =============================================================================
 #
 # This file is the single source of truth for all audit event types.
-# Any change to audit events MUST start here.
+# Any change to audit events MUST start here, then:
+#   1. keep AuditEventType.java in sync (no in-repo Java generator; it is
+#      maintained to mirror this file exactly — verified by tests),
+#   2. run `npm run generate:audit-types` in frontend/ to regenerate the
+#      frontend generated files.
 #
 # Each event has:
 #   code        - UPPER_SNAKE_CASE identifier (maps to AuditEventType enum)
@@ -12,13 +16,40 @@
 #   kind        - SUCCESS | FAILED | STANDALONE
 #   description - human-readable explanation
 #
-# SUCCESS events are paired with FAILED events by convention:
-#   OPERATION_CREATED  ↔ OPERATION_CREATE_FAILED
-#   OPERATION_UPDATED  ↔ OPERATION_UPDATE_FAILED
-#   OPERATION_DELETED  ↔ OPERATION_DELETE_FAILED
-#   etc.
+# =============================================================================
+# OFFICIAL NAMING STANDARD
+# =============================================================================
 #
-# STANDALONE events have no pair (e.g. LOGOUT, ACCESS_DENIED).
+# kind semantics:
+#   SUCCESS    - an operation completed successfully
+#   FAILED     - the same operation failed; MUST form a pair with its SUCCESS
+#                counterpart (e.g. OPERATION_CREATED / OPERATION_CREATE_FAILED)
+#   STANDALONE - an event that is not a paired operation outcome
+#                (e.g. LOGOUT, ACCESS_DENIED, JWT_TOKEN_EXPIRED)
+#
+# Every SUCCESS event MUST have exactly one FAILED counterpart and vice versa.
+# STANDALONE events MUST NOT have a pair.
+#
+# Naming convention:
+#   * SUCCESS uses the past-participle form of the verb:
+#       CREATED, UPDATED, DELETED, ARCHIVED, RESTORED, PUBLISHED, ACTIVATED,
+#       DEACTIVATED, UNLOCKED, ENABLED, DISABLED, COMPLETED, STARTED, etc.
+#   * FAILED uses the verb infinitive stem + "_FAILED":
+#       CREATE_FAILED, UPDATE_FAILED, DELETE_FAILED, ACTIVATE_FAILED,
+#       PUBLISH_FAILED, RESTORE_FAILED, etc.
+#   * Exceptions (historical, kept stable):
+#       - "_RESET" keeps its form in both kinds: OPERATION_RESET ↔ OPERATION_RESET_FAILED
+#       - noun/result events keep the noun: PASSWORD_RESET_BY_ADMIN, LOGIN (paired
+#         via LOGIN_SUCCESS / LOGIN_FAILED)
+#       - terminal catch-all failures are STANDALONE despite the "_FAILED" suffix
+#         because they have no SUCCESS outcome: IMPORT_FAILED, OPERATION_FAILED
+#   * Composite subjects use UPPER_SNAKE_CASE between subject and verb:
+#       USER_CREATED, ROLE_UPDATED, CLASS_LETTER_ACTIVATED,
+#       PASSWORD_RESET_BY_ADMIN, ACCESS_RECOVERY_ACCOUNT_UNLOCKED.
+#   * SUCCESS and FAILED names differ ONLY by the verb ending, never by the subject.
+#
+# Pairing rules are encoded in AuditEventTypes.buildSuffixRules() and MUST stay
+# in sync with the conventions above.
 #
 # =============================================================================
 # schemaVersion: 1
@@ -32,12 +63,12 @@ categories:
     events:
 
       - code: LOGIN_SUCCESS
-        kind: STANDALONE
+        kind: SUCCESS
         risk: MEDIUM
         description: "Successful user login"
 
       - code: LOGIN_FAILED
-        kind: STANDALONE
+        kind: FAILED
         risk: MEDIUM
         description: "Failed login attempt"
 
@@ -72,32 +103,32 @@ categories:
         description: "Invalid refresh token"
 
       - code: ACCOUNT_ACTIVATED
-        kind: STANDALONE
+        kind: SUCCESS
         risk: MEDIUM
         description: "Account activated"
 
       - code: ACCOUNT_ACTIVATE_FAILED
-        kind: STANDALONE
+        kind: FAILED
         risk: MEDIUM
         description: "Account activation failed"
 
       - code: EMAIL_VERIFIED
-        kind: STANDALONE
+        kind: SUCCESS
         risk: MEDIUM
         description: "Email verified"
 
       - code: EMAIL_VERIFY_FAILED
-        kind: STANDALONE
+        kind: FAILED
         risk: MEDIUM
         description: "Email verification failed"
 
       - code: EMAIL_VERIFICATION_RESENT
-        kind: STANDALONE
+        kind: SUCCESS
         risk: MEDIUM
         description: "Verification email resent"
 
       - code: EMAIL_VERIFICATION_RESEND_FAILED
-        kind: STANDALONE
+        kind: FAILED
         risk: MEDIUM
         description: "Failed to resend verification email"
 
@@ -586,15 +617,45 @@ categories:
         risk: MEDIUM
         description: "Delegation rule removal denied"
 
-      - code: STAFF_PASSWORD_RESET
+      - code: PASSWORD_RESET_BY_ADMIN
         kind: SUCCESS
         risk: HIGH
-        description: "Staff password reset"
+        description: "Password reset by an administrator (temporary or permanent)"
 
-      - code: STAFF_PASSWORD_RESET_FAILED
+      - code: PASSWORD_RESET_BY_ADMIN_FAILED
         kind: FAILED
         risk: HIGH
-        description: "Staff password reset failed"
+        description: "Password reset by an administrator failed"
+
+      - code: PASSWORD_ACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "User activated the account by setting an initial password after invitation"
+
+      - code: PASSWORD_ACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Account activation password set failed"
+
+      - code: PASSWORD_ROTATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Password rotated as a result of a mandatory security policy"
+
+      - code: PASSWORD_ROTATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Mandatory password rotation failed"
+
+      - code: PASSWORD_EXPIRED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Password expired; the user is required to change it before further access"
+
+      - code: PASSWORD_EXPIRE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Password expiration marking failed"
 
       - code: SYSTEM_ADMIN_CREATED
         kind: SUCCESS
@@ -625,16 +686,6 @@ categories:
         kind: FAILED
         risk: MEDIUM
         description: "Bulk access recovery reset failed"
-
-      - code: ACCESS_RECOVERY_TEMP_PASSWORD_CREATED
-        kind: SUCCESS
-        risk: MEDIUM
-        description: "Temporary password created"
-
-      - code: ACCESS_RECOVERY_TEMP_PASSWORD_CREATE_FAILED
-        kind: FAILED
-        risk: MEDIUM
-        description: "Temporary password creation failed"
 
       - code: ACCESS_RECOVERY_RESET_LINK_SENT
         kind: SUCCESS
@@ -710,6 +761,26 @@ categories:
         kind: FAILED
         risk: MEDIUM
         description: "Subject restore failed"
+
+      - code: SUBJECT_ACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject activated"
+
+      - code: SUBJECT_ACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject activation failed"
+
+      - code: SUBJECT_DEACTIVATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Subject deactivated"
+
+      - code: SUBJECT_DEACTIVATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Subject deactivation failed"
 
       - code: SUBJECT_DELETED
         kind: SUCCESS
@@ -821,15 +892,45 @@ categories:
         risk: MEDIUM
         description: "Topic update failed"
 
-      - code: TOPIC_MOVED
+      - code: TOPIC_PUBLISHED
         kind: SUCCESS
         risk: MEDIUM
-        description: "Topic moved"
+        description: "Topic published"
 
-      - code: TOPIC_MOVE_FAILED
+      - code: TOPIC_PUBLISH_FAILED
         kind: FAILED
         risk: MEDIUM
-        description: "Topic move failed"
+        description: "Topic publish failed"
+
+      - code: TOPIC_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic archived"
+
+      - code: TOPIC_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic archive failed"
+
+      - code: TOPIC_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic restored"
+
+      - code: TOPIC_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic restore failed"
+
+      - code: TOPIC_VISIBILITY_CHANGED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic visibility changed"
+
+      - code: TOPIC_VISIBILITY_CHANGE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic visibility change failed"
 
       - code: TOPIC_DELETED
         kind: SUCCESS
@@ -960,6 +1061,16 @@ categories:
         kind: FAILED
         risk: MEDIUM
         description: "Program archive failed"
+
+      - code: PROGRAM_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Program restored"
+
+      - code: PROGRAM_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Program restore failed"
 
       - code: PROGRAM_DELETED
         kind: SUCCESS
@@ -1566,6 +1677,11 @@ categories:
         risk: HIGH
         description: "Developer session disabled"
 
+      - code: DEVELOPER_SESSION_DISABLE_FAILED
+        kind: FAILED
+        risk: HIGH
+        description: "Developer session disable failed"
+
       - code: INTEGRATION_CALL_STARTED
         kind: SUCCESS
         risk: MEDIUM
@@ -1635,3 +1751,33 @@ categories:
         kind: FAILED
         risk: HIGH
         description: "Default education system change failed"
+
+      - code: GRADE_LEVEL_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Grade level created"
+
+      - code: GRADE_LEVEL_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Grade level creation failed"
+
+      - code: GRADE_LEVEL_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Grade level updated"
+
+      - code: GRADE_LEVEL_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Grade level update failed"
+
+      - code: GRADE_LEVEL_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Grade level deleted"
+
+      - code: GRADE_LEVEL_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Grade level deletion failed"

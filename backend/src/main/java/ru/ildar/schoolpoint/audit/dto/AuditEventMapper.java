@@ -9,18 +9,24 @@ import ru.ildar.schoolpoint.audit.model.ErrorAuditDetails;
 import ru.ildar.schoolpoint.audit.model.ResourceTypeConverter;
 import ru.ildar.schoolpoint.audit.model.StringAuditDetails;
 import ru.ildar.schoolpoint.audit.service.AuditEventNameResolver;
+import ru.ildar.schoolpoint.audit.service.ChangeSetBuilder;
 import ru.ildar.schoolpoint.audit.service.ResourceTypeFormatter;
+
+import java.util.List;
 
 @Component
 public class AuditEventMapper {
 
     private final ResourceTypeFormatter resourceTypeFormatter;
     private final AuditEventNameResolver eventNameResolver;
+    private final ChangeSetBuilder changeSetBuilder;
 
     public AuditEventMapper(ResourceTypeFormatter resourceTypeFormatter,
-                            AuditEventNameResolver eventNameResolver) {
+                            AuditEventNameResolver eventNameResolver,
+                            ChangeSetBuilder changeSetBuilder) {
         this.resourceTypeFormatter = resourceTypeFormatter;
         this.eventNameResolver = eventNameResolver;
+        this.changeSetBuilder = changeSetBuilder;
     }
 
     public AuditEventResponse toResponse(AuditEventEntity entity) {
@@ -40,11 +46,26 @@ public class AuditEventMapper {
         );
 
         String eventDisplayName = eventNameResolver.resolveDisplayName(entity.getEventType());
-        String resultDisplay = AuditEventNameResolver.resolveResultDisplay(entity.getResult());
+        String resultDisplay = eventNameResolver.resolveResultDisplay(entity.getResult());
         String actorDisplay = resolveActorDisplay(entity);
         String errorDescription = resolveErrorDescription(entity);
         String httpMethod = resolveHttpMethod(entity);
         String requestPath = resolveRequestPath(entity);
+
+        String summary = eventNameResolver.resolveSummary(
+            entity.getEventType(), entity.getDetails(),
+            entity.getTargetName(), entity.getTargetCode()
+        );
+
+        String entityDisplayName = resourceTypeFormatter.resolveEntityDisplayName(
+            entity.getResourceType(), target
+        );
+
+        String entityDisplayType = resourceTypeFormatter.resolveEntityDisplayType(
+            entity.getResourceType()
+        );
+
+        List<ChangeEntry> changeSet = changeSetBuilder.build(entity.getDetails());
 
         return new AuditEventResponse(
             entity.getId(),
@@ -69,36 +90,23 @@ public class AuditEventMapper {
             requestPath,
             entity.getCorrelationId(),
             entity.getIpAddress(),
-            entity.getUserAgent()
+            entity.getUserAgent(),
+
+            summary,
+            entityDisplayName,
+            entityDisplayType,
+            changeSet
         );
     }
 
     private static String resolveActorDisplay(AuditEventEntity entity) {
-        if (entity.getActorType() == ActorType.SYSTEM) {
-            return "Система";
-        }
-        if (entity.getActorType() == ActorType.UNAUTHORIZED) {
-            return "Неавторизованный пользователь";
-        }
-        if (entity.getActorType() == ActorType.ANONYMOUS) {
-            return "Гость";
-        }
-        if (entity.getActorId() != null) {
-            if (entity.getActorDisplayName() != null && !entity.getActorDisplayName().isBlank()) {
-                return entity.getActorDisplayName();
-            }
-            if (entity.getActorUsername() != null && !entity.getActorUsername().isBlank()) {
-                return entity.getActorUsername();
-            }
-            return "Пользователь #" + entity.getActorId();
+        if (entity.getActorDisplayName() != null && !entity.getActorDisplayName().isBlank()) {
+            return entity.getActorDisplayName();
         }
         if (entity.getActorUsername() != null && !entity.getActorUsername().isBlank()) {
-            if ("SYSTEM".equals(entity.getActorUsername())) {
-                return "Система";
-            }
             return entity.getActorUsername();
         }
-        return "Неизвестно";
+        return null;
     }
 
     private static String resolveHttpMethod(AuditEventEntity entity) {

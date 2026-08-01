@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import ru.ildar.schoolpoint.audit.model.ErrorAuditDetails;
 import ru.ildar.schoolpoint.audit.model.ErrorCode;
+import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
 
 import java.util.Objects;
 
@@ -14,10 +15,14 @@ public class AuditDetailsFactory {
 
     private final ErrorReasonResolver errorReasonResolver;
     private final ErrorCodeResolver errorCodeResolver;
+    private final AuthorizationDiagnosticService diagnosticService;
 
-    public AuditDetailsFactory(ErrorReasonResolver errorReasonResolver, ErrorCodeResolver errorCodeResolver) {
+    public AuditDetailsFactory(ErrorReasonResolver errorReasonResolver,
+                                ErrorCodeResolver errorCodeResolver,
+                                AuthorizationDiagnosticService diagnosticService) {
         this.errorReasonResolver = errorReasonResolver;
         this.errorCodeResolver = errorCodeResolver;
+        this.diagnosticService = diagnosticService;
     }
 
     public ErrorAuditDetails createErrorDetails(Throwable exception, HttpServletRequest request) {
@@ -29,7 +34,8 @@ public class AuditDetailsFactory {
         ErrorCode errorCode = errorCodeResolver.resolve(exception);
         String authHeader = request.getHeader("Authorization");
         Boolean authPresent = authHeader != null && authHeader.startsWith("Bearer ");
-        return ErrorAuditDetails.of(exception, request.getMethod(), originalUri, reason, authPresent, errorCode);
+        String requiredPermission = diagnosticService.extractRequiredPermission(request);
+        return ErrorAuditDetails.of(exception, request.getMethod(), originalUri, reason, authPresent, errorCode, requiredPermission);
     }
 
     public ErrorAuditDetails createErrorDetails(Throwable exception, String httpMethod, String requestPath) {

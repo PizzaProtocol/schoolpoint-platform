@@ -40,7 +40,8 @@ class AuditQueryServiceTest {
         AuditProperties auditProperties = new AuditProperties(200, 100000, true, 1000, null);
         AuditEventMapper auditEventMapper = new AuditEventMapper(
             mock(ru.ildar.schoolpoint.audit.service.ResourceTypeFormatter.class),
-            mock(ru.ildar.schoolpoint.audit.service.AuditEventNameResolver.class));
+            mock(ru.ildar.schoolpoint.audit.service.AuditEventNameResolver.class),
+            mock(ru.ildar.schoolpoint.audit.service.ChangeSetBuilder.class));
         AuditQueryValidator validator = new AuditQueryValidator(auditProperties);
         service = new AuditQueryService(auditEventRepository, auditEventMapper, validator);
     }
