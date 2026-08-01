@@ -1,69 +1,25 @@
-import { axiosClient } from '../../../shared/api/axios-client';
-import type { Activity, ActivityType, CreateActivityRequest } from '../types/Activity';
-
-const ENDPOINT = '/api/v1/activities';
-
-interface ActivityResponse {
-  id: number;
-  lessonId: number;
-  lessonTitle: string;
-  code: string;
-  title: string;
-  description: string | null;
-  activityType: string;
-  quizId: string | null;
-  mediaId: number | null;
-  sortOrder: number;
-  createdAt: string;
-  updatedAt: string;
-  version: number;
-}
-
-function mapActivity(r: ActivityResponse): Activity {
-  return {
-    id: r.id,
-    lessonId: r.lessonId,
-    name: r.title,
-    type: r.activityType as ActivityType,
-    description: r.description,
-    order: r.sortOrder,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  };
-}
+import { apiClient } from '../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../shared/api/endpoints';
+import type { Activity, CreateActivityRequest, UpdateActivityRequest } from '../types/Activity';
 
 export const activitiesApi = {
   listByLesson: (lessonId: number): Promise<Activity[]> => {
-    return axiosClient
-      .get<ActivityResponse[]>(`${ENDPOINT}/by-lesson/${lessonId}`)
-      .then((r) => r.data.map(mapActivity));
+    return apiClient.get<Activity[]>(API_ENDPOINTS.content.lessonActivities(lessonId));
   },
 
-  getById: (id: number): Promise<Activity> => {
-    return axiosClient.get<ActivityResponse>(`${ENDPOINT}/${id}`).then((r) => mapActivity(r.data));
+  getById: (lessonId: number, id: number): Promise<Activity> => {
+    return apiClient.get<Activity>(API_ENDPOINTS.content.lessonActivity(lessonId, id));
   },
 
-  create: (data: CreateActivityRequest): Promise<Activity> => {
-    const body = {
-      lessonId: data.lessonId,
-      code: data.name.toLowerCase().replace(/\s+/g, '-').slice(0, 50),
-      title: data.name,
-      description: data.description,
-      activityType: data.type,
-      sortOrder: 1,
-    };
-    return axiosClient.post<ActivityResponse>(ENDPOINT, body).then((r) => mapActivity(r.data));
+  create: (lessonId: number, data: CreateActivityRequest): Promise<Activity> => {
+    return apiClient.post<Activity>(API_ENDPOINTS.content.lessonActivities(lessonId), data);
   },
 
-  update: (id: number, data: Partial<CreateActivityRequest>): Promise<Activity> => {
-    const body: Record<string, unknown> = {};
-    if (data.name !== undefined) body.title = data.name;
-    if (data.description !== undefined) body.description = data.description;
-    if (data.type !== undefined) body.activityType = data.type;
-    return axiosClient.put<ActivityResponse>(`${ENDPOINT}/${id}`, body).then((r) => mapActivity(r.data));
+  update: (lessonId: number, id: number, data: UpdateActivityRequest): Promise<Activity> => {
+    return apiClient.put<Activity>(API_ENDPOINTS.content.lessonActivity(lessonId, id), data);
   },
 
-  delete: (id: number): Promise<void> => {
-    return axiosClient.delete(`${ENDPOINT}/${id}`).then(() => undefined);
+  delete: (lessonId: number, id: number): Promise<void> => {
+    return apiClient.delete(API_ENDPOINTS.content.lessonActivity(lessonId, id)).then(() => undefined);
   },
 };

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
 import { useEditorStore } from '../stores/editorStore';
+import { shallow } from 'zustand/shallow';
 import { QuestionType, ContentScope, type DifficultyLevel } from '../../core/enums';
 
 const QUESTION_TYPES = [
@@ -22,10 +23,20 @@ interface GeneralTabProps {
 }
 
 export const GeneralTab: React.FC<GeneralTabProps> = ({ errors }) => {
-  const {
-    title, questionText, explanation, questionType, difficultyLevel, points, contentScope, activityId,
-    updateField,
-  } = useEditorStore();
+  const { title, questionText, explanation, questionType, difficultyLevel, points, contentScope, activityId, updateField } = useEditorStore(
+    (s) => ({
+      title: s.title,
+      questionText: s.questionText,
+      explanation: s.explanation,
+      questionType: s.questionType,
+      difficultyLevel: s.difficultyLevel,
+      points: s.points,
+      contentScope: s.contentScope,
+      activityId: s.activityId,
+      updateField: s.updateField,
+    }),
+    shallow,
+  );
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: 1 }}>

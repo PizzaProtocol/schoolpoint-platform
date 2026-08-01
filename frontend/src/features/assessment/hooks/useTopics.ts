@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { cascadeApi } from '../api/cascadeApi';
+import { topicsApi } from '../../programs/api/topics.api';
 import { LOOKUP_STALE_TIME } from '../../../shared/api/queryTimes';
 
-export function useTopics(curriculumGradeSubjectId: number | null) {
+export function useTopics(curriculumId: number | null) {
   return useQuery({
-    queryKey: ['topics', curriculumGradeSubjectId],
-    queryFn: () => cascadeApi.topics(curriculumGradeSubjectId!),
-    enabled: curriculumGradeSubjectId !== null,
+    queryKey: ['curriculums', curriculumId, 'topics'],
+    queryFn: () => topicsApi.listByCurriculum(curriculumId!),
+    enabled: curriculumId !== null,
     staleTime: LOOKUP_STALE_TIME,
-    select: (r) => r.data,
   });
 }

@@ -28,17 +28,20 @@ export const QuestionEditorPage: React.FC = () => {
   const isNew = !id;
 
   const { data: question, isLoading, isError, refetch } = useQuestion(id ?? null);
-  const store = useEditorStore();
+  const saveStatus = useEditorStore((s) => s.saveStatus);
+  const isDirty = useEditorStore((s) => s.isDirty);
+  const activeTab = useEditorStore((s) => s.activeTab);
+  const setActiveTab = useEditorStore((s) => s.setActiveTab);
   const [options, setOptions] = useState<QuestionOption[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [snackbar, setSnackbar] = useState('');
 
   useEffect(() => {
     if (question?.currentVersion && !isNew) {
-      store.loadFromVersion(question.id, question.currentVersion);
+      useEditorStore.getState().loadFromVersion(question.id, question.currentVersion);
       setOptions(question.currentVersion.options);
     } else if (isNew) {
-      store.reset();
+      useEditorStore.getState().reset();
       setOptions([]);
     }
   }, [question?.id, isNew]);
@@ -59,11 +62,11 @@ export const QuestionEditorPage: React.FC = () => {
       setSnackbar('Fix errors before saving.');
       return;
     }
-    store.setSaveStatus('saving');
+    useEditorStore.getState().setSaveStatus('saving');
     // API call would go here
     setTimeout(() => {
-      store.setSaveStatus('saved');
-      store.setDirty(false);
+      useEditorStore.getState().setSaveStatus('saved');
+      useEditorStore.getState().setDirty(false);
       setSnackbar('Saved successfully.');
     }, 500);
   };
@@ -88,18 +91,18 @@ export const QuestionEditorPage: React.FC = () => {
         </Box>
 
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-          {store.saveStatus === 'saving' && <Typography variant="caption" color="text.secondary">Saving...</Typography>}
-          {store.saveStatus === 'saved' && <Typography variant="caption" color="success.main">Saved ✓</Typography>}
-          {store.isDirty && <Typography variant="caption" color="warning.main">Unsaved</Typography>}
+          {saveStatus === 'saving' && <Typography variant="caption" color="text.secondary">Saving...</Typography>}
+          {saveStatus === 'saved' && <Typography variant="caption" color="success.main">Saved ✓</Typography>}
+          {isDirty && <Typography variant="caption" color="warning.main">Unsaved</Typography>}
           <Button variant="outlined" size="small" onClick={() => navigate(-1)}>Discard</Button>
-          <Button variant="contained" size="small" onClick={handleSave} disabled={store.saveStatus === 'saving'}>
-            {store.saveStatus === 'saving' ? 'Saving...' : 'Save'}
+          <Button variant="contained" size="small" onClick={handleSave} disabled={saveStatus === 'saving'}>
+            {saveStatus === 'saving' ? 'Saving...' : 'Save'}
           </Button>
         </Box>
       </Box>
 
       {/* Tabs */}
-      <Tabs value={store.activeTab} onChange={(_, v) => store.setActiveTab(v)} sx={{ borderBottom: '1px solid', borderColor: 'divider', minHeight: 36 }}>
+      <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)} sx={{ borderBottom: '1px solid', borderColor: 'divider', minHeight: 36 }}>
         {TABS.map((tab) => (
           <Tab key={tab.key} value={tab.key} label={tab.label} sx={{ textTransform: 'none', fontWeight: 600, fontSize: '0.85rem', minHeight: 36, py: 0.5 }} />
         ))}
@@ -107,11 +110,11 @@ export const QuestionEditorPage: React.FC = () => {
 
       {/* Tab content */}
       <Box sx={{ flex: 1, overflow: 'auto' }}>
-        {store.activeTab === 'general' && <GeneralTab errors={errors} />}
-        {store.activeTab === 'answers' && (
+        {activeTab === 'general' && <GeneralTab errors={errors} />}
+        {activeTab === 'answers' && (
           <AnswersTab options={options} onOptionsChange={setOptions} error={errors.options} />
         )}
-        {store.activeTab === 'preview' && <PreviewTab options={options} />}
+        {activeTab === 'preview' && <PreviewTab options={options} />}
       </Box>
 
       {snackbar && (

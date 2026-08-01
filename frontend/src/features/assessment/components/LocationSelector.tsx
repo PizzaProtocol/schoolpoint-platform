@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { useCurriculumGradeSubjects } from '../hooks/useCurriculumGradeSubjects';
+import { useGradeSubjectOptions } from '../hooks/useGradeSubjectOptions';
 import type { Question } from '../types/question';
 
 export interface LocationValue {
@@ -15,13 +15,11 @@ interface LocationSelectorProps {
   onChange: (value: LocationValue) => void;
   questions?: Question[];
   errors?: { subject?: string; topic?: string; chapter?: string };
-  gradeId?: number | null;
 }
 
-export const LocationSelector: React.FC<LocationSelectorProps> = ({ value, onChange, questions = [], errors, gradeId }) => {
+export const LocationSelector: React.FC<LocationSelectorProps> = ({ value, onChange, questions = [], errors }) => {
   const { t } = useTranslation();
-  const { data: subjects = [] } = useCurriculumGradeSubjects(gradeId ?? null);
-  const subjectOptions = subjects.map((s) => ({ value: s.subjectId, label: s.subjectName }));
+  const { data: subjectOptions = [] } = useGradeSubjectOptions(null);
 
   const selectedSubject = subjectOptions.find((s) => s.value === value.subjectId);
 
@@ -59,9 +57,8 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({ value, onCha
         getOptionLabel={(o) => o.label}
         value={selectedSubject ?? null}
         onChange={(_, v) => onChange({ subjectId: v?.value ?? null, topicId: null, chapterId: null })}
-        disabled={!gradeId}
         renderInput={(params) => (
-          <TextField {...params} size="small" label={!gradeId ? 'Сначала выберите класс' : t('questions.fieldSubject')} error={!!errors?.subject} helperText={errors?.subject} />
+          <TextField {...params} size="small" label={t('questions.fieldSubject')} error={!!errors?.subject} helperText={errors?.subject} />
         )}
       />
 

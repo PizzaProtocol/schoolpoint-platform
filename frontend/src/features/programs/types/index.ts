@@ -1,5 +1,5 @@
 export type { Program, ProgramStatus, CreateProgramRequest, UpdateProgramRequest } from './Program';
-export type { GradeSubject, GradeSubjectWithCurriculum, CurriculumInfo, CreateGradeSubjectRequest } from './GradeSubject';
-export type { Topic, CreateTopicRequest } from './Topic';
-export type { Lesson, CreateLessonRequest, MoveLessonRequest } from './Lesson';
-export type { Activity, ActivityType, CreateActivityRequest } from './Activity';
+export type { Curriculum, CurriculumStatus, CreateCurriculumRequest, UpdateCurriculumRequest } from './Curriculum';
+export type { Topic, TopicStatus, CreateTopicRequest, UpdateTopicRequest } from './Topic';
+export type { Lesson, LessonActivity, CreateLessonRequest, UpdateLessonRequest } from './Lesson';
+export type { Activity, ActivityType, CreateActivityRequest, UpdateActivityRequest } from './Activity';

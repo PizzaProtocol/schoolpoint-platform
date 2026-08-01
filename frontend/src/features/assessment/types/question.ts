@@ -206,25 +206,7 @@ export type { LookupItem } from '../../../shared/types/lookup';
 import type { LookupItem } from '../../../shared/types/lookup';
 export type CurriculumLookup = LookupItem;
 export type ProgramLookup = LookupItem;
-export interface CurriculumGradeLookup {
-  id: number;
-  curriculumId: number;
-  gradeLevelId: number;
-  gradeLevelName: string;
-  level: number;
-  sortOrder: number;
-  active: boolean;
-}
-export interface CurriculumGradeSubjectLookup {
-  id: number;
-  subjectId: number;
-  subjectName: string;
-}
 export interface TopicLookup {
-  id: number;
-  name: string;
-}
-export interface SectionLookup {
   id: number;
   name: string;
 }

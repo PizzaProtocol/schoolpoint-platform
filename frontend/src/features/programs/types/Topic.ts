@@ -1,21 +1,35 @@
-export type TopicStatus = 'DRAFT' | 'PUBLISHED';
+export type TopicStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
 export interface Topic {
   id: number;
-  gradeSubjectId: number;
-  name: string;
+  curriculumId: number;
+  curriculumTitle?: string | null;
   code: string;
+  title: string;
   description?: string | null;
-  order: number;
+  sortOrder: number;
+  estimatedHours?: number | null;
   status: TopicStatus;
-  lessonCount?: number;
+  visibilityScope?: string;
+  currentVersion: number;
+  publishedVersion?: number | null;
+  snapshotId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CreateTopicRequest {
-  gradeSubjectId: number;
-  name: string;
   code: string;
+  title: string;
   description?: string;
+  sortOrder: number;
+  estimatedHours?: number;
+  visibilityScope: string;
+}
+
+export interface UpdateTopicRequest {
+  title?: string;
+  description?: string;
+  sortOrder?: number;
+  estimatedHours?: number;
 }

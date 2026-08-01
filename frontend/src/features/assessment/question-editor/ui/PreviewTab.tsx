@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Paper, Radio, RadioGroup, FormControlLabel, Typography } from '@mui/material';
 import { useEditorStore } from '../stores/editorStore';
 import { QuestionType } from '../../core/enums';
+import { shallow } from 'zustand/shallow';
 import type { QuestionOption } from '../../shared/model';
 
 interface PreviewTabProps {
@@ -9,7 +10,17 @@ interface PreviewTabProps {
 }
 
 export const PreviewTab: React.FC<PreviewTabProps> = ({ options }) => {
-  const { title, questionText, questionType, difficultyLevel, points, explanation } = useEditorStore();
+  const { title, questionText, questionType, difficultyLevel, points, explanation } = useEditorStore(
+    (s) => ({
+      title: s.title,
+      questionText: s.questionText,
+      questionType: s.questionType,
+      difficultyLevel: s.difficultyLevel,
+      points: s.points,
+      explanation: s.explanation,
+    }),
+    shallow,
+  );
 
   return (
     <Paper variant="outlined" sx={{ p: 3, borderRadius: 2, maxWidth: 640, mx: 'auto' }}>

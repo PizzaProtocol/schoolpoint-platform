@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Autocomplete, Box, FormControl, InputLabel, MenuItem, Select, TextField } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { useCurriculumGradeSubjects } from '../hooks/useCurriculumGradeSubjects';
+import { useGradeSubjectOptions } from '../hooks/useGradeSubjectOptions';
 import { QuestionStatus, QuestionType } from '../types/question';
 import type { Question, QuestionFilters as Filters } from '../types/question';
 
@@ -9,13 +9,11 @@ interface QuestionFiltersProps {
   filters: Filters;
   onChange: (filters: Filters) => void;
   questions?: Question[];
-  gradeId?: number | null;
 }
 
-export const QuestionFilters: React.FC<QuestionFiltersProps> = ({ filters, onChange, questions = [], gradeId }) => {
+export const QuestionFilters: React.FC<QuestionFiltersProps> = ({ filters, onChange, questions = [] }) => {
   const { t } = useTranslation();
-  const { data: subjects = [] } = useCurriculumGradeSubjects(gradeId ?? null);
-  const subjectOptions = subjects.map((s) => ({ value: s.subjectId, label: s.subjectName }));
+  const { data: subjectOptions = [] } = useGradeSubjectOptions(null);
 
   const selectedSubject = subjectOptions.find((s) => s.value === filters.subjectId);
 
@@ -58,9 +56,8 @@ export const QuestionFilters: React.FC<QuestionFiltersProps> = ({ filters, onCha
         getOptionLabel={(o) => o.label}
         value={selectedSubject ?? null}
         onChange={(_, v) => set({ subjectId: v?.value, topicId: undefined, chapterId: undefined })}
-        disabled={!gradeId}
         renderInput={(params) => (
-          <TextField {...params} size="small" label={!gradeId ? 'Сначала выберите класс' : t('questions.fieldSubject')} />
+          <TextField {...params} size="small" label={t('questions.fieldSubject')} />
         )}
         sx={{ minWidth: 160 }}
       />

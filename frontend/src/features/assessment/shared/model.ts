@@ -30,9 +30,6 @@ export type {
 
 export type { LookupItem } from '../../../shared/types/lookup';
 export type {
-  CurriculumGradeLookup,
-  CurriculumGradeSubjectLookup,
   TopicLookup,
-  SectionLookup,
   LessonLookup,
 } from '../types/question';

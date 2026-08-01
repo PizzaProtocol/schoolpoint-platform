@@ -2,22 +2,24 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  Box, Button, TextField, Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress,
+  Box, Button, TextField, MenuItem, Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress,
 } from '@mui/material';
-import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../../shared/i18n/useTranslation';
 import type { Program, CreateProgramRequest, UpdateProgramRequest } from '../types/Program';
 
 const createSchema = z.object({
-  name: z.string().min(1, 'validation.required'),
-  code: z.string().min(1, 'validation.required'),
-  description: z.string().optional(),
   educationSystemId: z.number({ required_error: 'validation.required' }),
+  title: z.string().min(1, 'validation.required'),
+  code: z.string().optional(),
+  description: z.string().optional(),
+  goals: z.string().optional(),
 });
 
 const updateSchema = z.object({
-  name: z.string().min(1, 'validation.required'),
-  code: z.string().min(1, 'validation.required'),
+  title: z.string().min(1, 'validation.required'),
+  code: z.string().optional(),
   description: z.string().optional(),
+  goals: z.string().optional(),
 });
 
 type CreateFormData = z.infer<typeof createSchema>;
@@ -41,9 +43,10 @@ export const ProgramForm: React.FC<ProgramFormProps> = ({
   const { register, handleSubmit, formState: { errors } } = useForm<CreateFormData | UpdateFormData>({
     resolver: zodResolver(isEdit ? updateSchema : createSchema),
     defaultValues: {
-      name: program?.name ?? '',
+      title: program?.title ?? '',
       code: program?.code ?? '',
       description: program?.description ?? '',
+      goals: program?.goals ?? '',
       ...(isEdit ? {} : { educationSystemId: undefined }),
     },
   });
@@ -51,57 +54,79 @@ export const ProgramForm: React.FC<ProgramFormProps> = ({
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 600 }}>
-        {isEdit ? t('programs.editTitle') : t('programs.createTitle')}
+        {isEdit ? 'Редактировать программу' : 'Создать программу'}
       </DialogTitle>
       <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-            <TextField
-              {...register('name')}
-              label={t('programs.fieldName')}
-              error={!!errors.name}
-              helperText={errors.name?.message}
-              fullWidth
-              required
-            />
-            <TextField
-              {...register('code')}
-              label={t('programs.fieldCode')}
-              error={!!errors.code}
-              helperText={errors.code?.message}
-              fullWidth
-              required
-            />
-            <TextField
-              {...register('description')}
-              label={t('programs.fieldDescription')}
-              placeholder={t('programs.fieldDescriptionPlaceholder' as TranslationKeys)}
-              error={!!errors.description}
-              fullWidth
-              multiline
-              rows={3}
-            />
-            {!isEdit && (
+            {isEdit ? (
               <TextField
                 select
-                label={t('programs.fieldEducationSystem' as TranslationKeys)}
+                label="Образовательная система"
                 fullWidth
                 required
+                value={program?.educationSystemId ?? ''}
+                disabled
+              >
+                {educationSystems.map((es) => (
+                  <MenuItem key={es.id} value={es.id}>
+                    {es.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              <TextField
+                select
+                label="Образовательная система"
+                fullWidth
+                required
+                error={!!errors.educationSystemId}
+                helperText={errors.educationSystemId ? 'Выберите образовательную систему.' : undefined}
                 {...register('educationSystemId', { valueAsNumber: true })}
                 SelectProps={{ native: true }}
               >
-                <option value="">{t('common.noOptions')}</option>
+                <option value="">Выберите...</option>
                 {educationSystems.map((es) => (
                   <option key={es.id} value={es.id}>{es.name}</option>
                 ))}
               </TextField>
             )}
+            <TextField
+              {...register('title')}
+              label="Название программы"
+              error={!!errors.title}
+              helperText={errors.title?.message}
+              fullWidth
+              required
+            />
+            <TextField
+              {...register('code')}
+              label="Код"
+              error={!!errors.code}
+              fullWidth
+            />
+            <TextField
+              {...register('description')}
+              label="Описание"
+              error={!!errors.description}
+              fullWidth
+              multiline
+              rows={3}
+            />
+            <TextField
+              {...register('goals')}
+              label="Целевые результаты обучения"
+              error={!!errors.goals}
+              fullWidth
+              multiline
+              rows={3}
+            />
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={onClose} disabled={isPending}>{t('common.cancel')}</Button>
+          <Button onClick={onClose} disabled={isPending}>Отмена</Button>
           <Button type="submit" variant="contained" disabled={isPending}>
-            {isPending ? <CircularProgress size={20} color="inherit" /> : t('common.save')}
+            {isPending ? <CircularProgress size={20} color="inherit" /> : 'Сохранить'}
           </Button>
         </DialogActions>
       </Box>

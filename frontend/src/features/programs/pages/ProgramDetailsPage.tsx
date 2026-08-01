@@ -9,29 +9,29 @@ import {
 } from '@mui/icons-material';
 import { PageHeader, tokens } from '../../../shared/design-system';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
-import { useTranslation, type TranslationKeys } from '../../../shared/i18n/useTranslation';
-import { PermissionGuard } from '../../../auth/permissions/PermissionGuard';
-import { PermissionCode } from '../../../auth/permissions/permission-codes';
+import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { PermissionGuard, PermissionCode } from '../../../shared/rbac';
 import {
   useProgram, useUpdateProgram, usePublishProgram, useArchiveProgram, useRestoreProgram, useDeleteProgram,
 } from '../hooks/usePrograms';
 import { useEducationSystemsList } from '../../reference/education-systems/hooks/useEducationSystems';
 import { ProgramForm } from '../components/ProgramForm';
 import { ProgramRouteProvider } from '../context/ProgramRouteContext';
-import type { UpdateProgramRequest } from '../types/Program';
+import type { UpdateProgramRequest, ProgramStatus } from '../types/Program';
 import { CONTENT_ROUTE_SEGMENTS } from '../../../app/router/routes';
 
-const STATUS_COLORS: Record<string, 'warning' | 'success' | 'default'> = {
+const STATUS_COLORS: Record<ProgramStatus, 'warning' | 'success' | 'default'> = {
   DRAFT: 'warning',
   PUBLISHED: 'success',
   ARCHIVED: 'default',
 };
 
 const TABS = [
-  { id: CONTENT_ROUTE_SEGMENTS.overview, translationKey: 'education.programs.tabs.overview' as TranslationKeys },
-  { id: CONTENT_ROUTE_SEGMENTS.content, translationKey: 'education.programs.tabs.content' as TranslationKeys },
-  { id: CONTENT_ROUTE_SEGMENTS.curriculum, translationKey: 'education.programs.tabs.curriculum' as TranslationKeys },
-  { id: CONTENT_ROUTE_SEGMENTS.approval, translationKey: 'education.programs.tabs.approval' as TranslationKeys },
+  { id: 'general', label: 'Общие сведения' },
+  { id: 'classes', label: 'Классы' },
+  { id: 'subjects', label: 'Предметы' },
+  { id: 'history', label: 'История изменений' },
+  { id: 'settings', label: 'Настройки' },
 ];
 
 export const ProgramDetailsPage: React.FC = () => {
@@ -133,17 +133,17 @@ export const ProgramDetailsPage: React.FC = () => {
           onClick={() => navigate('/content/programs')}
           sx={{ alignSelf: 'flex-start' }}
         >
-          {t('education.programs.backToList' as TranslationKeys)}
+          Назад к программам
         </Button>
 
         <PageHeader
           title={
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
               <Typography variant="h4" sx={{ fontWeight: 700 }}>
-                {program.name}
+                {program.title}
               </Typography>
               <Chip
-                label={t(`education.programs.status${program.status}` as TranslationKeys)}
+                label={STATUS_COLORS[program.status] === 'warning' ? 'Черновик' : program.status === 'PUBLISHED' ? 'Опубликована' : 'Архивирована'}
                 color={STATUS_COLORS[program.status]}
                 size="small"
                 variant="outlined"
@@ -152,12 +152,12 @@ export const ProgramDetailsPage: React.FC = () => {
           }
           subtitle={
             program.educationSystemName
-              ? `${t('education.programs.system' as TranslationKeys)}: ${program.educationSystemName}`
+              ? `Образовательная система: ${program.educationSystemName}`
               : undefined
           }
           actions={
             <Box sx={{ display: 'flex', gap: 1 }}>
-              <PermissionGuard permission={PermissionCode.PROGRAM_UPDATE}>
+              <PermissionGuard permission={PermissionCode.PROGRAM_EDIT}>
                 <Button
                   variant="outlined"
                   startIcon={<EditIcon />}
@@ -167,39 +167,38 @@ export const ProgramDetailsPage: React.FC = () => {
                 </Button>
               </PermissionGuard>
               {program.status === 'DRAFT' && (
-                <PermissionGuard permission={PermissionCode.PROGRAM_UPDATE}>
+                <PermissionGuard permission={PermissionCode.PROGRAM_ACTIVATE}>
                   <Button
                     variant="contained"
                     color="success"
                     startIcon={<PublishIcon />}
                     onClick={() => setPublishConfirmOpen(true)}
                   >
-                    {t('education.programs.publishButton' as TranslationKeys)}
+                    Опубликовать
                   </Button>
                 </PermissionGuard>
               )}
               {program.status === 'PUBLISHED' && (
-                <PermissionGuard permission={PermissionCode.PROGRAM_UPDATE}>
+                <PermissionGuard permission={PermissionCode.PROGRAM_DEACTIVATE}>
                   <Button
                     variant="outlined"
                     color="warning"
                     startIcon={<ArchiveIcon />}
                     onClick={() => setArchiveConfirmOpen(true)}
                   >
-                    {t('education.programs.archiveButton' as TranslationKeys)}
+                    Архивировать
                   </Button>
                 </PermissionGuard>
               )}
               {program.status === 'ARCHIVED' && (
                 <>
-                  <PermissionGuard permission={PermissionCode.PROGRAM_UPDATE}>
+                  <PermissionGuard permission={PermissionCode.PROGRAM_RESTORE}>
                     <Button
                       variant="outlined"
-                      color="primary"
                       startIcon={<RestoreIcon />}
                       onClick={() => setRestoreConfirmOpen(true)}
                     >
-                      {t('education.programs.restoreButton' as TranslationKeys)}
+                      Восстановить
                     </Button>
                   </PermissionGuard>
                   <PermissionGuard permission={PermissionCode.PROGRAM_DELETE}>
@@ -254,11 +253,7 @@ export const ProgramDetailsPage: React.FC = () => {
             }}
           >
             {TABS.map((tab) => (
-              <Tab
-                key={tab.id}
-                value={tab.id}
-                label={t(tab.translationKey)}
-              />
+              <Tab key={tab.id} value={tab.id} label={tab.label} />
             ))}
           </Tabs>
         </Box>
@@ -278,38 +273,35 @@ export const ProgramDetailsPage: React.FC = () => {
 
         <ConfirmDialog
           open={publishConfirmOpen}
-          title={t('education.programs.publishConfirmTitle' as TranslationKeys)}
-          message={t('education.programs.publishConfirmMessage' as TranslationKeys)}
-          confirmLabel={t('education.programs.publishButton' as TranslationKeys)}
+          title="Публикация программы"
+          message="После публикации программа станет доступна пользователям."
+          confirmLabel="Опубликовать"
           isPending={publishProgram.isPending}
           onConfirm={handlePublish}
           onCancel={() => setPublishConfirmOpen(false)}
         />
-
         <ConfirmDialog
           open={archiveConfirmOpen}
-          title={t('education.programs.archiveConfirmTitle' as TranslationKeys)}
-          message={t('education.programs.archiveConfirmMessage' as TranslationKeys)}
-          confirmLabel={t('education.programs.archiveButton' as TranslationKeys)}
+          title="Архивация программы"
+          message="Программа будет перемещена в архив и скрыта из активного использования."
+          confirmLabel="Архивировать"
           isPending={archiveProgram.isPending}
           onConfirm={handleArchive}
           onCancel={() => setArchiveConfirmOpen(false)}
         />
-
         <ConfirmDialog
           open={restoreConfirmOpen}
-          title={t('education.programs.restoreConfirmTitle' as TranslationKeys)}
-          message={t('education.programs.restoreConfirmMessage' as TranslationKeys)}
-          confirmLabel={t('education.programs.restoreButton' as TranslationKeys)}
+          title="Восстановление программы"
+          message="Программа будет восстановлена в активное состояние."
+          confirmLabel="Восстановить"
           isPending={restoreProgram.isPending}
           onConfirm={handleRestore}
           onCancel={() => setRestoreConfirmOpen(false)}
         />
-
         <ConfirmDialog
           open={deleteConfirmOpen}
           title={t('programs.deleteTitle')}
-          message={t('programs.deleteConfirm', { name: program.name })}
+          message={t('programs.deleteConfirm', { name: program.title })}
           confirmLabel={t('common.delete')}
           confirmColor="error"
           isPending={deleteProgram.isPending}
@@ -320,3 +312,5 @@ export const ProgramDetailsPage: React.FC = () => {
     </ProgramRouteProvider>
   );
 };
+
+export default ProgramDetailsPage;

@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type { PageResponse, QuestionFilters, CreateQuestionRequest, BulkOperationResponse, BulkUpdateRequest } from '../../shared/model';
 import type { UUID, Question } from '../../shared/model';
 
@@ -30,34 +30,34 @@ export const questionsApi = {
     };
     Object.keys(p).forEach((k) => { if (p[k] === undefined) delete p[k]; });
 
-    return axiosClient.get<PageResponse<Question>>(BASE, { params: p }).then((r) => r.data);
+    return apiClient.get<PageResponse<Question>>(BASE, { params: p });
   },
 
   getById(id: UUID): Promise<Question> {
-    return axiosClient.get<Question>(`${BASE}/${id}`).then((r) => r.data);
+    return apiClient.get<Question>(`${BASE}/${id}`);
   },
 
   create(data: CreateQuestionRequest): Promise<Question> {
-    return axiosClient.post<Question>(BASE, data).then((r) => r.data);
+    return apiClient.post<Question>(BASE, data);
   },
 
   delete(id: UUID): Promise<void> {
-    return axiosClient.delete(`${BASE}/${id}`);
+    return apiClient.delete(`${BASE}/${id}`);
   },
 
   bulkPublish(ids: UUID[]): Promise<BulkOperationResponse> {
-    return axiosClient.post<BulkOperationResponse>(`${BASE}/bulk/publish`, { ids }).then((r) => r.data);
+    return apiClient.post<BulkOperationResponse>(`${BASE}/bulk/publish`, { ids });
   },
 
   bulkArchive(ids: UUID[]): Promise<BulkOperationResponse> {
-    return axiosClient.post<BulkOperationResponse>(`${BASE}/bulk/archive`, { ids }).then((r) => r.data);
+    return apiClient.post<BulkOperationResponse>(`${BASE}/bulk/archive`, { ids });
   },
 
   bulkDelete(ids: UUID[]): Promise<BulkOperationResponse> {
-    return axiosClient.post<BulkOperationResponse>(`${BASE}/bulk/delete`, { ids }).then((r) => r.data);
+    return apiClient.post<BulkOperationResponse>(`${BASE}/bulk/delete`, { ids });
   },
 
   bulkUpdate(data: BulkUpdateRequest): Promise<BulkOperationResponse> {
-    return axiosClient.post<BulkOperationResponse>(`${BASE}/bulk/update`, data).then((r) => r.data);
+    return apiClient.post<BulkOperationResponse>(`${BASE}/bulk/update`, data);
   },
 };

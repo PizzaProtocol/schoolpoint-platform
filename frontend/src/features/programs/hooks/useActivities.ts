@@ -1,47 +1,55 @@
-import { useQuery, useMutation, useQueryClient, skipToken } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { activitiesApi } from '../api/activities.api';
-import type { CreateActivityRequest } from '../types/Activity';
+import type { CreateActivityRequest, UpdateActivityRequest } from '../types/Activity';
+
+const activityKeys = {
+  list: (lessonId: number) => ['lessons', lessonId, 'activities'] as const,
+  detail: (lessonId: number, id: number) => ['lessons', lessonId, 'activities', id] as const,
+};
 
 export function useActivities(lessonId: number | null) {
   return useQuery({
-    queryKey: ['activities', 'by-lesson', lessonId],
-    queryFn: lessonId != null ? () => activitiesApi.listByLesson(lessonId) : skipToken,
+    queryKey: activityKeys.list(lessonId!),
+    queryFn: () => activitiesApi.listByLesson(lessonId!),
+    enabled: lessonId != null,
   });
 }
 
-export function useActivity(id: number | null) {
+export function useActivity(lessonId: number | null, id: number | null) {
   return useQuery({
-    queryKey: ['activities', 'detail', id],
-    queryFn: id != null ? () => activitiesApi.getById(id) : skipToken,
+    queryKey: activityKeys.detail(lessonId!, id!),
+    queryFn: () => activitiesApi.getById(lessonId!, id!),
+    enabled: lessonId != null && id != null,
   });
 }
 
-export function useCreateActivity() {
+export function useCreateActivity(lessonId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: CreateActivityRequest) => activitiesApi.create(data),
+    mutationFn: (data: CreateActivityRequest) => activitiesApi.create(lessonId, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities'] });
+      queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
     },
   });
 }
 
-export function useUpdateActivity() {
+export function useUpdateActivity(lessonId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<CreateActivityRequest> }) => activitiesApi.update(id, data),
+    mutationFn: ({ id, data }: { id: number; data: UpdateActivityRequest }) =>
+      activitiesApi.update(lessonId, id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities'] });
+      queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
     },
   });
 }
 
-export function useDeleteActivity() {
+export function useDeleteActivity(lessonId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => activitiesApi.delete(id),
+    mutationFn: (id: number) => activitiesApi.delete(lessonId, id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities'] });
+      queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
     },
   });
 }

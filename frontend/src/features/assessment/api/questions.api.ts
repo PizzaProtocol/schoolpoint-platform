@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { UUID, Question, PageResponse, QuestionFilters, CreateQuestionRequest } from '../types/question';
 
 const ENDPOINT = '/api/v1/questions';
@@ -21,19 +21,18 @@ export const questionsApi = {
     };
     Object.keys(params).forEach((k) => { if (params[k] === undefined) delete params[k]; });
 
-    return axiosClient.get<PageResponse<Question>>(ENDPOINT, { params })
-      .then((r) => r.data);
+    return apiClient.get<PageResponse<Question>>(ENDPOINT, { params });
   },
 
   getById(id: UUID): Promise<Question> {
-    return axiosClient.get<Question>(`${ENDPOINT}/${id}`).then((r) => r.data);
+    return apiClient.get<Question>(`${ENDPOINT}/${id}`);
   },
 
   create(data: CreateQuestionRequest): Promise<Question> {
-    return axiosClient.post<Question>(ENDPOINT, data).then((r) => r.data);
+    return apiClient.post<Question>(ENDPOINT, data);
   },
 
   delete(id: UUID): Promise<void> {
-    return axiosClient.delete(`${ENDPOINT}/${id}`);
+    return apiClient.delete(`${ENDPOINT}/${id}`);
   },
 };

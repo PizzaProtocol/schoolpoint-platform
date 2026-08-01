@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { cascadeApi } from '../api/cascadeApi';
+import { lessonsApi } from '../../programs/api/lessons.api';
 import { LOOKUP_STALE_TIME } from '../../../shared/api/queryTimes';
 
-export function useLessons(sectionId: number | null) {
+export function useLessons(topicId: number | null) {
   return useQuery({
-    queryKey: ['lessons', sectionId],
-    queryFn: () => cascadeApi.lessons(sectionId!),
-    enabled: sectionId !== null,
+    queryKey: ['topics', topicId, 'lessons'],
+    queryFn: () => lessonsApi.listByTopic(topicId!),
+    enabled: topicId !== null,
     staleTime: LOOKUP_STALE_TIME,
-    select: (r) => r.data,
   });
 }

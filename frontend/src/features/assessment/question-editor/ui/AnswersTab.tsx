@@ -15,7 +15,7 @@ interface AnswersTabProps {
 }
 
 export const AnswersTab: React.FC<AnswersTabProps> = ({ options, onOptionsChange, error }) => {
-  const { questionType } = useEditorStore();
+  const questionType = useEditorStore((s) => s.questionType);
   const renderer = (() => { try { return getRenderer(questionType); } catch { return null; } })();
 
   if (!renderer) {

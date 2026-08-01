@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 
 export interface GradeOption {
   id: number;
@@ -15,10 +15,10 @@ interface GradeLevelResponse {
 
 export const gradesApi = {
   listAll: (): Promise<GradeOption[]> => {
-    return axiosClient
+    return apiClient
       .get<GradeLevelResponse[]>('/api/v1/grade-levels')
-      .then((r) =>
-        r.data
+      .then((data) =>
+        data
           .filter((g) => g.active)
           .map((g) => ({ id: g.id, name: g.name })),
       );

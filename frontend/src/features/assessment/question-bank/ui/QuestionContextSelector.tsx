@@ -9,10 +9,7 @@ interface QuestionContextSelectorProps {
   context: LearningContext;
   setProgram: (id: number) => void;
   setCurriculum: (id: number) => void;
-  setCurriculumGrade: (id: number) => void;
-  setCurriculumGradeSubject: (id: number) => void;
   setTopic: (id: number) => void;
-  setSection: (id: number) => void;
   setLesson: (id: number) => void;
   clearContext: () => void;
 }
@@ -20,36 +17,28 @@ interface QuestionContextSelectorProps {
 const LEVELS: { key: keyof LearningContext; label: string; dependsOn?: keyof LearningContext }[] = [
   { key: 'programId', label: 'Программа' },
   { key: 'curriculumId', label: 'Учебный план', dependsOn: 'programId' },
-  { key: 'curriculumGradeId', label: 'Класс', dependsOn: 'curriculumId' },
-  { key: 'curriculumGradeSubjectId', label: 'Предмет', dependsOn: 'curriculumGradeId' },
-  { key: 'topicId', label: 'Тема', dependsOn: 'curriculumGradeSubjectId' },
-  { key: 'sectionId', label: 'Раздел', dependsOn: 'topicId' },
-  { key: 'lessonId', label: 'Урок', dependsOn: 'sectionId' },
+  { key: 'topicId', label: 'Тема', dependsOn: 'curriculumId' },
+  { key: 'lessonId', label: 'Урок', dependsOn: 'topicId' },
 ];
 
 export const QuestionContextSelector: React.FC<QuestionContextSelectorProps> = ({
-  context, setProgram, setCurriculum, setCurriculumGrade,
-  setCurriculumGradeSubject, setTopic, setSection, setLesson, clearContext,
+  context, setProgram, setCurriculum, setTopic, setLesson, clearContext,
 }) => {
   const { data, hierarchyLoading } = useLearningHierarchy(context);
 
   const optionsOf = (key: string) => {
     switch (key) {
-      case 'programId': return data.programs.data?.content?.map((p: { id: number; name: string }) => ({ value: p.id, label: p.name })) ?? [];
-      case 'curriculumId': return data.curricula.data?.map((c: { id: number; name: string }) => ({ value: c.id, label: c.name })) ?? [];
-      case 'curriculumGradeId': return data.curriculumGrades.data?.map((g: { id: number; gradeLevelName: string }) => ({ value: g.id, label: g.gradeLevelName })) ?? [];
-      case 'curriculumGradeSubjectId': return data.curriculumGradeSubjects.data?.map((s: { id: number; subjectName: string }) => ({ value: s.id, label: s.subjectName })) ?? [];
-      case 'topicId': return data.topics.data?.map((t: { id: number; name: string }) => ({ value: t.id, label: t.name })) ?? [];
-      case 'sectionId': return data.sections.data?.map((s: { id: number; name: string }) => ({ value: s.id, label: s.name })) ?? [];
-      case 'lessonId': return data.lessons.data?.map((l: { id: number; name: string }) => ({ value: l.id, label: l.name })) ?? [];
+      case 'programId': return data.programs.data?.content?.map((p: { id: number; title: string }) => ({ value: p.id, label: p.title })) ?? [];
+      case 'curriculumId': return data.curricula.data?.map((c: { id: number; title: string }) => ({ value: c.id, label: c.title })) ?? [];
+      case 'topicId': return data.topics.data?.map((t: { id: number; title: string }) => ({ value: t.id, label: t.title })) ?? [];
+      case 'lessonId': return data.lessons.data?.map((l: { id: number; title: string }) => ({ value: l.id, label: l.title })) ?? [];
       default: return [];
     }
   };
 
   const setterOf = (key: keyof LearningContext) => {
     const map: Record<keyof LearningContext, (id: number) => void> = {
-      programId: setProgram, curriculumId: setCurriculum, curriculumGradeId: setCurriculumGrade,
-      curriculumGradeSubjectId: setCurriculumGradeSubject, topicId: setTopic, sectionId: setSection, lessonId: setLesson,
+      programId: setProgram, curriculumId: setCurriculum, topicId: setTopic, lessonId: setLesson,
     };
     return map[key];
   };
@@ -73,10 +62,7 @@ export const QuestionContextSelector: React.FC<QuestionContextSelectorProps> = (
         context={context}
         programs={data.programs.data?.content}
         curricula={data.curricula.data}
-        curriculumGrades={data.curriculumGrades.data}
-        curriculumGradeSubjects={data.curriculumGradeSubjects.data}
         topics={data.topics.data}
-        sections={data.sections.data}
         lessons={data.lessons.data}
       />
 

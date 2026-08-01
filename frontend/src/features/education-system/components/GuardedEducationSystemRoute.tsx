@@ -1,6 +1,5 @@
 import { type ReactNode } from 'react';
-import { GuardedRoute } from '../../../auth/permissions/GuardedRoute';
-import { type PermissionCode } from '../../../auth/permissions/permission-codes';
+import { GuardedRoute, type PermissionCode } from '../../../shared/rbac';
 import { EducationSystemLayout } from './EducationSystemLayout';
 
 interface GuardedEducationSystemRouteProps {

@@ -2,29 +2,61 @@ export type ProgramStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
 export interface Program {
   id: number;
-  name: string;
-  code: string;
-  description?: string | null;
   educationSystemId: number;
   educationSystemName?: string;
+  title: string;
+  code: string;
+  description?: string | null;
+  goals?: string | null;
   status: ProgramStatus;
-  gradeSubjectsCount?: number;
-  topicsCount?: number;
-  lessonsCount?: number;
+  currentVersion: number;
+  publishedVersion: number | null;
+  gradeCount: number;
+  subjectCount: number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CreateProgramRequest {
-  name: string;
-  code: string;
-  description?: string;
   educationSystemId: number;
+  title: string;
+  code?: string;
+  description?: string;
+  goals?: string;
 }
 
 export interface UpdateProgramRequest {
-  name?: string;
+  educationSystemId?: number;
+  title?: string;
   code?: string;
   description?: string;
-  status?: ProgramStatus;
+  goals?: string;
+}
+
+export interface ProgramGrade {
+  id: number;
+  programId: number;
+  gradeLevelId: number;
+  gradeLevelName: string;
+  gradeLevel: number;
+}
+
+export interface ProgramGradeSubject {
+  id: number;
+  programGradeId: number;
+  programId: number;
+  gradeLevelId: number;
+  gradeLevelName: string;
+  gradeLevel: number;
+  subjectId: number;
+  subjectName: string;
+}
+
+export interface UpdateGradesRequest {
+  gradeLevelIds: number[];
+}
+
+export interface AddSubjectRequest {
+  subjectId: number;
+  gradeLevelIds: number[];
 }

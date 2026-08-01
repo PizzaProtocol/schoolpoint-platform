@@ -1,20 +1,22 @@
-import { useQuery, useMutation, useQueryClient, skipToken } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../../shared/api/query/queryKeys';
+import { LOOKUP_STALE_TIME } from '../../../shared/api/queryTimes';
 import { programsApi } from '../api/programs.api';
 import type { CreateProgramRequest, UpdateProgramRequest } from '../types/Program';
 
-const PROGRAMS_KEY = ['programs'] as const;
-
-export function usePrograms() {
+export function usePrograms(search?: string, educationSystemId?: number) {
   return useQuery({
-    queryKey: [...PROGRAMS_KEY, 'list'],
-    queryFn: () => programsApi.list(),
+    queryKey: [...queryKeys.programs.lists(), search, educationSystemId],
+    queryFn: () => programsApi.list(search, educationSystemId),
+    staleTime: LOOKUP_STALE_TIME,
   });
 }
 
 export function useProgram(id: number | null) {
   return useQuery({
-    queryKey: [...PROGRAMS_KEY, 'detail', id],
-    queryFn: id != null ? () => programsApi.getById(id) : skipToken,
+    queryKey: queryKeys.programs.detail(id!),
+    queryFn: () => programsApi.getById(id!),
+    enabled: id != null,
   });
 }
 
@@ -23,7 +25,7 @@ export function useCreateProgram() {
   return useMutation({
     mutationFn: (data: CreateProgramRequest) => programsApi.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+      queryClient.invalidateQueries({ queryKey: queryKeys.programs.all });
     },
   });
 }
@@ -33,7 +35,7 @@ export function useUpdateProgram() {
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: UpdateProgramRequest }) => programsApi.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+      queryClient.invalidateQueries({ queryKey: queryKeys.programs.all });
     },
   });
 }
@@ -43,7 +45,7 @@ export function useDeleteProgram() {
   return useMutation({
     mutationFn: (id: number) => programsApi.delete(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+      queryClient.invalidateQueries({ queryKey: queryKeys.programs.all });
     },
   });
 }
@@ -53,7 +55,7 @@ export function usePublishProgram() {
   return useMutation({
     mutationFn: (id: number) => programsApi.publish(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+      queryClient.invalidateQueries({ queryKey: queryKeys.programs.all });
     },
   });
 }
@@ -63,7 +65,7 @@ export function useArchiveProgram() {
   return useMutation({
     mutationFn: (id: number) => programsApi.archive(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+      queryClient.invalidateQueries({ queryKey: queryKeys.programs.all });
     },
   });
 }
@@ -73,7 +75,7 @@ export function useRestoreProgram() {
   return useMutation({
     mutationFn: (id: number) => programsApi.restore(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: PROGRAMS_KEY });
+      queryClient.invalidateQueries({ queryKey: queryKeys.programs.all });
     },
   });
 }

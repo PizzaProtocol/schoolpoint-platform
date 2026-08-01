@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../shared/api/axios-client';
+import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { UUID } from '../types/question';
 import type { Tag, CreateTagRequest, UpdateTagRequest } from '../types/tag';
 
@@ -14,26 +14,22 @@ const ENDPOINT = '/api/v1/tags';
 
 export const tagApi: TagApi = {
   list: async (): Promise<Tag[]> => {
-    const response = await axiosClient.get<Tag[]>(ENDPOINT);
-    return response.data;
+    return apiClient.get<Tag[]>(ENDPOINT);
   },
 
   getById: async (id: UUID): Promise<Tag> => {
-    const response = await axiosClient.get<Tag>(`${ENDPOINT}/${id}`);
-    return response.data;
+    return apiClient.get<Tag>(`${ENDPOINT}/${id}`);
   },
 
   create: async (data: CreateTagRequest): Promise<Tag> => {
-    const response = await axiosClient.post<Tag>(ENDPOINT, data);
-    return response.data;
+    return apiClient.post<Tag>(ENDPOINT, data);
   },
 
   update: async (id: UUID, data: UpdateTagRequest): Promise<Tag> => {
-    const response = await axiosClient.put<Tag>(`${ENDPOINT}/${id}`, data);
-    return response.data;
+    return apiClient.put<Tag>(`${ENDPOINT}/${id}`, data);
   },
 
   delete: async (id: UUID): Promise<void> => {
-    await axiosClient.delete(`${ENDPOINT}/${id}`);
+    await apiClient.delete(`${ENDPOINT}/${id}`);
   },
 };

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { UUID, QuestionVersion } from '../../shared/model';
 import { QuestionType, ContentScope } from '../../core/enums';
 import type { DifficultyLevel } from '../../core/enums';
+import { cleanupRegistry } from '../../../../shared/core/cleanupRegistry';
 
 export type EditorTab = 'general' | 'answers' | 'preview' | 'history';
 
@@ -78,3 +79,7 @@ export const useEditorStore = create<EditorState>((set) => ({
 
   reset: () => set(INITIAL as EditorState),
 }));
+
+cleanupRegistry.register(() => {
+  useEditorStore.getState().reset();
+});

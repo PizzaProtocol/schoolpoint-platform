@@ -1,68 +1,31 @@
-import { axiosClient } from '../../../shared/api/axios-client';
-import type { Lesson, CreateLessonRequest } from '../types/Lesson';
-
-const ENDPOINT = '/api/v1/lessons';
-
-interface LessonResponse {
-  id: number;
-  topicId: number;
-  topicTitle: string;
-  code: string;
-  title: string;
-  description: string | null;
-  estimatedMinutes: number | null;
-  sortOrder: number;
-  currentVersion: number;
-  publishedVersion: number | null;
-  createdAt: string;
-  updatedAt: string;
-  version: number;
-}
-
-function mapLesson(r: LessonResponse): Lesson {
-  return {
-    id: r.id,
-    topicId: r.topicId,
-    name: r.title,
-    description: r.description,
-    order: r.sortOrder,
-    activityCount: undefined,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  };
-}
+import { apiClient } from '../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../shared/api/endpoints';
+import type { Lesson, CreateLessonRequest, UpdateLessonRequest } from '../types/Lesson';
 
 export const lessonsApi = {
   listByTopic: (topicId: number): Promise<Lesson[]> => {
-    return axiosClient
-      .get<{ content: LessonResponse[] }>(`${ENDPOINT}/by-topic/${topicId}`)
-      .then((r) => r.data.content.map(mapLesson));
+    return apiClient.get<Lesson[]>(API_ENDPOINTS.content.topicLessons(topicId));
   },
 
-  getById: (id: number): Promise<Lesson> => {
-    return axiosClient.get<LessonResponse>(`${ENDPOINT}/${id}`).then((r) => mapLesson(r.data));
+  getById: (topicId: number, id: number): Promise<Lesson> => {
+    return apiClient.get<Lesson>(API_ENDPOINTS.content.topicLesson(topicId, id));
   },
 
-  create: (data: CreateLessonRequest): Promise<Lesson> => {
-    const body = {
-      topicId: data.topicId,
-      code: data.name.toLowerCase().replace(/\s+/g, '-').slice(0, 50),
-      title: data.name,
-      description: data.description,
-      sortOrder: data.order ?? 1,
-    };
-    return axiosClient.post<LessonResponse>(ENDPOINT, body).then((r) => mapLesson(r.data));
+  create: (topicId: number, data: CreateLessonRequest): Promise<Lesson> => {
+    return apiClient.post<Lesson>(API_ENDPOINTS.content.topicLessons(topicId), data);
   },
 
-  update: (id: number, data: Partial<CreateLessonRequest>): Promise<Lesson> => {
-    const body: Record<string, unknown> = {};
-    if (data.name !== undefined) body.title = data.name;
-    if (data.description !== undefined) body.description = data.description;
-    if (data.order !== undefined) body.sortOrder = data.order;
-    return axiosClient.put<LessonResponse>(`${ENDPOINT}/${id}`, body).then((r) => mapLesson(r.data));
+  update: (topicId: number, id: number, data: UpdateLessonRequest): Promise<Lesson> => {
+    return apiClient.put<Lesson>(API_ENDPOINTS.content.topicLesson(topicId, id), data);
   },
 
-  delete: (id: number): Promise<void> => {
-    return axiosClient.delete(`${ENDPOINT}/${id}`).then(() => undefined);
+  move: (topicId: number, id: number, newTopicId: number): Promise<Lesson> => {
+    return apiClient.post<Lesson>(API_ENDPOINTS.content.topicLessonMove(topicId, id), null, {
+      params: { newTopicId },
+    });
+  },
+
+  delete: (topicId: number, id: number): Promise<void> => {
+    return apiClient.delete(API_ENDPOINTS.content.topicLesson(topicId, id)).then(() => undefined);
   },
 };

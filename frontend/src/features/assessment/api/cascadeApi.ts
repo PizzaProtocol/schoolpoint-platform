@@ -1,31 +1,21 @@
-import { axiosClient } from '../../../shared/api/axios-client';
-import type { InternalAxiosRequestConfig } from 'axios';
-import type {
-  CurriculumLookup,
-  ProgramLookup,
-  SectionLookup,
-  LessonLookup,
-} from '../types/cascade';
-
-interface PageContent<T> {
-  content: T[];
-}
+import { apiClient } from '../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../shared/api/endpoints';
+import type { Program } from '../../programs/types/Program';
+import type { Curriculum } from '../../programs/types/Curriculum';
+import type { Topic } from '../../programs/types/Topic';
+import type { Lesson } from '../../programs/types/Lesson';
 
 export const cascadeApi = {
   programs: () =>
-    axiosClient.get<PageContent<ProgramLookup>>('/api/v1/programs?page=0&size=100'),
+    apiClient.get<Program[] | { content: Program[] }>(API_ENDPOINTS.reference.programs)
+      .then((data) => (Array.isArray(data) ? data : data.content)),
 
   curricula: (programId: number) =>
-    axiosClient.get<PageContent<CurriculumLookup>>(`/api/v1/grade-subjects/by-program/${programId}?page=0&size=100`)
-      .then(r => ({ ...r, data: r.data.content as unknown as CurriculumLookup[] })),
+    apiClient.get<Curriculum[]>(API_ENDPOINTS.content.curriculumsByProgram(programId)),
 
-  topics: (gradeSubjectId: number) =>
-    axiosClient.get<PageContent<unknown>>(`/api/v1/topics/by-grade-subject/${gradeSubjectId}?page=0&size=100`),
+  topics: (curriculumId: number) =>
+    apiClient.get<Topic[]>(API_ENDPOINTS.content.curriculumTopics(curriculumId)),
 
-  sections: () =>
-    Promise.resolve({ data: [] as SectionLookup[], status: 200, statusText: 'OK', headers: {}, config: {} as InternalAxiosRequestConfig }),
-
-  lessons: (sectionId: number) =>
-    axiosClient.get<PageContent<LessonLookup>>(`/api/v1/lessons/by-topic/${sectionId}?page=0&size=100`)
-      .then(r => ({ ...r, data: r.data.content as unknown as LessonLookup[] })),
+  lessons: (topicId: number) =>
+    apiClient.get<Lesson[]>(API_ENDPOINTS.content.topicLessons(topicId)),
 };

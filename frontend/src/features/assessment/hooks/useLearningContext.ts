@@ -12,31 +12,7 @@ export function useLearningContext() {
     setContext((prev) => ({
       ...prev,
       curriculumId: id,
-      curriculumGradeId: undefined,
-      curriculumGradeSubjectId: undefined,
       topicId: undefined,
-      sectionId: undefined,
-      lessonId: undefined,
-    }));
-  }, []);
-
-  const setCurriculumGrade = useCallback((id: number) => {
-    setContext((prev) => ({
-      ...prev,
-      curriculumGradeId: id,
-      curriculumGradeSubjectId: undefined,
-      topicId: undefined,
-      sectionId: undefined,
-      lessonId: undefined,
-    }));
-  }, []);
-
-  const setCurriculumGradeSubject = useCallback((id: number) => {
-    setContext((prev) => ({
-      ...prev,
-      curriculumGradeSubjectId: id,
-      topicId: undefined,
-      sectionId: undefined,
       lessonId: undefined,
     }));
   }, []);
@@ -45,15 +21,6 @@ export function useLearningContext() {
     setContext((prev) => ({
       ...prev,
       topicId: id,
-      sectionId: undefined,
-      lessonId: undefined,
-    }));
-  }, []);
-
-  const setSection = useCallback((id: number) => {
-    setContext((prev) => ({
-      ...prev,
-      sectionId: id,
       lessonId: undefined,
     }));
   }, []);
@@ -73,10 +40,7 @@ export function useLearningContext() {
     context,
     setProgram,
     setCurriculum,
-    setCurriculumGrade,
-    setCurriculumGradeSubject,
     setTopic,
-    setSection,
     setLesson,
     clearContext,
   };

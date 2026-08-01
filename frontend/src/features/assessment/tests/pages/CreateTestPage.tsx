@@ -5,7 +5,6 @@ import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import { useCreateQuiz } from '../hooks/useQuizMutations';
 import { cascadeApi } from '../../api/cascadeApi';
 import type { QuizCreateRequest } from '../types/quiz.types';
-import type { ProgramLookup, CurriculumLookup, CurriculumGradeLookup, CurriculumGradeSubjectLookup, TopicLookup, SectionLookup, LessonLookup } from '../../types/cascade';
 
 interface CascadeLevel {
   id: number | null;
@@ -19,10 +18,7 @@ export const CreateTestPage: React.FC = () => {
 
   const [programs, setPrograms] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
   const [curricula, setCurricula] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
-  const [grades, setGrades] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
-  const [subjects, setSubjects] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
   const [topics, setTopics] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
-  const [sections, setSections] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
   const [lessons, setLessons] = useState<CascadeLevel>({ id: null, loading: false, options: [] });
 
   const [title, setTitle] = useState('');
@@ -31,52 +27,33 @@ export const CreateTestPage: React.FC = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    cascadeApi.programs().then((r) => setPrograms((p) => ({ ...p, options: r.data?.content?.map((x: ProgramLookup) => ({ id: x.id, name: x.name })) ?? [] })));
+    cascadeApi.programs()
+      .then((items) => setPrograms((p) => ({ ...p, options: items.map((x) => ({ id: x.id, name: x.title })) })))
+      .catch(() => setPrograms((p) => ({ ...p, options: [] })));
   }, []);
 
   const loadCurricula = (programId: number) => {
     setCurricula({ id: null, loading: true, options: [] });
-    setGrades({ id: null, loading: false, options: [] });
-    setSubjects({ id: null, loading: false, options: [] });
     setTopics({ id: null, loading: false, options: [] });
-    setSections({ id: null, loading: false, options: [] });
     setLessons({ id: null, loading: false, options: [] });
-    cascadeApi.curricula(programId).then((r) => setCurricula({ id: null, loading: false, options: (r.data ?? []).map((x: CurriculumLookup) => ({ id: x.id, name: x.name })) }));
+    cascadeApi.curricula(programId)
+      .then((items) => setCurricula({ id: null, loading: false, options: items.map((x) => ({ id: x.id, name: x.title })) }))
+      .catch(() => setCurricula({ id: null, loading: false, options: [] }));
   };
 
-  const loadGrades = (curriculumId: number) => {
-    setGrades({ id: null, loading: true, options: [] });
-    setSubjects({ id: null, loading: false, options: [] });
-    setTopics({ id: null, loading: false, options: [] });
-    setSections({ id: null, loading: false, options: [] });
-    setLessons({ id: null, loading: false, options: [] });
-    cascadeApi.grades(curriculumId).then((r) => setGrades({ id: null, loading: false, options: (r.data ?? []).map((x: CurriculumGradeLookup) => ({ id: x.id, name: x.gradeLevelName })) }));
-  };
-
-  const loadSubjects = (gradeId: number) => {
-    setSubjects({ id: null, loading: true, options: [] });
-    setTopics({ id: null, loading: false, options: [] });
-    setSections({ id: null, loading: false, options: [] });
-    setLessons({ id: null, loading: false, options: [] });
-    cascadeApi.subjects(gradeId).then((r) => setSubjects({ id: null, loading: false, options: (r.data ?? []).map((x: CurriculumGradeSubjectLookup) => ({ id: x.id, name: x.subjectName })) }));
-  };
-
-  const loadTopics = (subjectId: number) => {
+  const loadTopics = (curriculumId: number) => {
     setTopics({ id: null, loading: true, options: [] });
-    setSections({ id: null, loading: false, options: [] });
     setLessons({ id: null, loading: false, options: [] });
-    cascadeApi.topics(subjectId).then((r) => setTopics({ id: null, loading: false, options: (r.data ?? []).map((x: TopicLookup) => ({ id: x.id, name: x.name })) }));
+    cascadeApi.topics(curriculumId)
+      .then((items) => setTopics({ id: null, loading: false, options: items.map((x) => ({ id: x.id, name: x.title })) }))
+      .catch(() => setTopics({ id: null, loading: false, options: [] }));
   };
 
-  const loadSections = (topicId: number) => {
-    setSections({ id: null, loading: true, options: [] });
-    setLessons({ id: null, loading: false, options: [] });
-    cascadeApi.sections(topicId).then((r) => setSections({ id: null, loading: false, options: (r.data ?? []).map((x: SectionLookup) => ({ id: x.id, name: x.name })) }));
-  };
-
-  const loadLessons = (sectionId: number) => {
+  const loadLessons = (topicId: number) => {
     setLessons({ id: null, loading: true, options: [] });
-    cascadeApi.lessons(sectionId).then((r) => setLessons({ id: null, loading: false, options: (r.data ?? []).map((x: LessonLookup) => ({ id: x.id, name: x.name })) }));
+    cascadeApi.lessons(topicId)
+      .then((items) => setLessons({ id: null, loading: false, options: items.map((x) => ({ id: x.id, name: x.title })) }))
+      .catch(() => setLessons({ id: null, loading: false, options: [] }));
   };
 
   const handleSubmit = async () => {
@@ -111,45 +88,21 @@ export const CreateTestPage: React.FC = () => {
 
           <FormControl size="small" sx={{ minWidth: 150 }} disabled={!programs.id}>
             <InputLabel>Учебный план *</InputLabel>
-            <Select value={curricula.id ?? ''} label="Учебный план *" onChange={(e) => { const v = Number(e.target.value); setCurricula((p) => ({ ...p, id: v })); loadGrades(v); }}>
+            <Select value={curricula.id ?? ''} label="Учебный план *" onChange={(e) => { const v = Number(e.target.value); setCurricula((p) => ({ ...p, id: v })); loadTopics(v); }}>
               <MenuItem value="">—</MenuItem>
               {curricula.options.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
             </Select>
           </FormControl>
 
-          <FormControl size="small" sx={{ minWidth: 120 }} disabled={!curricula.id}>
-            <InputLabel>Класс *</InputLabel>
-            <Select value={grades.id ?? ''} label="Класс *" onChange={(e) => { const v = Number(e.target.value); setGrades((p) => ({ ...p, id: v })); loadSubjects(v); }}>
-              <MenuItem value="">—</MenuItem>
-              {grades.options.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
-            </Select>
-          </FormControl>
-
-          <FormControl size="small" sx={{ minWidth: 120 }} disabled={!grades.id}>
-            <InputLabel>Предмет *</InputLabel>
-            <Select value={subjects.id ?? ''} label="Предмет *" onChange={(e) => { const v = Number(e.target.value); setSubjects((p) => ({ ...p, id: v })); loadTopics(v); }}>
-              <MenuItem value="">—</MenuItem>
-              {subjects.options.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
-            </Select>
-          </FormControl>
-
-          <FormControl size="small" sx={{ minWidth: 120 }} disabled={!subjects.id}>
+          <FormControl size="small" sx={{ minWidth: 150 }} disabled={!curricula.id}>
             <InputLabel>Тема *</InputLabel>
-            <Select value={topics.id ?? ''} label="Тема *" onChange={(e) => { const v = Number(e.target.value); setTopics((p) => ({ ...p, id: v })); loadSections(v); }}>
+            <Select value={topics.id ?? ''} label="Тема *" onChange={(e) => { const v = Number(e.target.value); setTopics((p) => ({ ...p, id: v })); loadLessons(v); }}>
               <MenuItem value="">—</MenuItem>
               {topics.options.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
             </Select>
           </FormControl>
 
-          <FormControl size="small" sx={{ minWidth: 120 }} disabled={!topics.id}>
-            <InputLabel>Раздел *</InputLabel>
-            <Select value={sections.id ?? ''} label="Раздел *" onChange={(e) => { const v = Number(e.target.value); setSections((p) => ({ ...p, id: v })); loadLessons(v); }}>
-              <MenuItem value="">—</MenuItem>
-              {sections.options.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
-            </Select>
-          </FormControl>
-
-          <FormControl size="small" sx={{ minWidth: 120 }} disabled={!sections.id}>
+          <FormControl size="small" sx={{ minWidth: 150 }} disabled={!topics.id}>
             <InputLabel>Урок *</InputLabel>
             <Select value={lessons.id ?? ''} label="Урок *" onChange={(e) => setLessons((p) => ({ ...p, id: Number(e.target.value) }))}>
               <MenuItem value="">—</MenuItem>

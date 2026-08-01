@@ -19,7 +19,7 @@ const DEFAULT_FILTERS: Filters = { page: 1, size: 50 };
 export const QuestionBankPage: React.FC = () => {
   const navigate = useNavigate();
 
-  const { context, setProgram, setCurriculum, setCurriculumGrade, setCurriculumGradeSubject, setTopic, setSection, setLesson, clearContext } = useLearningContext();
+  const { context, setProgram, setCurriculum, setTopic, setLesson, clearContext } = useLearningContext();
 
   const [filters, setFilters] = useState<Filters>(() => ({
     ...DEFAULT_FILTERS,
@@ -93,10 +93,7 @@ export const QuestionBankPage: React.FC = () => {
         context={context}
         setProgram={setProgram}
         setCurriculum={setCurriculum}
-        setCurriculumGrade={setCurriculumGrade}
-        setCurriculumGradeSubject={setCurriculumGradeSubject}
         setTopic={setTopic}
-        setSection={setSection}
         setLesson={setLesson}
         clearContext={clearContext}
       />

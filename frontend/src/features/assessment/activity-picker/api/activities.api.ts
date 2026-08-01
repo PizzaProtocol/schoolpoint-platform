@@ -1,4 +1,4 @@
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import type { Activity, Grade, Subject, Topic, Chapter, Lesson } from '../../shared/model';
 
 const BASE = '/api/v1/activities';
@@ -14,34 +14,34 @@ export interface ActivityTreeNode {
 
 export const activitiesApi = {
   search(query: string): Promise<Activity[]> {
-    return axiosClient.get<Activity[]>(`${BASE}/search`, { params: { q: query } }).then((r) => r.data);
+    return apiClient.get<Activity[]>(`${BASE}/search`, { params: { q: query } });
   },
 
   getTree(): Promise<ActivityTreeNode[]> {
-    return axiosClient.get<ActivityTreeNode[]>(`${BASE}/tree`).then((r) => r.data);
+    return apiClient.get<ActivityTreeNode[]>(`${BASE}/tree`);
   },
 
   getById(id: number): Promise<Activity> {
-    return axiosClient.get<Activity>(`${BASE}/${id}`).then((r) => r.data);
+    return apiClient.get<Activity>(`${BASE}/${id}`);
   },
 
   getGrades(): Promise<Grade[]> {
-    return axiosClient.get<Grade[]>(`${BASE}/grades`).then((r) => r.data);
+    return apiClient.get<Grade[]>(`${BASE}/grades`);
   },
 
   getSubjects(gradeId: number): Promise<Subject[]> {
-    return axiosClient.get<Subject[]>(`${BASE}/subjects`, { params: { gradeId } }).then((r) => r.data);
+    return apiClient.get<Subject[]>(`${BASE}/subjects`, { params: { gradeId } });
   },
 
   getTopics(subjectId: number): Promise<Topic[]> {
-    return axiosClient.get<Topic[]>(`${BASE}/topics`, { params: { subjectId } }).then((r) => r.data);
+    return apiClient.get<Topic[]>(`${BASE}/topics`, { params: { subjectId } });
   },
 
   getChapters(topicId: number): Promise<Chapter[]> {
-    return axiosClient.get<Chapter[]>(`${BASE}/chapters`, { params: { topicId } }).then((r) => r.data);
+    return apiClient.get<Chapter[]>(`${BASE}/chapters`, { params: { topicId } });
   },
 
   getLessons(chapterId: number): Promise<Lesson[]> {
-    return axiosClient.get<Lesson[]>(`${BASE}/lessons`, { params: { chapterId } }).then((r) => r.data);
+    return apiClient.get<Lesson[]>(`${BASE}/lessons`, { params: { chapterId } });
   },
 };

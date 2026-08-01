@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { UUID, QuestionFilters } from '../../shared/model';
 import { QuestionStatus } from '../../core/enums';
+import { cleanupRegistry } from '../../../../shared/core/cleanupRegistry';
 
 interface BankState {
   selectedId: UUID | null;
@@ -19,6 +20,7 @@ interface BankState {
   saveFilter: (name: string, filters: QuestionFilters) => void;
   applySavedFilter: (name: string) => void;
   deleteSavedFilter: (name: string) => void;
+  reset: () => void;
 }
 
 const DEFAULT_FILTERS: QuestionFilters = { page: 1, size: 50 };
@@ -66,4 +68,16 @@ export const useBankStore = create<BankState>((set, get) => ({
     }
     return { savedFilters: filtered, activeSavedFilter: s.activeSavedFilter === name ? null : s.activeSavedFilter };
   }),
+
+  reset: () => set({
+    selectedId: null,
+    filters: DEFAULT_FILTERS,
+    bulkSelection: new Set(),
+    sidebarOpen: true,
+    activeSavedFilter: null,
+  }),
 }));
+
+cleanupRegistry.register(() => {
+  useBankStore.getState().reset();
+});
