@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ROUTES, ADMIN_ROUTES, CONTENT_ROUTES } from '../../../../app/router/routes';
+import { ROUTES, CONTENT_ROUTES } from '../../../../app/router/routes';
 import { Box, List, ListItemButton, ListItemIcon, ListItemText, Typography, Divider } from '@mui/material';
 import {
   Quiz as QuizIcon,
@@ -23,7 +23,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: ROUTES.assessmentQuestions, labelKey: 'navigation.questionBank' as TranslationKeys, icon: <QuizIcon /> },
   { path: ROUTES.assessmentQuestionsNew, labelKey: 'navigation.createQuestion' as TranslationKeys, icon: <AddIcon /> },
   { path: '/assessment/quizzes', labelKey: 'navigation.quizzes' as TranslationKeys, icon: <QuizIcon /> },
-  { path: ADMIN_ROUTES.referencePrograms, labelKey: 'navigation.programs' as TranslationKeys, icon: <ProgramIcon /> },
+  { path: CONTENT_ROUTES.programs, labelKey: 'navigation.programs' as TranslationKeys, icon: <ProgramIcon /> },
   { path: CONTENT_ROUTES.topics, labelKey: 'navigation.topics' as TranslationKeys, icon: <TopicIcon /> },
   { path: CONTENT_ROUTES.sections, labelKey: 'navigation.sections' as TranslationKeys, icon: <SectionIcon /> },
   { path: CONTENT_ROUTES.lessons, labelKey: 'navigation.lessons' as TranslationKeys, icon: <LessonIcon /> },

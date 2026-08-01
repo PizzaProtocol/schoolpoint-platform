@@ -18,7 +18,7 @@ import { QuickActionIconResolver } from '../components/QuickActionIcon';
 
 const ATTENTION_CARDS: { icon: React.ReactNode; labelKey: string; path: string; color: string }[] = [
   { icon: <SchoolIcon />, labelKey: 'adminDashboard.attentionNewSchools', path: '/admin/schools', color: '#4CAF50' },
-  { icon: <MenuBookIcon />, labelKey: 'adminDashboard.attentionTopicProposals', path: '/admin/reference/programs', color: '#9C27B0' },
+  { icon: <MenuBookIcon />, labelKey: 'adminDashboard.attentionTopicProposals', path: '/content/programs', color: '#9C27B0' },
   { icon: <PeopleIcon />, labelKey: 'adminDashboard.attentionNewTeachers', path: '/admin/users', color: '#2196F3' },
 ];
 

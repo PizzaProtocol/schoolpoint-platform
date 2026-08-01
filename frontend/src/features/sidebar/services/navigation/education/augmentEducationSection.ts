@@ -28,7 +28,7 @@ const EDUCATION_SECTIONS: EducationSectionConfig[] = [
       { target: 'REFERENCE_LEARNING_AREAS' },
       { target: 'REFERENCE_SUBJECTS' },
       { target: 'SUBJECT_TYPES', icon: 'category', titleKey: 'navigation.subjectTypes', nodeType: 'menu' },
-      { target: 'REFERENCE_PROGRAMS', icon: 'auto_stories', titleKey: 'navigation.programs', nodeType: 'menu' },
+      { target: 'PROGRAMS', icon: 'auto_stories', titleKey: 'navigation.programs', nodeType: 'menu' },
     ],
   },
   {
@@ -77,6 +77,16 @@ function findDictionariesModule(tree: NavigationNode[]): NavigationNode | null {
   return null;
 }
 
+/**
+ * Map a backend-provided target to the frontend target of record.
+ * REFERENCE_PROGRAMS is the legacy backend target for the programs page;
+ * it is now served by the content workspace (PROGRAMS).
+ */
+function resolveEducationTarget(target: string | null | undefined): NavigationTarget | undefined {
+  if (target === 'REFERENCE_PROGRAMS') return 'PROGRAMS';
+  return target as NavigationTarget | undefined;
+}
+
 function collectEducationNodes(
   children: NavigationNode[],
 ): Map<NavigationTarget, NavigationNode> {
@@ -85,8 +95,10 @@ function collectEducationNodes(
 
   const walk = (nodes: NavigationNode[]) => {
     for (const child of nodes) {
-      if (child.target && targets.has(child.target)) {
-        found.set(child.target, child);
+      const target = resolveEducationTarget(child.target);
+      if (target && targets.has(target)) {
+        child.target = target;
+        found.set(target, child);
       }
       if (child.children) walk(child.children);
     }

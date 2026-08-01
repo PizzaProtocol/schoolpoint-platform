@@ -57,7 +57,7 @@ const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider' | 'header')[
   'REFERENCE_LEARNING_AREAS',
   'REFERENCE_SUBJECTS',
   'SUBJECT_TYPES',
-  'REFERENCE_PROGRAMS',
+  'PROGRAMS',
   'divider',
   'REFERENCE_SCHOOLS',
   'header',
@@ -146,11 +146,11 @@ describe('augmentEducationSection', () => {
       );
       expect(educationGroup.children[firstDividerIdx - 1].target).toBe('REFERENCE_EDUCATION_SYSTEMS');
 
-      // Second divider after REFERENCE_PROGRAMS
+      // Second divider after PROGRAMS
       const secondDividerIdx = educationGroup.children.findIndex(
         (c, i) => c.nodeType === 'divider' && i > firstDividerIdx
       );
-      expect(educationGroup.children[secondDividerIdx - 1].target).toBe('REFERENCE_PROGRAMS');
+      expect(educationGroup.children[secondDividerIdx - 1].target).toBe('PROGRAMS');
 
       // Third divider before GRADES (preceded by header, then SCHOOLS)
       const thirdDividerIdx = educationGroup.children.findIndex(
@@ -240,7 +240,7 @@ describe('augmentEducationSection', () => {
       expect(subjectTypes!.nodeType).toBe('menu');
     });
 
-    it('injects REFERENCE_PROGRAMS and REFERENCE_GRADES when missing', () => {
+    it('injects PROGRAMS and REFERENCE_GRADES when missing', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
@@ -256,12 +256,12 @@ describe('augmentEducationSection', () => {
         .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
         .map((c) => c.target);
 
-      expect(targets).toContain('REFERENCE_PROGRAMS');
+      expect(targets).toContain('PROGRAMS');
       expect(targets).toContain('REFERENCE_GRADES');
       expect(targets).not.toContain('REFERENCE_CURRICULUM');
 
       const programs = educationGroup.children.find(
-        (c) => c.target === 'REFERENCE_PROGRAMS',
+        (c) => c.target === 'PROGRAMS',
       );
       expect(programs!.icon).toBe('auto_stories');
       expect(programs!.titleKey).toBe('navigation.programs');

@@ -7,7 +7,6 @@ import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTyp
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { EducationSystemListPage } from '../reference/education-systems/pages/EducationSystemListPage';
 import GradeLevelsPage from '../reference/grade-levels/pages/GradeLevelsPage';
-import { ProgramsPage } from '../reference/programs/pages/ProgramsPage';
 
 export const referenceRoutes: RouteObject[] = [
   {
@@ -35,7 +34,7 @@ export const referenceRoutes: RouteObject[] = [
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.programs,
-        element: <GuardedRoute permission={PermissionCode.PROGRAM_VIEW}><ProgramsPage /></GuardedRoute>,
+        element: <Navigate to={`${ROUTES.content}/programs`} replace />,
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.classes,

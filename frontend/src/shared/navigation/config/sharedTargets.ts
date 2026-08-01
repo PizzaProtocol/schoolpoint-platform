@@ -21,7 +21,6 @@ export const sharedTargets = {
   SUBJECT_TYPES: { suffix: '/reference/subject-types' },
   REFERENCE_LEARNING_AREAS: { suffix: '/reference/learning-areas' },
   REFERENCE_EDUCATION_SYSTEMS: { suffix: '/reference/education-systems' },
-  REFERENCE_PROGRAMS: { suffix: '/reference/programs' },
   PROGRAMS: { suffix: '', absolute: '/content/programs' },
   LEARNING_AREAS: { suffix: '/reference/learning-areas' },
   EDUCATION_AREAS: { suffix: '/reference/education-areas' },
