@@ -93,6 +93,24 @@ public class UserPreferenceEntity implements Persistable<Long> {
     @Column(nullable = false, length = 20)
     private AccentColor accentColor = AccentColor.GREEN;
 
+    @Column(name = "selected_program_id")
+    private Long selectedProgramId;
+
+    @Column(name = "selected_program_name", length = 255)
+    private String selectedProgramName;
+
+    @Column(name = "selected_subject_id")
+    private Long selectedSubjectId;
+
+    @Column(name = "selected_subject_name", length = 255)
+    private String selectedSubjectName;
+
+    @Column(name = "selected_grade_id")
+    private Long selectedGradeId;
+
+    @Column(name = "selected_grade_name", length = 255)
+    private String selectedGradeName;
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
     private Instant createdAt;

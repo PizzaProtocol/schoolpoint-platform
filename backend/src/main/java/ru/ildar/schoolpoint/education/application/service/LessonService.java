@@ -11,10 +11,14 @@ import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
-import ru.ildar.schoolpoint.education.application.dto.*;
+import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
+import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
+import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.LessonMapper;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 
@@ -28,28 +32,25 @@ public class LessonService {
 
     private final EducationLessonRepository lessonRepository;
     private final EducationTopicRepository topicRepository;
+    private final EducationActivityRepository activityRepository;
     private final LessonMapper lessonMapper;
     private final Audit audit;
 
-    public Page<LessonResponse> search(String search, Pageable pageable) {
-        return lessonRepository.search(search, pageable)
-                .map(lessonMapper::toResponse);
-    }
-
     public Page<LessonResponse> findByTopic(Long topicId, Pageable pageable) {
+        getTopic(topicId);
         return lessonRepository.findByTopicIdAndIsDeletedFalse(topicId, pageable)
                 .map(lessonMapper::toResponse);
     }
 
-    public LessonResponse findById(Long id) {
-        return lessonMapper.toResponse(getLesson(id));
+    public LessonResponse findById(Long topicId, Long id) {
+        return lessonMapper.toResponse(getLesson(topicId, id));
     }
 
     @Transactional
-    public LessonResponse create(LessonCreateRequest request, Long userId) {
-        Topic topic = getTopic(request.getTopicId());
+    public LessonResponse create(Long topicId, LessonCreateRequest request, Long userId) {
+        Topic topic = getTopic(topicId);
 
-        validateCodeUniqueness(request.getTopicId(), request.getCode(), null);
+        validateCodeUniqueness(topicId, request.getCode(), null);
 
         Lesson lesson = new Lesson(
             topic,
@@ -71,10 +72,9 @@ public class LessonService {
     }
 
     @Transactional
-    public LessonResponse update(Long id, LessonUpdateRequest request, Long userId) {
-        Lesson lesson = getLesson(id);
+    public LessonResponse update(Long topicId, Long id, LessonUpdateRequest request, Long userId) {
+        Lesson lesson = getLesson(topicId, id);
 
-        Long topicId = lesson.getTopic().getId();
         validateCodeUniqueness(topicId, request.getCode(), id);
 
         lesson.update(
@@ -95,8 +95,8 @@ public class LessonService {
     }
 
     @Transactional
-    public LessonResponse moveToTopic(Long id, Long newTopicId, Long userId) {
-        Lesson lesson = getLesson(id);
+    public LessonResponse moveToTopic(Long topicId, Long id, Long newTopicId, Long userId) {
+        Lesson lesson = getLesson(topicId, id);
         Topic newTopic = getTopic(newTopicId);
 
         validateCodeUniqueness(newTopicId, lesson.getCode(), id);
@@ -115,8 +115,14 @@ public class LessonService {
     }
 
     @Transactional
-    public void delete(Long id, Long userId) {
-        Lesson lesson = getLesson(id);
+    public void delete(Long topicId, Long id, Long userId) {
+        Lesson lesson = getLesson(topicId, id);
+
+        if (activityRepository.existsByLessonIdAndIsDeletedFalse(id)) {
+            throw new ResourceHasActiveChildrenException(
+                    "Lesson", "Activity",
+                    "Cannot delete lesson: it has active activities. Delete them first.");
+        }
 
         lesson.markDeleted(userId);
         lessonRepository.save(lesson);
@@ -126,9 +132,9 @@ public class LessonService {
             RESOURCE_TYPE, String.valueOf(id), lesson.getTitle()));
     }
 
-    private Lesson getLesson(Long id) {
-        return lessonRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new NotFoundException("Lesson not found: " + id));
+    private Lesson getLesson(Long topicId, Long id) {
+        return lessonRepository.findByIdAndTopicIdAndIsDeletedFalse(id, topicId)
+                .orElseThrow(() -> new NotFoundException("Lesson not found: " + id + " in topic " + topicId));
     }
 
     private Topic getTopic(Long topicId) {

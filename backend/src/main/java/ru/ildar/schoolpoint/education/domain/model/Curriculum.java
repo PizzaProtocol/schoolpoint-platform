@@ -9,41 +9,39 @@ import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import java.util.UUID;
 
 /**
- * Календарно-тематическое планирование (КТП) — связывает изучение
- * определённого предмета (через {@link GradeSubject}) с конкретным уровнем обучения
- * и учебным годом.
+ * Curriculum — абстрактная доменная сущность, определяющая структуру
+ * изучения предмета в рамках конкретного {@link ProgramGradeSubject}.
  * <p>
- * КТП определяет:
+ * Curriculum НЕ является КТП. Это абстракция, которая может быть реализована
+ * по-разному в зависимости от образовательной системы:
  * <ul>
- *   <li>{@code gradeLevel} — уровень обучения (например, "10-А", "9-Б")</li>
- *   <li>{@code title} — наименование планирования</li>
- *   <li>{@code hours} — количество часов</li>
- *   <li>{@code status} — статус ({@link CurriculumStatus}): DRAFT, PUBLISHED, ARCHIVED</li>
+ *   <li>ФГОС: Календарно-тематическое планирование</li>
+ *   <li>Cambridge: Scheme of Work</li>
+ *   <li>IB: Unit Plan</li>
+ *   <li>US: Curriculum Map</li>
  * </ul>
  * <p>
- * Календарно-тематическое планирование содержит иерархию учебного контента:
- * {@code Curriculum → Topic → Lesson → Activity → Question}
+ * Иерархия контента:
+ * {@code Curriculum → Topic → Lesson → Activity}
  * <p>
- * Вспомогательное версионирование:
+ * Версионирование:
  * <ul>
- *   <li>{@code publishedVersion} — версия при публикации</li>
- *   <li>{@code snapshotId} — UUID снимка стиля CMF</li>
+ *   <li>{@code currentVersion} — начинается с 1, увеличивается при каждом сохранении</li>
+ *   <li>{@code publishedVersion} — NULL или 1..currentVersion, фиксируется при публикации</li>
+ *   <li>{@code snapshotId} — UUID снимка CMF, создаётся при публикации</li>
  * </ul>
  */
 @Entity
-@Table(name = "curriculum", uniqueConstraints = {
-    @UniqueConstraint(name = "uk_curriculum_grade_subject_grade_level", columnNames = {"grade_subject_id", "grade_level"})
-})
-@NamedEntityGraph(name = "Curriculum.withGradeSubject",
+@Table(name = "curriculum")
+@NamedEntityGraph(name = "Curriculum.withProgramGradeSubject",
     attributeNodes = {
-        @NamedAttributeNode(value = "gradeSubject", subgraph = "gradeSubject-details")
+        @NamedAttributeNode(value = "programGradeSubject", subgraph = "pgs-details")
     },
     subgraphs = {
-        @NamedSubgraph(name = "gradeSubject-details",
+        @NamedSubgraph(name = "pgs-details",
             attributeNodes = {
-                @NamedAttributeNode("program"),
-                @NamedAttributeNode("subject"),
-                @NamedAttributeNode("grade")
+                @NamedAttributeNode("programGrade"),
+                @NamedAttributeNode("subject")
             })
     })
 @Getter
@@ -51,11 +49,8 @@ import java.util.UUID;
 public class Curriculum extends ContentBaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "grade_subject_id", nullable = false)
-    private GradeSubject gradeSubject;
-
-    @Column(name = "grade_level", nullable = false, length = 50)
-    private String gradeLevel;
+    @JoinColumn(name = "program_grade_subject_id", nullable = false)
+    private ProgramGradeSubject programGradeSubject;
 
     @Column(name = "title", nullable = false, length = 255)
     private String title;
@@ -70,33 +65,44 @@ public class Curriculum extends ContentBaseEntity {
     @Column(name = "status", nullable = false, length = 20)
     private CurriculumStatus status = CurriculumStatus.DRAFT;
 
+    @Column(name = "current_version", nullable = false)
+    private Integer currentVersion = 1;
+
     @Column(name = "published_version")
     private Integer publishedVersion;
 
     @Column(name = "snapshot_id")
     private UUID snapshotId;
 
-    public Curriculum(GradeSubject gradeSubject, String gradeLevel, String title, Integer hours, Integer sortOrder, Long createdBy) {
-        this.gradeSubject = gradeSubject;
-        this.gradeLevel = gradeLevel;
+    public Curriculum(ProgramGradeSubject programGradeSubject, String title, Integer hours, Integer sortOrder, Long createdBy) {
+        this.programGradeSubject = programGradeSubject;
         this.title = title;
         this.hours = hours;
         this.sortOrder = sortOrder;
         this.status = CurriculumStatus.DRAFT;
+        this.currentVersion = 1;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
     }
 
-    public void update(String gradeLevel, String title, Integer hours, Integer sortOrder, Long updatedBy) {
-        this.gradeLevel = gradeLevel;
+    public void update(String title, Integer hours, Integer sortOrder, Long updatedBy) {
         this.title = title;
         this.hours = hours;
         this.sortOrder = sortOrder;
         this.updatedBy = updatedBy;
+        this.currentVersion++;
     }
 
+    /**
+     * Публикация curriculum.
+     * <p>
+     * Публикация НЕ увеличивает версию: publishedVersion = currentVersion,
+     * создаётся новый snapshotId.
+     */
     public void publish(Long userId) {
         this.status = CurriculumStatus.PUBLISHED;
+        this.publishedVersion = this.currentVersion;
+        this.snapshotId = UUID.randomUUID();
         this.updatedBy = userId;
     }
 

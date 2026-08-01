@@ -75,13 +75,13 @@ class ProgramArchiveRestoreIntegrationTest {
             VALUES (:code, 'Test ES', :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
-            .setParameter("code", "ES-" + uniqueCode())
+            .setParameter("code", "ES-" + uniqueCode().toUpperCase())
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
 
         programId = ((Number) em.createNativeQuery("""
             INSERT INTO program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
-            VALUES (:esId, :title, 0, :userId, :userId, NOW(), NOW())
+            VALUES (:esId, :title, 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
             .setParameter("esId", educationSystemId)
@@ -94,6 +94,45 @@ class ProgramArchiveRestoreIntegrationTest {
         return em.createNativeQuery("SELECT " + column + " FROM program WHERE id = :id")
             .setParameter("id", programId)
             .getSingleResult();
+    }
+
+    private void insertGradeWithSubject() {
+        Long subjectId = ((Number) em.createNativeQuery("""
+            INSERT INTO subject_dictionary (name, name_key, subject_type_id, sort_order, is_active, created_at, updated_at)
+            VALUES (:name, 'key.subject', 1, :sort, true, NOW(), NOW())
+            RETURNING id
+            """)
+            .setParameter("name", "Test Subject " + uniqueCode())
+            .setParameter("sort", uniqueSort())
+            .getSingleResult()).longValue();
+
+        Long gradeLevelId = ((Number) em.createNativeQuery("""
+            INSERT INTO grade_level (code, name, name_key, level, is_active, created_at, updated_at)
+            VALUES (:code, 'Publish Grade', 'key.grade', :level, true, NOW(), NOW())
+            RETURNING id
+            """)
+            .setParameter("code", shortCode())
+            .setParameter("level", uniqueSort())
+            .getSingleResult()).longValue();
+
+        Long programGradeId = ((Number) em.createNativeQuery("""
+            INSERT INTO program_grade (program_id, grade_level_id, created_by, updated_by, created_at, updated_at)
+            VALUES (:programId, :gradeLevelId, :userId, :userId, NOW(), NOW())
+            RETURNING id
+            """)
+            .setParameter("programId", programId)
+            .setParameter("gradeLevelId", gradeLevelId)
+            .setParameter("userId", userId)
+            .getSingleResult()).longValue();
+
+        em.createNativeQuery("""
+            INSERT INTO program_grade_subject (program_grade_id, subject_id, created_by, updated_by, created_at, updated_at)
+            VALUES (:programGradeId, :subjectId, :userId, :userId, NOW(), NOW())
+            """)
+            .setParameter("programGradeId", programGradeId)
+            .setParameter("subjectId", subjectId)
+            .setParameter("userId", userId)
+            .executeUpdate();
     }
 
     private Number programIntField(String column) {
@@ -176,97 +215,110 @@ class ProgramArchiveRestoreIntegrationTest {
         @Test
         void archiveProgramWithActiveGradeSubjects_throws409() throws Exception {
             Long subjectId = ((Number) em.createNativeQuery("""
-                INSERT INTO subject_type (code, name, name_key, sort_order, education_system_id, created_by, updated_by, created_at, updated_at)
-                VALUES (:code, 'Test Subject', 'key.test', :sort, :esId, :userId, :userId, NOW(), NOW())
+                INSERT INTO subject_dictionary (name, name_key, subject_type_id, sort_order, is_active, created_at, updated_at)
+                VALUES (:name, 'key.subject', 1, :sort, true, NOW(), NOW())
                 RETURNING id
                 """)
-                .setParameter("code", uniqueCode())
+                .setParameter("name", "Test Subject " + uniqueCode())
                 .setParameter("sort", uniqueSort())
-                .setParameter("esId", educationSystemId)
-                .setParameter("userId", userId)
                 .getSingleResult()).longValue();
 
-            Long gradeId = ((Number) em.createNativeQuery("""
-                INSERT INTO grade (name, code, sort_order)
-                VALUES ('Temp Grade', :code, :sort)
+            Long gradeLevelId = ((Number) em.createNativeQuery("""
+                INSERT INTO grade_level (code, name, name_key, level, is_active, created_at, updated_at)
+                VALUES (:code, 'Temp Grade', 'key.grade', :level, true, NOW(), NOW())
                 RETURNING id
                 """)
                 .setParameter("code", shortCode())
-                .setParameter("sort", uniqueSort())
+                .setParameter("level", uniqueSort())
+                .getSingleResult()).longValue();
+
+            Long programGradeId = ((Number) em.createNativeQuery("""
+                INSERT INTO program_grade (program_id, grade_level_id, created_by, updated_by, created_at, updated_at)
+                VALUES (:programId, :gradeLevelId, :userId, :userId, NOW(), NOW())
+                RETURNING id
+                """)
+                .setParameter("programId", programId)
+                .setParameter("gradeLevelId", gradeLevelId)
+                .setParameter("userId", userId)
                 .getSingleResult()).longValue();
 
             em.createNativeQuery("""
-                INSERT INTO grade_subject (program_id, subject_id, grade_id, code, title, sort_order, current_version, created_by, updated_by, created_at, updated_at)
-                VALUES (:programId, :subjectId, :gradeId, :code, 'Active GS', :sort, 0, :userId, :userId, NOW(), NOW())
+                INSERT INTO program_grade_subject (program_grade_id, subject_id, created_by, updated_by, created_at, updated_at)
+                VALUES (:programGradeId, :subjectId, :userId, :userId, NOW(), NOW())
                 """)
-                .setParameter("programId", programId)
+                .setParameter("programGradeId", programGradeId)
                 .setParameter("subjectId", subjectId)
-                .setParameter("gradeId", gradeId)
-                .setParameter("code", uniqueCode())
-                .setParameter("sort", uniqueSort())
                 .setParameter("userId", userId)
                 .executeUpdate();
             em.flush();
 
             assertThatThrownBy(() -> programService.archive(programId, userId))
                     .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("active grade subject");
+                    .hasMessageContaining("program grade subject");
         }
 
         @Test
-        void archiveProgramWithPublishedCurricula_throws409() throws Exception {
+        void archiveProgramWithOnlyZombiePublishedCurricula_succeeds() throws Exception {
             Long subjectId = ((Number) em.createNativeQuery("""
-                INSERT INTO subject_type (code, name, name_key, sort_order, education_system_id, created_by, updated_by, created_at, updated_at)
-                VALUES (:code, 'Test Subject', 'key.test', :sort, :esId, :userId, :userId, NOW(), NOW())
+                INSERT INTO subject_dictionary (name, name_key, subject_type_id, sort_order, is_active, created_at, updated_at)
+                VALUES (:name, 'key.subject', 1, :sort, true, NOW(), NOW())
                 RETURNING id
                 """)
-                .setParameter("code", uniqueCode())
+                .setParameter("name", "Test Subject " + uniqueCode())
                 .setParameter("sort", uniqueSort())
-                .setParameter("esId", educationSystemId)
-                .setParameter("userId", userId)
                 .getSingleResult()).longValue();
 
-            Long gradeId2 = ((Number) em.createNativeQuery("""
-                INSERT INTO grade (name, code, sort_order)
-                VALUES ('Temp Grade 2', :code, :sort)
+            Long gradeLevelId = ((Number) em.createNativeQuery("""
+                INSERT INTO grade_level (code, name, name_key, level, is_active, created_at, updated_at)
+                VALUES (:code, 'Temp Grade 2', 'key.grade', :level, true, NOW(), NOW())
                 RETURNING id
                 """)
                 .setParameter("code", shortCode())
-                .setParameter("sort", uniqueSort())
+                .setParameter("level", uniqueSort())
                 .getSingleResult()).longValue();
 
-            Long gradeSubjectId = ((Number) em.createNativeQuery("""
-                INSERT INTO grade_subject (program_id, subject_id, grade_id, code, title, sort_order, current_version, created_by, updated_by, created_at, updated_at)
-                VALUES (:programId, :subjectId, :gradeId, :code, 'GS with Curriculum', :sort, 0, :userId, :userId, NOW(), NOW())
+            Long programGradeId = ((Number) em.createNativeQuery("""
+                INSERT INTO program_grade (program_id, grade_level_id, created_by, updated_by, created_at, updated_at)
+                VALUES (:programId, :gradeLevelId, :userId, :userId, NOW(), NOW())
                 RETURNING id
                 """)
                 .setParameter("programId", programId)
+                .setParameter("gradeLevelId", gradeLevelId)
+                .setParameter("userId", userId)
+                .getSingleResult()).longValue();
+
+            Long programGradeSubjectId = ((Number) em.createNativeQuery("""
+                INSERT INTO program_grade_subject (program_grade_id, subject_id, created_by, updated_by, created_at, updated_at)
+                VALUES (:programGradeId, :subjectId, :userId, :userId, NOW(), NOW())
+                RETURNING id
+                """)
+                .setParameter("programGradeId", programGradeId)
                 .setParameter("subjectId", subjectId)
-                .setParameter("gradeId", gradeId2)
-                .setParameter("code", uniqueCode())
-                .setParameter("sort", uniqueSort())
                 .setParameter("userId", userId)
                 .getSingleResult()).longValue();
 
             em.createNativeQuery("""
-                INSERT INTO curriculum (grade_subject_id, grade_level, title, sort_order, status, is_active, created_by, updated_by, created_at, updated_at)
-                VALUES (:gsId, '10-A', 'Published Curr', :sort, 'PUBLISHED', true, :userId, :userId, NOW(), NOW())
+                INSERT INTO curriculum (program_grade_subject_id, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at)
+                VALUES (:pgsId, 'Zombie Published Curr', :sort, 'PUBLISHED', 1, :userId, :userId, NOW(), NOW())
                 """)
-                .setParameter("gsId", gradeSubjectId)
+                .setParameter("pgsId", programGradeSubjectId)
                 .setParameter("sort", uniqueSort())
                 .setParameter("userId", userId)
                 .executeUpdate();
 
             em.createNativeQuery("""
-                UPDATE grade_subject SET is_deleted = true, deleted_at = NOW() WHERE id = :gsId
+                UPDATE program_grade_subject SET is_deleted = true, deleted_at = NOW() WHERE id = :pgsId
                 """)
-                .setParameter("gsId", gradeSubjectId)
+                .setParameter("pgsId", programGradeSubjectId)
                 .executeUpdate();
             em.flush();
 
-            assertThatThrownBy(() -> programService.archive(programId, userId))
-                    .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("published curriculum");
+            ProgramResponse response = programService.archive(programId, userId);
+
+            assertThat(response).isNotNull();
+            assertThat(response.getId()).isEqualTo(programId);
+            em.flush();
+            assertProgramBoolean("is_archived", true);
         }
 
         @Test
@@ -360,6 +412,9 @@ class ProgramArchiveRestoreIntegrationTest {
 
         @Test
         void publishActiveProgram() {
+            insertGradeWithSubject();
+            em.flush();
+
             ProgramResponse response = programService.publish(programId, userId);
 
             assertThat(response).isNotNull();
@@ -397,7 +452,7 @@ class ProgramArchiveRestoreIntegrationTest {
 
         @Test
         void updateActiveProgram() {
-            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Updated Title", "Updated Desc", "Updated Goals");
+            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Updated Title", null, "Updated Desc", "Updated Goals");
 
             ProgramResponse response = programService.update(programId, request, userId);
 
@@ -417,7 +472,7 @@ class ProgramArchiveRestoreIntegrationTest {
             programService.archive(programId, userId);
             em.flush();
 
-            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Updated Title", null, null);
+            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Updated Title", null, null, null);
 
             assertThatThrownBy(() -> programService.update(programId, request, userId))
                     .isInstanceOf(BusinessException.class)
@@ -426,7 +481,7 @@ class ProgramArchiveRestoreIntegrationTest {
 
         @Test
         void updateNonExistentProgram_throws404() {
-            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Title", null, null);
+            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Title", null, null, null);
 
             assertThatThrownBy(() -> programService.update(999999L, request, userId))
                     .isInstanceOf(NotFoundException.class);
@@ -468,6 +523,18 @@ class ProgramArchiveRestoreIntegrationTest {
             assertThatThrownBy(() -> programService.delete(999999L, userId))
                     .isInstanceOf(NotFoundException.class);
         }
+
+        @Test
+        void deleteProgramWithActiveGrades_throws409() {
+            insertGradeWithSubject();
+            em.flush();
+
+            assertThatThrownBy(() -> programService.delete(programId, userId))
+                    .isInstanceOf(ConflictException.class)
+                    .hasMessageContaining("active grade levels");
+
+            assertProgramBoolean("is_deleted", false);
+        }
     }
 
     // ========= lifecycle transitions =========
@@ -484,6 +551,9 @@ class ProgramArchiveRestoreIntegrationTest {
             programService.restore(programId, userId);
             em.flush();
             assertProgramBoolean("is_archived", false);
+
+            insertGradeWithSubject();
+            em.flush();
 
             ProgramResponse published = programService.publish(programId, userId);
 
@@ -505,7 +575,7 @@ class ProgramArchiveRestoreIntegrationTest {
             em.flush();
             assertProgramBoolean("is_archived", false);
 
-            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Restored Title", null, null);
+            ProgramUpdateRequest request = new ProgramUpdateRequest(null, "Restored Title", null, null, null);
             ProgramResponse updated = programService.update(programId, request, userId);
 
             assertThat(updated).isNotNull();

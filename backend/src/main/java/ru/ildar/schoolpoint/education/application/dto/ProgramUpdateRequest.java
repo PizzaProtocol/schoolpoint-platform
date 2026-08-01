@@ -17,6 +17,9 @@ public class ProgramUpdateRequest {
     @Size(max = 255, message = "Title must not exceed 255 characters")
     private String title;
 
+    @Size(max = 50, message = "Code must not exceed 50 characters")
+    private String code;
+
     private String description;
 
     private String goals;

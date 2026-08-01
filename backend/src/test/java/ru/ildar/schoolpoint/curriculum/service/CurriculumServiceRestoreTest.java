@@ -20,11 +20,13 @@ import ru.ildar.schoolpoint.education.application.mapper.CurriculumMapper;
 import ru.ildar.schoolpoint.education.application.service.CurriculumService;
 import ru.ildar.schoolpoint.education.domain.model.Curriculum;
 import ru.ildar.schoolpoint.education.domain.model.CurriculumStatus;
-import ru.ildar.schoolpoint.education.domain.model.GradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationGradeSubjectRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 
 import java.util.Optional;
 
@@ -39,9 +41,11 @@ class CurriculumServiceRestoreTest {
     @Mock
     private EducationCurriculumRepository curriculumRepository;
     @Mock
-    private EducationGradeSubjectRepository gradeSubjectRepository;
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
     @Mock
     private EducationProgramRepository programRepository;
+    @Mock
+    private EducationTopicRepository topicRepository;
     @Mock
     private CurriculumMapper curriculumMapper;
     @Mock
@@ -58,7 +62,8 @@ class CurriculumServiceRestoreTest {
     private static final Long PROGRAM_ID = 300L;
 
     private Program program;
-    private GradeSubject gradeSubject;
+    private ProgramGrade programGrade;
+    private ProgramGradeSubject pgs;
     private Curriculum deletedCurriculum;
     private Curriculum activeCurriculum;
     private CurriculumRestoreRequest emptyRequest;
@@ -68,8 +73,8 @@ class CurriculumServiceRestoreTest {
     @BeforeEach
     void setUp() {
         service = new CurriculumService(
-                curriculumRepository, gradeSubjectRepository, programRepository,
-                curriculumMapper, audit
+                curriculumRepository, programGradeSubjectRepository, programRepository,
+                topicRepository, curriculumMapper, audit
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -81,19 +86,22 @@ class CurriculumServiceRestoreTest {
         program = mock(Program.class);
         lenient().when(program.getId()).thenReturn(PROGRAM_ID);
 
-        gradeSubject = mock(GradeSubject.class);
-        lenient().when(gradeSubject.getId()).thenReturn(GRADE_SUBJECT_ID);
-        lenient().when(gradeSubject.getProgram()).thenReturn(program);
+        programGrade = mock(ProgramGrade.class);
+        lenient().when(programGrade.getProgram()).thenReturn(program);
+
+        pgs = mock(ProgramGradeSubject.class);
+        lenient().when(pgs.getId()).thenReturn(GRADE_SUBJECT_ID);
+        lenient().when(pgs.getProgramGrade()).thenReturn(programGrade);
 
         deletedCurriculum = mock(Curriculum.class);
         lenient().when(deletedCurriculum.getId()).thenReturn(CURRICULUM_ID);
-        lenient().when(deletedCurriculum.getGradeSubject()).thenReturn(gradeSubject);
+        lenient().when(deletedCurriculum.getProgramGradeSubject()).thenReturn(pgs);
         lenient().when(deletedCurriculum.getTitle()).thenReturn("Test Curriculum");
         lenient().when(deletedCurriculum.isDeleted()).thenReturn(true);
 
         activeCurriculum = mock(Curriculum.class);
         lenient().when(activeCurriculum.getId()).thenReturn(CURRICULUM_ID);
-        lenient().when(activeCurriculum.getGradeSubject()).thenReturn(gradeSubject);
+        lenient().when(activeCurriculum.getProgramGradeSubject()).thenReturn(pgs);
         lenient().when(activeCurriculum.getTitle()).thenReturn("Test Curriculum");
         lenient().when(activeCurriculum.isDeleted()).thenReturn(false);
 
@@ -106,7 +114,7 @@ class CurriculumServiceRestoreTest {
         @Test
         void restoreSoftDeletedCurriculum() {
             when(curriculumRepository.findById(CURRICULUM_ID)).thenReturn(Optional.of(deletedCurriculum));
-            when(gradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(gradeSubject));
+            when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(pgs));
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
             when(curriculumRepository.saveAndFlush(any())).thenReturn(deletedCurriculum);
 
@@ -125,7 +133,7 @@ class CurriculumServiceRestoreTest {
         @Test
         void preservesOriginalStatus() {
             when(curriculumRepository.findById(CURRICULUM_ID)).thenReturn(Optional.of(deletedCurriculum));
-            when(gradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(gradeSubject));
+            when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(pgs));
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
             when(curriculumRepository.saveAndFlush(any())).thenReturn(deletedCurriculum);
 
@@ -143,7 +151,7 @@ class CurriculumServiceRestoreTest {
         @Test
         void recordsAuditEvent() {
             when(curriculumRepository.findById(CURRICULUM_ID)).thenReturn(Optional.of(deletedCurriculum));
-            when(gradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(gradeSubject));
+            when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(pgs));
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
             when(curriculumRepository.saveAndFlush(any())).thenReturn(deletedCurriculum);
             when(curriculumMapper.toResponse(any())).thenReturn(new CurriculumResponse());
@@ -194,17 +202,17 @@ class CurriculumServiceRestoreTest {
         @Test
         void gradeSubjectNotFound_throws404() {
             when(curriculumRepository.findById(CURRICULUM_ID)).thenReturn(Optional.of(deletedCurriculum));
-            when(gradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.empty());
+            when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.restore(CURRICULUM_ID, emptyRequest, USER_ID))
                     .isInstanceOf(NotFoundException.class)
-                    .hasMessageContaining("GradeSubject not found");
+                    .hasMessageContaining("ProgramGradeSubject not found");
         }
 
         @Test
         void programNotFound_throws404() {
             when(curriculumRepository.findById(CURRICULUM_ID)).thenReturn(Optional.of(deletedCurriculum));
-            when(gradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(gradeSubject));
+            when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(pgs));
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.restore(CURRICULUM_ID, emptyRequest, USER_ID))
@@ -215,7 +223,7 @@ class CurriculumServiceRestoreTest {
         @Test
         void uniqueConstraintViolation_throws409() {
             when(curriculumRepository.findById(CURRICULUM_ID)).thenReturn(Optional.of(deletedCurriculum));
-            when(gradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(gradeSubject));
+            when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(GRADE_SUBJECT_ID)).thenReturn(Optional.of(pgs));
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
             when(curriculumRepository.saveAndFlush(any())).thenThrow(DataIntegrityViolationException.class);
 

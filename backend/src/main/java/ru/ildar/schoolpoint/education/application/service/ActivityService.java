@@ -13,6 +13,7 @@ import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.ActivityMapper;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.domain.model.ActivityType;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
@@ -28,27 +29,27 @@ public class ActivityService {
     private final ActivityMapper activityMapper;
 
     public Page<ActivityResponse> findByLesson(Long lessonId, Pageable pageable) {
+        getLesson(lessonId);
         return activityRepository.findByLessonIdAndIsDeletedFalse(lessonId, pageable)
                 .map(activityMapper::toResponse);
     }
 
-    public ActivityResponse findById(Long id) {
-        return activityMapper.toResponse(getActivity(id));
+    public ActivityResponse findById(Long lessonId, Long id) {
+        return activityMapper.toResponse(getActivity(lessonId, id));
     }
 
     @Transactional
-    public ActivityResponse create(ActivityCreateRequest request, Long userId) {
-        Lesson lesson = lessonRepository.findByIdAndIsDeletedFalse(request.getLessonId())
-                .orElseThrow(() -> new NotFoundException("Lesson not found: " + request.getLessonId()));
+    public ActivityResponse create(Long lessonId, ActivityCreateRequest request, Long userId) {
+        Lesson lesson = getLesson(lessonId);
 
-        validateCodeUniqueness(request.getLessonId(), request.getCode(), null);
+        validateCodeUniqueness(lessonId, request.getCode(), null);
 
         Activity activity = new Activity(
             lesson,
             request.getCode(),
             request.getTitle(),
             request.getDescription(),
-            request.getActivityType(),
+            parseActivityType(request.getActivityType()),
             request.getSortOrder(),
             userId
         );
@@ -67,16 +68,15 @@ public class ActivityService {
     }
 
     @Transactional
-    public ActivityResponse update(Long id, ActivityUpdateRequest request, Long userId) {
-        Activity activity = getActivity(id);
+    public ActivityResponse update(Long lessonId, Long id, ActivityUpdateRequest request, Long userId) {
+        Activity activity = getActivity(lessonId, id);
 
-        Long lessonId = activity.getLesson().getId();
         validateCodeUniqueness(lessonId, activity.getCode(), id);
 
         activity.update(
             request.getTitle(),
             request.getDescription(),
-            request.getActivityType(),
+            parseActivityType(request.getActivityType()),
             request.getSortOrder(),
             userId
         );
@@ -95,17 +95,22 @@ public class ActivityService {
     }
 
     @Transactional
-    public void delete(Long id, Long userId) {
-        Activity activity = getActivity(id);
+    public void delete(Long lessonId, Long id, Long userId) {
+        Activity activity = getActivity(lessonId, id);
 
         activity.markDeleted(userId);
         activityRepository.save(activity);
         log.info("ACTIVITY_DELETED id={}", id);
     }
 
-    private Activity getActivity(Long id) {
-        return activityRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new NotFoundException("Activity not found: " + id));
+    private Lesson getLesson(Long lessonId) {
+        return lessonRepository.findByIdAndIsDeletedFalse(lessonId)
+                .orElseThrow(() -> new NotFoundException("Lesson not found: " + lessonId));
+    }
+
+    private Activity getActivity(Long lessonId, Long id) {
+        return activityRepository.findByIdAndLessonIdAndIsDeletedFalse(id, lessonId)
+                .orElseThrow(() -> new NotFoundException("Activity not found: " + id + " in lesson " + lessonId));
     }
 
     private void validateCodeUniqueness(Long lessonId, String code, Long excludeId) {
@@ -115,6 +120,14 @@ public class ActivityService {
 
         if (exists) {
             throw new BusinessException("Activity with code already exists in lesson: " + code);
+        }
+    }
+
+    private ActivityType parseActivityType(String activityType) {
+        try {
+            return ActivityType.valueOf(activityType);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new BusinessException("Unknown activity type: " + activityType);
         }
     }
 }

@@ -26,9 +26,9 @@ BEGIN
         -- 2. Link all existing education systems to this tenant
         FOR v_edu_system_id IN SELECT id FROM education_system WHERE is_deleted = false AND is_active = true
         LOOP
-            INSERT INTO tenant_education_system (tenant_id, education_system_id, enabled, status,
-                                                  activated_at, activated_by, created_by, updated_by)
-            VALUES (v_tenant_id, v_edu_system_id, true, 'ACTIVE', NOW(), v_admin_user_id,
+            INSERT INTO tenant_education_system (tenant_id, education_system_id, status,
+                                                   activated_at, activated_by, created_by, updated_by)
+            VALUES (v_tenant_id, v_edu_system_id, 'ACTIVE', NOW(), v_admin_user_id,
                     v_admin_user_id, v_admin_user_id)
             ON CONFLICT (tenant_id, education_system_id) DO NOTHING;
         END LOOP;

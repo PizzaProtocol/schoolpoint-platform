@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -16,6 +17,9 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
 
     @EntityGraph(attributePaths = {"educationSystem"})
     Optional<Program> findByIdAndIsDeletedFalse(Long id);
+
+    @EntityGraph(attributePaths = {"educationSystem"})
+    List<Program> findByIsDeletedFalse();
 
     @EntityGraph(attributePaths = {"educationSystem"})
     Page<Program> findByIsDeletedFalse(Pageable pageable);
@@ -27,4 +31,6 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
     @Query("SELECT p FROM Program p WHERE p.isDeleted = false AND " +
            "(:search IS NULL OR LOWER(p.title) LIKE LOWER(CONCAT('%', :search, '%')))")
     Page<Program> search(@Param("search") String search, Pageable pageable);
+
+    boolean existsByEducationSystemIdAndIsDeletedFalse(Long educationSystemId);
 }

@@ -52,6 +52,30 @@ public record UpdateUserPreferenceRequest(
 
         @Schema(description = "Optimistic locking version", example = "3")
         @NotNull(message = "version must not be null")
-        Long version
+        Long version,
+
+        @Schema(description = "Selected education system id")
+        Long selectedEducationSystemId,
+
+        @Schema(description = "Selected education system name")
+        String selectedEducationSystemName,
+
+        @Schema(description = "Selected academic program id")
+        Long selectedProgramId,
+
+        @Schema(description = "Selected academic program name")
+        String selectedProgramName,
+
+        @Schema(description = "Selected academic subject id")
+        Long selectedSubjectId,
+
+        @Schema(description = "Selected academic subject name")
+        String selectedSubjectName,
+
+        @Schema(description = "Selected academic grade id")
+        Long selectedGradeId,
+
+        @Schema(description = "Selected academic grade name")
+        String selectedGradeName
 ) {
 }

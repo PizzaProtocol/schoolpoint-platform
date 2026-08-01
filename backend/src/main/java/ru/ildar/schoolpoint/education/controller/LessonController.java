@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -17,71 +18,67 @@ import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.service.LessonService;
 
 @RestController
-@RequestMapping("/api/v1/lessons")
+@RequestMapping("/api/v1/topics/{topicId}/lessons")
 @RequiredArgsConstructor
-@Tag(name = "Lessons", description = "Lesson management API")
+@Tag(name = "Lessons", description = "Lesson management API (context: topic)")
 public class LessonController {
 
     private final LessonService lessonService;
 
     @GetMapping
-    @Operation(summary = "Search lessons", description = "Search and paginate lessons")
-    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
-    public Page<LessonResponse> search(
-            @Parameter(description = "Search query") @RequestParam(required = false) String search,
-            Pageable pageable
-    ) {
-        return lessonService.search(search, pageable);
-    }
-
-    @GetMapping("/by-topic/{topicId}")
-    @Operation(summary = "Get lessons by topic", description = "Get lessons filtered by topic")
+    @Operation(summary = "List lessons by topic", description = "Get paginated lessons for a topic")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
     public Page<LessonResponse> findByTopic(
             @PathVariable Long topicId,
-            Pageable pageable
+            @ParameterObject Pageable pageable
     ) {
         return lessonService.findByTopic(topicId, pageable);
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get lesson by ID", description = "Get lesson details")
+    @Operation(summary = "Get lesson by ID", description = "Get lesson details within topic context")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
-    public LessonResponse findById(@PathVariable Long id) {
-        return lessonService.findById(id);
+    public LessonResponse findById(
+            @PathVariable Long topicId,
+            @PathVariable Long id
+    ) {
+        return lessonService.findById(topicId, id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create lesson", description = "Create a new lesson")
+    @Operation(summary = "Create lesson", description = "Create a new lesson within a topic")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_CREATE)")
     public LessonResponse create(
+            @PathVariable Long topicId,
             @Valid @RequestBody LessonCreateRequest request,
             CurrentUser currentUser
     ) {
-        return lessonService.create(request, currentUser.userId());
+        return lessonService.create(topicId, request, currentUser.userId());
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update lesson", description = "Update an existing lesson")
+    @Operation(summary = "Update lesson", description = "Update an existing lesson within topic context")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
     public LessonResponse update(
+            @PathVariable Long topicId,
             @PathVariable Long id,
             @Valid @RequestBody LessonUpdateRequest request,
             CurrentUser currentUser
     ) {
-        return lessonService.update(id, request, currentUser.userId());
+        return lessonService.update(topicId, id, request, currentUser.userId());
     }
 
     @PostMapping("/{id}/move")
     @Operation(summary = "Move lesson to another topic", description = "Move lesson to a different topic")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
     public LessonResponse moveToTopic(
+            @PathVariable Long topicId,
             @PathVariable Long id,
             @RequestParam Long newTopicId,
             CurrentUser currentUser
     ) {
-        return lessonService.moveToTopic(id, newTopicId, currentUser.userId());
+        return lessonService.moveToTopic(topicId, id, newTopicId, currentUser.userId());
     }
 
     @DeleteMapping("/{id}")
@@ -89,9 +86,10 @@ public class LessonController {
     @Operation(summary = "Delete lesson", description = "Soft delete a lesson")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_DELETE)")
     public void delete(
+            @PathVariable Long topicId,
             @PathVariable Long id,
             CurrentUser currentUser
     ) {
-        lessonService.delete(id, currentUser.userId());
+        lessonService.delete(topicId, id, currentUser.userId());
     }
 }

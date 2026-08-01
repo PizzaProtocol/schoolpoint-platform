@@ -12,7 +12,7 @@ import java.util.TimeZone;
 public class TimezoneValidator implements ConstraintValidator<ValidTimezone, String> {
 
     private static final Set<String> INVALID_ZONES = Set.of(
-            "GMT", "UTC", "EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT"
+            "GMT", "EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT"
     );
 
     @Override

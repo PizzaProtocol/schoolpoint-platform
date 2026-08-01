@@ -15,24 +15,36 @@ import java.util.Optional;
 @Repository
 public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
 
-    @EntityGraph(attributePaths = {"gradeSubject"})
+    @EntityGraph(attributePaths = {"curriculum"})
     Optional<Topic> findByIdAndIsDeletedFalse(Long id);
 
-    @EntityGraph(attributePaths = {"gradeSubject"})
-    Page<Topic> findByIsDeletedFalse(Pageable pageable);
+    @EntityGraph(attributePaths = {"curriculum"})
+    Optional<Topic> findByIdAndCurriculumIdAndIsDeletedFalse(Long id, Long curriculumId);
 
-    @EntityGraph(attributePaths = {"gradeSubject"})
-    @Query("SELECT t FROM Topic t WHERE t.isDeleted = false AND " +
-           "(:search IS NULL OR LOWER(t.title) LIKE LOWER(CONCAT('%', :search, '%')))")
-    Page<Topic> search(@Param("search") String search, Pageable pageable);
+    @EntityGraph(attributePaths = {"curriculum"})
+    Page<Topic> findByCurriculumIdAndIsDeletedFalse(Long curriculumId, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"gradeSubject"})
-    Page<Topic> findByGradeSubjectIdAndIsDeletedFalse(Long gradeSubjectId, Pageable pageable);
+    @EntityGraph(attributePaths = {"curriculum"})
+    List<Topic> findByCurriculumIdAndIsDeletedFalseOrderBySortOrderAsc(Long curriculumId);
 
-    @EntityGraph(attributePaths = {"gradeSubject"})
-    List<Topic> findByGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(Long gradeSubjectId);
+    @EntityGraph(attributePaths = {"curriculum"})
+    @Query("SELECT t FROM Topic t WHERE t.isDeleted = false AND t.curriculum.id = :curriculumId AND " +
+           "(:search IS NULL OR LOWER(t.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
+           "OR LOWER(t.code) LIKE LOWER(CONCAT('%', :search, '%')))")
+    Page<Topic> search(@Param("curriculumId") Long curriculumId,
+                       @Param("search") String search, Pageable pageable);
 
-    boolean existsByGradeSubjectIdAndCodeAndIsDeletedFalse(Long gradeSubjectId, String code);
+    Optional<Topic> findByCurriculumIdAndCodeAndIsDeletedFalse(Long curriculumId, String code);
 
-    boolean existsByGradeSubjectIdAndCodeAndIdNotAndIsDeletedFalse(Long gradeSubjectId, String code, Long excludeId);
+    boolean existsByCurriculumIdAndCodeAndIsDeletedFalse(Long curriculumId, String code);
+
+    boolean existsByCurriculumIdAndCodeAndIdNotAndIsDeletedFalse(Long curriculumId, String code, Long excludeId);
+
+    boolean existsByCurriculumIdAndSortOrderAndIsDeletedFalse(Long curriculumId, Integer sortOrder);
+
+    boolean existsByCurriculumIdAndSortOrderAndIdNotAndIsDeletedFalse(Long curriculumId, Integer sortOrder, Long excludeId);
+
+    long countByCurriculumIdAndIsDeletedFalse(Long curriculumId);
+
+    boolean existsByCurriculumIdAndIsDeletedFalse(Long curriculumId);
 }

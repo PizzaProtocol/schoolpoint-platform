@@ -1,6 +1,7 @@
 package ru.ildar.schoolpoint.preference.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
 import ru.ildar.schoolpoint.preference.entity.UserPreferenceEntity;
 import ru.ildar.schoolpoint.preference.enumeration.AccentColor;
 import ru.ildar.schoolpoint.preference.enumeration.DateFormatType;
@@ -46,9 +47,37 @@ public record UserPreferenceResponse(
         AccentColor accentColor,
 
         @Schema(description = "Optimistic locking version", example = "3")
-        long version
+        long version,
+
+        @Schema(description = "Selected education system id")
+        Long selectedEducationSystemId,
+
+        @Schema(description = "Selected education system name")
+        String selectedEducationSystemName,
+
+        @Schema(description = "Selected academic program id")
+        Long selectedProgramId,
+
+        @Schema(description = "Selected academic program name")
+        String selectedProgramName,
+
+        @Schema(description = "Selected academic subject id")
+        Long selectedSubjectId,
+
+        @Schema(description = "Selected academic subject name")
+        String selectedSubjectName,
+
+        @Schema(description = "Selected academic grade id")
+        Long selectedGradeId,
+
+        @Schema(description = "Selected academic grade name")
+        String selectedGradeName
 ) {
     public static UserPreferenceResponse fromEntity(UserPreferenceEntity entity) {
+        return fromEntity(entity, null);
+    }
+
+    public static UserPreferenceResponse fromEntity(UserPreferenceEntity entity, EducationSystemEntity educationSystem) {
         return new UserPreferenceResponse(
                 entity.getLanguage(),
                 entity.getTheme(),
@@ -59,7 +88,15 @@ public record UserPreferenceResponse(
                 entity.getUiDensity(),
                 entity.getLandingPage(),
                 entity.getAccentColor(),
-                entity.getVersion()
+                entity.getVersion(),
+                educationSystem != null ? educationSystem.getId() : null,
+                educationSystem != null ? educationSystem.getName() : null,
+                entity.getSelectedProgramId(),
+                entity.getSelectedProgramName(),
+                entity.getSelectedSubjectId(),
+                entity.getSelectedSubjectName(),
+                entity.getSelectedGradeId(),
+                entity.getSelectedGradeName()
         );
     }
 }

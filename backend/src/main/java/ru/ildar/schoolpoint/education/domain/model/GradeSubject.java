@@ -8,67 +8,28 @@ import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 /**
- * Связь учебной программы ({@link Program}), предмета ({@link SubjectEntity})
- * и уровня обучения ({@link GradeLevelEntity}).
+ * @deprecated Legacy entity. Use {@link ProgramGradeSubject} instead.
  * <p>
- * Является центральным звеном иерархии образовательного контента. Через GradeSubject
- * реализуется связь:
- * <ul>
- *   <li>Program → GradeSubject</li>
- *   <li>GradeSubject → Curriculum (календарно-тематическое планирование)</li>
- *   <li>GradeSubject → Topic (темы)</li>
- * </ul>
+ * GradeSubject is retained for backward compatibility only.
+ * New code must use ProgramGradeSubject → Curriculum → Topic hierarchy.
  * <p>
- * Каждый GradeSubject содержит набор КТП ({@link Curriculum}), упорядоченных по sortOrder:
- * <pre>{@code
- * Program "Основная школа"
- *   ├── GradeSubject (Предмет "Математика", Класс "9-А")
- *   │   ├── Curriculum (2024-2025 учебный год)
- *   │   │   ├── Topic (Тема 1)
- *   │   │   │   ├── Lesson
- *   │   │   │   │   ├── Activity (QUIZ)
- *   │   │   │   │   ├── Activity (MEDIA)
- *   │   │   └── Topic (Тема 2)
- * }</pre>
- * <p>
- * Поддерживает версионирование и публикацию:
- * <ul>
- *   <li>{@code currentVersion} — черновик версия</li>
- *   <li>{@code publishedVersion} — опубликованная версия</li>
- *   <li>{@code snapshotId} — UUID снимка CMF</li>
- * </ul>
+ * Will be removed after full migration of all dependent code.
  */
+@Deprecated(since = "2.0", forRemoval = true)
 @Entity
 @Table(name = "grade_subject", uniqueConstraints = {
     @UniqueConstraint(name = "uk_grade_subject_program_code", columnNames = {"program_id", "code"}),
-    @UniqueConstraint(name = "uk_grade_subject_subject_grade", columnNames = {"subject_id", "grade_id"})
-})
-@NamedEntityGraphs({
-    @NamedEntityGraph(name = "GradeSubject.default",
-        attributeNodes = {
-            @NamedAttributeNode("program"),
-            @NamedAttributeNode("subject"),
-            @NamedAttributeNode("grade")
-        }),
-    @NamedEntityGraph(name = "GradeSubject.withCurricula",
-        attributeNodes = {
-            @NamedAttributeNode("program"),
-            @NamedAttributeNode("subject"),
-            @NamedAttributeNode("grade"),
-            @NamedAttributeNode("curricula")
-        })
+    @UniqueConstraint(name = "uk_grade_subject_program_subject_grade", columnNames = {"program_id", "subject_id", "grade_id"})
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class GradeSubject extends ContentBaseEntity {
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "program_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "program_id", nullable = false)
     private Program program;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -100,10 +61,6 @@ public class GradeSubject extends ContentBaseEntity {
     @Column(name = "snapshot_id")
     private UUID snapshotId;
 
-    @OneToMany(mappedBy = "gradeSubject", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("sortOrder ASC")
-    private List<Curriculum> curricula = new ArrayList<>();
-
     public GradeSubject(Program program, SubjectEntity subject, GradeLevelEntity grade,
                        String code, String title, String description, Integer sortOrder, Long createdBy) {
         this.program = program;
@@ -125,11 +82,6 @@ public class GradeSubject extends ContentBaseEntity {
         this.updatedBy = updatedBy;
     }
 
-    public void changeProgram(Program program, Long userId) {
-        this.program = program;
-        this.updatedBy = userId;
-    }
-
     public void incrementVersion() {
         this.currentVersion++;
     }
@@ -144,15 +96,5 @@ public class GradeSubject extends ContentBaseEntity {
         this.publishedVersion = null;
         this.snapshotId = null;
         this.updatedBy = userId;
-    }
-
-    public Curriculum addCurriculum(String gradeLevel, String title, Integer hours, Integer sortOrder, Long userId) {
-        Curriculum curriculum = new Curriculum(this, gradeLevel, title, hours, sortOrder, userId);
-        this.curricula.add(curriculum);
-        return curriculum;
-    }
-
-    public void removeCurriculum(Curriculum curriculum) {
-        this.curricula.remove(curriculum);
     }
 }

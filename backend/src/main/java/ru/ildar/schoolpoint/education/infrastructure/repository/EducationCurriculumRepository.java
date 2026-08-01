@@ -15,25 +15,32 @@ import java.util.Optional;
 @Repository
 public interface EducationCurriculumRepository extends JpaRepository<Curriculum, Long> {
 
-    @EntityGraph("Curriculum.withGradeSubject")
+    @EntityGraph("Curriculum.withProgramGradeSubject")
     Optional<Curriculum> findByIdAndIsDeletedFalse(Long id);
 
-    @EntityGraph("Curriculum.withGradeSubject")
+    @EntityGraph("Curriculum.withProgramGradeSubject")
     Page<Curriculum> findByIsDeletedFalse(Pageable pageable);
 
-    @EntityGraph("Curriculum.withGradeSubject")
-    Page<Curriculum> findByGradeSubjectIdAndIsDeletedFalse(Long gradeSubjectId, Pageable pageable);
+    @EntityGraph("Curriculum.withProgramGradeSubject")
+    Page<Curriculum> findByProgramGradeSubjectIdAndIsDeletedFalse(Long programGradeSubjectId, Pageable pageable);
 
-    @EntityGraph("Curriculum.withGradeSubject")
-    @Query("SELECT c FROM Curriculum c JOIN c.gradeSubject gs WHERE c.isDeleted = false AND gs.program.id = :programId")
+    @EntityGraph("Curriculum.withProgramGradeSubject")
+    @Query("SELECT c FROM Curriculum c JOIN c.programGradeSubject pgs " +
+           "WHERE c.isDeleted = false AND pgs.isDeleted = false AND pgs.programGrade.isDeleted = false " +
+           "AND pgs.programGrade.program.id = :programId")
     Page<Curriculum> findByProgramId(@Param("programId") Long programId, Pageable pageable);
 
-    @EntityGraph("Curriculum.withGradeSubject")
-    @Query("SELECT c FROM Curriculum c JOIN c.gradeSubject gs WHERE c.isDeleted = false AND " +
+    @Query("SELECT COUNT(c) > 0 FROM Curriculum c " +
+           "WHERE c.programGradeSubject.id = :programGradeSubjectId AND c.isDeleted = false")
+    boolean existsByProgramGradeSubjectIdAndIsDeletedFalse(@Param("programGradeSubjectId") Long programGradeSubjectId);
+
+    @EntityGraph("Curriculum.withProgramGradeSubject")
+    @Query("SELECT c FROM Curriculum c JOIN c.programGradeSubject pgs WHERE c.isDeleted = false AND " +
            "(:search IS NULL OR LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')))")
     Page<Curriculum> search(@Param("search") String search, Pageable pageable);
 
-    @Query("SELECT COUNT(c) FROM Curriculum c JOIN c.gradeSubject gs " +
-           "WHERE c.isDeleted = false AND c.status = :status AND gs.program.id = :programId")
+    @Query("SELECT COUNT(c) FROM Curriculum c JOIN c.programGradeSubject pgs " +
+           "WHERE c.isDeleted = false AND c.status = :status AND pgs.isDeleted = false AND pgs.programGrade.isDeleted = false " +
+           "AND pgs.programGrade.program.id = :programId")
     long countByProgramIdAndStatus(@Param("programId") Long programId, @Param("status") CurriculumStatus status);
 }

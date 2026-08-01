@@ -18,11 +18,15 @@ public class ProgramResponse {
     private Long educationSystemId;
     private String educationSystemName;
     private String title;
+    private String code;
     private String description;
     private String goals;
+    private String status;
     private Integer currentVersion;
     private Integer publishedVersion;
     private UUID snapshotId;
+    private int gradeCount;
+    private int subjectCount;
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;

@@ -12,17 +12,26 @@ import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
 import ru.ildar.schoolpoint.dictionary.educationsystem.repository.EducationSystemRepository;
-import ru.ildar.schoolpoint.education.application.dto.ProgramCreateRequest;
-import ru.ildar.schoolpoint.education.application.dto.ProgramResponse;
-import ru.ildar.schoolpoint.education.application.dto.ProgramUpdateRequest;
+import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
+import ru.ildar.schoolpoint.dictionary.gradelevel.mapper.GradeLevelMapper;
+import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
+import ru.ildar.schoolpoint.education.application.dto.*;
 import ru.ildar.schoolpoint.education.application.mapper.ProgramMapper;
-import ru.ildar.schoolpoint.education.domain.model.CurriculumStatus;
 import ru.ildar.schoolpoint.education.domain.model.Program;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationGradeSubjectRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
+import ru.ildar.schoolpoint.education.infrastructure.repository.*;
+import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -33,41 +42,50 @@ public class ProgramService {
     private static final String RESOURCE_TYPE = "PROGRAM";
 
     private final EducationProgramRepository programRepository;
-    private final EducationGradeSubjectRepository gradeSubjectRepository;
+    private final ProgramGradeRepository programGradeRepository;
+    private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final EducationCurriculumRepository curriculumRepository;
     private final EducationSystemRepository educationSystemRepository;
+    private final GradeLevelRepository gradeLevelRepository;
+    private final GradeLevelMapper gradeLevelMapper;
+    private final SubjectRepository subjectRepository;
     private final ProgramMapper programMapper;
     private final Audit audit;
 
     public Page<ProgramResponse> search(String search, Pageable pageable) {
+        Page<Program> programs;
         if (search == null || search.isBlank()) {
-            return programRepository.findByIsDeletedFalse(pageable)
-                    .map(programMapper::toResponse);
+            programs = programRepository.findByIsDeletedFalse(pageable);
+        } else {
+            programs = programRepository.search(search, pageable);
         }
-        return programRepository.search(search, pageable)
-                .map(programMapper::toResponse);
+        return programs.map(this::toResponseWithCounts);
     }
 
     public Page<ProgramResponse> findByEducationSystem(Long educationSystemId, Pageable pageable) {
         return programRepository.findByEducationSystemIdAndIsDeletedFalse(educationSystemId, pageable)
-                .map(programMapper::toResponse);
+                .map(this::toResponseWithCounts);
     }
 
     public ProgramResponse findById(Long id) {
-        return programMapper.toResponse(getActiveProgram(id));
+        return toResponseWithCounts(getActiveProgram(id));
     }
 
     @Transactional
     public ProgramResponse create(ProgramCreateRequest request, Long userId) {
-        EducationSystemEntity educationSystem = null;
-        if (request.getEducationSystemId() != null) {
-            educationSystem = educationSystemRepository.findById(request.getEducationSystemId())
-                    .orElseThrow(() -> new NotFoundException("EducationSystem not found: " + request.getEducationSystemId()));
+        if (request.getEducationSystemId() == null) {
+            throw new ConflictException(
+                    "Cannot create program without education system.",
+                    "PROGRAM_EDUCATION_SYSTEM_REQUIRED"
+            );
         }
+        EducationSystemEntity educationSystem = educationSystemRepository.findById(request.getEducationSystemId())
+                .orElseThrow(() -> new NotFoundException("EducationSystem not found: " + request.getEducationSystemId()));
 
         Program program = new Program(
             educationSystem,
             request.getTitle(),
+            request.getCode(),
             request.getDescription(),
             request.getGoals(),
             userId
@@ -82,7 +100,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return programMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
@@ -102,6 +120,7 @@ public class ProgramService {
         try {
             program.update(
                 request.getTitle(),
+                request.getCode(),
                 request.getDescription(),
                 request.getGoals(),
                 userId
@@ -119,19 +138,18 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return programMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
-    /**
-     * Удаление Program.
-     * <p>
-     * Разрешено для Program в любом не-удалённом состоянии, включая archived.
-     * Архивация запрещает публикацию, но не блокирует удаление.
-     * Метод getActiveProgram(id) исключает уже удалённые (isDeleted=true).
-     */
     @Transactional
     public void delete(Long id, Long userId) {
         Program program = getActiveProgram(id);
+
+        if (programGradeRepository.existsByProgramIdAndIsDeletedFalse(id)) {
+            throw new ResourceHasActiveChildrenException(
+                    "Program", "ProgramGrade",
+                    "Cannot delete program: it has active grade levels. Delete them first.");
+        }
 
         program.markDeleted(userId);
         programRepository.save(program);
@@ -148,11 +166,10 @@ public class ProgramService {
     public ProgramResponse publish(Long id, Long userId) {
         Program program = getActiveProgram(id);
 
-        try {
-            program.publish(null, userId);
-        } catch (IllegalStateException e) {
-            throw new BusinessException(e.getMessage());
-        }
+        validatePublishState(program);
+        validatePublishChildren(program);
+
+        program.publish(null, userId);
         Program saved = programRepository.save(program);
         log.info("PROGRAM_PUBLISHED id={} version={} userId={}", saved.getId(), saved.getPublishedVersion(), userId);
 
@@ -162,7 +179,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return programMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
@@ -173,23 +190,13 @@ public class ProgramService {
             throw new BusinessException("Program " + id + " is already deleted");
         }
         if (program.isArchived()) {
-            return programMapper.toResponse(program);
+            return toResponseWithCounts(program);
         }
 
-        boolean hasActiveGradeSubjects = gradeSubjectRepository.existsByProgramIdAndIsDeletedFalse(id);
-        if (hasActiveGradeSubjects) {
-            throw new ConflictException(
-                    "Cannot archive: program has active grade subject(s). Remove or delete them first.",
-                    "PROGRAM_HAS_ACTIVE_GRADE_SUBJECTS"
-            );
-        }
-
-        long publishedCurriculumCount = curriculumRepository.countByProgramIdAndStatus(id, CurriculumStatus.PUBLISHED);
-        if (publishedCurriculumCount > 0) {
-            throw new ConflictException(
-                    "Cannot archive: program has " + publishedCurriculumCount + " published curriculum(-a). Archive or delete them first.",
-                    "PROGRAM_HAS_PUBLISHED_CURRICULA"
-            );
+        if (programGradeSubjectRepository.existsByProgramIdAndIsDeletedFalse(id)) {
+            throw new ResourceHasActiveChildrenException(
+                    "Program", "ProgramGradeSubject",
+                    "Cannot archive program: it has active program grade subject(s). Remove or delete them first.");
         }
 
         program.archive(userId);
@@ -202,7 +209,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return programMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
@@ -210,7 +217,7 @@ public class ProgramService {
         Program program = findProgramIncludingDeleted(id);
 
         if (!program.isDeleted() && !program.isArchived()) {
-            return programMapper.toResponse(program);
+            return toResponseWithCounts(program);
         }
 
         program.restore(userId);
@@ -223,7 +230,150 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return programMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
+    }
+
+    public List<ProgramGradeResponse> getGrades(Long programId) {
+        getActiveProgram(programId);
+        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalse(programId);
+        return grades.stream()
+                .map(pg -> new ProgramGradeResponse(
+                        pg.getId(),
+                        new ProgramSummaryResponse(
+                                pg.getProgram().getId(),
+                                pg.getProgram().getTitle(),
+                                pg.getProgram().getCode()),
+                        gradeLevelMapper.toResponse(pg.getGradeLevel())))
+                .toList();
+    }
+
+    @Transactional
+    public List<ProgramGradeResponse> updateGrades(Long programId, UpdateGradesRequest request, Long userId) {
+        Program program = getActiveProgram(programId);
+
+        List<Long> requestedGradeLevelIds = request.getGradeLevelIds() != null
+                ? new ArrayList<>(new LinkedHashSet<>(request.getGradeLevelIds()))
+                : List.of();
+
+        for (Long gradeLevelId : requestedGradeLevelIds) {
+            gradeLevelRepository.findById(gradeLevelId)
+                    .orElseThrow(() -> new NotFoundException("GradeLevel not found: " + gradeLevelId));
+        }
+
+        List<ProgramGrade> existingGrades = programGradeRepository.findByProgramIdAndIsDeletedFalse(programId);
+        Set<Long> existingGradeLevelIds = existingGrades.stream()
+                .map(pg -> pg.getGradeLevel().getId())
+                .collect(Collectors.toSet());
+
+        List<ProgramGrade> gradesToRemove = existingGrades.stream()
+                .filter(pg -> !requestedGradeLevelIds.contains(pg.getGradeLevel().getId()))
+                .toList();
+
+        for (ProgramGrade pg : gradesToRemove) {
+            if (programGradeSubjectRepository.existsByProgramGradeIdAndIsDeletedFalse(pg.getId())) {
+                throw new ResourceHasActiveChildrenException(
+                        "ProgramGrade", "ProgramGradeSubject",
+                        "Cannot remove grade: it has active subject assignment(s). Remove them first.");
+            }
+        }
+
+        for (ProgramGrade pg : gradesToRemove) {
+            pg.markDeleted(userId);
+        }
+        programGradeRepository.saveAll(gradesToRemove);
+
+        List<ProgramGrade> gradesToAdd = new ArrayList<>();
+        for (Long gradeLevelId : requestedGradeLevelIds) {
+            if (existingGradeLevelIds.contains(gradeLevelId)) {
+                continue;
+            }
+            GradeLevelEntity gradeLevel = gradeLevelRepository.findById(gradeLevelId)
+                    .orElseThrow(() -> new NotFoundException("GradeLevel not found: " + gradeLevelId));
+            gradesToAdd.add(new ProgramGrade(program, gradeLevel, userId));
+        }
+        programGradeRepository.saveAll(gradesToAdd);
+
+        return getGrades(programId);
+    }
+
+    public List<ProgramGradeSubjectResponse> getSubjects(Long programId) {
+        getActiveProgram(programId);
+        List<ProgramGradeSubject> subjects = programGradeSubjectRepository.findByProgramId(programId);
+        return subjects.stream()
+                .map(pgs -> new ProgramGradeSubjectResponse(
+                        pgs.getId(),
+                        pgs.getProgramGrade().getId(),
+                        pgs.getProgramGrade().getProgram().getId(),
+                        pgs.getProgramGrade().getGradeLevel().getId(),
+                        pgs.getProgramGrade().getGradeLevel().getName(),
+                        pgs.getProgramGrade().getGradeLevel().getSortOrder(),
+                        pgs.getSubject().getId(),
+                        pgs.getSubject().getName()))
+                .toList();
+    }
+
+    public ProgramGradeSubjectResponse getSubject(Long subjectId) {
+        ProgramGradeSubject pgs = programGradeSubjectRepository.findByIdAndIsDeletedFalse(subjectId)
+                .orElseThrow(() -> new NotFoundException("ProgramGradeSubject not found: " + subjectId));
+        return new ProgramGradeSubjectResponse(
+                pgs.getId(),
+                pgs.getProgramGrade().getId(),
+                pgs.getProgramGrade().getProgram().getId(),
+                pgs.getProgramGrade().getGradeLevel().getId(),
+                pgs.getProgramGrade().getGradeLevel().getName(),
+                pgs.getProgramGrade().getGradeLevel().getSortOrder(),
+                pgs.getSubject().getId(),
+                pgs.getSubject().getName());
+    }
+
+    @Transactional
+    public List<ProgramGradeSubjectResponse> addSubject(Long programId, AddSubjectRequest request, Long userId) {
+        Program program = getActiveProgram(programId);
+
+        SubjectEntity subject = subjectRepository.findById(request.getSubjectId())
+                .orElseThrow(() -> new NotFoundException("Subject not found: " + request.getSubjectId()));
+
+        if (request.getGradeLevelIds() != null) {
+            for (Long gradeLevelId : request.getGradeLevelIds()) {
+                ProgramGrade pg = programGradeRepository
+                        .findByProgramIdAndGradeLevelIdAndIsDeletedFalse(programId, gradeLevelId)
+                        .orElseThrow(() -> new NotFoundException(
+                                "Grade " + gradeLevelId + " not assigned to program " + programId));
+
+                boolean exists = programGradeSubjectRepository
+                        .existsByProgramGradeIdAndSubjectIdAndIsDeletedFalse(pg.getId(), request.getSubjectId());
+                if (!exists) {
+                    ProgramGradeSubject pgs = new ProgramGradeSubject(pg, subject, userId);
+                    programGradeSubjectRepository.save(pgs);
+                }
+            }
+        }
+
+        return getSubjects(programId);
+    }
+
+    @Transactional
+    public void deleteSubject(Long programId, Long subjectId, Long userId) {
+        getActiveProgram(programId);
+        ProgramGradeSubject pgs = programGradeSubjectRepository.findByIdAndIsDeletedFalse(subjectId)
+                .orElseThrow(() -> new NotFoundException("ProgramGradeSubject not found: " + subjectId));
+
+        boolean hasCurricula = curriculumRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(subjectId);
+        if (hasCurricula) {
+            throw new ResourceHasActiveChildrenException(
+                    "ProgramGradeSubject", "Curriculum",
+                    "Cannot delete subject: it has active curriculum(-a). Delete them first.");
+        }
+
+        pgs.markDeleted(userId);
+        programGradeSubjectRepository.save(pgs);
+    }
+
+    private ProgramResponse toResponseWithCounts(Program program) {
+        ProgramResponse response = programMapper.toResponse(program);
+        response.setGradeCount(programGradeRepository.countByProgramIdAndIsDeletedFalse(program.getId()));
+        response.setSubjectCount(programGradeSubjectRepository.countByProgramId(program.getId()));
+        return response;
     }
 
     private Program findProgramIncludingDeleted(Long id) {
@@ -234,5 +384,29 @@ public class ProgramService {
     private Program getActiveProgram(Long id) {
         return programRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new NotFoundException("Program not found: " + id));
+    }
+
+    private void validatePublishState(Program program) {
+        if (program.isArchived()) {
+            throw new BusinessException("Cannot publish archived program: " + program.getId());
+        }
+    }
+
+    private void validatePublishChildren(Program program) {
+        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalse(program.getId());
+        if (grades.isEmpty()) {
+            throw new ConflictException(
+                    "Cannot publish program without grade levels. Add at least one grade level first.",
+                    "PROGRAM_MUST_HAVE_GRADES"
+            );
+        }
+        for (ProgramGrade pg : grades) {
+            if (!programGradeSubjectRepository.existsByProgramGradeIdAndIsDeletedFalse(pg.getId())) {
+                throw new ConflictException(
+                        "Cannot publish program: grade level '" + pg.getGradeLevel().getName() + "' has no subjects. Add subjects first.",
+                        "GRADE_MUST_HAVE_SUBJECTS"
+                );
+            }
+        }
     }
 }

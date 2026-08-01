@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.common.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -9,7 +10,9 @@ import org.springframework.web.bind.annotation.*;
 
 import org.springframework.web.bind.MethodArgumentNotValidException;
 
-import java.util.stream.Collectors;
+import ru.ildar.schoolpoint.audit.model.AuditEventType;
+import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
+import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -17,25 +20,39 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private final ErrorCodeHttpStatusResolver errorCodeHttpStatusResolver;
+    private final AuthorizationDiagnosticService diagnosticService;
+    private final AuditFailureHandler auditFailureHandler;
 
-    public GlobalExceptionHandler(ErrorCodeHttpStatusResolver errorCodeHttpStatusResolver) {
+    public GlobalExceptionHandler(ErrorCodeHttpStatusResolver errorCodeHttpStatusResolver,
+                                  AuthorizationDiagnosticService diagnosticService,
+                                  AuditFailureHandler auditFailureHandler) {
         this.errorCodeHttpStatusResolver = errorCodeHttpStatusResolver;
+        this.diagnosticService = diagnosticService;
+        this.auditFailureHandler = auditFailureHandler;
     }
 
     @ExceptionHandler(BaseException.class)
     public ResponseEntity<ErrorResponse> handleBaseException(BaseException ex) {
         log.error("Error occurred: {}", ex.getMessage(), ex);
+        if (ex instanceof ResourceHasActiveChildrenException children) {
+            return ResponseEntity
+                    .status(errorCodeHttpStatusResolver.resolve(ex.getCode()))
+                    .body(new ErrorResponse(ex.getMessage(), ex.getCode(),
+                            children.getResource(), children.getChildResource()));
+        }
         return ResponseEntity
                 .status(errorCodeHttpStatusResolver.resolve(ex.getCode()))
                 .body(new ErrorResponse(ex.getMessage(), ex.getCode()));
     }
 
     @ExceptionHandler(AuthorizationDeniedException.class)
-    public ResponseEntity<ErrorResponse> handleAuthorizationDenied(AuthorizationDeniedException ex) {
-        log.error("Authorization denied: {}", ex.getMessage());
+    public ResponseEntity<?> handleAuthorizationDenied(AuthorizationDeniedException ex,
+                                                       HttpServletRequest request) {
+        auditFailureHandler.handleFailure(ex, request, AuditEventType.ACCESS_DENIED);
+        diagnosticService.logDiagnostics(request);
         return ResponseEntity
                 .status(HttpStatus.FORBIDDEN)
-                .body(new ErrorResponse("Access denied", "ACCESS_DENIED"));
+                .body(diagnosticService.buildResponse(request));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -6,7 +6,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -29,20 +28,7 @@ public class GradeSubjectResponse {
     private Integer currentVersion;
     private Integer publishedVersion;
     private UUID snapshotId;
-    private List<CurriculumResponse> curricula;
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;
-
-    @Getter
-    @Setter
-    @NoArgsConstructor
-    @AllArgsConstructor
-    public static class CurriculumResponse {
-        private Long id;
-        private String gradeLevel;
-        private String title;
-        private Integer hours;
-        private Integer sortOrder;
-    }
 }

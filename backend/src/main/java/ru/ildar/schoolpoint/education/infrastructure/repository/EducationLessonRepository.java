@@ -15,6 +15,9 @@ import java.util.Optional;
 public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
 
     @EntityGraph(attributePaths = {"topic", "activities"})
+    Optional<Lesson> findByIdAndTopicIdAndIsDeletedFalse(Long id, Long topicId);
+
+    @EntityGraph(attributePaths = {"topic", "activities"})
     Optional<Lesson> findByIdAndIsDeletedFalse(Long id);
 
     @EntityGraph(attributePaths = {"topic"})
@@ -34,4 +37,6 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
     boolean existsByTopicIdAndCodeAndIsDeletedFalse(Long topicId, String code);
 
     boolean existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(Long topicId, String code, Long excludeId);
+
+    boolean existsByTopicIdAndIsDeletedFalse(Long topicId);
 }

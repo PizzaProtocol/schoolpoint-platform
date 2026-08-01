@@ -9,20 +9,28 @@ import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import java.util.UUID;
 
 /**
- * Активность — элементарная единица учебного взаимодействия в рамках
- * урока ({@link Lesson}). Поддерживаемые типы ({@code activityType}):
+ * Activity — элементарная единица учебного взаимодействия в рамках
+ * урока ({@link Lesson}).
+ * <p>
+ * Activity знает ровно одного родителя: Lesson.
+ * <p>
+ * Иерархия: {@code Curriculum → Topic → Lesson → Activity}
+ * <p>
+ * Типы активностей (activityType):
  * <ul>
  *   <li>{@code QUIZ} — тест/викторина (ссылка на {@code quizId})</li>
  *   <li>{@code MEDIA} — медиа-контент (ссылка на {@code mediaId})</li>
  *   <li>{@code TASK} — задание</li>
  *   <li>{@code ASSIGNMENT} — проверочная работа</li>
+ *   <li>{@code VIDEO} — видео</li>
+ *   <li>{@code DOCUMENT} — документ</li>
+ *   <li>{@code FLASHCARDS} — карточки</li>
+ *   <li>{@code GAME} — игра</li>
+ *   <li>{@code SIMULATION} — симуляция</li>
  * </ul>
- * Тип хранится как строка для гибкого расширения без миграций enum.
  */
 @Entity
-@Table(name = "activity", uniqueConstraints = {
-    @UniqueConstraint(name = "uk_activity_lesson_code", columnNames = {"lesson_id", "code"})
-})
+@Table(name = "activity")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Activity extends ContentBaseEntity {
@@ -40,8 +48,9 @@ public class Activity extends ContentBaseEntity {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "activity_type", nullable = false, length = 30)
-    private String activityType;
+    private ActivityType activityType;
 
     @Column(name = "quiz_id")
     private UUID quizId;
@@ -52,7 +61,7 @@ public class Activity extends ContentBaseEntity {
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder;
 
-    public Activity(Lesson lesson, String code, String title, String description, String activityType, Integer sortOrder, Long createdBy) {
+    public Activity(Lesson lesson, String code, String title, String description, ActivityType activityType, Integer sortOrder, Long createdBy) {
         this.lesson = lesson;
         this.code = code;
         this.title = title;
@@ -63,7 +72,7 @@ public class Activity extends ContentBaseEntity {
         this.updatedBy = createdBy;
     }
 
-    public void update(String title, String description, String activityType, Integer sortOrder, Long updatedBy) {
+    public void update(String title, String description, ActivityType activityType, Integer sortOrder, Long updatedBy) {
         this.title = title;
         this.description = description;
         this.activityType = activityType;

@@ -13,12 +13,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CurriculumCreateRequest {
 
-    @NotNull(message = "GradeSubject ID must not be null")
-    private Long gradeSubjectId;
-
-    @NotBlank(message = "Grade level must not be blank")
-    @Size(max = 50, message = "Grade level must not exceed 50 characters")
-    private String gradeLevel;
+    @NotNull(message = "ProgramGradeSubject ID must not be null")
+    private Long programGradeSubjectId;
 
     @NotBlank(message = "Title must not be blank")
     @Size(max = 255, message = "Title must not exceed 255 characters")

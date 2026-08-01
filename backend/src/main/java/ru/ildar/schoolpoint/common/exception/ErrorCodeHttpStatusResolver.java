@@ -1,0 +1,41 @@
+package ru.ildar.schoolpoint.common.exception;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@Component
+public class ErrorCodeHttpStatusResolver {
+
+    private final Map<String, HttpStatus> mappings;
+
+    public ErrorCodeHttpStatusResolver() {
+        Map<String, HttpStatus> map = new HashMap<>();
+        map.put("NOT_FOUND", HttpStatus.NOT_FOUND);
+        map.put("FORBIDDEN", HttpStatus.FORBIDDEN);
+        map.put("UNAUTHORIZED", HttpStatus.UNAUTHORIZED);
+        map.put("BUSINESS_ERROR", HttpStatus.BAD_REQUEST);
+        map.put("BUSINESS_CONFLICT", HttpStatus.CONFLICT);
+        map.put("EDUCATION_SYSTEM_NOT_FOUND", HttpStatus.BAD_REQUEST);
+        map.put("RESOURCE_HAS_ACTIVE_CHILDREN", HttpStatus.CONFLICT);
+        map.put("PROGRAM_EDUCATION_SYSTEM_REQUIRED", HttpStatus.CONFLICT);
+        map.put("PROGRAM_MUST_HAVE_GRADES", HttpStatus.CONFLICT);
+        map.put("GRADE_MUST_HAVE_SUBJECTS", HttpStatus.CONFLICT);
+        map.put("CURRICULUM_PUBLISHED_DELETE_FORBIDDEN", HttpStatus.CONFLICT);
+        map.put("CURRICULUM_MUST_HAVE_TOPICS", HttpStatus.CONFLICT);
+        map.put("CURRICULUM_RESTORE_CONFLICT", HttpStatus.CONFLICT);
+        map.put("APPROVAL_ILLEGAL_TRANSITION", HttpStatus.BAD_REQUEST);
+        map.put("APPROVAL_EXECUTION_ERROR", HttpStatus.INTERNAL_SERVER_ERROR);
+        map.put("APPROVAL_HANDLER_NOT_FOUND", HttpStatus.BAD_REQUEST);
+        map.put("APPROVAL_INVALID_PAYLOAD", HttpStatus.BAD_REQUEST);
+        map.put("APPROVAL_ALREADY_IMPLEMENTED", HttpStatus.CONFLICT);
+        map.put("APPROVAL_DUPLICATE_REQUEST", HttpStatus.CONFLICT);
+        this.mappings = Map.copyOf(map);
+    }
+
+    public HttpStatus resolve(String errorCode) {
+        return mappings.getOrDefault(errorCode, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+}

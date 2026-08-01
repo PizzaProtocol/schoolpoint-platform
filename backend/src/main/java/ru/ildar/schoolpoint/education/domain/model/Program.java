@@ -24,7 +24,7 @@ import java.util.UUID;
  * <p>
  * <b>Жизненный цикл:</b>
  * <pre>
- *   NEW (currentVersion=0, publishedVersion=null)
+ *   NEW (currentVersion=1, publishedVersion=null)
  *     ↓ publish()
  *   PUBLISHED (currentVersion=N, publishedVersion=N)
  *     ↓ archive()
@@ -40,15 +40,16 @@ import java.util.UUID;
  *   <li>Архивированная программа не может быть опубликована</li>
  *   <li>Архивированная программа не может быть изменена</li>
  *   <li>Архивирование автоматически снимает публикацию</li>
- *   <li>Версия увеличивается только при публикации</li>
- *   <li>publishedVersion всегда соответствует currentVersion после публикации</li>
+ *   <li>Каждое сохранение увеличивает currentVersion</li>
+ *   <li>Публикация НЕ увеличивает версию: publishedVersion = currentVersion</li>
+ *   <li>publishedVersion всегда <= currentVersion</li>
  * </ul>
  * <p>
  * <b>Версионирование:</b>
  * <ul>
- *   <li>{@code currentVersion = 0} — черновик до первой публикации</li>
- *   <li>{@code currentVersion = N} — после N публикаций</li>
- *   <li>{@code publishedVersion} — последняя опубликованная версия</li>
+ *   <li>{@code currentVersion = 1} — начальная версия черновика</li>
+ *   <li>{@code currentVersion} увеличивается при каждом сохранении</li>
+ *   <li>{@code publishedVersion} — версия, зафиксированная последней публикацией</li>
  *   <li>{@code snapshotId} — UUID снимка CMF (опционально)</li>
  * </ul>
  */
@@ -58,12 +59,15 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Program extends ContentBaseEntity {
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "education_system_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "education_system_id", nullable = false)
     private EducationSystemEntity educationSystem;
 
     @Column(name = "title", nullable = false, length = 255)
     private String title;
+
+    @Column(name = "code", length = 50)
+    private String code;
 
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
@@ -72,7 +76,7 @@ public class Program extends ContentBaseEntity {
     private String goals;
 
     @Column(name = "current_version", nullable = false)
-    private Integer currentVersion = 0;
+    private Integer currentVersion = 1;
 
     @Column(name = "published_version")
     private Integer publishedVersion;
@@ -83,12 +87,13 @@ public class Program extends ContentBaseEntity {
     @Column(name = "is_archived", nullable = false)
     private Boolean isArchived = false;
 
-    public Program(EducationSystemEntity educationSystem, String title, String description, String goals, Long createdBy) {
+    public Program(EducationSystemEntity educationSystem, String title, String code, String description, String goals, Long createdBy) {
         this.educationSystem = educationSystem;
         this.title = title;
+        this.code = code;
         this.description = description;
         this.goals = goals;
-        this.currentVersion = 0;
+        this.currentVersion = 1;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
     }
@@ -97,23 +102,27 @@ public class Program extends ContentBaseEntity {
      * Обновление содержания программы.
      * <p>
      * Запрещено для архивированной программы.
+     * Каждое сохранение увеличивает currentVersion.
      *
      * @throws IllegalStateException если программа архивирована
      */
-    public void update(String title, String description, String goals, Long updatedBy) {
+    public void update(String title, String code, String description, String goals, Long updatedBy) {
         if (isArchived()) {
             throw new IllegalStateException("Cannot update archived program");
         }
         this.title = title;
+        this.code = code;
         this.description = description;
         this.goals = goals;
         this.updatedBy = updatedBy;
+        this.currentVersion++;
     }
 
     /**
      * Смена образовательной системы.
      * <p>
      * Запрещено для архивированной программы.
+     * Каждое сохранение увеличивает currentVersion.
      *
      * @throws IllegalStateException если программа архивирована
      */
@@ -123,16 +132,17 @@ public class Program extends ContentBaseEntity {
         }
         this.educationSystem = educationSystem;
         this.updatedBy = userId;
+        this.currentVersion++;
     }
 
     /**
      * Публикация программы.
      * <p>
-     * Инкрементирует версию и фиксирует публикацию. Инварианты:
+     * Публикация НЕ увеличивает версию: publishedVersion = currentVersion.
+     * Инварианты:
      * <ul>
      *   <li>Программа не может быть архивирована</li>
      *   <li>Программа не может быть удалена</li>
-     *   <li>Версия инкрементируется автоматически</li>
      * </ul>
      *
      * @param snapshotId UUID снимка CMF (опционально, допускается null при отсутствии интеграции)
@@ -146,7 +156,6 @@ public class Program extends ContentBaseEntity {
         if (isDeleted()) {
             throw new IllegalStateException("Cannot publish deleted program");
         }
-        this.currentVersion++;
         this.publishedVersion = this.currentVersion;
         this.snapshotId = snapshotId;
         this.updatedBy = publishedBy;

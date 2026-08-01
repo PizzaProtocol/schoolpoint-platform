@@ -12,7 +12,13 @@ public interface EducationSystemRepository extends JpaRepository<EducationSystem
 
     Optional<EducationSystemEntity> findByCodeAndIsActiveTrue(String code);
 
+    Optional<EducationSystemEntity> findByIdAndIsDeletedFalse(Long id);
+
+    Optional<EducationSystemEntity> findByCodeAndIsActiveTrueAndIsDeletedFalse(String code);
+
     List<EducationSystemEntity> findByIsActiveTrueOrderByNameAsc();
+
+    List<EducationSystemEntity> findByIsActiveTrueAndIsDeletedFalseOrderByNameAsc();
 
     boolean existsByCode(String code);
 }

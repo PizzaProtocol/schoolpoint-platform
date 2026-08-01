@@ -11,14 +11,14 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Урок — единица учебного занятия в рамках темы ({@link Topic}).
- * Содержит активности ({@link Activity}) — quiz, media, task, assignment.
- * Поддерживает версионирование и публикацию.
+ * Lesson — урок в рамках {@link Topic}.
+ * <p>
+ * Lesson знает ровно одного родителя: Topic.
+ * <p>
+ * Иерархия: {@code Curriculum → Topic → Lesson → Activity}
  */
 @Entity
-@Table(name = "lesson", uniqueConstraints = {
-    @UniqueConstraint(name = "uk_lesson_topic_code", columnNames = {"topic_id", "code"})
-})
+@Table(name = "lesson")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Lesson extends ContentBaseEntity {
@@ -43,7 +43,7 @@ public class Lesson extends ContentBaseEntity {
     private Integer sortOrder;
 
     @Column(name = "current_version", nullable = false)
-    private Integer currentVersion = 0;
+    private Integer currentVersion = 1;
 
     @Column(name = "published_version")
     private Integer publishedVersion;
@@ -62,17 +62,23 @@ public class Lesson extends ContentBaseEntity {
         this.description = description;
         this.estimatedMinutes = estimatedMinutes;
         this.sortOrder = sortOrder;
-        this.currentVersion = 0;
+        this.currentVersion = 1;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
     }
 
+    /**
+     * Обновление содержания урока.
+     * <p>
+     * Каждое сохранение увеличивает currentVersion.
+     */
     public void update(String title, String description, Integer estimatedMinutes, Integer sortOrder, Long updatedBy) {
         this.title = title;
         this.description = description;
         this.estimatedMinutes = estimatedMinutes;
         this.sortOrder = sortOrder;
         this.updatedBy = updatedBy;
+        this.currentVersion++;
     }
 
     public void moveToTopic(Topic newTopic, Long userId) {
@@ -80,12 +86,13 @@ public class Lesson extends ContentBaseEntity {
         this.updatedBy = userId;
     }
 
-    public void incrementVersion() {
-        this.currentVersion++;
-    }
-
-    public void publish(Integer version, UUID snapshotId, Long publishedBy) {
-        this.publishedVersion = version;
+    /**
+     * Публикация урока.
+     * <p>
+     * Публикация НЕ увеличивает версию: publishedVersion = currentVersion.
+     */
+    public void publish(UUID snapshotId, Long publishedBy) {
+        this.publishedVersion = this.currentVersion;
         this.snapshotId = snapshotId;
         this.updatedBy = publishedBy;
     }
@@ -96,7 +103,7 @@ public class Lesson extends ContentBaseEntity {
         this.updatedBy = userId;
     }
 
-    public Activity addActivity(String code, String title, String description, String activityType, Integer sortOrder, Long userId) {
+    public Activity addActivity(String code, String title, String description, ActivityType activityType, Integer sortOrder, Long userId) {
         Activity activity = new Activity(this, code, title, description, activityType, sortOrder, userId);
         this.activities.add(activity);
         return activity;

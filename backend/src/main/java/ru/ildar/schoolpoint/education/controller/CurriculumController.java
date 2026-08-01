@@ -46,16 +46,6 @@ public class CurriculumController {
         return curriculumService.search(search, pageable);
     }
 
-    @GetMapping("/by-grade-subject/{gradeSubjectId}")
-    @Operation(summary = "Get curriculums by grade subject", description = "Get curriculums filtered by grade subject")
-    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).CURRICULUM_VIEW)")
-    public Page<CurriculumResponse> findByGradeSubject(
-            @PathVariable Long gradeSubjectId,
-            @ParameterObject Pageable pageable
-    ) {
-        return curriculumService.findByGradeSubject(gradeSubjectId, pageable);
-    }
-
     @GetMapping("/by-program/{programId}")
     @Operation(summary = "Get curriculums by program", description = "Get curriculums filtered by program")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).CURRICULUM_VIEW)")

@@ -10,10 +10,19 @@ import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
+import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.preference.dto.UpdateUserPreferenceRequest;
 import ru.ildar.schoolpoint.preference.dto.UserPreferenceResponse;
 import ru.ildar.schoolpoint.preference.entity.UserPreferenceEntity;
 import ru.ildar.schoolpoint.preference.repository.UserPreferenceRepository;
+import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
+import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
 
 import java.time.ZoneId;
@@ -31,6 +40,10 @@ import java.time.ZoneId;
 public class UserPreferenceService {
 
     private final UserPreferenceRepository userPreferenceRepository;
+    private final EducationProgramRepository programRepository;
+    private final SubjectRepository subjectRepository;
+    private final GradeLevelRepository gradeLevelRepository;
+    private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final Audit audit;
 
     /**
@@ -99,6 +112,22 @@ public class UserPreferenceService {
             preferences.setAccentColor(request.accentColor());
         }
 
+        validateAcademicContext(
+                request.selectedProgramId(),
+                request.selectedSubjectId(),
+                request.selectedGradeId()
+        );
+
+        preferences.setSelectedProgramId(request.selectedProgramId());
+        preferences.setSelectedProgramName(resolveProgramName(
+                request.selectedProgramId(), request.selectedProgramName()));
+        preferences.setSelectedSubjectId(request.selectedSubjectId());
+        preferences.setSelectedSubjectName(resolveSubjectName(
+                request.selectedSubjectId(), request.selectedSubjectName()));
+        preferences.setSelectedGradeId(request.selectedGradeId());
+        preferences.setSelectedGradeName(resolveGradeName(
+                request.selectedGradeId(), request.selectedGradeName()));
+
         log.info("Updated preferences for user: userId={}", userId);
         audit.record()
             .custom(AuditEventType.USER_SETTINGS_UPDATED, "USER_PREFERENCE", userId.toString(), String.valueOf(userId),
@@ -113,7 +142,7 @@ public class UserPreferenceService {
     @Transactional(readOnly = true)
     public UserPreferenceResponse getCurrentUserPreferences(CurrentUser currentUser) {
         UserPreferenceEntity preferences = getPreferences(currentUser.userId());
-        return UserPreferenceResponse.fromEntity(preferences);
+        return toResponse(preferences);
     }
 
     /**
@@ -127,7 +156,52 @@ public class UserPreferenceService {
                     ContentDetails.updated("USER_PREFERENCE", currentUser.userId().toString(), currentUser.username()))
             .by(currentUser)
             .commit();
-        return UserPreferenceResponse.fromEntity(preferences);
+        return toResponse(preferences);
+    }
+
+    private void validateAcademicContext(Long programId, Long subjectId, Long gradeId) {
+        if (programId != null) {
+            programRepository.findByIdAndIsDeletedFalse(programId)
+                    .orElseThrow(() -> new NotFoundException("Program not found with id: " + programId));
+        }
+        if (subjectId != null) {
+            subjectRepository.findById(subjectId)
+                    .orElseThrow(() -> new NotFoundException("Subject not found with id: " + subjectId));
+        }
+        if (gradeId != null) {
+            gradeLevelRepository.findById(gradeId)
+                    .orElseThrow(() -> new NotFoundException("Grade not found with id: " + gradeId));
+        }
+        if (programId != null && subjectId != null && gradeId != null) {
+            boolean valid = programGradeSubjectRepository
+                    .existsByProgramIdAndSubjectIdAndGradeLevelIdAndIsDeletedFalse(programId, subjectId, gradeId);
+            if (!valid) {
+                throw new BusinessException(
+                        "Subject " + subjectId + " and grade " + gradeId
+                                + " do not belong to program " + programId);
+            }
+        }
+    }
+
+    private String resolveProgramName(Long programId, String fallback) {
+        if (programId == null) return null;
+        return programRepository.findByIdAndIsDeletedFalse(programId)
+                .map(Program::getTitle)
+                .orElse(fallback);
+    }
+
+    private String resolveSubjectName(Long subjectId, String fallback) {
+        if (subjectId == null) return null;
+        return subjectRepository.findById(subjectId)
+                .map(SubjectEntity::getName)
+                .orElse(fallback);
+    }
+
+    private String resolveGradeName(Long gradeId, String fallback) {
+        if (gradeId == null) return null;
+        return gradeLevelRepository.findById(gradeId)
+                .map(GradeLevelEntity::getName)
+                .orElse(fallback);
     }
 
     private static void validateTimezone(String timezone) {
@@ -136,5 +210,19 @@ public class UserPreferenceService {
         } catch (Exception e) {
             throw new BusinessException("Invalid timezone: " + timezone);
         }
+    }
+
+    private UserPreferenceResponse toResponse(UserPreferenceEntity preferences) {
+        EducationSystemEntity educationSystem = resolveEducationSystem(preferences.getSelectedProgramId());
+        return UserPreferenceResponse.fromEntity(preferences, educationSystem);
+    }
+
+    private EducationSystemEntity resolveEducationSystem(Long programId) {
+        if (programId == null) {
+            return null;
+        }
+        return programRepository.findByIdAndIsDeletedFalse(programId)
+                .map(Program::getEducationSystem)
+                .orElse(null);
     }
 }

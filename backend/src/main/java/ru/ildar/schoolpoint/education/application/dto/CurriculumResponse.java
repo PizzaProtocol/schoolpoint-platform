@@ -15,18 +15,19 @@ import java.util.UUID;
 public class CurriculumResponse {
 
     private Long id;
-    private Long gradeSubjectId;
+    private Long programGradeSubjectId;
     private Long programId;
     private String programTitle;
     private Long subjectId;
     private String subjectName;
-    private Long gradeId;
-    private String gradeName;
-    private String gradeLevel;
+    private Long gradeLevelId;
+    private String gradeLevelName;
+    private Integer gradeLevel;
     private String title;
     private Integer hours;
     private Integer sortOrder;
     private String status;
+    private Integer currentVersion;
     private Integer publishedVersion;
     private UUID snapshotId;
     private Instant createdAt;

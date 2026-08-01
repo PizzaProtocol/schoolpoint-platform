@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.dictionary.educationsystem.dto.EducationSystemResponse;
 import ru.ildar.schoolpoint.dictionary.educationsystem.service.EducationSystemService;
 
@@ -69,5 +70,22 @@ public class EducationSystemController {
             @Parameter(description = "Uppercase code of the education system", required = true, example = "RUSSIA")
             String code) {
         return educationSystemService.getByCode(code);
+    }
+
+    @Operation(summary = "Delete education system by ID",
+               description = "Soft-deletes an education system if it has no active programs")
+    @ApiResponse(responseCode = "204", description = "Successfully deleted")
+    @ApiResponse(responseCode = "403", description = "Access denied")
+    @ApiResponse(responseCode = "404", description = "Education system not found")
+    @ApiResponse(responseCode = "409", description = "Education system has active programs")
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EDUCATION_SYSTEM_VIEW)")
+    public void delete(
+            @PathVariable
+            @Parameter(description = "ID of the education system", required = true, example = "1")
+            @Positive
+            Long id,
+            CurrentUser currentUser) {
+        educationSystemService.delete(id, currentUser.userId());
     }
 }

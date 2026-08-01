@@ -13,6 +13,7 @@ import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumRestoreRequest;
 import ru.ildar.schoolpoint.education.application.dto.CurriculumResponse;
@@ -20,10 +21,11 @@ import ru.ildar.schoolpoint.education.application.dto.CurriculumUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.CurriculumMapper;
 import ru.ildar.schoolpoint.education.domain.model.Curriculum;
 import ru.ildar.schoolpoint.education.domain.model.CurriculumStatus;
-import ru.ildar.schoolpoint.education.domain.model.GradeSubject;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationGradeSubjectRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 
 @Slf4j
 @Service
@@ -34,8 +36,9 @@ public class CurriculumService {
     private static final String RESOURCE_TYPE = "CURRICULUM";
 
     private final EducationCurriculumRepository curriculumRepository;
-    private final EducationGradeSubjectRepository gradeSubjectRepository;
+    private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final EducationProgramRepository programRepository;
+    private final EducationTopicRepository topicRepository;
     private final CurriculumMapper curriculumMapper;
     private final Audit audit;
 
@@ -44,8 +47,8 @@ public class CurriculumService {
                 .map(curriculumMapper::toResponse);
     }
 
-    public Page<CurriculumResponse> findByGradeSubject(Long gradeSubjectId, Pageable pageable) {
-        return curriculumRepository.findByGradeSubjectIdAndIsDeletedFalse(gradeSubjectId, pageable)
+    public Page<CurriculumResponse> findByProgramGradeSubject(Long programGradeSubjectId, Pageable pageable) {
+        return curriculumRepository.findByProgramGradeSubjectIdAndIsDeletedFalse(programGradeSubjectId, pageable)
                 .map(curriculumMapper::toResponse);
     }
 
@@ -60,12 +63,11 @@ public class CurriculumService {
 
     @Transactional
     public CurriculumResponse create(CurriculumCreateRequest request, Long userId) {
-        GradeSubject gradeSubject = gradeSubjectRepository.findByIdAndIsDeletedFalse(request.getGradeSubjectId())
-                .orElseThrow(() -> new NotFoundException("GradeSubject not found: " + request.getGradeSubjectId()));
+        ProgramGradeSubject pgs = programGradeSubjectRepository.findByIdAndIsDeletedFalse(request.getProgramGradeSubjectId())
+                .orElseThrow(() -> new NotFoundException("ProgramGradeSubject not found: " + request.getProgramGradeSubjectId()));
 
         Curriculum curriculum = new Curriculum(
-            gradeSubject,
-            request.getGradeLevel(),
+            pgs,
             request.getTitle(),
             request.getHours(),
             request.getSortOrder(),
@@ -89,7 +91,6 @@ public class CurriculumService {
         Curriculum curriculum = getCurriculum(id);
 
         curriculum.update(
-            request.getGradeLevel(),
             request.getTitle(),
             request.getHours(),
             request.getSortOrder(),
@@ -112,6 +113,19 @@ public class CurriculumService {
     public void delete(Long id, Long userId) {
         Curriculum curriculum = getCurriculum(id);
 
+        if (curriculum.getStatus() == CurriculumStatus.PUBLISHED) {
+            throw new ConflictException(
+                    "Cannot delete published curriculum. Archive it first.",
+                    "CURRICULUM_PUBLISHED_DELETE_FORBIDDEN"
+            );
+        }
+
+        if (topicRepository.existsByCurriculumIdAndIsDeletedFalse(id)) {
+            throw new ResourceHasActiveChildrenException(
+                    "Curriculum", "Topic",
+                    "Cannot delete curriculum: it has active topics. Delete them first.");
+        }
+
         curriculum.markDeleted(userId);
         curriculumRepository.save(curriculum);
         log.info("CURRICULUM_DELETED id={}", id);
@@ -132,6 +146,13 @@ public class CurriculumService {
         }
         if (curriculum.getStatus() == CurriculumStatus.ARCHIVED) {
             throw new BusinessException("Cannot publish archived curriculum: " + id);
+        }
+
+        if (topicRepository.countByCurriculumIdAndIsDeletedFalse(id) == 0) {
+            throw new ConflictException(
+                    "Cannot publish curriculum without topics. Add at least one topic first.",
+                    "CURRICULUM_MUST_HAVE_TOPICS"
+            );
         }
 
         curriculum.publish(userId);
@@ -176,11 +197,17 @@ public class CurriculumService {
             return curriculumMapper.toResponse(curriculum);
         }
 
-        GradeSubject gradeSubject = gradeSubjectRepository.findByIdAndIsDeletedFalse(curriculum.getGradeSubject().getId())
-                .orElseThrow(() -> new NotFoundException("GradeSubject not found: " + curriculum.getGradeSubject().getId()));
+        ProgramGradeSubject pgs = programGradeSubjectRepository
+                .findByIdAndIsDeletedFalse(curriculum.getProgramGradeSubject().getId())
+                .orElseThrow(() -> new NotFoundException(
+                        "ProgramGradeSubject not found: " + curriculum.getProgramGradeSubject().getId()));
 
-        programRepository.findByIdAndIsDeletedFalse(gradeSubject.getProgram().getId())
-                .orElseThrow(() -> new NotFoundException("Program not found: " + gradeSubject.getProgram().getId()));
+        if (pgs.getProgramGrade().isDeleted()) {
+            throw new NotFoundException("ProgramGrade not found: " + pgs.getProgramGrade().getId());
+        }
+
+        programRepository.findByIdAndIsDeletedFalse(pgs.getProgramGrade().getProgram().getId())
+                .orElseThrow(() -> new NotFoundException("Program not found: " + pgs.getProgramGrade().getProgram().getId()));
 
         curriculum.restore(userId);
 
@@ -188,7 +215,7 @@ public class CurriculumService {
             curriculumRepository.saveAndFlush(curriculum);
         } catch (DataIntegrityViolationException e) {
             throw new ConflictException(
-                    "Active curriculum already exists for this grade subject and grade level.",
+                    "Active curriculum already exists for this program grade subject and sort order.",
                     "CURRICULUM_RESTORE_CONFLICT"
             );
         }
@@ -211,7 +238,17 @@ public class CurriculumService {
     }
 
     private Curriculum getCurriculum(Long id) {
-        return curriculumRepository.findByIdAndIsDeletedFalse(id)
+        Curriculum curriculum = curriculumRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new NotFoundException("Curriculum not found: " + id));
+        assertChainActive(curriculum, id);
+        return curriculum;
+    }
+
+    private void assertChainActive(Curriculum curriculum, Long id) {
+        ProgramGradeSubject pgs = curriculum.getProgramGradeSubject();
+        if (pgs.isDeleted() || pgs.getProgramGrade().isDeleted()
+                || pgs.getProgramGrade().getProgram().isDeleted()) {
+            throw new NotFoundException("Curriculum not found: " + id);
+        }
     }
 }

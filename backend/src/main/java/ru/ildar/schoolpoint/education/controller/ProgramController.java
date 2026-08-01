@@ -10,21 +10,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
-import ru.ildar.schoolpoint.education.application.dto.ProgramCreateRequest;
-import ru.ildar.schoolpoint.education.application.dto.ProgramResponse;
-import ru.ildar.schoolpoint.education.application.dto.ProgramUpdateRequest;
+import ru.ildar.schoolpoint.education.application.dto.*;
 import ru.ildar.schoolpoint.education.application.service.ProgramService;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/programs")
@@ -97,7 +88,7 @@ public class ProgramController {
     }
 
     @PostMapping("/{id}/publish")
-    @Operation(summary = "Publish program", description = "Publishes an active program and creates a new published version. Archival status is checked.")
+    @Operation(summary = "Publish program", description = "Publishes an active program and creates a new published version.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_ACTIVATE)")
     public ProgramResponse publish(
             @Parameter(description = "Program identifier") @PathVariable Long id,
@@ -107,7 +98,7 @@ public class ProgramController {
     }
 
     @PostMapping("/{id}/archive")
-    @Operation(summary = "Archive program", description = "Archives an active program after validating business preconditions: no active grade subjects and no published curricula.")
+    @Operation(summary = "Archive program", description = "Archives an active program after validating business preconditions.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_DEACTIVATE)")
     public ProgramResponse archive(
             @Parameter(description = "Program identifier") @PathVariable Long id,
@@ -125,4 +116,58 @@ public class ProgramController {
     ) {
         return programService.restore(id, currentUser.userId());
     }
+
+    @GetMapping("/{id}/grades")
+    @Operation(summary = "Get program grades", description = "Returns grade levels assigned to the program")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
+    public List<ProgramGradeResponse> getGrades(
+            @Parameter(description = "Program identifier") @PathVariable Long id
+    ) {
+        return programService.getGrades(id);
+    }
+
+    @PutMapping("/{id}/grades")
+    @Operation(summary = "Update program grades", description = "Replaces grade levels assigned to the program")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_EDIT)")
+    public List<ProgramGradeResponse> updateGrades(
+            @Parameter(description = "Program identifier") @PathVariable Long id,
+            @Valid @RequestBody UpdateGradesRequest request,
+            CurrentUser currentUser
+    ) {
+        return programService.updateGrades(id, request, currentUser.userId());
+    }
+
+    @GetMapping("/{id}/subjects")
+    @Operation(summary = "Get program subjects", description = "Returns all subjects grouped by grade for the program")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
+    public List<ProgramGradeSubjectResponse> getSubjects(
+            @Parameter(description = "Program identifier") @PathVariable Long id
+    ) {
+        return programService.getSubjects(id);
+    }
+
+    @PostMapping("/{id}/subjects")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Add subject to program", description = "Adds a subject to one or more grade levels in the program")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_EDIT)")
+    public List<ProgramGradeSubjectResponse> addSubject(
+            @Parameter(description = "Program identifier") @PathVariable Long id,
+            @Valid @RequestBody AddSubjectRequest request,
+            CurrentUser currentUser
+    ) {
+        return programService.addSubject(id, request, currentUser.userId());
+    }
+
+    @DeleteMapping("/{id}/subjects/{subjectId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Remove subject from program", description = "Soft deletes a subject from the program")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_EDIT)")
+    public void deleteSubject(
+            @Parameter(description = "Program identifier") @PathVariable Long id,
+            @Parameter(description = "Subject identifier") @PathVariable Long subjectId,
+            CurrentUser currentUser
+    ) {
+        programService.deleteSubject(id, subjectId, currentUser.userId());
+    }
+
 }

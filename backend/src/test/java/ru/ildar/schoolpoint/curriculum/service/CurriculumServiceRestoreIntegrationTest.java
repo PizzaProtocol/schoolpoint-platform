@@ -43,8 +43,10 @@ class CurriculumServiceRestoreIntegrationTest {
 
     private Long userId;
     private Long programId;
-    private Long gradeSubjectId;
+    private Long programGradeSubjectId;
     private Long curriculumId;
+
+    private static final int DELETED_CURRICULUM_SORT = 1;
 
     private long seq = 0;
 
@@ -54,6 +56,10 @@ class CurriculumServiceRestoreIntegrationTest {
 
     private int uniqueSort() {
         return (int) ((++seq) + System.nanoTime() & 0x7fffffff);
+    }
+
+    private String shortCode() {
+        return "g" + (++seq) + (System.nanoTime() & 0xfff);
     }
 
     @BeforeEach
@@ -71,20 +77,20 @@ class CurriculumServiceRestoreIntegrationTest {
             VALUES (999, :code, 'Test System', :userId, :userId, NOW(), NOW())
             ON CONFLICT (id) DO NOTHING
             """)
-            .setParameter("code", "SYS-" + uniqueCode())
+            .setParameter("code", "SYS-" + uniqueCode().toUpperCase())
             .setParameter("userId", userId)
             .executeUpdate();
 
         programId = ((Number) em.createNativeQuery("""
             INSERT INTO program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
-            VALUES (999, :title, 0, :userId, :userId, NOW(), NOW())
+            VALUES (999, :title, 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
             .setParameter("title", "Test Program " + uniqueCode())
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
 
-        Long subjectId = ((Number) em.createNativeQuery("""
+        Long subjectTypeId = ((Number) em.createNativeQuery("""
             INSERT INTO subject_type (code, name, name_key, sort_order, education_system_id, created_by, updated_by, created_at, updated_at)
             VALUES (:code, :name, :nameKey, :sort, 999, :userId, :userId, NOW(), NOW())
             RETURNING id
@@ -96,49 +102,62 @@ class CurriculumServiceRestoreIntegrationTest {
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
 
-        Long gradeId = ((Number) em.createNativeQuery("""
-            INSERT INTO grade (id, name, code, sort_order, created_by, updated_by, created_at, updated_at)
-            VALUES (:id, :name, :code, :sort, :userId, :userId, NOW(), NOW())
-            ON CONFLICT (id) DO NOTHING
+        Long subjectId = ((Number) em.createNativeQuery("""
+            INSERT INTO subject_dictionary (name, name_key, subject_type_id, sort_order, is_active, created_at, updated_at)
+            VALUES (:name, :nameKey, :typeId, :sort, true, NOW(), NOW())
             RETURNING id
             """)
-            .setParameter("id", 9999L)
-            .setParameter("name", "Test Grade")
-            .setParameter("code", uniqueCode())
+            .setParameter("name", "Test Subject " + uniqueCode())
+            .setParameter("nameKey", "key.test.subject")
+            .setParameter("typeId", subjectTypeId)
             .setParameter("sort", uniqueSort())
-            .setParameter("userId", userId)
             .getSingleResult()).longValue();
 
-        gradeSubjectId = ((Number) em.createNativeQuery("""
-            INSERT INTO grade_subject (program_id, subject_id, grade_id, code, title, sort_order, current_version, created_by, updated_by, created_at, updated_at)
-            VALUES (:programId, :subjectId, :gradeId, :code, :title, :sort, 0, :userId, :userId, NOW(), NOW())
+        Long gradeLevelId = ((Number) em.createNativeQuery("""
+            INSERT INTO grade_level (code, name, name_key, level, is_active, created_at, updated_at)
+            VALUES (:code, :name, :nameKey, :level, true, NOW(), NOW())
+            RETURNING id
+            """)
+            .setParameter("code", shortCode())
+            .setParameter("name", "Test Grade")
+            .setParameter("nameKey", "key.test.grade")
+            .setParameter("level", uniqueSort())
+            .getSingleResult()).longValue();
+
+        Long programGradeId = ((Number) em.createNativeQuery("""
+            INSERT INTO program_grade (program_id, grade_level_id, created_by, updated_by, created_at, updated_at)
+            VALUES (:programId, :gradeLevelId, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
             .setParameter("programId", programId)
+            .setParameter("gradeLevelId", gradeLevelId)
+            .setParameter("userId", userId)
+            .getSingleResult()).longValue();
+
+        programGradeSubjectId = ((Number) em.createNativeQuery("""
+            INSERT INTO program_grade_subject (program_grade_id, subject_id, created_by, updated_by, created_at, updated_at)
+            VALUES (:programGradeId, :subjectId, :userId, :userId, NOW(), NOW())
+            RETURNING id
+            """)
+            .setParameter("programGradeId", programGradeId)
             .setParameter("subjectId", subjectId)
-            .setParameter("gradeId", gradeId)
-            .setParameter("code", uniqueCode())
-            .setParameter("title", "GS " + uniqueCode())
-            .setParameter("sort", uniqueSort())
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
 
         curriculumId = ((Number) em.createNativeQuery("""
-            INSERT INTO curriculum (grade_subject_id, grade_level, title, sort_order, status, is_active, created_by, updated_by, created_at, updated_at, is_deleted, deleted_at)
-            VALUES (:gsId, :gradeLevel, :title, :sort, 'PUBLISHED', true, :userId, :userId, NOW(), NOW(), true, NOW())
+            INSERT INTO curriculum (program_grade_subject_id, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at, is_deleted, deleted_at)
+            VALUES (:pgsId, :title, :sort, 'PUBLISHED', 1, :userId, :userId, NOW(), NOW(), true, NOW())
             RETURNING id
             """)
-            .setParameter("gsId", gradeSubjectId)
-            .setParameter("gradeLevel", "10-A")
+            .setParameter("pgsId", programGradeSubjectId)
             .setParameter("title", "Restore Test Curriculum " + uniqueCode())
-            .setParameter("sort", uniqueSort())
+            .setParameter("sort", DELETED_CURRICULUM_SORT)
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> curriculumRow() {
-        return (Map<String, Object>) em.createNativeQuery("""
+    private Object[] curriculumRow() {
+        return (Object[]) em.createNativeQuery("""
             SELECT is_deleted, deleted_at, status, updated_by FROM curriculum WHERE id = :id
             """)
             .setParameter("id", curriculumId)
@@ -155,9 +174,9 @@ class CurriculumServiceRestoreIntegrationTest {
 
         em.flush();
 
-        Map<String, Object> row = curriculumRow();
-        assertThat(row.get("is_deleted")).isIn(false, 0, "false");
-        assertThat(row.get("deleted_at")).isNull();
+        Object[] row = curriculumRow();
+        assertThat(row[0]).isIn(false, 0, "false");
+        assertThat(row[1]).isNull();
     }
 
     @Test
@@ -189,17 +208,17 @@ class CurriculumServiceRestoreIntegrationTest {
     }
 
     @Test
-    void restoreWithDeletedGradeSubject_throws404() {
+    void restoreWithDeletedProgramGradeSubject_throws404() {
         em.createNativeQuery("""
-            UPDATE grade_subject SET is_deleted = true, deleted_at = NOW() WHERE id = :id
+            UPDATE program_grade_subject SET is_deleted = true, deleted_at = NOW() WHERE id = :id
             """)
-            .setParameter("id", gradeSubjectId)
+            .setParameter("id", programGradeSubjectId)
             .executeUpdate();
         em.flush();
 
         assertThatThrownBy(() -> curriculumService.restore(curriculumId, new CurriculumRestoreRequest(), userId))
                 .isInstanceOf(NotFoundException.class)
-                .hasMessageContaining("GradeSubject not found");
+                .hasMessageContaining("ProgramGradeSubject not found");
     }
 
     @Test
@@ -218,16 +237,14 @@ class CurriculumServiceRestoreIntegrationTest {
 
     @Test
     void restoreWhenDuplicateKeyExists_throws409() {
-        String gradeLevel = "10-A";
         Long otherCurriculumId = ((Number) em.createNativeQuery("""
-            INSERT INTO curriculum (grade_subject_id, grade_level, title, sort_order, status, is_active, created_by, updated_by, created_at, updated_at, is_deleted)
-            VALUES (:gsId, :gradeLevel, :title, :sort, 'DRAFT', true, :userId, :userId, NOW(), NOW(), false)
+            INSERT INTO curriculum (program_grade_subject_id, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at, is_deleted)
+            VALUES (:pgsId, :title, :sort, 'DRAFT', 1, :userId, :userId, NOW(), NOW(), false)
             RETURNING id
             """)
-            .setParameter("gsId", gradeSubjectId)
-            .setParameter("gradeLevel", gradeLevel)
+            .setParameter("pgsId", programGradeSubjectId)
             .setParameter("title", "Conflicting Curriculum")
-            .setParameter("sort", uniqueSort())
+            .setParameter("sort", DELETED_CURRICULUM_SORT)
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
 
