@@ -76,6 +76,14 @@ public class UserManagementService {
             throw new DuplicateException("Email is already in use");
         }
 
+        Map<String, Object> before = new HashMap<>();
+        before.put("displayName", user.getDisplayName());
+        before.put("email", user.getEmail());
+        before.put("gender", user.getGender() != null ? user.getGender().name() : null);
+        before.put("firstName", user.getFirstName());
+        before.put("lastName", user.getLastName());
+        before.put("avatarUrl", user.getAvatarUrl());
+
         ProfileUpdateResult result = user.updatePersonalInfo(
             request.displayName(),
             request.email(),
@@ -88,10 +96,10 @@ public class UserManagementService {
         if (result.hasChanges()) {
             Map<String, Object> changedFieldMap = new HashMap<>();
             for (String field : result.changedFields()) {
-                changedFieldMap.put(field, true);
+                changedFieldMap.put(field, before.get(field));
             }
             audit.record()
-                .custom(AuditEventType.USER_UPDATED_BY_ADMIN, "USER", id.toString(), user.getUsername(),
+                .custom(AuditEventType.USER_UPDATED_BY_ADMIN, "USER", id.toString(), user.getDisplayName(),
                         UserManagementDetails.updated(id, user.getUsername(), changedFieldMap))
                 .commit();
         }

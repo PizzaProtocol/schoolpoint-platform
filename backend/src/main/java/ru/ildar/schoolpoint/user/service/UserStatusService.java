@@ -38,8 +38,9 @@ public class UserStatusService {
             .addKeyValue("reason", reason)
             .log("USER_LOCKED");
         audit.record()
-            .custom(AuditEventType.USER_LOCKED, "USER", targetUserId.toString(), target.getUsername(),
+            .custom(AuditEventType.USER_LOCKED, "USER", targetUserId.toString(), target.getDisplayName(),
                     UserManagementDetails.locked(targetUserId, target.getUsername(), reason))
+            .by(adminId, admin.getUsername(), admin.getDisplayName(), null)
             .commit();
     }
 
@@ -55,8 +56,9 @@ public class UserStatusService {
             .addKeyValue("adminId", adminId)
             .log("USER_UNLOCKED");
         audit.record()
-            .custom(AuditEventType.USER_UNLOCKED, "USER", targetUserId.toString(), target.getUsername(),
+            .custom(AuditEventType.USER_UNLOCKED, "USER", targetUserId.toString(), target.getDisplayName(),
                     UserManagementDetails.unlocked(targetUserId, target.getUsername()))
+            .by(adminId, admin.getUsername(), admin.getDisplayName(), null)
             .commit();
     }
 
@@ -75,8 +77,9 @@ public class UserStatusService {
             .addKeyValue("reason", reason)
             .log("USER_DELETED");
         audit.record()
-            .custom(AuditEventType.USER_DELETED, "USER", targetUserId.toString(), target.getUsername(),
+            .custom(AuditEventType.USER_DELETED, "USER", targetUserId.toString(), target.getDisplayName(),
                     UserManagementDetails.of(targetUserId, target.getUsername(), "DELETED", null, reason))
+            .by(adminId, admin.getUsername(), admin.getDisplayName(), null)
             .commit();
     }
 
@@ -92,8 +95,9 @@ public class UserStatusService {
             .addKeyValue("adminId", adminId)
             .log("USER_RESTORED");
         audit.record()
-            .custom(AuditEventType.USER_RESTORED, "USER", targetUserId.toString(), target.getUsername(),
+            .custom(AuditEventType.USER_RESTORED, "USER", targetUserId.toString(), target.getDisplayName(),
                     UserManagementDetails.restored(targetUserId, target.getUsername()))
+            .by(adminId, admin.getUsername(), admin.getDisplayName(), null)
             .commit();
     }
 
