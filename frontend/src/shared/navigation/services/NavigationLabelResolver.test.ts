@@ -13,19 +13,28 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Пользователи');
     });
 
-    it('falls back to featureTitle when titleKey has no translation', () => {
+    it('falls back to title when titleKey has no translation', () => {
       const t = makeT({});
       const node: LabelableNode = {
         titleKey: 'unknown.key',
+        title: 'Предметы по классам',
+        code: 'PROGRAM_GRADE_SUBJECTS',
+      };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Предметы по классам');
+    });
+
+    it('falls back to featureTitle when titleKey and title are absent', () => {
+      const t = makeT({});
+      const node: LabelableNode = {
         featureTitle: 'User Management',
         code: 'users',
       };
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('User Management');
     });
 
-    it('returns code as fallback when titleKey has no translation and no featureTitle', () => {
+    it('returns code as fallback when titleKey, title and featureTitle are absent', () => {
       const t = makeT({});
-      const node: LabelableNode = { titleKey: 'unknown.key', code: 'SYS_DASHBOARD' };
+      const node: LabelableNode = { code: 'SYS_DASHBOARD' };
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('SYS_DASHBOARD');
     });
 
@@ -41,23 +50,33 @@ describe('NavigationLabelResolver', () => {
 
     it('returns empty code as fallback when all fallbacks are empty', () => {
       const t = makeT({});
-      const node: LabelableNode = { titleKey: 'missing.key', code: '' };
+      const node: LabelableNode = { code: '' };
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('');
     });
 
-    it('returns translated titleKey even when featureTitle exists', () => {
+    it('returns translated titleKey even when title exists', () => {
       const t = makeT({ 'navigation.roles': 'Роли' });
       const node: LabelableNode = {
         titleKey: 'navigation.roles',
-        featureTitle: 'Role Management',
+        title: 'Role Management',
         code: 'roles',
       };
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Роли');
     });
 
+    it('returns title before featureTitle', () => {
+      const t = makeT({});
+      const node: LabelableNode = {
+        title: 'Backend Title',
+        featureTitle: 'Legacy Title',
+        code: 'code',
+      };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Backend Title');
+    });
+
     it('checks if code itself is a valid translation key', () => {
       const t = makeT({ SYS_DASHBOARD: 'Главная панель' });
-      const node: LabelableNode = { titleKey: 'unknown.key', code: 'SYS_DASHBOARD' };
+      const node: LabelableNode = { code: 'SYS_DASHBOARD' };
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Главная панель');
     });
 

@@ -9,6 +9,7 @@ import type {
   SchoolViewMode,
 } from './context.types';
 import { STORAGE_KEYS } from '../utils/storageKeys';
+import { cleanupRegistry } from '../core/cleanupRegistry';
 
 interface ContextState {
   execution: ExecutionContext;
@@ -118,7 +119,7 @@ export const useContextStore = create<ContextStore>()(
       markInitialized: () => set({ initialized: true, loading: false }),
     }),
     {
-      name: STORAGE_KEYS.CONTEXT,
+      name: STORAGE_KEYS.EXECUTION_CONTEXT,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         execution: state.execution,
@@ -139,3 +140,7 @@ export const useContextStore = create<ContextStore>()(
     },
   ),
 );
+
+cleanupRegistry.register(() => {
+  useContextStore.getState().clearAll();
+});

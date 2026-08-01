@@ -191,7 +191,6 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       });
 
     return () => {
-      void myFetchId;
       fetchIdRef.current++;
     };
     }, [isAuth, isAuthLoading, user?.id]);

@@ -1,5 +1,5 @@
 import { Role } from './rbac';
-import type { PermissionCode } from '../../auth/permissions/permission-codes';
+import type { PermissionCode } from '../rbac/constants/permission-codes';
 import type { WorkspaceId } from '../navigation/workspaces/WorkspaceId';
 
 export type UserRole = `${Role}`;

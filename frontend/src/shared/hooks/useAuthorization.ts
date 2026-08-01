@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { type Role } from '../types/rbac';
-import type { PermissionCode } from '../../auth/permissions/permission-codes';
-import { hasRole, hasAnyRole, hasAllRoles } from '../utils/authorization';
-import { usePermissions } from '../../auth/permissions/usePermissions';
+import type { PermissionCode } from '../rbac/constants/permission-codes';
+import { hasRole, hasAnyRole, hasAllRoles } from '../rbac/utils/authorization';
+import { usePermissions } from '../rbac/hooks/usePermissions';
 
 /**
  * Combined authorization hook.

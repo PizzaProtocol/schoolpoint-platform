@@ -1,4 +1,5 @@
-import { axiosClient } from './axios-client';
+import { apiClient } from './client/ApiClient';
+import { NotFoundError } from './errors';
 import type {
   EmailChangeStatus,
   EmailChangeResponse,
@@ -9,54 +10,45 @@ import type { UserSettings, UserSettingsPatch } from '../types/settings';
 export type { EmailChangeStatus, EmailChangeResponse, EmailChangeRequest };
 export type { UserSettings, UserSettingsPatch };
 
+const EMAIL_ENDPOINT = '/api/v1/account/email';
 export const SETTINGS_ENDPOINT = '/api/v1/users/me/settings';
 
 export const accountApi = {
   getEmailChangeStatus: async (): Promise<EmailChangeResponse | null> => {
     try {
-      const response = await axiosClient.get<EmailChangeResponse>('/api/v1/account/email/change-request');
-      return response.data;
+      return await apiClient.get<EmailChangeResponse>(`${EMAIL_ENDPOINT}/change-request`);
     } catch (error) {
-      const axiosError = error as { response?: { status?: number } };
-      if (axiosError.response?.status === 404) {
-        return null;
-      }
+      if (NotFoundError.isInstance(error)) return null;
       throw error;
     }
   },
 
   createEmailChange: async (data: EmailChangeRequest): Promise<EmailChangeResponse> => {
-    const response = await axiosClient.post<EmailChangeResponse>('/api/v1/account/email/change-request', data);
-    return response.data;
+    return apiClient.post<EmailChangeResponse>(`${EMAIL_ENDPOINT}/change-request`, data);
   },
 
   resendEmailChange: async (): Promise<void> => {
-    await axiosClient.post('/api/v1/account/email/change-request/resend');
+    await apiClient.post<void>(`${EMAIL_ENDPOINT}/change-request/resend`);
   },
 
   cancelEmailChange: async (): Promise<void> => {
-    await axiosClient.delete('/api/v1/account/email/change-request');
+    await apiClient.delete<void>(`${EMAIL_ENDPOINT}/change-request`);
   },
 
   confirmEmailChange: async (token: string): Promise<void> => {
-    await axiosClient.post('/api/v1/account/email/confirm-change', { token });
+    await apiClient.post<void>(`${EMAIL_ENDPOINT}/confirm-change`, { token });
   },
 
   getSettings: async (): Promise<UserSettings | null> => {
     try {
-      const response = await axiosClient.get<UserSettings>(SETTINGS_ENDPOINT);
-      return response.data;
+      return await apiClient.get<UserSettings>(SETTINGS_ENDPOINT);
     } catch (error) {
-      const axiosError = error as { response?: { status?: number } };
-      if (axiosError.response?.status === 404) {
-        return null;
-      }
+      if (NotFoundError.isInstance(error)) return null;
       throw error;
     }
   },
 
   updateSettings: async (patch: UserSettingsPatch): Promise<UserSettings> => {
-    const response = await axiosClient.put<UserSettings>(SETTINGS_ENDPOINT, patch);
-    return response.data;
+    return apiClient.put<UserSettings>(SETTINGS_ENDPOINT, patch);
   },
 };

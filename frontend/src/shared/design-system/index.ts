@@ -11,5 +11,7 @@ export { MaterialSymbol } from './components/MaterialSymbol';
 export type { MaterialSymbolName } from './components/MaterialSymbol';
 export { PasswordField } from './components/PasswordField';
 export type { PasswordFieldProps } from './components/PasswordField';
+export { CredentialField } from './components/CredentialField';
+export type { CredentialFieldProps } from './components/CredentialField';
 export { LoadErrorState } from './components/LoadErrorState';
 export { ConfirmDialog } from './components/ConfirmDialog';

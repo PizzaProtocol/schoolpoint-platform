@@ -1,15 +1,17 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../api';
 import type { LoginRequest, ChangePasswordRequest, ConfirmPasswordResetRequest } from '../types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useSettings } from '../../app/providers/SettingsProvider';
 import { useNavigate } from 'react-router-dom';
 import { getDefaultRoute } from '../utils/getDefaultRoute';
+import { queryKeys } from '../api/query/queryKeys';
 
 export const useLoginMutation = () => {
   const { login, reloadIdentity } = useAuth();
   const { refresh } = useSettings();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (data: LoginRequest) => authApi.login(data),
@@ -32,6 +34,8 @@ export const useLoginMutation = () => {
       } catch (err) {
         console.error('useLoginMutation: failed to refresh identity from /identity/me', err);
       }
+
+      queryClient.invalidateQueries({ queryKey: queryKeys.account.preferences });
 
       try {
         await refresh();

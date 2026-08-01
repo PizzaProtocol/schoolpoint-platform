@@ -37,7 +37,6 @@ export const navigation = {
   classes: 'Классы',
   subjects: 'Предметы',
   subjectTypes: 'Типы предметов',
-  subjectCategories: 'Категории предметов',
   referenceEducationSystems: 'Образовательные системы',
   referenceLearningAreas: 'Учебные области',
   educationAreas: 'Учебные области',
@@ -101,6 +100,7 @@ export const navigation = {
   staff: 'Персонал',
   academicProcesses: 'Академические процессы',
   grades: 'Оценки',
+  gradeLevels: 'Уровни обучения',
   achievements: 'Достижения',
   reports: 'Отчёты',
 };

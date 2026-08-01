@@ -1,26 +1,29 @@
 export const STORAGE_KEYS = {
   /** Auth */
-  ACCESS_TOKEN: 'accessToken',
-  USER: 'user',
+  ACCESS_TOKEN: 'sp.auth.access-token.v1',
+  USER: 'sp.auth.user.v1',
 
   /** Settings & preferences */
   SETTINGS_CACHE: 'sp.settings.cache.v1',
   PROFILE_PREFERENCES: 'sp.profile.preferences.v1',
-  LANGUAGE_PREFERENCE: 'sp.language.preference',
-  ACCENT_COLOR: 'sp_accent_color',
+  LANGUAGE_PREFERENCE: 'sp.language.preference.v1',
+  ACCENT_COLOR: 'sp.ui.accent-color.v1',
 
-  /** Context */
-  CONTEXT: 'sp.context.v1',
+  /** Execution context (school, education system) */
+  EXECUTION_CONTEXT: 'sp.execution.context.v1',
   EDUCATION_SYSTEM: 'sp.education.system.v1',
 
   /** Navigation */
-  NAV_FAVORITES: 'nav-favorites',
-  NAV_HISTORY: 'nav-history',
-  SIDEBAR_MODULES: 'sidebar-modules',
-  SIDEBAR_GROUPS: 'sidebar-groups',
+  NAV_FAVORITES: 'sp.navigation.favorites.v1',
+  NAV_HISTORY: 'sp.navigation.history.v1',
+  SIDEBAR_MODULES: 'sp.sidebar.modules.v1',
+  SIDEBAR_GROUPS: 'sp.sidebar.groups.v1',
 
   /** Pending actions */
-  PENDING_EMAIL_TARGET: 'sp_pending_email_target',
+  PENDING_EMAIL_TARGET: 'sp.auth.pending-email.v1',
+
+  /** Academic Context */
+  ACADEMIC_CONTEXT: 'sp.academic.context.v1',
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

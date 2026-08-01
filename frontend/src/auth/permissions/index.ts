@@ -1,22 +1,23 @@
 /**
- * Public surface of the auth/permissions module.
+ * Backward-compatibility re-exports.
  *
- * The frontend no longer keeps a permission catalog. All permission data
- * is loaded at runtime from the backend; this module provides:
+ * All RBAC code has moved to `shared/rbac/`. These re-exports exist
+ * temporarily to allow incremental migration of import paths.
  *
- *   - PermissionCode:  type-safe code constants (NOT a catalog)
- *   - usePermissions:  hook for in-component checks
- *   - hasPermission / hasAnyPermission / hasAllPermissions / isAuthorized:
- *                      pure functions for non-component logic
- *   - PermissionGuard: the only UI guard component (replaces 3 duplicates)
+ * @deprecated Import directly from `shared/rbac` instead.
  */
-export { PermissionCode, type PermissionCode as PermissionCodeType, type PermissionCodeValue, type KnownPermissionCode } from './permission-codes';
-export { usePermissions } from './usePermissions';
+export {
+  PermissionCode,
+  type PermissionCode as PermissionCodeType,
+  type PermissionCodeValue,
+  type KnownPermissionCode,
+} from '../../shared/rbac/constants/permission-codes';
+export { usePermissions } from '../../shared/rbac/hooks/usePermissions';
 export {
   hasPermission,
   hasAnyPermission,
   hasAllPermissions,
   isAuthorized,
   type AuthorizationMode,
-} from './authorization.service';
-export { PermissionGuard, type PermissionGuardMode } from './PermissionGuard';
+} from '../../shared/rbac/utils/authorization';
+export { PermissionGuard, type PermissionGuardMode } from '../../shared/rbac/components/PermissionGuard';

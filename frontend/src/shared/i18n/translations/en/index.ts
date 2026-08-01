@@ -49,8 +49,8 @@ import { educationSystems } from './educationSystems';
 import { context } from './context';
 import { viewScope } from './viewScope';
 import { education } from './education';
-import { curriculum } from './curriculum';
 import { contentCenter } from './content-center';
+import { gradeLevels } from './gradeLevels';
 
 export const en = {
   menu,
@@ -104,6 +104,6 @@ export const en = {
   context,
   viewScope,
   education,
-  curriculum,
   contentCenter,
+  gradeLevels,
 };

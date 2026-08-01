@@ -31,10 +31,108 @@ export const API_ENDPOINTS = {
     schools: '/api/v1/schools',
   },
 
+  /** Content Studio academic context */
+  contentContext: {
+    programs: '/api/content/context/programs',
+    subjects: (programId: number) => `/api/content/context/programs/${programId}/subjects`,
+    grades: (programId: number, subjectId: number) =>
+      `/api/content/context/programs/${programId}/subjects/${subjectId}/grades`,
+    gradesByProgram: (programId: number) =>
+      `/api/content/context/programs/${programId}/grades`,
+    subjectsByGrade: (programId: number, gradeId: number) =>
+      `/api/content/context/programs/${programId}/grades/${gradeId}/subjects`,
+  },
+
   /** Reference data endpoints — excluded from tenant context headers */
   reference: {
     subjects: '/api/v1/subjects',
     subjectTypes: '/api/v1/subject-types',
     learningAreas: '/api/v1/learning-areas',
+    educationSystems: '/api/v1/education-systems',
+    programs: '/api/v1/programs',
+    gradeLevels: '/api/v1/grade-levels',
+  },
+
+  /**
+   * Content hierarchy endpoints (Program → ProgramGrade → ProgramGradeSubject →
+   * Curriculum → Topic → Lesson → Activity). All paths are built from the
+   * owning parent id to enforce the linear chain.
+   */
+  content: {
+    programGradeSubjects: '/api/v1/program-grade-subjects',
+    programGradeSubject: (id: number) => `/api/v1/program-grade-subjects/${id}`,
+    programGradeSubjectCurriculums: (subjectId: number) =>
+      `/api/v1/program-grade-subjects/${subjectId}/curriculums`,
+    curriculums: '/api/v1/curriculums',
+    curriculumsByProgram: (programId: number) => `/api/v1/curriculums/by-program/${programId}`,
+    curriculum: (id: number) => `/api/v1/curriculums/${id}`,
+    curriculumPublish: (id: number) => `/api/v1/curriculums/${id}/publish`,
+    curriculumArchive: (id: number) => `/api/v1/curriculums/${id}/archive`,
+    curriculumRestore: (id: number) => `/api/v1/curriculums/${id}/restore`,
+    curriculumTopics: (curriculumId: number) => `/api/v1/curricula/${curriculumId}/topics`,
+    curriculumTopic: (curriculumId: number, id: number) =>
+      `/api/v1/curricula/${curriculumId}/topics/${id}`,
+    curriculumTopicPublish: (curriculumId: number, id: number) =>
+      `/api/v1/curricula/${curriculumId}/topics/${id}/publish`,
+    curriculumTopicArchive: (curriculumId: number, id: number) =>
+      `/api/v1/curricula/${curriculumId}/topics/${id}/archive`,
+    curriculumTopicRestore: (curriculumId: number, id: number) =>
+      `/api/v1/curricula/${curriculumId}/topics/${id}/restore`,
+    topicLessons: (topicId: number) => `/api/v1/topics/${topicId}/lessons`,
+    topicLesson: (topicId: number, id: number) => `/api/v1/topics/${topicId}/lessons/${id}`,
+    topicLessonMove: (topicId: number, id: number) => `/api/v1/topics/${topicId}/lessons/${id}/move`,
+    lessonActivities: (lessonId: number) => `/api/v1/lessons/${lessonId}/activities`,
+    lessonActivity: (lessonId: number, id: number) => `/api/v1/lessons/${lessonId}/activities/${id}`,
+  },
+
+  /** User management */
+  users: {
+    list: '/api/v1/users',
+    detail: '/api/v1/users',
+    settings: '/api/v1/users/me/settings',
+  },
+
+  /** Account & profile */
+  account: {
+    email: '/api/v1/account/email',
+    emailConfirm: '/api/v1/account/email/confirm',
+    preferences: '/api/v1/profile/preferences',
+  },
+
+  /** Onboarding */
+  onboarding: {
+    quiz: '/api/v1/onboarding/quiz',
+    submit: '/api/v1/onboarding/quiz/submit',
+  },
+
+  /** Assessment */
+  assessment: {
+    questions: '/api/v1/questions',
+    tags: '/api/v1/tags',
+    questionVersions: (questionId: number) => `/api/v1/questions/${questionId}/versions`,
+  },
+
+  /** Admin */
+  admin: {
+    staff: '/api/v1/admin/staff',
+    administrators: '/api/v1/admin/administrators',
+    audit: {
+      events: '/api/v1/admin/audit/events',
+      exportCsv: '/api/v1/admin/audit/export/csv',
+      exportJson: '/api/v1/admin/audit/export/json',
+    },
+    users: '/api/v1/admin/users',
+  },
+
+  /** Navigation */
+  navigation: {
+    tree: '/api/navigation',
+    version: '/api/navigation/version',
+  },
+
+  /** Translations */
+  translations: {
+    get: (lang: string) => `/api/v1/translations/${lang}`,
+    languages: '/api/v1/languages',
   },
 } as const;

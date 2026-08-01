@@ -2,7 +2,7 @@ import { render, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './AuthProvider';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
+import { PermissionCode } from '../../shared/rbac';
 
 const { mockIdentityGetMe, mockClear, mockSaveUser, mockGetUser, mockGetAccessToken, mockSaveAccessToken } = vi.hoisted(() => ({
   mockIdentityGetMe: vi.fn(),
@@ -42,7 +42,7 @@ const fullUser = {
   email: 'admin@x.com',
   primaryRole: 'SYSTEM_ADMIN',
   roles: ['SYSTEM_ADMIN'],
-  permissions: [PermissionCode.USER_MANAGE],
+  permissions: [PermissionCode.USER_VIEW],
   availableWorkspaces: ['system'],
   status: 'ACTIVE' as const,
   mustChangePassword: false,

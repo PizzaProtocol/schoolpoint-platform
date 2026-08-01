@@ -38,7 +38,6 @@ export const education = {
       updatedAt: 'Last Modified',
       description: 'Description',
       statistics: 'Statistics',
-      gradeSubjects: 'Grade Subjects',
       topics: 'Topics',
       lessons: 'Lessons',
       activities: 'Activities',
@@ -46,15 +45,6 @@ export const education = {
       currentVersion: 'Current Version',
       publishedVersion: 'Published Version',
     },
-  },
-  gradeSubjects: {
-    title: 'Subjects by Grade',
-    createTitle: 'Add Subject to Program',
-    createButton: 'Add Subject',
-    empty: 'No subjects added yet. Click "Add Subject" to start.',
-    fieldSubject: 'Subject',
-    fieldGrade: 'Grade',
-    fieldTitle: 'Title',
   },
   topics: {
     title: 'Topics',

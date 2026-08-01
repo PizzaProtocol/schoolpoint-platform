@@ -127,6 +127,11 @@ export const tokens = {
         expanded: 280,
         collapsed: 64,
       }
+    },
+    drawers: {
+      context: {
+        width: 420,
+      }
     }
   },
 

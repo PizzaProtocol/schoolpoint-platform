@@ -9,7 +9,7 @@ import { NotifierProvider } from '../../app/providers/NotifierProvider';
 import { SettingsProvider } from '../../app/providers/SettingsProvider';
 import { LanguageProvider } from '../../app/providers/LanguageProvider';
 import { ThemeProvider } from '../../app/providers/ThemeProvider';
-import { PermissionCode } from '../../auth/permissions/permission-codes';
+import { PermissionCode } from '../rbac';
 import type { UserSettings } from '../types/settings';
 
 const { mockPost, mockClear, mockEmit, mockLogin, mockLogout, mockRefreshUser, mockReloadIdentity } =
@@ -677,7 +677,7 @@ describe('useLoginMutation', () => {
       email: 'admin@schoolpoint.local',
       primaryRole: 'SYSTEM_ADMIN',
       roles: ['SYSTEM_ADMIN'],
-      permissions: [PermissionCode.USER_MANAGE, PermissionCode.SYSTEM_HEALTH_VIEW],
+      permissions: [PermissionCode.USER_VIEW, PermissionCode.SYSTEM_HEALTH_VIEW],
       availableWorkspaces: ['system'],
       status: 'ACTIVE',
       mustChangePassword: false,
@@ -698,7 +698,7 @@ describe('useLoginMutation', () => {
           mustChangePassword: false,
           emailVerified: true,
           availableWorkspaces: ['system'],
-          permissions: [{ code: PermissionCode.USER_MANAGE }, { code: PermissionCode.SYSTEM_HEALTH_VIEW }],
+          permissions: [{ code: PermissionCode.USER_VIEW }, { code: PermissionCode.SYSTEM_HEALTH_VIEW }],
         },
       },
     });
@@ -824,7 +824,7 @@ describe('useLoginMutation', () => {
     });
   }
 
-  createRoleTest('SYSTEM_ADMIN', 'SYSTEM_ADMIN', 'system', ROUTES.system, 'System Admin Dashboard', [PermissionCode.USER_MANAGE, PermissionCode.SYSTEM_HEALTH_VIEW]);
+  createRoleTest('SYSTEM_ADMIN', 'SYSTEM_ADMIN', 'system', ROUTES.system, 'System Admin Dashboard', [PermissionCode.USER_VIEW, PermissionCode.SYSTEM_HEALTH_VIEW]);
   createRoleTest('ADMINISTRATOR', 'ADMINISTRATOR', 'admin', ROUTES.admin, 'Platform Admin Dashboard');
   createRoleTest('CONTENT_MANAGER', 'CONTENT_MANAGER', 'content', ROUTES.content, 'Content Studio Dashboard');
   createRoleTest('TEACHER', 'TEACHER', 'teacher', ROUTES.teacher, 'Teacher Dashboard');

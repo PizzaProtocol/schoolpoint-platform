@@ -1,9 +1,12 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { authStorageService } from '../services/auth';
 import { API_ENDPOINTS } from './endpoints';
 import { useContextStore } from '../context/context.store';
 import { tryUnwrap } from './response-unwrapper';
 import { shouldLogoutOn401, handleSessionLogout } from './session-error-handler';
+import { ForbiddenError } from './errors/ForbiddenError';
+import { createTypedError } from './errors/errorFactory';
+import { forbiddenErrorBus } from './forbidden-error-handler';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -30,22 +33,12 @@ axiosClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = authStorageService.getAccessToken();
 
-    console.log('[AXIOS_DEBUG]', {
-      url: config.url,
-      hasToken: !!token,
-      tokenLength: token?.length,
-    });
-
     if (config.url === API_ENDPOINTS.identity.login) {
       return config;
     }
 
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
-      console.log('[AXIOS_HEADER_DEBUG]', {
-        url: config.url,
-        authorizationExists: !!config.headers.Authorization,
-      });
     }
 
     if (config.headers && !CONTEXT_FREE_ENDPOINTS.includes(config.url ?? '')) {
@@ -60,8 +53,8 @@ axiosClient.interceptors.request.use(
 
     return config;
   },
-  (error: AxiosError) => {
-    return Promise.reject(error);
+  (error) => {
+    return Promise.reject(createTypedError(error));
   }
 );
 
@@ -70,14 +63,23 @@ axiosClient.interceptors.response.use(
     response.data = tryUnwrap(response.data);
     return response;
   },
-  (error: AxiosError) => {
-    const status = error.response?.status;
-    const url = error.config?.url ?? '';
+  (error) => {
+    const typedError = createTypedError(error);
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    const url = axios.isAxiosError(error) ? error.config?.url ?? '' : '';
 
     if (status === 401 && shouldLogoutOn401(url)) {
       handleSessionLogout();
+    } else if (status === 403 && typedError instanceof ForbiddenError) {
+      forbiddenErrorBus.emit({
+        message: typedError.message,
+        requiredPermission: typedError.requiredPermission,
+        requestMethod: typedError.requestMethod,
+        requestPath: typedError.requestPath,
+        requestId: typedError.requestId,
+      });
     }
 
-    return Promise.reject(error);
+    return Promise.reject(typedError);
   }
 );

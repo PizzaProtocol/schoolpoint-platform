@@ -42,7 +42,7 @@ export interface UserBaseDto {
  * Backend contract: permissions arrive as a flat array of code strings
  * (e.g. ["SCHOOL_READ", "USER_VIEW"]), NOT as objects with a `code` key.
  */
-export interface UserInfoDto extends UserBaseDto {}
+export type UserInfoDto = UserBaseDto;
 
 export interface LoginResponseDto {
   accessToken: string;

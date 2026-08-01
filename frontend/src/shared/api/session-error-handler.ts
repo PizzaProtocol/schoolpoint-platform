@@ -11,6 +11,7 @@ export const LOGOUT_EXCLUDED_ENDPOINTS: readonly string[] = [
   API_ENDPOINTS.reference.subjects,
   API_ENDPOINTS.reference.subjectTypes,
   API_ENDPOINTS.reference.learningAreas,
+  API_ENDPOINTS.account.preferences,
 ];
 
 /**

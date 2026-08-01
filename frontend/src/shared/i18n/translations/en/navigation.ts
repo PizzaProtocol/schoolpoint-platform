@@ -37,7 +37,6 @@ export const navigation = {
   classes: 'Classes',
   subjects: 'Subjects',
   subjectTypes: 'Subject Types',
-  subjectCategories: 'Subject Categories',
   referenceEducationSystems: 'Education Systems',
   referenceLearningAreas: 'Learning Areas',
   educationAreas: 'Education Areas',
@@ -101,6 +100,7 @@ export const navigation = {
   staff: 'Staff',
   academicProcesses: 'Academic Processes',
   grades: 'Grades',
+  gradeLevels: 'Grade Levels',
   achievements: 'Achievements',
   reports: 'Reports',
 };

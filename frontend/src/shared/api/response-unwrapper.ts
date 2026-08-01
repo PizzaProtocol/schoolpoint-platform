@@ -39,14 +39,13 @@ export function tryUnwrap(raw: unknown): unknown {
     return raw;
   }
 
-  // Try known envelope keys; unwrap the FIRST one that contains an entity.
+  // Try known envelope keys; unwrap the FIRST one that contains an entity or array.
   for (const key of ENVELOPE_KEYS) {
     const candidate = obj[key];
-    if (
-      candidate !== null &&
-      typeof candidate === 'object' &&
-      !Array.isArray(candidate)
-    ) {
+    if (candidate !== null && typeof candidate === 'object') {
+      if (Array.isArray(candidate)) {
+        return candidate as unknown[];
+      }
       const c = candidate as Record<string, unknown>;
       const candidateHasId =
         typeof c.id === 'number' || typeof c.id === 'string' ||

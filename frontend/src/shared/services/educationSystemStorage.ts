@@ -1,5 +1,6 @@
 import type { ActiveEducationSystem } from '../../features/education-system/types/educationSystem';
 import { STORAGE_KEYS } from '../utils/storageKeys';
+import { cleanupRegistry } from '../core/cleanupRegistry';
 
 function isActiveEducationSystem(value: unknown): value is ActiveEducationSystem {
   if (value === null || typeof value !== 'object') return false;
@@ -51,3 +52,7 @@ export const educationSystemStorage = {
     return system?.code ?? null;
   },
 };
+
+cleanupRegistry.register(() => {
+  educationSystemStorage.clear();
+});

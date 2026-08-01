@@ -38,7 +38,6 @@ export const education = {
       updatedAt: 'Последнее изменение',
       description: 'Описание',
       statistics: 'Статистика',
-      gradeSubjects: 'Предметов по классам',
       topics: 'Тем',
       lessons: 'Уроков',
       activities: 'Активностей',
@@ -46,15 +45,6 @@ export const education = {
       currentVersion: 'Текущая версия',
       publishedVersion: 'Опубликованная версия',
     },
-  },
-  gradeSubjects: {
-    title: 'Предметы по классам',
-    createTitle: 'Добавить предмет в программу',
-    createButton: 'Добавить предмет',
-    empty: 'Предметы ещё не добавлены. Нажмите «Добавить предмет», чтобы начать.',
-    fieldSubject: 'Предмет',
-    fieldGrade: 'Класс',
-    fieldTitle: 'Название',
   },
   topics: {
     title: 'Темы',

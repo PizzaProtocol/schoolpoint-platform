@@ -9,6 +9,7 @@ function getTranslation(key: string, t: TFunction): string | null {
 
 export interface LabelableNode {
   titleKey?: string | null;
+  title?: string | null;
   featureTitle?: string | null;
   code: string;
 }
@@ -19,9 +20,10 @@ export const NavigationLabelResolver = {
    *
    * Priority:
    *   1. titleKey → i18n translation (localized)
-   *   2. featureTitle (backend-sent display name, raw)
-   *   3. code → i18n translation
-   *   4. code (raw, as last resort)
+   *   2. title (pre-resolved label from backend)
+   *   3. featureTitle (legacy backend field, raw or i18n key)
+   *   4. code → i18n translation
+   *   5. code (raw, as last resort)
    *
    * Never returns null for displayable nodes. A missing translation
    * must NOT make navigation items invisible.
@@ -30,6 +32,10 @@ export const NavigationLabelResolver = {
     if (node.titleKey) {
       const translation = getTranslation(node.titleKey, t);
       if (translation !== null) return translation;
+    }
+
+    if (node.title) {
+      return node.title;
     }
 
     if (node.featureTitle) {

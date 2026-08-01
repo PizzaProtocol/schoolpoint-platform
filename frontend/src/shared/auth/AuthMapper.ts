@@ -26,7 +26,7 @@
  */
 import type { LoginResponseDto, UserInfoDto, IdentityMeDto } from '../api/auth-dto.types';
 import type { LoginResponse, User } from '../types';
-import type { PermissionCode } from '../../auth/permissions/permission-codes';
+import type { PermissionCode } from '../rbac/constants/permission-codes';
 import type { WorkspaceId } from '../navigation/workspaces/WorkspaceId';
 import type { Role } from '../types/rbac';
 
