@@ -6,10 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
@@ -43,8 +40,6 @@ public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint 
         String originalUri = resolveOriginalUri(request);
         String method = resolveOriginalMethod(request);
 
-        logAuthDiagnostic(originalUri, authException);
-
         auditFailureHandler.handleFailure(authException, request, AuditEventType.AUTHENTICATION_REQUIRED);
 
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -59,23 +54,6 @@ public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint 
         );
 
         response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
-    }
-
-    private static void logAuthDiagnostic(String uri, AuthenticationException exception) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-
-        log.warn("[AUTH_DIAG] 401 for URI: {} - exceptionType: {}", uri, exception.getClass().getSimpleName());
-
-        if (auth == null) {
-            log.warn("[AUTH_DIAG] SecurityContext: NO authentication");
-        } else if (auth instanceof AnonymousAuthenticationToken) {
-            log.warn("[AUTH_DIAG] SecurityContext: ANONYMOUS - principal: {}, authorities: {}",
-                auth.getPrincipal(), auth.getAuthorities());
-        } else {
-            log.warn("[AUTH_DIAG] SecurityContext: authenticated={}, class={}, name={}, principal={}, authorities={}",
-                auth.isAuthenticated(), auth.getClass().getSimpleName(),
-                auth.getName(), auth.getPrincipal(), auth.getAuthorities());
-        }
     }
 
     private static String resolveOriginalUri(HttpServletRequest request) {

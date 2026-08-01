@@ -16,6 +16,11 @@ spring:
     username: ${MAIL_USERNAME}
     password: ${MAIL_PASSWORD}
 
+schoolpoint:
+  authorization:
+    diagnostics:
+      enabled: false
+
 security:
   jwt:
     secret: ${JWT_SECRET:bG9jYWwtZGV2LWp3dC1zZWNyZXQtMzItYnl0ZXMtbWluLWZvci1oczI1NiEh}
