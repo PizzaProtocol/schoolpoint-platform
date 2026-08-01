@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { useGradeSubjectOptions } from '../hooks/useGradeSubjectOptions';
+import { useSubjectOptions } from '../hooks/useSubjectOptions';
 import type { Question } from '../types/question';
 
 export interface LocationValue {
@@ -19,7 +19,7 @@ interface LocationSelectorProps {
 
 export const LocationSelector: React.FC<LocationSelectorProps> = ({ value, onChange, questions = [], errors }) => {
   const { t } = useTranslation();
-  const { data: subjectOptions = [] } = useGradeSubjectOptions(null);
+  const { data: subjectOptions = [] } = useSubjectOptions();
 
   const selectedSubject = subjectOptions.find((s) => s.value === value.subjectId);
 

@@ -4,8 +4,8 @@ import { ArrowBack as ArrowBackIcon, Clear as ClearIcon, Quiz as QuizIcon } from
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ROUTES } from '../../../../app/router/routes';
 import { useGradeLevels } from '../../../reference/grade-levels/hooks/useGradeLevels';
-import { useGradeSubjectOptions } from '../../hooks/useGradeSubjectOptions';
-import { useProgramsList } from '../../../reference/programs/hooks/usePrograms';
+import { useSubjectOptions } from '../../hooks/useSubjectOptions';
+import { usePrograms } from '../../../programs/hooks/usePrograms';
 import { QuestionType, ContentScope, type DifficultyLevel } from '../../core/enums';
 
 const QUESTION_TYPES = [
@@ -69,14 +69,9 @@ export const QuestionCreatePage: React.FC = () => {
   useEffect(() => { if (!contextSelected && fadeIn) setFadeIn(false); }, [contextSelected]);
 
   const { data: gradeLevels } = useGradeLevels();
-  const { data: subjectOptions, subjectMap, curriculumBySubjectId } = useGradeSubjectOptions(gradeId);
-  const curriculumId: number | null | undefined = subjectId ? curriculumBySubjectId[subjectId]?.id : undefined;
-  const { data: programsPage } = useProgramsList({
-    curriculumId: curriculumId ?? null,
-    page: 0,
-    size: 100,
-  });
-  const programOptions = programsPage?.content ?? [];
+  const { data: subjectOptions, subjectMap } = useSubjectOptions();
+  const { data: programs = [] } = usePrograms();
+  const programOptions = programs;
 
   const activeGrade = gradeLevels?.find((g) => g.id === gradeId);
   const activeSubject = subjectId ? { name: subjectMap[subjectId] ?? '' } : null;

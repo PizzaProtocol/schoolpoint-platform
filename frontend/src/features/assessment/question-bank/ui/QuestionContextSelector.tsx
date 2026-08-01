@@ -28,7 +28,7 @@ export const QuestionContextSelector: React.FC<QuestionContextSelectorProps> = (
 
   const optionsOf = (key: string) => {
     switch (key) {
-      case 'programId': return data.programs.data?.content?.map((p: { id: number; title: string }) => ({ value: p.id, label: p.title })) ?? [];
+      case 'programId': return data.programs.data?.map((p: { id: number; title: string }) => ({ value: p.id, label: p.title })) ?? [];
       case 'curriculumId': return data.curricula.data?.map((c: { id: number; title: string }) => ({ value: c.id, label: c.title })) ?? [];
       case 'topicId': return data.topics.data?.map((t: { id: number; title: string }) => ({ value: t.id, label: t.title })) ?? [];
       case 'lessonId': return data.lessons.data?.map((l: { id: number; title: string }) => ({ value: l.id, label: l.title })) ?? [];
@@ -60,7 +60,7 @@ export const QuestionContextSelector: React.FC<QuestionContextSelectorProps> = (
 
       <LearningContextBreadcrumbs
         context={context}
-        programs={data.programs.data?.content}
+        programs={data.programs.data}
         curricula={data.curricula.data}
         topics={data.topics.data}
         lessons={data.lessons.data}

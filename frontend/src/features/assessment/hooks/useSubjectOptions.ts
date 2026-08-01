@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 import { useSubjectsList } from '../../reference/subjects/hooks/useSubjects';
-import type { Subject } from '../../reference/subjects/types/subject';
 
-export function useGradeSubjectOptions(_gradeId: number | null) {
+export function useSubjectOptions() {
   const { data: page, ...rest } = useSubjectsList({ page: 0, size: 100 });
   const subjects = page?.content ?? [];
 
@@ -17,8 +16,6 @@ export function useGradeSubjectOptions(_gradeId: number | null) {
   return {
     data: subjectOptions,
     subjectMap,
-    curriculumBySubjectId: {} as Record<number, Subject>,
-    subjects,
     ...rest,
   };
 }

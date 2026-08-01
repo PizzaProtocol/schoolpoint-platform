@@ -4,7 +4,7 @@ import {
 } from '@mui/material';
 import { Visibility as ViewIcon, Edit as EditIcon, Delete as DeleteIcon } from '@mui/icons-material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { useGradeSubjectOptions } from '../hooks/useGradeSubjectOptions';
+import { useSubjectOptions } from '../hooks/useSubjectOptions';
 import { QuestionDifficultyChip } from './QuestionDifficultyChip';
 import { QuestionStatusBadge } from './QuestionStatusBadge';
 import type { Question } from '../types/question';
@@ -15,7 +15,6 @@ interface QuestionTableProps {
   onView: (item: Question) => void;
   onEdit: (item: Question) => void;
   onDelete: (item: Question) => void;
-  gradeId?: number | null;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -26,9 +25,9 @@ const TYPE_LABELS: Record<string, string> = {
   NUMBER: 'questions.typeNumber',
 };
 
-export const QuestionTable: React.FC<QuestionTableProps> = ({ items, isLoading, onView, onEdit, onDelete, gradeId }) => {
+export const QuestionTable: React.FC<QuestionTableProps> = ({ items, isLoading, onView, onEdit, onDelete }) => {
   const { t } = useTranslation();
-  const { subjectMap } = useGradeSubjectOptions(gradeId ?? null);
+  const { subjectMap } = useSubjectOptions();
 
   if (isLoading) {
     return (

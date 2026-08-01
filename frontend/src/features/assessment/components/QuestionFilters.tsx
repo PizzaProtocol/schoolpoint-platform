@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Autocomplete, Box, FormControl, InputLabel, MenuItem, Select, TextField } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { useGradeSubjectOptions } from '../hooks/useGradeSubjectOptions';
+import { useSubjectOptions } from '../hooks/useSubjectOptions';
 import { QuestionStatus, QuestionType } from '../types/question';
 import type { Question, QuestionFilters as Filters } from '../types/question';
 
@@ -13,7 +13,7 @@ interface QuestionFiltersProps {
 
 export const QuestionFilters: React.FC<QuestionFiltersProps> = ({ filters, onChange, questions = [] }) => {
   const { t } = useTranslation();
-  const { data: subjectOptions = [] } = useGradeSubjectOptions(null);
+  const { data: subjectOptions = [] } = useSubjectOptions();
 
   const selectedSubject = subjectOptions.find((s) => s.value === filters.subjectId);
 

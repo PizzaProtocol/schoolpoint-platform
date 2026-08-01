@@ -9,7 +9,7 @@ import { ArrowBack as ArrowBackIcon, HelpOutline as HelpOutlineIcon } from '@mui
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useQuestion } from '../hooks/useQuestions';
 import { useQuestionVersions, usePublishVersion, useArchiveVersion, useCreateDraft, useUpdateDraft } from '../hooks/useQuestionVersions';
-import { useGradeSubjectOptions } from '../hooks/useGradeSubjectOptions';
+import { useSubjectOptions } from '../hooks/useSubjectOptions';
 import { QuestionStatusBadge } from '../components/QuestionStatusBadge';
 import { QuestionDifficultyChip } from '../components/QuestionDifficultyChip';
 import { QuestionForm } from '../components/QuestionForm';
@@ -41,7 +41,7 @@ export const QuestionDetailsPage: React.FC = () => {
 
   const { data: question, isLoading, isError, refetch } = useQuestion(questionId ?? null);
   const { data: versions = [] } = useQuestionVersions(questionId ?? null);
-  const { subjectMap } = useGradeSubjectOptions(null);
+  const { subjectMap } = useSubjectOptions();
 
   const publishMutation = usePublishVersion();
   const archiveMutation = useArchiveVersion();
