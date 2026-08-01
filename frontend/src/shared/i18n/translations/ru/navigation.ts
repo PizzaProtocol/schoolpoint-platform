@@ -40,7 +40,7 @@ export const navigation = {
   referenceEducationSystems: 'Образовательные системы',
   referenceLearningAreas: 'Учебные области',
   educationAreas: 'Учебные области',
-  programs: 'Учебные программы',
+  programs: 'Образовательные программы',
   gradingSystems: 'Системы оценивания',
   scoreRules: 'Правила начисления очков',
   cities: 'Города',

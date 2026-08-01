@@ -1,7 +1,7 @@
 export const education = {
   programs: {
-    title: 'Учебные программы',
-    description: 'Управление учебными программами.',
+    title: 'Образовательные программы',
+    description: 'Управление образовательными программами.',
     addButton: 'Добавить программу',
     backToList: 'Назад к программам',
     system: 'Система',

@@ -68,7 +68,7 @@ export const ProgramSubjectDialog: React.FC<ProgramSubjectDialogProps> = ({
             </Select>
           </FormControl>
           <Stack spacing={1}>
-            <InputLabel>Классы</InputLabel>
+            <InputLabel>Классы программы</InputLabel>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {gradeLevelIds.map((id) => (
                 <Chip

@@ -83,7 +83,7 @@ export const ProgramSubjectDetailPage: React.FC = () => {
           sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
         >
           <HomeIcon fontSize="small" />
-          Учебные программы
+          Образовательные программы
         </Link>
         <Link
           component={RouterLink}

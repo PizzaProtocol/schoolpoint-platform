@@ -28,7 +28,7 @@ const readinessConfig: Record<EducationSystemReadiness, { label: string; color: 
 const statItems = [
   { key: 'learningAreas' as const, label: 'Учебные области' },
   { key: 'subjects' as const, label: 'Предметы' },
-  { key: 'programs' as const, label: 'Учебные программы' },
+  { key: 'programs' as const, label: 'Образовательные программы' },
   { key: 'schoolsCount' as const, label: 'Школ используют' },
 ];
 

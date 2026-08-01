@@ -10,7 +10,7 @@ export const roles = {
   ADMINISTRATOR: 'Администратор',
   ADMINISTRATOR_desc: 'Администрирование и управление платформой',
   CONTENT_MANAGER: 'Контент-менеджер',
-  CONTENT_MANAGER_desc: 'Управление контентом и учебными программами',
+  CONTENT_MANAGER_desc: 'Управление контентом и образовательными программами',
   TEACHER: 'Учитель',
   TEACHER_desc: 'Преподаватель с доступом к учебным материалам',
   STUDENT: 'Ученик',

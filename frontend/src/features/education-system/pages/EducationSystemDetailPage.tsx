@@ -42,8 +42,8 @@ const SECTIONS: SectionCardConfig[] = [
   },
   {
     key: 'programs',
-    title: 'Учебные программы',
-    description: 'Управление учебными программами',
+    title: 'Образовательные программы',
+    description: 'Управление образовательными программами',
     path: 'programs',
   },
 ];

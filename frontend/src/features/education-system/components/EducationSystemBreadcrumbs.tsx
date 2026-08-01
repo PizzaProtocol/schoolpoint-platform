@@ -11,7 +11,7 @@ const PAGE_LABELS: Record<string, string> = {
   'subject-types': 'Типы предметов',
   subjects: 'Предметы',
   curriculum: 'Учебные планы',
-  programs: 'Учебные программы',
+  programs: 'Образовательные программы',
 };
 
 export const EducationSystemBreadcrumbs: React.FC = () => {

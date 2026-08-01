@@ -10,7 +10,7 @@ export const categories: Record<string, string> = {
   SETTINGS: 'Настройки',
   SYSTEM_HEALTH: 'Здоровье системы',
   QUIZ: 'Тесты',
-  CURRICULUM: 'Учебные программы',
+  CURRICULUM: 'Образовательные программы',
   SCHOOLS: 'Школы',
   GRADE_LEVELS: 'Уровни классов',
   GRADING_SYSTEMS: 'Системы оценивания',

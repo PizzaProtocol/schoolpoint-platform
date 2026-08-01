@@ -90,7 +90,7 @@ export const ProgramSubjectsTab: React.FC = () => {
           Сначала выберите классы
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Перейдите на вкладку «Классы» и выберите классы для программы
+          Перейдите на вкладку «Классы программы» и выберите классы для программы
         </Typography>
       </Box>
     );

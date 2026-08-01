@@ -28,8 +28,8 @@ const STATUS_COLORS: Record<ProgramStatus, 'warning' | 'success' | 'default'> = 
 
 const TABS = [
   { id: 'general', label: 'Общие сведения' },
-  { id: 'classes', label: 'Классы' },
-  { id: 'subjects', label: 'Предметы' },
+  { id: 'classes', label: 'Классы программы' },
+  { id: 'subjects', label: 'Предметы классов' },
   { id: 'history', label: 'История изменений' },
   { id: 'settings', label: 'Настройки' },
 ];
