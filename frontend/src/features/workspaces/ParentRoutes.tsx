@@ -2,7 +2,7 @@ import React from 'react';
 import { useRoutes, type RouteObject } from 'react-router-dom';
 import { PermissionGuard, PermissionCode } from '../../shared/rbac';
 import { ParentWorkspace } from './ParentWorkspace';
-import { ContentPlaceholderPage } from '../content-center/pages/ContentPlaceholderPage';
+import { ContentPlaceholderPage } from './pages/ContentPlaceholderPage';
 
 const parentRoutes: RouteObject[] = [
   { index: true, element: <PermissionGuard behavior="redirect" permission={PermissionCode.DASHBOARD_VIEW}><ParentWorkspace /></PermissionGuard> },

@@ -2,7 +2,7 @@ import React from 'react';
 import { useRoutes, type RouteObject } from 'react-router-dom';
 import { PermissionGuard, PermissionCode } from '../../shared/rbac';
 import { StudentWorkspace } from './StudentWorkspace';
-import { ContentPlaceholderPage } from '../content-center/pages/ContentPlaceholderPage';
+import { ContentPlaceholderPage } from './pages/ContentPlaceholderPage';
 
 const studentRoutes: RouteObject[] = [
   { index: true, element: <PermissionGuard behavior="redirect" permission={PermissionCode.DASHBOARD_VIEW}><StudentWorkspace /></PermissionGuard> },
