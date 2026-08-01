@@ -177,22 +177,8 @@ class GradeSubjectPerformanceMeasurementTest {
             .getSingleResult()).longValue();
     }
 
-    private long insertCurriculum(long gradeSubjectId, String gradeLevel) {
-        return ((Number) em.createNativeQuery("""
-            INSERT INTO curriculum (grade_subject_id, grade_level, title, sort_order, status, is_active, created_by, updated_by, created_at, updated_at)
-            VALUES (:gsId, :gradeLevel, :title, :sort, 'DRAFT', true, :userId, :userId, NOW(), NOW())
-            RETURNING id
-            """)
-            .setParameter("gsId", gradeSubjectId)
-            .setParameter("gradeLevel", gradeLevel)
-            .setParameter("title", "CR " + gradeLevel)
-            .setParameter("sort", uniqueSort())
-            .setParameter("userId", testUserId)
-            .getSingleResult()).longValue();
-    }
-
     // =========================================================================
-    // Test 1: List endpoint (findByProgram, returns List) — curricula NOT in EntityGraph
+    // Test 1: List endpoint (findByProgram, returns List)
     // =========================================================================
 
     @Test
@@ -213,10 +199,6 @@ class GradeSubjectPerformanceMeasurementTest {
             gsIds[i] = gsId;
         }
 
-        for (int i = 0; i < gradeSubjectCount; i++) {
-            insertCurriculum(gsIds[i], "grade-" + uniqueCode());
-            insertCurriculum(gsIds[i], "grade-" + uniqueCode());
-        }
 
         em.flush();
         em.clear();
@@ -254,7 +236,7 @@ class GradeSubjectPerformanceMeasurementTest {
         System.out.println("============================================");
         System.out.println("TEST 1: LIST ENDPOINT (findByProgramOrdered)");
         System.out.println("============================================");
-        System.out.println("GradeSubjects:        " + gradeSubjects.size() + " (each with 2 curricula)");
+        System.out.println("GradeSubjects:        " + gradeSubjects.size() + " ()");
         System.out.println("--- SQL Metrics ---");
         System.out.println("Query executions:     " + queryCount1 + " -> " + queryCount2 + "  (delta: " + extraQueries + ")");
         System.out.println("Prepare statements:   " + prepareCount1 + " -> " + prepareCount2 + "  (delta: " + extraPrepares + ")");
@@ -265,7 +247,7 @@ class GradeSubjectPerformanceMeasurementTest {
         System.out.println("Mapping:              " + mappingTime + " ms");
         System.out.println("--- Verdict ---");
         if (extraQueries <= 1 && extraCollFetch <= 1) {
-            System.out.println("NO N+1 — batch_fetch_size=32 loads curricula in 1 batch");
+            System.out.println("NO NO N+1 — single query, no collection fetches");
         } else {
             System.out.println("N+1 DETECTED — extra=" + extraQueries + " collFetch=" + extraCollFetch);
         }
@@ -275,7 +257,7 @@ class GradeSubjectPerformanceMeasurementTest {
     }
 
     // =========================================================================
-    // Test 2: Detail endpoint (findById) — curricula IN EntityGraph
+    // Test 2: Detail endpoint (findById)
     // =========================================================================
 
     @Test
@@ -290,8 +272,6 @@ class GradeSubjectPerformanceMeasurementTest {
         long gradeId = createGradeLevel("Detail Grade " + uniqueCode());
 
         long gsId = insertGradeSubject(uniqueCode(), programId, subjectId, gradeId);
-        insertCurriculum(gsId, "grade-" + uniqueCode());
-        insertCurriculum(gsId, "grade-" + uniqueCode());
 
         em.flush();
         em.clear();
@@ -325,7 +305,7 @@ class GradeSubjectPerformanceMeasurementTest {
         System.out.println("Mapping:              " + mappingTime + " ms");
         System.out.println("--- Verdict ---");
         if (totalQueries <= 1 && collectionFetchCount == 0) {
-            System.out.println("NO N+1 — EntityGraph eagerly loads curricula");
+            System.out.println("NO N+1 — single query, no collection fetches");
         } else {
             System.out.println("N+1 — queries=" + totalQueries + " collFetch=" + collectionFetchCount);
         }
@@ -335,11 +315,11 @@ class GradeSubjectPerformanceMeasurementTest {
     }
 
     // =========================================================================
-    // Test 3: Paged search (search/findByProgram with pagination) — curricula NOT in EntityGraph
+    // Test 3: Paged search (search/findByProgram with pagination)
     // =========================================================================
 
     @Test
-    void searchWithCurriculaInEntityGraph_wouldFixNPlusOne() {
+    void searchWithPagedQuery() {
         Statistics stats = emf.unwrap(org.hibernate.SessionFactory.class).getStatistics();
         stats.clear();
 
@@ -351,8 +331,6 @@ class GradeSubjectPerformanceMeasurementTest {
             long subjectId = createSubject(eduSysId, typeId, "Search Subject " + i + "-" + uniqueCode());
             long gradeId = createGradeLevel("Search Grade " + i + "-" + uniqueCode());
             long gsId = insertGradeSubject(uniqueCode(), programId, subjectId, gradeId);
-            insertCurriculum(gsId, "grade-" + uniqueCode());
-            insertCurriculum(gsId, "grade-" + uniqueCode());
         }
 
         em.flush();
@@ -384,7 +362,7 @@ class GradeSubjectPerformanceMeasurementTest {
         System.out.println("Returned:             " + gradeSubjects.getNumberOfElements());
         System.out.println("--- SQL Metrics ---");
         System.out.println("Query executions:     " + queryCount1 + " -> " + queryCount2);
-        System.out.println("Extra (curricula):    " + extraQueries);
+        System.out.println("Extra queries:    " + extraQueries);
         System.out.println("Prepare statements:   " + prepareCount);
         System.out.println("Collection fetches:   " + collectionFetchCount);
         System.out.println("--- Time ---");
@@ -392,7 +370,7 @@ class GradeSubjectPerformanceMeasurementTest {
         System.out.println("Mapping:              " + mappingTime + " ms");
         System.out.println("--- Verdict ---");
         if (extraQueries <= 1 && collectionFetchCount <= 1) {
-            System.out.println("NO N+1 — batch_fetch_size=32 loads curricula in 1 batch");
+            System.out.println("NO NO N+1 — single query, no collection fetches");
         } else {
             System.out.println("N+1 PRESENT — extra=" + extraQueries + " collFetch=" + collectionFetchCount);
         }
