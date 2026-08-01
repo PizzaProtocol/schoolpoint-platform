@@ -27,12 +27,16 @@ import ru.ildar.schoolpoint.assessment.application.dto.BulkOperationResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.ChangeActivityRequest;
 import ru.ildar.schoolpoint.assessment.application.dto.CreateQuestionRequest;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
+import ru.ildar.schoolpoint.assessment.application.dto.QuestionSearchFilter;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionVersionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.UpdateQuestionRequest;
 import ru.ildar.schoolpoint.assessment.application.service.QuestionBankService;
+import ru.ildar.schoolpoint.assessment.domain.QuestionStatus;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -65,9 +69,14 @@ public class QuestionBankController {
             throw new BusinessException("difficultyMin must not be greater than difficultyMax");
         }
         Pageable limited = withMaxPageSize(pageable);
-        return ResponseEntity.ok(questionBankService.searchQuestions(
-                activityId, lessonId, subjectId, topicId, chapterId,
-                difficultyMin, difficultyMax, type, status, search, limited));
+        QuestionSearchFilter filter = new QuestionSearchFilter(
+                activityId, lessonId, null,
+                subjectId, topicId, chapterId,
+                null, null, null, null, null,
+                parseEnum(type, QuestionType.class),
+                parseEnum(status, QuestionStatus.class),
+                difficultyMin, difficultyMax, search);
+        return ResponseEntity.ok(questionBankService.searchQuestions(filter, limited));
     }
 
     @GetMapping("/{id}")
@@ -168,5 +177,17 @@ public class QuestionBankController {
             return PageRequest.of(pageable.getPageNumber(), MAX_PAGE_SIZE, pageable.getSort());
         }
         return pageable;
+    }
+
+    private static <T extends Enum<T>> T parseEnum(String value, Class<T> enumClass) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(enumClass, value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("Invalid value for " + enumClass.getSimpleName()
+                    + ": '" + value + "'. Allowed values: " + java.util.Arrays.toString(enumClass.getEnumConstants()));
+        }
     }
 }
