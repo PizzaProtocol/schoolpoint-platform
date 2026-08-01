@@ -14,6 +14,8 @@ import java.util.List;
 public record RolePermissionsSnapshotResponse(
         Long roleId,
         String roleCode,
+        String displayName,
+        String description,
         List<PermissionResponse> permissions
 ) {
 }

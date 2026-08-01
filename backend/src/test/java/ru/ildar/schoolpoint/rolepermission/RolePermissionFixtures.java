@@ -50,7 +50,7 @@ public final class RolePermissionFixtures {
             Long roleId, String roleCode,
             List<PermissionResponse> assigned,
             List<PermissionResponse> available) {
-        return new RolePermissionsResponse(roleId, roleCode, assigned, available);
+        return new RolePermissionsResponse(roleId, roleCode, null, null, assigned, available);
     }
 
     public static RolePermissionsResponse teacherPermissions() {
@@ -66,7 +66,7 @@ public final class RolePermissionFixtures {
     public static RolePermissionsSnapshotResponse snapshot(
             Long roleId, String roleCode,
             List<PermissionResponse> permissions) {
-        return new RolePermissionsSnapshotResponse(roleId, roleCode, permissions);
+        return new RolePermissionsSnapshotResponse(roleId, roleCode, null, null, permissions);
     }
 
     public static RolePermissionsSnapshotResponse teacherSnapshot() {

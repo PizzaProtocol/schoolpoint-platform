@@ -10,12 +10,14 @@ import java.util.List;
  * The {@code code} field is the stable business identifier.
  *
  * @param code        the machine-readable role code (e.g. {@code "TEACHER"})
- * @param name        the localized display name of the role
+ * @param displayName the localized display name of the role
+ * @param description the localized description of the role
  * @param permissions the sorted list of permission codes granted to this role
  */
 public record RoleDetailsResponse(
     String code,
-    String name,
+    String displayName,
+    String description,
     List<String> permissions
 ) {
 }

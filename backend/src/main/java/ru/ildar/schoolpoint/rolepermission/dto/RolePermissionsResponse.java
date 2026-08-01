@@ -10,6 +10,8 @@ import java.util.List;
 public record RolePermissionsResponse(
     Long roleId,
     String roleCode,
+    String displayName,
+    String description,
     List<PermissionResponse> assignedPermissions,
     List<PermissionResponse> availablePermissions
 ) {

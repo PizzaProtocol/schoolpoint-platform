@@ -11,11 +11,13 @@ package ru.ildar.schoolpoint.roleassignment.dto;
  * Frontend must use {@code code} for role selection operations, never
  * internal database IDs.
  *
- * @param code the machine-readable role code (e.g. {@code "TEACHER"})
- * @param name the localized display name of the role
+ * @param code        the machine-readable role code (e.g. {@code "TEACHER"})
+ * @param displayName the localized display name of the role
+ * @param description the localized description of the role
  */
 public record RoleSummaryResponse(
     String code,
-    String name
+    String displayName,
+    String description
 ) {
 }

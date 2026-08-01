@@ -21,6 +21,7 @@ import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.config.SecurityProperties;
 import ru.ildar.schoolpoint.authorization.permission.dto.PermissionResponse;
+import ru.ildar.schoolpoint.i18n.service.TranslationService;
 import ru.ildar.schoolpoint.rolepermission.dto.RolePermissionsResponse;
 import ru.ildar.schoolpoint.rolepermission.dto.RolePermissionsSnapshotResponse;
 import ru.ildar.schoolpoint.authorization.permission.mapper.PermissionResponseMapper;
@@ -56,6 +57,7 @@ public class RolePermissionService {
     private final PermissionResponseMapper permissionResponseMapper;
     private final UserRepository userRepository;
     private final SecurityProperties securityProperties;
+    private final TranslationService translationService;
 
     public RolePermissionService(
             RoleRepository roleRepository,
@@ -64,7 +66,8 @@ public class RolePermissionService {
             Audit audit,
             PermissionResponseMapper permissionResponseMapper,
             UserRepository userRepository,
-            SecurityProperties securityProperties) {
+            SecurityProperties securityProperties,
+            TranslationService translationService) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.rolePermissionRepository = rolePermissionRepository;
@@ -72,12 +75,16 @@ public class RolePermissionService {
         this.permissionResponseMapper = permissionResponseMapper;
         this.userRepository = userRepository;
         this.securityProperties = securityProperties;
+        this.translationService = translationService;
     }
 
     @Transactional(readOnly = true)
     public RolePermissionsResponse getRolePermissions(RoleCode roleCode) {
         RoleEntity role = roleRepository.findByCode(roleCode)
                 .orElseThrow(() -> new NotFoundException("Role not found: " + roleCode));
+
+        String displayName = translationService.translate(role.getNameKey());
+        String description = translationService.translate(role.getDescriptionKey());
 
         List<PermissionEntity> allPermissions = permissionRepository.findByActiveTrue();
         List<PermissionResponse> translated = permissionResponseMapper.toResponseList(allPermissions);
@@ -91,7 +98,7 @@ public class RolePermissionService {
                     .sorted(PERMISSION_COMPARATOR)
                     .toList();
             return new RolePermissionsResponse(
-                    role.getId(), roleCode.name(), sorted, List.of());
+                    role.getId(), roleCode.name(), displayName, description, sorted, List.of());
         }
 
         Set<Long> assignedIds = rolePermissionRepository.findPermissionIdsByRoleId(role.getId());
@@ -107,13 +114,16 @@ public class RolePermissionService {
                 .toList();
 
         return new RolePermissionsResponse(
-                role.getId(), roleCode.name(), assigned, available);
+                role.getId(), roleCode.name(), displayName, description, assigned, available);
     }
 
     @Transactional(readOnly = true)
     public RolePermissionsSnapshotResponse getRolePermissionsSnapshot(Long roleId) {
         RoleEntity role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new NotFoundException("Role not found: " + roleId));
+
+        String displayName = translationService.translate(role.getNameKey());
+        String description = translationService.translate(role.getDescriptionKey());
 
         List<PermissionResponse> entries;
         if (role.getCode() == RoleCode.SYSTEM_ADMIN) {
@@ -131,7 +141,7 @@ public class RolePermissionService {
                     .toList();
         }
         return new RolePermissionsSnapshotResponse(
-                role.getId(), role.getCode().name(), entries);
+                role.getId(), role.getCode().name(), displayName, description, entries);
     }
 
     @Transactional
@@ -216,6 +226,7 @@ public class RolePermissionService {
         RolePermissionDelta delta = RolePermissionDelta.of(addedCodes, removedCodes, desired.size());
         audit.record()
             .custom(AuditEventType.ROLE_PERMISSIONS_REPLACED, "ROLE", roleId.toString(), role.getCode().name(), delta)
+            .by(actorId, actorUsername, null, actorRoles)
             .commit();
 
         invalidateTokensByRoleId(roleId);

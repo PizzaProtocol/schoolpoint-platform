@@ -95,7 +95,7 @@ class RolePermissionServiceTest {
         permissionResponseMapper = new PermissionResponseMapper();
         service = new RolePermissionService(
             roleRepository, permissionRepository, rolePermissionRepository, audit, permissionResponseMapper,
-            userRepository, securityProperties);
+            userRepository, securityProperties, translationService);
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         teacherRole = RoleEntity.builder().id(ROLE_TEACHER_ID).code(RoleCode.TEACHER)
                 .nameKey("role.teacher.name").build();
