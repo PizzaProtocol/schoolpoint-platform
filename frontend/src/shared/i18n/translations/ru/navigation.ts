@@ -51,7 +51,6 @@ export const navigation = {
   topicList: 'Темы',
   topicProposalList: 'Предложения тем',
   topics: 'Темы',
-  topicRequests: 'Запросы на темы',
   lessonList: 'Уроки',
   lessons: 'Уроки',
   exerciseList: 'Упражнения',

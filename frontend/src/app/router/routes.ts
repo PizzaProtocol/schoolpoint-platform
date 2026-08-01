@@ -174,7 +174,6 @@ export const ADMIN_ROUTES = {
 export const CONTENT_ROUTES = {
   subjects:        `${ROUTES.content}/subjects` as const,
   topics:          `${ROUTES.content}/topics` as const,
-  topicRequests:   `${ROUTES.content}/topic-requests` as const,
   lessons:         `${ROUTES.content}/lessons` as const,
   exercises:       `${ROUTES.content}/exercises` as const,
   questions:       `${ROUTES.content}/questions` as const,
@@ -222,7 +221,6 @@ export const CONTENT_ROUTE_SEGMENTS = {
   approval:          'approval',
   subjects:        'subjects',
   topics:          'topics',
-  topicRequests:   'topic-requests',
   sections:        'sections',
   lessons:         'lessons',
   exercises:       'exercises',

@@ -39,26 +39,8 @@ export const queryKeys = {
   programs: {
     ...queryKeyFactory('programs'),
   },
-  gradeSubjects: {
-    ...queryKeyFactory('grade-subjects'),
-    withCurriculum: (programId: number) =>
-      ['grade-subjects', 'with-curriculum', programId] as const,
-  },
   subjects: {
     ...queryKeyFactory('subjects'),
-  },
-  topics: {
-    ...queryKeyFactory('topics'),
-    byGradeSubject: (gradeSubjectId: number) =>
-      ['topics', 'by-grade-subject', gradeSubjectId] as const,
-  },
-  lessons: {
-    ...queryKeyFactory('lessons'),
-    byTopic: (topicId: number) => ['lessons', 'by-topic', topicId] as const,
-  },
-  activities: {
-    ...queryKeyFactory('activities'),
-    byLesson: (lessonId: number) => ['activities', 'by-lesson', lessonId] as const,
   },
   gradeLevels: {
     all: ['grade-levels'] as const,

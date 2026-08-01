@@ -51,7 +51,6 @@ export const navigation = {
   topicList: 'Topics',
   topicProposalList: 'Topic Proposals',
   topics: 'Topics',
-  topicRequests: 'Topic Requests',
   lessonList: 'Lessons',
   lessons: 'Lessons',
   exerciseList: 'Exercises',

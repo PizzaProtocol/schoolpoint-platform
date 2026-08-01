@@ -4,7 +4,6 @@ export const contentTargets = {
   CONTENT_DASHBOARD: { suffix: '', workspaces: ['content'] as const },
   CONTENT_SUBJECTS: { suffix: '/subjects', workspaces: ['content'] as const },
   CONTENT_TOPICS: { suffix: '/topics', workspaces: ['content'] as const },
-  CONTENT_TOPIC_REQUESTS: { suffix: '/topic-requests', workspaces: ['content'] as const },
   CONTENT_LESSONS: { suffix: '/lessons', workspaces: ['content'] as const },
   CONTENT_EXERCISES: { suffix: '/exercises', workspaces: ['content'] as const },
   CONTENT_QUESTIONS: { suffix: '/questions', workspaces: ['content'] as const },
