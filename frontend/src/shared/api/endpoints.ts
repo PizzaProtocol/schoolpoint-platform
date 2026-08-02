@@ -45,7 +45,6 @@ export const API_ENDPOINTS = {
     subjectTypes: '/api/v1/subject-types',
     learningAreas: '/api/v1/learning-areas',
     educationSystems: '/api/v1/education-systems',
-    programs: '/api/v1/programs',
     gradeLevels: '/api/v1/grade-levels',
   },
 
@@ -55,6 +54,16 @@ export const API_ENDPOINTS = {
    * owning parent id to enforce the linear chain.
    */
   content: {
+    programs: '/api/v1/programs',
+    programsByEducationSystem: (id: number) => `/api/v1/programs/by-education-system/${id}`,
+    program: (id: number) => `/api/v1/programs/${id}`,
+    programPublish: (id: number) => `/api/v1/programs/${id}/publish`,
+    programArchive: (id: number) => `/api/v1/programs/${id}/archive`,
+    programRestore: (id: number) => `/api/v1/programs/${id}/restore`,
+    programGrades: (programId: number) => `/api/v1/programs/${programId}/grades`,
+    programSubjects: (programId: number) => `/api/v1/programs/${programId}/subjects`,
+    programSubject: (programId: number, subjectId: number) =>
+      `/api/v1/programs/${programId}/subjects/${subjectId}`,
     programGradeSubjectCurriculums: (subjectId: number) =>
       `/api/v1/program-grade-subjects/${subjectId}/curriculums`,
     curriculums: '/api/v1/curriculums',

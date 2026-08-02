@@ -1,4 +1,5 @@
 import { apiClient } from '../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../shared/api/endpoints';
 
 export interface GradeOption {
   id: number;
@@ -16,7 +17,7 @@ interface GradeLevelResponse {
 export const gradesApi = {
   listAll: (): Promise<GradeOption[]> => {
     return apiClient
-      .get<GradeLevelResponse[]>('/api/v1/grade-levels')
+      .get<GradeLevelResponse[]>(API_ENDPOINTS.reference.gradeLevels)
       .then((data) =>
         data
           .filter((g) => g.active)

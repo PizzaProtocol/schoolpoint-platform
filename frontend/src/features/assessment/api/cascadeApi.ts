@@ -7,7 +7,7 @@ import type { Lesson } from '../../programs/types/Lesson';
 
 export const cascadeApi = {
   programs: () =>
-    apiClient.get<Program[] | { content: Program[] }>(API_ENDPOINTS.reference.programs)
+    apiClient.get<Program[] | { content: Program[] }>(API_ENDPOINTS.content.programs)
       .then((data) => (Array.isArray(data) ? data : data.content)),
 
   curricula: (programId: number) =>
