@@ -9,12 +9,8 @@ export const queryKeys = {
     context: ['context'] as const,
     contextPrograms: ['context', 'programs'] as const,
     contextSubjects: (programId: number) => ['context', 'subjects', programId] as const,
-    contextGrades: (programId: number, subjectId: number) =>
-      ['context', 'grades', programId, subjectId] as const,
     contextGradesByProgram: (programId: number) =>
       ['context', 'gradesByProgram', programId] as const,
-    contextSubjectsByGrade: (programId: number, gradeId: number) =>
-      ['context', 'subjectsByGrade', programId, gradeId] as const,
   },
   users: {
     ...queryKeyFactory('users'),
@@ -57,14 +53,6 @@ export const queryKeys = {
     },
     questionVersions: (questionId: number) =>
       ['question-versions', questionId] as const,
-    cascade: {
-      curricula: (programId: number) =>
-        ['cascade', 'curricula', programId] as const,
-      topics: (curriculumId: number) =>
-        ['cascade', 'topics', curriculumId] as const,
-      lessons: (topicId: number) =>
-        ['cascade', 'lessons', topicId] as const,
-    },
   },
   onboarding: {
     quiz: ['onboarding', 'quiz'] as const,
@@ -108,9 +96,6 @@ export const queryKeys = {
   navigation: {
     tree: ['navigation', 'tree'] as const,
     version: ['navigation', 'version'] as const,
-  },
-  educationSystem: {
-    ...queryKeyFactory('education-system'),
   },
   accessRecovery: {
     history: (filters: Record<string, unknown>) =>

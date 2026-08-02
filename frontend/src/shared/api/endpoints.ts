@@ -35,12 +35,8 @@ export const API_ENDPOINTS = {
   contentContext: {
     programs: '/api/content/context/programs',
     subjects: (programId: number) => `/api/content/context/programs/${programId}/subjects`,
-    grades: (programId: number, subjectId: number) =>
-      `/api/content/context/programs/${programId}/subjects/${subjectId}/grades`,
     gradesByProgram: (programId: number) =>
       `/api/content/context/programs/${programId}/grades`,
-    subjectsByGrade: (programId: number, gradeId: number) =>
-      `/api/content/context/programs/${programId}/grades/${gradeId}/subjects`,
   },
 
   /** Reference data endpoints — excluded from tenant context headers */
@@ -59,8 +55,6 @@ export const API_ENDPOINTS = {
    * owning parent id to enforce the linear chain.
    */
   content: {
-    programGradeSubjects: '/api/v1/program-grade-subjects',
-    programGradeSubject: (id: number) => `/api/v1/program-grade-subjects/${id}`,
     programGradeSubjectCurriculums: (subjectId: number) =>
       `/api/v1/program-grade-subjects/${subjectId}/curriculums`,
     curriculums: '/api/v1/curriculums',
