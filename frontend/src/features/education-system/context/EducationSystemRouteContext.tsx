@@ -1,8 +1,7 @@
-import React, { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import React, { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { EducationSystem } from '../../reference/education-systems/types/educationSystem';
 import { useEducationSystemDetails } from '../../reference/education-systems/hooks/useEducationSystems';
-import { setActiveEducationSystemId } from '../../../shared/api/axios-client';
 
 interface EducationSystemRouteContextValue {
   educationSystemId: number | null;
@@ -18,11 +17,6 @@ export const EducationSystemRouteProvider: React.FC<{ children: ReactNode }> = (
   const educationSystemId = idParam ? Number(idParam) : null;
 
   const { data: educationSystem, isLoading, isError } = useEducationSystemDetails(educationSystemId);
-
-  useEffect(() => {
-    setActiveEducationSystemId(educationSystemId);
-    return () => setActiveEducationSystemId(null);
-  }, [educationSystemId]);
 
   const value = useMemo<EducationSystemRouteContextValue>(
     () => ({ educationSystemId, educationSystem: educationSystem ?? null, isLoading, isError }),

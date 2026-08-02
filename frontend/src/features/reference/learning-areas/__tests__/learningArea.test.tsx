@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { NavigationTarget } from '../../../../shared/navigation/NavigationTarget';
 import { resolveNavigationTarget } from '../../../../shared/navigation/NavigationRouteResolver';
 import { ADMIN_ROUTES } from '../../../../app/router/routes';
@@ -89,26 +89,26 @@ describe('LearningArea API param building', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   it('builds list params with search', async () => {
-    const getSpy = vi.spyOn(axiosClient, 'get').mockRejectedValue(new Error('x'));
-    try { await axiosClient.get('/api/v1/learning-areas?search=stem'); } catch {}
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
+    try { await apiClient.get('/api/v1/learning-areas?search=stem'); } catch {}
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas?search=stem');
   });
 
   it('builds list params with active filter', async () => {
-    const getSpy = vi.spyOn(axiosClient, 'get').mockRejectedValue(new Error('x'));
-    try { await axiosClient.get('/api/v1/learning-areas?active=true'); } catch {}
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
+    try { await apiClient.get('/api/v1/learning-areas?active=true'); } catch {}
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas?active=true');
   });
 
   it('builds get by id URL', async () => {
-    const getSpy = vi.spyOn(axiosClient, 'get').mockRejectedValue(new Error('x'));
-    try { await axiosClient.get('/api/v1/learning-areas/1'); } catch {}
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
+    try { await apiClient.get('/api/v1/learning-areas/1'); } catch {}
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas/1');
   });
 
   it('builds getActive URL', async () => {
-    const getSpy = vi.spyOn(axiosClient, 'get').mockRejectedValue(new Error('x'));
-    try { await axiosClient.get('/api/v1/learning-areas/active'); } catch {}
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
+    try { await apiClient.get('/api/v1/learning-areas/active'); } catch {}
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas/active');
   });
 });

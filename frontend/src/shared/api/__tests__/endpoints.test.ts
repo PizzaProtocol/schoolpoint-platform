@@ -15,12 +15,10 @@ const SRC_DIR = path.resolve(__dirname, '../../..');
 
 // Known legitimate exceptions (paths that need `/api/v1/` but are NOT API services):
 //   - VerifyEmailPage.tsx — calls verify/resend directly (now uses API_ENDPOINTS)
-//   - axios-client.ts — has URL pattern matching for 401 handling (not a direct call)
 //   - EmailConfirmationPage.tsx — uses `/api/v1/account/email/confirm`
 const SKIP_PATTERNS = [
   'endpoints.ts',
   'endpoints.test.ts',
-  'axios-client.ts',
   'onboarding-api.ts',
   'translation-api.ts',
   'accountApi.ts',

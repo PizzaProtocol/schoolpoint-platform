@@ -5,7 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
-import { axiosClient } from '../../../../shared/api/axios-client';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { administratorsApi } from '../api/administrators.api';
 import { AdministratorStatsCards } from '../components/AdministratorStatsCards';
 import { AdministratorFilters } from '../components/AdministratorFilters';
@@ -57,7 +57,7 @@ describe('administrators API param building', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   it('builds list params correctly with all filters', async () => {
-    const getSpy = vi.spyOn(axiosClient, 'get').mockRejectedValue(new Error('x'));
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
     await administratorsApi.list({ page: 0, size: 20, search: 'john', status: 'ACTIVE' }).catch(() => {});
     const calledUrl = getSpy.mock.calls[0][0] as string;
     expect(calledUrl).toContain('page=0');
@@ -67,7 +67,7 @@ describe('administrators API param building', () => {
   });
 
   it('omits status param when filter is ALL', async () => {
-    const getSpy = vi.spyOn(axiosClient, 'get').mockRejectedValue(new Error('x'));
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
     await administratorsApi.list({ page: 0, size: 20, status: 'ALL' }).catch(() => {});
     const calledUrl = getSpy.mock.calls[0][0] as string;
     expect(calledUrl).not.toContain('status');

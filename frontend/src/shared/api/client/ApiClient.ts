@@ -23,12 +23,6 @@ import { forbiddenErrorBus } from '../forbidden-error-handler';
 import type { RequestOptions } from '../types';
 import type { ValidationErrorResponse } from '../types';
 
-let currentEducationSystemId: number | null = null;
-
-export const setActiveEducationSystemId = (id: number | null): void => {
-  currentEducationSystemId = id;
-};
-
 const CONTEXT_FREE_ENDPOINTS: readonly string[] = [
   API_ENDPOINTS.identity.login,
   API_ENDPOINTS.identity.me,
@@ -125,9 +119,6 @@ class ApiClient {
           const state = useContextStore.getState();
           if (state.execution.school?.id) {
             config.headers['X-School-Id'] = String(state.execution.school.id);
-          }
-          if (currentEducationSystemId != null) {
-            config.headers['X-Education-System'] = String(currentEducationSystemId);
           }
         }
 
