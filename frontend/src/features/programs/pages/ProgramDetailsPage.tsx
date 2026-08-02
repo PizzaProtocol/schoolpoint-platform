@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useParams, useNavigate, useLocation, Outlet } from 'react-router-dom';
+import { useState } from 'react';
+import { useParams, useNavigate, Outlet } from 'react-router-dom';
 import {
   Box, Typography, Chip, Button, Tabs, Tab, Alert, Skeleton,
 } from '@mui/material';
@@ -14,11 +14,11 @@ import { PermissionGuard, PermissionCode } from '../../../shared/rbac';
 import {
   useProgram, useUpdateProgram, usePublishProgram, useArchiveProgram, useRestoreProgram, useDeleteProgram,
 } from '../hooks/usePrograms';
+import { useActiveTab } from '../hooks/useActiveTab';
 import { useEducationSystemsList } from '../../reference/education-systems/hooks/useEducationSystems';
 import { ProgramForm } from '../components/ProgramForm';
 import { ProgramRouteProvider } from '../context/ProgramRouteContext';
 import type { UpdateProgramRequest, ProgramStatus } from '../types/Program';
-import { CONTENT_ROUTE_SEGMENTS } from '../../../app/router/routes';
 
 const STATUS_COLORS: Record<ProgramStatus, 'warning' | 'success' | 'default'> = {
   DRAFT: 'warning',
@@ -37,7 +37,6 @@ const TABS = [
 export const ProgramDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const location = useLocation();
   const { t } = useTranslation();
   const programId = id ? Number(id) : null;
 
@@ -55,15 +54,7 @@ export const ProgramDetailsPage: React.FC = () => {
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
-  const activeTabId = useMemo(() => {
-    const path = location.pathname;
-    const match = TABS.find((tab) => path.endsWith(tab.id));
-    return match ? match.id : TABS[0].id;
-  }, [location.pathname]);
-
-  const handleTabChange = (_: React.SyntheticEvent, newValue: string) => {
-    navigate(newValue, { relative: 'path' });
-  };
+  const { activeTabId, handleTabChange } = useActiveTab(TABS);
 
   const handleEdit = (data: UpdateProgramRequest) => {
     if (!programId) return;

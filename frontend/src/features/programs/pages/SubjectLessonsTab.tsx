@@ -24,6 +24,9 @@ interface SubjectContext {
 
 const ACTIVITY_TYPES: ActivityType[] = ['QUIZ', 'MEDIA', 'TASK', 'ASSIGNMENT'];
 
+// TODO (Этап 3, коммит 2): вынести CRUD-блоки в shared/curriculum/components без изменения
+// поведения — селектор «план → тема», ряд урока (LessonRow), диалоги урока/активности.
+
 export const SubjectLessonsTab: React.FC = () => {
   const { subjectId, subject } = useOutletContext<SubjectContext>();
   const { data: curriculums } = useCurriculums(subjectId);

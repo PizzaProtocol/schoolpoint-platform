@@ -28,6 +28,9 @@ interface SubjectContext {
   subject: { subjectName: string; gradeLevel: number };
 }
 
+// TODO (Этап 3, коммит 2): вынести CRUD-блоки в shared/curriculum/components без изменения
+// поведения — аккордеон «учебный план → темы», диалог плана/темы, панель плана.
+
 export const SubjectTopicsTab: React.FC = () => {
   const { subjectId, subject } = useOutletContext<SubjectContext>();
 

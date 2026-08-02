@@ -1,21 +1,14 @@
-import { useMemo, useState } from 'react';
-import { useParams, useNavigate, useLocation, Outlet, Link as RouterLink } from 'react-router-dom';
+import { useMemo } from 'react';
+import { useParams, useNavigate, Outlet, Link as RouterLink } from 'react-router-dom';
 import {
   Box, Typography, Chip, Button, Tabs, Tab, Alert, Skeleton, Breadcrumbs, Link,
 } from '@mui/material';
 import {
-  ArrowBack as BackIcon, Edit as EditIcon,
-  Delete as DeleteIcon, Home as HomeIcon,
+  ArrowBack as BackIcon, Home as HomeIcon,
 } from '@mui/icons-material';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { useProgramSubjects } from '../hooks/useProgramSubjects';
+import { useActiveTab } from '../hooks/useActiveTab';
 import type { ProgramGradeSubject } from '../types/Program';
-
-const STATUS_COLORS: Record<string, 'default' | 'primary' | 'warning' | 'success'> = {
-  DRAFT: 'warning',
-  PUBLISHED: 'success',
-  ARCHIVED: 'default',
-};
 
 const TABS = [
   { id: 'topics', label: 'Темы' },
@@ -29,8 +22,6 @@ export const ProgramSubjectDetailPage: React.FC = () => {
     subjectId: string;
   }>();
   const navigate = useNavigate();
-  const location = useLocation();
-  const { t } = useTranslation();
 
   const programId = programIdParam ? Number(programIdParam) : null;
   const subjectId = subjectIdParam ? Number(subjectIdParam) : null;
@@ -42,15 +33,7 @@ export const ProgramSubjectDetailPage: React.FC = () => {
     [subjects, subjectId],
   );
 
-  const activeTabId = useMemo(() => {
-    const path = location.pathname;
-    const match = TABS.find((tab) => path.endsWith(tab.id));
-    return match ? match.id : TABS[0].id;
-  }, [location.pathname]);
-
-  const handleTabChange = (_: React.SyntheticEvent, newValue: string) => {
-    navigate(newValue, { relative: 'path' });
-  };
+  const { activeTabId, handleTabChange } = useActiveTab(TABS);
 
   if (isLoading) {
     return (
@@ -69,8 +52,6 @@ export const ProgramSubjectDetailPage: React.FC = () => {
       </Alert>
     );
   }
-
-  const tabBasePath = `/content/programs/${programId}/subjects/${subjectId}`;
 
   return (
     <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>

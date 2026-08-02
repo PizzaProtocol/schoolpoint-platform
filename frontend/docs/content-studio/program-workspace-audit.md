@@ -78,13 +78,57 @@ ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
 
 ## 5. Границы Этапов
 
-Этап 3 (текущий):
-- Сконсолидировать `ProgramDetailsPage` / `ProgramSubjectDetailPage` в единый UX «Учебные планы / Темы / Уроки / Активности».
-- Устранить дубль локального CRUD SubjectLessonsTab и перенести везде на общие хooks.
-- История предмета/программы — подключить реальный аудит.
+### Этап 3 — Program Workspace (без смены навигации, без аудита)
 
-Этап 4 (после согласования):
-- Удалить файлы и маршруты из п.4; перенести assessment-хуки на hooks программ; удалить ставшие ненужными lazy-импорты пути и endpoint-констаты.
+Принцип: пользовательский UX не меняется; компоненты готовятся к переиспользованию. `ProgramDetailsPage` становится единственным рабочим пространством программы; из `SubjectTopicsTab`/`SubjectLessonsTab` извлекаются переиспользуемые CRUD-компоненты без изменения поведения.
+
+| # | Коммит | Содержание |
+|---|---|---|
+| 0 | `chore(programs): prepare workspace refactoring` | карта компонентов, инвентаризация контейнеров, кандидаты для `shared/curriculum/components`; устранение ЛОКАЛЬНЫХ дублей (обработчики вкладок, мёртвый код) без изменения публичного API; TODO-разметка под следующие коммиты |
+| 1 | `refactor(programs): consolidate ProgramDetails workspace` | единый источник данных, консолидация вкладок, устранение дублей между ProgramDetails и SubjectDetail |
+| 2 | `refactor(curriculum): extract reusable curriculum components` | вынос CRUD-компонентов из `SubjectTopicsTab`/`SubjectLessonsTab` в `shared/curriculum/components/` без изменения поведения |
+| 3 | `refactor(programs): integrate reusable curriculum workspace` | ProgramDetails использует вынесенные компоненты |
+| 4 | `test(programs): verify workspace consistency` | только проверки/утилитарные тесты консистентности |
+
+Запрещено в Этапе 3: изменение маршрутов, React Query, UX, бизнес-логики.
+
+### Этап 3.1 — Audit Integration (отдельно)
+
+Подключение реальной истории/аудита (вместо заглушки `ProgramHistoryTab`). Не смешивается с программой: это самостоятельная интеграционная задача, зависящая от Audit Module. Образовательной модели и Этапа 3 не касается; выполняется после (или вне) Этапа 3.
+
+### Этап 4 — смена UX и деструктивная чистка
+
+Настоящая смена пользовательской навигации:
+
+```
+Program → Учебные планы → создать план → открыть план → Темы → открыть тему → SubjectDetail → Уроки → Активности
+```
+
+- Удалить файлы и маршруты из п.4 (`/content/topics`, `/content/lessons`, `/content/activities`); убрать дубли `assessment/useTopics`/`useLessons`; вкладка «Учебные планы» — главный элемент Прида.
+- Удалить ставшие ненужными lazy-импорты и endpoint-константы.
+
+## 6. Инвентаризация контейнеров (для Коммитов 0–1)
+
+### `ProgramDetailsPage`
+- Загрузка программы: `useProgram(id)`, educationSystems, CRUD-мутации (update/publish/archive/restore/delete).
+- Шапка: `PageHeader`, status `Chip` (маппинг `STATUS_COLORS`), actions с `PermissionGuard`.
+- Вкладки: локальный `TABS`, `activeTabId` (useMemo+endsWith), `handleTabChange` (`navigate(newValue, {relative: 'path'})`), `Tabs` sx-стайл.
+- `ProgramRouteProvider`, `<Outlet/>`, `ProgramForm`, 4 `ConfirmDialog`.
+
+### `ProgramSubjectDetailPage`
+- Загрузка subject через `useProgramSubjects(programId)` + `find`.
+- Breadcrumbs, back-button, title + chips (gradeLevel, gradeLevelName).
+- Вкладки: локальный `TABS` (topics/lessons/settings), тот же паттерн `activeTabId`/`handleTabChange`.
+- `<Outlet context={{ programId, subjectId, subject }} />`.
+
+### Локальные дубли (кандидат на удаление в Коммите 0)
+- Одинаковые `activeTabId` (useMemo+endsWith) и `handleTabChange` — 3 копии (ProgramDetails, ProgramSubjectDetail, `account/SettingsLayout`). Выделяется в общий хук внутри features/programs.
+- `STATUS_COLORS` объявлен в `ProgramDetailsPage` (+ `ProgramsListPage`), в `ProgramSubjectDetail` — мёртвый (не используется).
+
+### Кандидаты для `shared/curriculum/components` (Коммит 2)
+- из `SubjectTopicsTab`: аккордеон «учебный план → темы», диалог темы/плана, панель комментария плана.
+- из `SubjectLessonsTab`: селектор plan→тема (chips), ряд урока (`LessonRow` с раскрытием активностей), диалоги создания урока/активности.
+- Публичный API компонентов не меняется в Коммите 0.
 
 ## 6. Факты для миграции
 
