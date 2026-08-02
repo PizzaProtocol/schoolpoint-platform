@@ -82,15 +82,17 @@ ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
 
 Принцип: пользовательский UX не меняется; компоненты готовятся к переиспользованию. `ProgramDetailsPage` становится единственным рабочим пространством программы; из `SubjectTopicsTab`/`SubjectLessonsTab` извлекаются переиспользуемые CRUD-компоненты без изменения поведения.
 
-| # | Коммит | Содержание |
-|---|---|---|
-| 0 | `chore(programs): prepare workspace refactoring` | карта компонентов, инвентаризация контейнеров, кандидаты для `shared/curriculum/components`; устранение ЛОКАЛЬНЫХ дублей (обработчики вкладок, мёртвый код) без изменения публичного API; TODO-разметка под следующие коммиты |
-| 1 | `refactor(programs): consolidate ProgramDetails workspace` | единый источник данных, консолидация вкладок, устранение дублей между ProgramDetails и SubjectDetail |
-| 2 | `refactor(curriculum): extract reusable curriculum components` | вынос CRUD-компонентов из `SubjectTopicsTab`/`SubjectLessonsTab` в `shared/curriculum/components/` без изменения поведения |
-| 3 | `refactor(programs): integrate reusable curriculum workspace` | ProgramDetails использует вынесенные компоненты |
-| 4 | `test(programs): verify workspace consistency` | только проверки/утилитарные тесты консистентности |
+| # | Коммит | Содержание | Статус |
+|---|---|---|---|
+| 0 | `chore(programs): prepare workspace refactoring` | карта компонентов, инвентаризация контейнеров, кандидаты для `shared/curriculum/components`; устранение ЛОКАЛЬНЫХ дублей (обработчики вкладок, мёртвый код) без изменения публичного API; TODO-разметка под следующие коммиты | ✅ `5f5c6b7` |
+| 1 | `refactor(programs): consolidate ProgramDetails workspace` | единый источник данных, консолидация вкладок, устранение дублей между ProgramDetails и SubjectDetail | ✅ `ca5bdf1` |
+| 2 | `refactor(curriculum): extract reusable curriculum components` | вынос CRUD-компонентов из `SubjectTopicsTab`/`SubjectLessonsTab` в `shared/curriculum/components/` без изменения поведения | ✅ `8fc790d` |
 
 Запрещено в Этапе 3: изменение маршрутов, React Query, UX, бизнес-логики.
+
+**Коммиты 3 и 4 отменены (не «отложены»).** После Коммита 2 архитектурная цель Этапа 3 достигнута: общие workspace-компонент есть, контейнеры тонкие, дубли устранены. Планировавшийся Коммит 3 (интеграция workspace в ProgramDetails) оказался рефакторингом ради рефакторинга: минимальная ценность (удаление двух тонких обёрток), риск регрессий в дереве роутов, а «вкладка Учебные планы» по своим критериям — уже смена UX и переносится в Этап 4. Дальнейшее улучшение требует не ещё одного слоя рефакторинга, а следующего пользовательского сценария.
+
+### Этап 3 — завершён (после верификации)
 
 ### Этап 3.1 — Audit Integration (отдельно)
 
