@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
 import { usePrograms } from '../../programs/hooks/usePrograms';
-import { useCurricula } from './useCurricula';
-import { useTopics } from './useTopics';
-import { useLessons } from './useLessons';
+import { useTopics } from '../../programs/hooks/useTopics';
+import { useLessons } from '../../programs/hooks/useLessons';
+import { useCurriculumsByProgram } from './useCurriculumsByProgram';
 import type { LearningContext } from '../types/learningContext';
 
 export function useLearningHierarchy(context: LearningContext) {
   const programs = usePrograms();
-  const curricula = useCurricula(context.programId ?? null);
+  const curricula = useCurriculumsByProgram(context.programId ?? null);
   const topics = useTopics(context.curriculumId ?? null);
   const lessons = useLessons(context.topicId ?? null);
 

@@ -72,8 +72,8 @@ ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
 В `CONTENT_ROUTE_SEGMENTS.topics`, `.lessons`, `.activities`, учебные маршруты `/content/topics/**`, `/content/lessons/**`, `/content/activities/**`, в `ContentStudioRoutes.tsx` — lazy-импорты и маршруты этих страниц + контекстовый guard — ✅ удалены (Этап 4, Коммит 0). Сохранены: `programSubjectTopics`/`programSubjectLessons` (SubjectDetail), `contentTargets.ts` (независимый навигационный словарь), `dashboard.mock.ts` (мок-данные), аудит `resourceNavigation.ts` (Этап 3.1).
 
 ### Остальное
-- `assessment/hooks/useTopics.ts`, `assessment/hooks/useLessons.ts` (дубли).
-- `assessment/hooks/useCurricula.ts` — переживает, но переименовывается.
+- `assessment/hooks/useTopics.ts`, `assessment/hooks/useLessons.ts` (дубли) — ✅ удалены (Этап 4, Коммит 1); `useLearningHierarchy` переключён на `programs/hooks/useTopics|useLessons` (queryKey идентичны → общий кэш; нюанс: assessment-версии имели `staleTime: LOOKUP_STALE_TIME`, у программных его нет).
+- `assessment/hooks/useCurricula.ts` — ✅ переживает как `assessment/hooks/useCurriculumsByProgram.ts` (`listByProgram` по programId — семантика отлична от `programs/hooks/useCurriculums`, который `listBySubject`).
 - Legacy i18n-ключи под удалённые экраны (проверить в `src/features/i18n/locales/ru.json`), которые ссылаются на темы/активности как самостоятельные экраны.
 
 ## 5. Границы Этапов
@@ -111,8 +111,8 @@ Program → Учебные планы → создать план → откры
 
 | # | Коммит | Содержание | Статус |
 |---|---|---|---|
-| 0 | `refactor(frontend): drop legacy topic/lesson/activity routes` | удалить `features/{topics,lessons,activities}` stub-страницы, их lazy-импорты маршруты в `ContentStudioRoutes.tsx`, `CONTENT_ROUTE_SEGMENTS.{topics,lessons,activities}` | текущий |
-| 1 | убрать дубли `assessment/useTopics`/`useLessons`, `useCurricula` → rename | assessment переносится на hooks программ | |
+| 0 | `refactor(frontend): drop legacy topic/lesson/activity routes` | удалить `features/{topics,lessons,activities}` stub-страницы, их lazy-импорты маршруты в `ContentStudioRoutes.tsx`, `CONTENT_ROUTE_SEGMENTS.{topics,lessons,activities}` | ✅ `4a4f93d` |
+| 1 | убрать дубли `assessment/useTopics`/`useLessons`, `useCurricula` → `useCurriculumsByProgram` | assessment переносится на hooks программ | текущий |
 | 2 | вкладка «Учебные планы» на ProgramDetails | смена UX | |
 | 3 | репрофайл `SubjectDetail` | смена UX | |
 | 4 | верификация | — | |
