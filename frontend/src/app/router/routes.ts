@@ -220,9 +220,7 @@ export const CONTENT_ROUTE_SEGMENTS = {
   curriculum:        'curriculum',
   approval:          'approval',
   subjects:        'subjects',
-  topics:          'topics',
   sections:        'sections',
-  lessons:         'lessons',
   exercises:       'exercises',
   questions:       'questions',
   tests:           'tests',
@@ -243,7 +241,6 @@ export const CONTENT_ROUTE_SEGMENTS = {
   recommendations: 'recommendations',
   courses:         'courses',
   chapters:        'chapters',
-  activities:      'activities',
   suggestions:     'suggestions',
   history:         'history',
 } as const;

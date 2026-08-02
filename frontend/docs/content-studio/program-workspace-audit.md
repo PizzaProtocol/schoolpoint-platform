@@ -65,11 +65,11 @@ ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
 Все следующие сущности являются устаревшими дублями современной иерархии и подлежат удалению.
 
 ### Страницы (папки `features/topics`, `features/lessons`, `features/activities`)
-- `TopicsListPage`, `TopicDetailPage`, `LessonsListPage`, `LessonDetailPage`, `ActivitiesListPage`
+- `TopicsListPage`, `TopicDetailPage`, `LessonsListPage`, `LessonDetailPage`, `ActivitiesListPage` — ✅ удалены (Этап 4, Коммит 0)
 - `features/lessons`, `features/resources/{topics,lessons}` — связанный мёртвый код
 
 ### Маршруты
-В `src/app/router/routes.ts` — `CONTENT_ROUTE_SEGMENTS.topics`, `.lessons`, `.activities`, учебные маршруты `/content/topics/**`, `/content/lessons/**`, `/content/activities/**`, в `ContentStudioRoutes.tsx` — lazy-импорты и маршруты этих страниц + контекстовый guard.
+В `CONTENT_ROUTE_SEGMENTS.topics`, `.lessons`, `.activities`, учебные маршруты `/content/topics/**`, `/content/lessons/**`, `/content/activities/**`, в `ContentStudioRoutes.tsx` — lazy-импорты и маршруты этих страниц + контекстовый guard — ✅ удалены (Этап 4, Коммит 0). Сохранены: `programSubjectTopics`/`programSubjectLessons` (SubjectDetail), `contentTargets.ts` (независимый навигационный словарь), `dashboard.mock.ts` (мок-данные), аудит `resourceNavigation.ts` (Этап 3.1).
 
 ### Остальное
 - `assessment/hooks/useTopics.ts`, `assessment/hooks/useLessons.ts` (дубли).
@@ -108,6 +108,14 @@ Program → Учебные планы → создать план → откры
 
 - Удалить файлы и маршруты из п.4 (`/content/topics`, `/content/lessons`, `/content/activities`); убрать дубли `assessment/useTopics`/`useLessons`; вкладка «Учебные планы» — главный элемент Прида.
 - Удалить ставшие ненужными lazy-импорты и endpoint-константы.
+
+| # | Коммит | Содержание | Статус |
+|---|---|---|---|
+| 0 | `refactor(frontend): drop legacy topic/lesson/activity routes` | удалить `features/{topics,lessons,activities}` stub-страницы, их lazy-импорты маршруты в `ContentStudioRoutes.tsx`, `CONTENT_ROUTE_SEGMENTS.{topics,lessons,activities}` | текущий |
+| 1 | убрать дубли `assessment/useTopics`/`useLessons`, `useCurricula` → rename | assessment переносится на hooks программ | |
+| 2 | вкладка «Учебные планы» на ProgramDetails | смена UX | |
+| 3 | репрофайл `SubjectDetail` | смена UX | |
+| 4 | верификация | — | |
 
 ## 6. Инвентаризация контейнеров (для Коммитов 0–1)
 

@@ -6,11 +6,6 @@ import { CONTENT_ROUTE_SEGMENTS } from '../../app/router/routes';
 import { AcademicContextGuard } from '../content-studio/components/AcademicContextGuard';
 import { ContextRequirement } from '@/shared/context/academic/useAcademicContext';
 
-const TopicsListPage = React.lazy(() => import('../topics/pages/TopicsListPage'));
-const TopicDetailPage = React.lazy(() => import('../topics/pages/TopicDetailPage'));
-const LessonsListPage = React.lazy(() => import('../lessons/pages/LessonsListPage'));
-const LessonDetailPage = React.lazy(() => import('../lessons/pages/LessonDetailPage'));
-const ActivitiesListPage = React.lazy(() => import('../activities/pages/ActivitiesListPage'));
 const TestsListPage = React.lazy(() => import('../tests/pages/TestsListPage'));
 const ScenariosListPage = React.lazy(() => import('../scenarios/pages/ScenariosListPage'));
 const SuggestionsPage = React.lazy(() => import('../suggestions/pages/SuggestionsPage'));
@@ -34,62 +29,6 @@ const contentRoutes = [
     element: <ContentStudioLayout />,
     children: [
       { index: true, element: <ContentStudioDashboardPage /> },
-      {
-        path: CONTENT_ROUTE_SEGMENTS.topics,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Темы недоступны" description="Для просмотра тем выберите рабочий контекст.">
-            <TopicsListPage />
-          </AcademicContextGuard>
-        ),
-      },
-      {
-        path: `${CONTENT_ROUTE_SEGMENTS.topics}/:topicId`,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT}>
-            <TopicDetailPage />
-          </AcademicContextGuard>
-        ),
-      },
-      {
-        path: `${CONTENT_ROUTE_SEGMENTS.topics}/:topicId/edit`,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT}>
-            <TopicDetailPage />
-          </AcademicContextGuard>
-        ),
-      },
-      {
-        path: CONTENT_ROUTE_SEGMENTS.lessons,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Уроки недоступны" description="Для просмотра уроков выберите рабочий контекст.">
-            <LessonsListPage />
-          </AcademicContextGuard>
-        ),
-      },
-      {
-        path: `${CONTENT_ROUTE_SEGMENTS.lessons}/:lessonId`,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT}>
-            <LessonDetailPage />
-          </AcademicContextGuard>
-        ),
-      },
-      {
-        path: `${CONTENT_ROUTE_SEGMENTS.lessons}/:lessonId/edit`,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT}>
-            <LessonDetailPage />
-          </AcademicContextGuard>
-        ),
-      },
-      {
-        path: CONTENT_ROUTE_SEGMENTS.activities,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для просмотра упражнений выберите рабочий контекст.">
-            <ActivitiesListPage />
-          </AcademicContextGuard>
-        ),
-      },
       {
         path: CONTENT_ROUTE_SEGMENTS.tests,
         element: (
