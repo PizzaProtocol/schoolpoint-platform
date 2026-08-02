@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { useParams, useNavigate, Outlet, Link as RouterLink } from 'react-router-dom';
 import {
-  Box, Typography, Chip, Button, Tabs, Tab, Alert, Skeleton, Breadcrumbs, Link,
+  Box, Typography, Chip, Button, Alert, Skeleton, Breadcrumbs, Link,
 } from '@mui/material';
 import {
   ArrowBack as BackIcon, Home as HomeIcon,
 } from '@mui/icons-material';
 import { useProgramSubjects } from '../hooks/useProgramSubjects';
 import { useActiveTab } from '../hooks/useActiveTab';
+import { ProgramTabs } from '../components/ProgramTabs';
 import type { ProgramGradeSubject } from '../types/Program';
 
 const TABS = [
@@ -104,33 +105,7 @@ export const ProgramSubjectDetailPage: React.FC = () => {
         />
       </Box>
 
-      <Box sx={{ borderBottom: '1px solid', borderColor: 'divider', mb: 2 }}>
-        <Tabs
-          value={activeTabId}
-          onChange={handleTabChange}
-          textColor="inherit"
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{
-            minHeight: 36,
-            '& .MuiTabs-indicator': { backgroundColor: 'primary.main', height: 2 },
-            '& .MuiTab-root': {
-              minHeight: 36,
-              textTransform: 'none',
-              fontWeight: 500,
-              fontSize: '0.875rem',
-              color: 'text.secondary',
-              px: 2,
-              pb: 1,
-              '&.Mui-selected': { color: 'text.primary', fontWeight: 600 },
-            },
-          }}
-        >
-          {TABS.map((tab) => (
-            <Tab key={tab.id} value={tab.id} label={tab.label} />
-          ))}
-        </Tabs>
-      </Box>
+      <ProgramTabs tabs={TABS} value={activeTabId} onChange={handleTabChange} mb={2} />
 
       <Outlet context={{ programId, subjectId, subject }} />
     </Box>

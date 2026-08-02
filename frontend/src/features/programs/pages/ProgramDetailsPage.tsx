@@ -1,30 +1,21 @@
 import { useState } from 'react';
 import { useParams, useNavigate, Outlet } from 'react-router-dom';
 import {
-  Box, Typography, Chip, Button, Tabs, Tab, Alert, Skeleton,
+  Box, Button, Alert, Skeleton,
 } from '@mui/material';
-import {
-  ArrowBack as BackIcon, Edit as EditIcon, Publish as PublishIcon,
-  Archive as ArchiveIcon, Restore as RestoreIcon, Delete as DeleteIcon,
-} from '@mui/icons-material';
-import { PageHeader, tokens } from '../../../shared/design-system';
+import { ArrowBack as BackIcon } from '@mui/icons-material';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { PermissionGuard, PermissionCode } from '../../../shared/rbac';
 import {
   useProgram, useUpdateProgram, usePublishProgram, useArchiveProgram, useRestoreProgram, useDeleteProgram,
 } from '../hooks/usePrograms';
 import { useActiveTab } from '../hooks/useActiveTab';
 import { useEducationSystemsList } from '../../reference/education-systems/hooks/useEducationSystems';
 import { ProgramForm } from '../components/ProgramForm';
+import { ProgramHeader } from '../components/ProgramHeader';
+import { ProgramTabs } from '../components/ProgramTabs';
 import { ProgramRouteProvider } from '../context/ProgramRouteContext';
-import type { UpdateProgramRequest, ProgramStatus } from '../types/Program';
-
-const STATUS_COLORS: Record<ProgramStatus, 'warning' | 'success' | 'default'> = {
-  DRAFT: 'warning',
-  PUBLISHED: 'success',
-  ARCHIVED: 'default',
-};
+import type { UpdateProgramRequest } from '../types/Program';
 
 const TABS = [
   { id: 'general', label: 'Общие сведения' },
@@ -127,127 +118,16 @@ export const ProgramDetailsPage: React.FC = () => {
           Назад к программам
         </Button>
 
-        <PageHeader
-          title={
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-              <Typography variant="h4" sx={{ fontWeight: 700 }}>
-                {program.title}
-              </Typography>
-              <Chip
-                label={STATUS_COLORS[program.status] === 'warning' ? 'Черновик' : program.status === 'PUBLISHED' ? 'Опубликована' : 'Архивирована'}
-                color={STATUS_COLORS[program.status]}
-                size="small"
-                variant="outlined"
-              />
-            </Box>
-          }
-          subtitle={
-            program.educationSystemName
-              ? `Образовательная система: ${program.educationSystemName}`
-              : undefined
-          }
-          actions={
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <PermissionGuard permission={PermissionCode.PROGRAM_EDIT}>
-                <Button
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={() => setEditFormOpen(true)}
-                >
-                  {t('common.edit')}
-                </Button>
-              </PermissionGuard>
-              {program.status === 'DRAFT' && (
-                <PermissionGuard permission={PermissionCode.PROGRAM_ACTIVATE}>
-                  <Button
-                    variant="contained"
-                    color="success"
-                    startIcon={<PublishIcon />}
-                    onClick={() => setPublishConfirmOpen(true)}
-                  >
-                    Опубликовать
-                  </Button>
-                </PermissionGuard>
-              )}
-              {program.status === 'PUBLISHED' && (
-                <PermissionGuard permission={PermissionCode.PROGRAM_DEACTIVATE}>
-                  <Button
-                    variant="outlined"
-                    color="warning"
-                    startIcon={<ArchiveIcon />}
-                    onClick={() => setArchiveConfirmOpen(true)}
-                  >
-                    Архивировать
-                  </Button>
-                </PermissionGuard>
-              )}
-              {program.status === 'ARCHIVED' && (
-                <>
-                  <PermissionGuard permission={PermissionCode.PROGRAM_RESTORE}>
-                    <Button
-                      variant="outlined"
-                      startIcon={<RestoreIcon />}
-                      onClick={() => setRestoreConfirmOpen(true)}
-                    >
-                      Восстановить
-                    </Button>
-                  </PermissionGuard>
-                  <PermissionGuard permission={PermissionCode.PROGRAM_DELETE}>
-                    <Button
-                      variant="outlined"
-                      color="error"
-                      startIcon={<DeleteIcon />}
-                      onClick={() => setDeleteConfirmOpen(true)}
-                    >
-                      {t('common.delete')}
-                    </Button>
-                  </PermissionGuard>
-                </>
-              )}
-            </Box>
-          }
+        <ProgramHeader
+          program={program}
+          onEdit={() => setEditFormOpen(true)}
+          onPublish={() => setPublishConfirmOpen(true)}
+          onArchive={() => setArchiveConfirmOpen(true)}
+          onRestore={() => setRestoreConfirmOpen(true)}
+          onDelete={() => setDeleteConfirmOpen(true)}
         />
 
-        <Box
-          sx={{
-            borderBottom: '1px solid',
-            borderColor: 'divider',
-            mb: tokens.spacing.s3,
-            width: '100%',
-          }}
-        >
-          <Tabs
-            value={activeTabId}
-            onChange={handleTabChange}
-            textColor="inherit"
-            variant="scrollable"
-            scrollButtons="auto"
-            sx={{
-              minHeight: 36,
-              '& .MuiTabs-indicator': {
-                backgroundColor: 'primary.main',
-                height: 2,
-              },
-              '& .MuiTab-root': {
-                minHeight: 36,
-                textTransform: 'none',
-                fontWeight: 500,
-                fontSize: '0.875rem',
-                color: 'text.secondary',
-                px: 2,
-                pb: 1,
-                '&.Mui-selected': {
-                  color: 'text.primary',
-                  fontWeight: 600,
-                },
-              },
-            }}
-          >
-            {TABS.map((tab) => (
-              <Tab key={tab.id} value={tab.id} label={tab.label} />
-            ))}
-          </Tabs>
-        </Box>
+        <ProgramTabs tabs={TABS} value={activeTabId} onChange={handleTabChange} />
 
         <Outlet />
 
