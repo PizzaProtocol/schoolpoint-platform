@@ -20,7 +20,7 @@ import type { UpdateProgramRequest } from '../types/Program';
 const TABS = [
   { id: 'general', label: 'Общие сведения' },
   { id: 'classes', label: 'Классы программы' },
-  { id: 'subjects', label: 'Предметы классов' },
+  { id: 'curriculums', label: 'Учебные планы' },
   { id: 'history', label: 'История изменений' },
   { id: 'settings', label: 'Настройки' },
 ];

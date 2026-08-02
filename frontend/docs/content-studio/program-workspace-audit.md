@@ -103,18 +103,18 @@ ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
 Настоящая смена пользовательской навигации:
 
 ```
-Program → Учебные планы → создать план → открыть план → Темы → открыть тему → SubjectDetail → Уроки → Активности
+Program → Учебные планы → создать план → открыть план → Темы → Уроки → Активности
 ```
 
-- Удалить файлы и маршруты из п.4 (`/content/topics`, `/content/lessons`, `/content/activities`); убрать дубли `assessment/useTopics`/`useLessons`; вкладка «Учебные планы» — главный элемент Прида.
-- Удалить ставшие ненужными lazy-импорты и endpoint-константы.
+Достигнутое (коммиты 2–3): вкладка «Учебные планы» стала главным элементом `ProgramDetailsPage` (заменила вкладку «Предметы классов», `ProgramSubjectsTab` удалён). Реестр планов (`ProgramCurriculumsTab`) группирует планы программы по классам → предметам; открытие плана ведёт в воркспейс `ProgramCurriculumDetailPage` (роут `/curriculums/:curriculumId`) с вкладками Темы / Уроки / Настройки. Вкладка «Темы» переиспользует вынесенный `TopicsSection`, «Уроки» — `LessonsActivitiesWorkspace` с фокусом на план (`initialCurriculumId`).
+
+- Осталось: репрофайл концепции `ProgramSubjectDetailPage`/`SubjectTopicsTab` (остались как legacy-воркспейс предмета, доступен по `/subjects/:subjectId`).
 
 | # | Коммит | Содержание | Статус |
 |---|---|---|---|
 | 0 | `refactor(frontend): drop legacy topic/lesson/activity routes` | удалить `features/{topics,lessons,activities}` stub-страницы, их lazy-импорты маршруты в `ContentStudioRoutes.tsx`, `CONTENT_ROUTE_SEGMENTS.{topics,lessons,activities}` | ✅ `4a4f93d` |
-| 1 | убрать дубли `assessment/useTopics`/`useLessons`, `useCurricula` → `useCurriculumsByProgram` | assessment переносится на hooks программ | текущий |
-| 2 | вкладка «Учебные планы» на ProgramDetails | смена UX | |
-| 3 | репрофайл `SubjectDetail` | смена UX | |
+| 1 | `refactor(assessment): dedupe curriculum/topic/lesson hooks` | дубли `assessment/useTopics`/`useLessons` убраны, `useCurricula` → `useCurriculumsByProgram` (единый источник в `programs/hooks`) | ✅ `b1b63bf` |
+| 2–3 | `feat(programs): curriculum plans workspace` | вкладка «Учебные планы» на ProgramDetails, реестр планов по классам/предметам, воркспейс плана (Темы/Уроки/Настройки), удаление `ProgramSubjectsTab` | текущий |
 | 4 | верификация | — | |
 
 ## 6. Инвентаризация контейнеров (для Коммитов 0–1)

@@ -16,9 +16,13 @@ const ProgramsListPage = React.lazy(() => import('../programs/pages/ProgramsList
 const ProgramDetailsPage = React.lazy(() => import('../programs/pages/ProgramDetailsPage'));
 const ProgramOverviewTab = React.lazy(() => import('../programs/pages/ProgramOverviewTab'));
 const ProgramGradesTab = React.lazy(() => import('../programs/pages/ProgramGradesTab'));
-const ProgramSubjectsTab = React.lazy(() => import('../programs/pages/ProgramSubjectsTab'));
 const ProgramHistoryTab = React.lazy(() => import('../programs/pages/ProgramHistoryTab'));
 const ProgramSettingsTab = React.lazy(() => import('../programs/pages/ProgramSettingsTab'));
+const ProgramCurriculumsTab = React.lazy(() => import('../programs/pages/ProgramCurriculumsTab'));
+const ProgramCurriculumDetailPage = React.lazy(() => import('../programs/pages/ProgramCurriculumDetailPage'));
+const CurriculumTopicsTab = React.lazy(() => import('../programs/pages/CurriculumTopicsTab'));
+const CurriculumLessonsTab = React.lazy(() => import('../programs/pages/CurriculumLessonsTab'));
+const CurriculumSettingsTab = React.lazy(() => import('../programs/pages/CurriculumSettingsTab'));
 const ProgramSubjectDetailPage = React.lazy(() => import('../programs/pages/ProgramSubjectDetailPage'));
 const SubjectTopicsTab = React.lazy(() => import('../programs/pages/SubjectTopicsTab'));
 const SubjectLessonsTab = React.lazy(() => import('../programs/pages/SubjectLessonsTab'));
@@ -64,9 +68,19 @@ const contentRoutes = [
           { index: true, element: <ProgramOverviewTab /> },
           { path: 'general', element: <ProgramOverviewTab /> },
           { path: 'classes', element: <ProgramGradesTab /> },
-          { path: 'subjects', element: <ProgramSubjectsTab /> },
+          { path: 'curriculums', element: <ProgramCurriculumsTab /> },
           { path: 'history', element: <ProgramHistoryTab /> },
           { path: 'settings', element: <ProgramSettingsTab /> },
+          {
+            path: 'curriculums/:curriculumId',
+            element: <ProgramCurriculumDetailPage />,
+            children: [
+              { index: true, element: <CurriculumTopicsTab /> },
+              { path: 'topics', element: <CurriculumTopicsTab /> },
+              { path: 'lessons', element: <CurriculumLessonsTab /> },
+              { path: 'settings', element: <CurriculumSettingsTab /> },
+            ],
+          },
           {
             path: 'subjects/:subjectId',
             element: <ProgramSubjectDetailPage />,

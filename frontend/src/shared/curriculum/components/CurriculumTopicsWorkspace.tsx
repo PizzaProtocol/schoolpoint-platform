@@ -280,7 +280,7 @@ interface TopicsSectionProps {
   curriculumTitle: string;
 }
 
-const TopicsSection: React.FC<TopicsSectionProps> = ({ curriculumId, curriculumTitle }) => {
+export const TopicsSection: React.FC<TopicsSectionProps> = ({ curriculumId, curriculumTitle }) => {
   const { data: topics, isLoading } = useTopics(curriculumId);
   const createTopic = useCreateTopic(curriculumId);
   const updateTopic = useUpdateTopic(curriculumId);
@@ -468,7 +468,7 @@ interface CurriculumDialogProps {
   onClose: () => void;
 }
 
-const CurriculumDialog: React.FC<CurriculumDialogProps> = ({
+export const CurriculumDialog: React.FC<CurriculumDialogProps> = ({
   open, title, titleValue, hoursValue, sortOrderValue, isPending,
   onTitleChange, onHoursChange, onSortOrderChange, onSave, onClose,
 }) => (

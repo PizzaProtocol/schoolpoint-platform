@@ -4,6 +4,7 @@ import type { Curriculum, CreateCurriculumRequest, UpdateCurriculumRequest } fro
 
 const curriculumKeys = {
   list: (subjectId: number) => ['program-grade-subjects', subjectId, 'curriculums'] as const,
+  byProgram: (programId: number) => ['programs', programId, 'curriculums'] as const,
   detail: (id: number) => ['curriculums', 'detail', id] as const,
 };
 
@@ -11,6 +12,14 @@ export function useCurriculums(subjectId: number) {
   return useQuery({
     queryKey: curriculumKeys.list(subjectId),
     queryFn: () => curriculumsApi.listBySubject(subjectId),
+  });
+}
+
+export function useCurriculumsByProgram(programId: number | null) {
+  return useQuery({
+    queryKey: curriculumKeys.byProgram(programId!),
+    queryFn: () => curriculumsApi.listByProgram(programId!),
+    enabled: programId !== null,
   });
 }
 

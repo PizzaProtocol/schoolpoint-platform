@@ -21,15 +21,17 @@ const ACTIVITY_TYPES: ActivityType[] = ['QUIZ', 'MEDIA', 'TASK', 'ASSIGNMENT'];
 interface LessonsActivitiesWorkspaceProps {
   subjectId: number;
   subject: CurriculumSubject;
+  initialCurriculumId?: number | null;
 }
 
 export const LessonsActivitiesWorkspace: React.FC<LessonsActivitiesWorkspaceProps> = ({
   subjectId,
   subject,
+  initialCurriculumId,
 }) => {
   const { data: curriculums } = useCurriculums(subjectId);
 
-  const [selectedCurriculumId, setSelectedCurriculumId] = useState<number | null>(null);
+  const [selectedCurriculumId, setSelectedCurriculumId] = useState<number | null>(initialCurriculumId ?? null);
   const [selectedTopicId, setSelectedTopicId] = useState<number | null>(null);
 
   const { data: topics } = useTopics(selectedCurriculumId);
