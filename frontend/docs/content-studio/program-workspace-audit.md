@@ -1,0 +1,96 @@
+# Аудит рабочего пространства Program (frontend)
+
+Дата: 2026-08-02
+Ветка: Этапы 1–2 миграции образовательного модуля завершены (UI очищен от legacy, инфраструктура консолидирована). Документ фиксирует целевую архитектуру перед Этапом 3 и карту переиспользования для Этапов 3–4.
+
+## 1. Целевая схема (после Этапа 4)
+
+```
+ProgramDetails (/content/programs/:id)
+ ├─ general    — Основная информация (ProgramOverviewTab)
+ ├─ classes    — Классы программы (ProgramGradesTab)
+ ├─ subjects   — Предметы классов (ProgramSubjectsTab)
+ ├─ history    — История (продуманная заглушка)
+ └─ settings   — Настройки (ProgramSettingsTab)
+
+ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
+  ├─ topics    — CRUD учебных планов + тем (SubjectTopicsTab)
+  ├─ lessons   — Уроки и активности (SubjectLessonsTab)
+  └─ settings  — Настройки предмета (SubjectSettingsTab)
+```
+
+Это единственная точка управления образовательными сущностями. Никакие другие экраны программы / планов / тем / уроков не нужны.
+
+## 2. Инвентаризация `src/features/programs/**` (37 файлов)
+
+### API (`src/features/programs/api`)
+- `programs.api.ts` — CRUD + publish/archive/restore программ
+- `curriculums.api.ts` — CRUD планов по subject, publish/archive/restore
+- `topics.api.ts` — CRUD тем по curriculum
+- `lessons.api.ts` — CRUD уроков по topic
+- `activities.api.ts` — CRUD активностей по lesson
+- `grades.api.ts` — useProgramGrades (classGradeLevelService)
+- `subjects.api.ts` — предметы программы
+
+### Хуки (`src/features/programs/hooks`)
+- `usePrograms`, `useProgramGrades`, `useProgramSubjects`
+- `useCurriculums` (+create/update/delete/publish/archive/restore) — ключ `['program-grade-subjects', subjectId, 'curriculums']`
+- `useTopics` (+CRUD) — ключ `['curriculums', curriculumId, 'topics']`
+- `useLessons` (+CRUD) — ключ `['topics', topicId, 'lessons']`
+- `useActivities` (+CRUD) — ключ `['lessons', lessonId, 'activities']`
+
+### Страницы / компоненты (`src/features/programs/pages`)
+- `ProgramsListPage` — список программ
+- `ProgramDetailsPage` — контейнер вкладок (TABS general/classes/subjects/history/settings)
+- `ProgramOverviewTab`, `ProgramGradesTab`, `ProgramSubjectsTab`, `ProgramHistoryTab`, `ProgramSettingsTab`
+- `ProgramSubjectDetailPage` — контейнер вкладок (topics/lessons/settings)
+- `SubjectTopicsTab`, `SubjectLessonsTab`, `SubjectSettingsTab`
+
+### Контекст / типы
+- `context/ProgramRouteContext.tsx` — `useProgramRouteResolved`
+- `types/Program.ts`, `Curriculum.ts`, `Topic.ts`, `Lesson.ts`, `Activity.ts`
+
+## 3. Карта переиспользования (Этапы 3–4)
+
+| Источник (родной) | Дубль / потребитель | Решение |
+|---|---|---|
+| `programs/hooks/useTopics.ts` | `assessment/hooks/useTopics.ts` — точный дубль (та же сигнатура `(curriculumId: number \| null)`, тот же `topicsApi` и queryKey) | Этап 4: убрать дубль, assessment переносит на hooks программ |
+| `programs/hooks/useLessons.ts` | `assessment/hooks/useLessons.ts` — точный дубль (та же сигнатура `(topicId)`, тот же `lessonsApi` и queryKey) | Этап 4: убрать дубль |
+| `programs/hooks/useCurriculums.ts` (listBySubject) | `assessment/hooks/useCurricula.ts` — `curriculumsApi.listByProgram(programId)`, queryKey `['programs', programId]` | НЕ дубль (разные эндпоинты: plan по предмету vs по программе). Оставить оба; assessment-хук переименовать в `useCurriculaByProgram` для ясности |
+| `programs/pages/SubjectTopicsTab.tsx` (CRUD планов+тем) | — кандидат на выделение повторяемых блоков (аккордеон планы→темы) | Этап 3: NA, переиспользуется сам |
+| `features/programs/api/*` | `assessment-api` каскад использует queryKeys совпадающие | Этап 3: сконсолидировать queryKeys — общий кэш между табами |
+
+## 4. К удалению после Этапа 4
+
+Все следующие сущности являются устаревшими дублями современной иерархии и подлежат удалению.
+
+### Страницы (папки `features/topics`, `features/lessons`, `features/activities`)
+- `TopicsListPage`, `TopicDetailPage`, `LessonsListPage`, `LessonDetailPage`, `ActivitiesListPage`
+- `features/lessons`, `features/resources/{topics,lessons}` — связанный мёртвый код
+
+### Маршруты
+В `src/app/router/routes.ts` — `CONTENT_ROUTE_SEGMENTS.topics`, `.lessons`, `.activities`, учебные маршруты `/content/topics/**`, `/content/lessons/**`, `/content/activities/**`, в `ContentStudioRoutes.tsx` — lazy-импорты и маршруты этих страниц + контекстовый guard.
+
+### Остальное
+- `assessment/hooks/useTopics.ts`, `assessment/hooks/useLessons.ts` (дубли).
+- `assessment/hooks/useCurricula.ts` — переживает, но переименовывается.
+- Legacy i18n-ключи под удалённые экраны (проверить в `src/features/i18n/locales/ru.json`), которые ссылаются на темы/активности как самостоятельные экраны.
+
+## 5. Границы Этапов
+
+Этап 3 (текущий):
+- Сконсолидировать `ProgramDetailsPage` / `ProgramSubjectDetailPage` в единый UX «Учебные планы / Темы / Уроки / Активности».
+- Устранить дубль локального CRUD SubjectLessonsTab и перенести везде на общие хooks.
+- История предмета/программы — подключить реальный аудит.
+
+Этап 4 (после согласования):
+- Удалить файлы и маршруты из п.4; перенести assessment-хуки на hooks программ; удалить ставшие ненужными lazy-импорты пути и endpoint-констаты.
+
+## 6. Факты для миграции
+
+- Коды прав `CURRICULUM_*`, `PROGRAM_CURRICULUM_*` — валидны в backend `PermissionCode.java`; не удалять.
+- Бэкенд не читает `X-Education-System` (удалён в Этапе 2). Фильтр по `educationSystemId` в программах сохранён как бизнес-фича.
+- `by-education-system` для программ существует в `ProgramController.java` и зарегистрирован в реестре endpoints.
+- 3 сгенерированных файла `auditCategoryLabels.ts`/`resourceTypeLabels.ts` — НЕ оба коммита (untracked), как и `audit_phase0.sql`.
+
+Следующие артефакты не входят в коммит (untracked by design): `../backend/audit_phase0.sql`, `src/features/audit/i18n/generated/`.
