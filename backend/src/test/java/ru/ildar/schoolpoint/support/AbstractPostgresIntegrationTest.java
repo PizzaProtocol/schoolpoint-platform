@@ -18,7 +18,8 @@ import ru.ildar.schoolpoint.user.repository.UserRepository;
  *
  * <p>Provides:
  * <ul>
- *   <li>PostgreSQL container (16-alpine, singleton per test suite)</li>
+ *   <li>PostgreSQL (Testcontainers 16-alpine, singleton per test suite, or
+ *       fallback to localhost:5432/schoolpoint_test when Docker is unavailable)</li>
  *   <li>Flyway migrations executed automatically</li>
  *   <li>{@code @SpringBootTest} + MockMvc + JSON {@code ObjectMapper}</li>
  *   <li>{@code @Transactional} rollback between tests</li>

@@ -64,10 +64,13 @@ class SystemAdminRbacChainIT extends AbstractPostgresIntegrationTest {
         UserEntity admin = testUserFactory.createUserWithEmailAndUsername(
             "rbac-chain@test.local", "rbac-chain", "Test123!", "RBAC Chain", RoleCode.SYSTEM_ADMIN);
 
-        // 0. Pre-condition: V14 has removed all role_permissions for SYSTEM_ADMIN
+        // 0. Pre-condition: the current model keeps role_permissions in sync for
+        // SYSTEM_ADMIN (all active permissions assigned; see IdentityMePermissionsIT).
+        // V14's "no rows" invariant is obsolete — grants are re-seeded by later
+        // migrations and RolePermissionAssignmentService.
         Long systemAdminRoleId = admin.getRole().getId();
-        assertTrue(rolePermissionRepository.findPermissionIdsByRoleId(systemAdminRoleId).isEmpty(),
-            "SYSTEM_ADMIN must have no role_permissions rows after V14");
+        assertFalse(rolePermissionRepository.findPermissionIdsByRoleId(systemAdminRoleId).isEmpty(),
+            "SYSTEM_ADMIN role_permissions must be populated under the current model");
         assertTrue(rolePermissionRepository.findPermissionIdsByRoleId(
                 roleRepository.findByCode(RoleCode.STUDENT).orElseThrow().getId())
                 .size() >= 0,
@@ -84,9 +87,7 @@ class SystemAdminRbacChainIT extends AbstractPostgresIntegrationTest {
             .andExpect(jsonPath("$.username").value(admin.getUsername()))
             .andExpect(jsonPath("$.primaryRole").value(RoleCode.SYSTEM_ADMIN.name()))
             .andExpect(jsonPath("$.permissions").isArray())
-            .andExpect(jsonPath("$.availableWorkspaces").isArray())
-            .andExpect(jsonPath("$.availableWorkspaces[0]").value("system"))
-            .andExpect(jsonPath("$.availableWorkspaces.length()").value(1))
+            .andExpect(jsonPath("$.defaultWorkspace").value("system"))
             .andReturn();
 
         JsonNode meBody = objectMapper.readTree(meResult.getResponse().getContentAsString());
@@ -105,12 +106,14 @@ class SystemAdminRbacChainIT extends AbstractPostgresIntegrationTest {
         assertEquals(expectedCodes, permissionService.loadAllActivePermissionCodes());
 
         // 5. GET /api/v1/permissions works for SYSTEM_ADMIN
+        // The catalog endpoint excludes deprecated codes (active-but-deprecated
+        // codes still reach SYSTEM_ADMIN via identity/me).
         mockMvc.perform(get("/api/v1/permissions")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.version").isNumber())
             .andExpect(jsonPath("$.permissions").isArray())
-            .andExpect(jsonPath("$.permissions.length()").value(expectedCodes.size()));
+            .andExpect(jsonPath("$.permissions.length()").value(countActiveNonDeprecatedPermissions()));
 
         // 6. PreAuthorize works: any active permission allows @PreAuthorize("hasAuthority(...)")
         // Pick a sensitive permission that we know exists
@@ -122,9 +125,11 @@ class SystemAdminRbacChainIT extends AbstractPostgresIntegrationTest {
             .andExpect(status().isOk());
         // The fact that we get 200 here proves JWT + authority set + PreAuthorize are all wired.
 
-        // 7. Workspace permissions exist as non-assignable
-        assertTrue(expectedCodes.contains("SYSTEM_WORKSPACE_ACCESS"),
-            "WORKSPACE permissions are still active permissions");
+        // 7. Workspace access permissions are DERIVED from the role (Workspace
+        // enum), not stored as active permissions in the catalog — so they must
+        // NOT appear in the all-active DB set.
+        assertFalse(expectedCodes.contains("SYSTEM_WORKSPACE_ACCESS"),
+            "Workspace access is derived from role, not stored in permissions table");
     }
 
     @Test
@@ -141,6 +146,12 @@ class SystemAdminRbacChainIT extends AbstractPostgresIntegrationTest {
             codes.add(p.getCode());
         }
         return codes;
+    }
+
+    private long countActiveNonDeprecatedPermissions() {
+        return permissionRepository.findByActiveTrue().stream()
+            .filter(p -> !p.isDeprecated())
+            .count();
     }
 
     private static Set<String> toStringSet(JsonNode array) {

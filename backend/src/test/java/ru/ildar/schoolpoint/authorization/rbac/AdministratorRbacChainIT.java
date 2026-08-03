@@ -44,6 +44,11 @@ class AdministratorRbacChainIT extends AbstractPostgresIntegrationTest {
         "SCHOOL_VIEW",
         "GRADE_LEVEL_VIEW", "GRADE_LEVEL_MANAGE",
         "CURRICULUM_VIEW", "PROGRAM_VIEW",
+        "PROGRAM_CREATE", "PROGRAM_EDIT", "PROGRAM_DELETE",
+        "PROGRAM_ACTIVATE", "PROGRAM_DEACTIVATE", "PROGRAM_RESTORE",
+        "CURRICULUM_CREATE", "CURRICULUM_EDIT",
+        "CURRICULUM_PUBLISH", "CURRICULUM_ARCHIVE", "CURRICULUM_RESTORE",
+        "CURRICULUM_GRADE_SUBJECT_CREATE", "CURRICULUM_GRADE_SUBJECT_EDIT",
         "ACCESS_RECOVERY_VIEW", "ACCESS_RECOVERY_RESET_PASSWORD"
     );
 
@@ -101,12 +106,10 @@ class AdministratorRbacChainIT extends AbstractPostgresIntegrationTest {
         assertTrue(!permissions.contains("SYSTEM_WORKSPACE_ACCESS"),
             "ADMINISTRATOR must NOT have SYSTEM_WORKSPACE");
 
-        // Must have exactly one workspace: admin
-        JsonNode workspaces = body.get("availableWorkspaces");
-        assertEquals(1, workspaces.size(),
-            "ADMINISTRATOR must have exactly one workspace");
-        assertEquals("admin", workspaces.get(0).asText(),
-            "ADMINISTRATOR workspace must be 'admin'");
+        // Must have defaultWorkspace: admin
+        JsonNode workspace = body.get("defaultWorkspace");
+        assertEquals("admin", workspace.asText(),
+            "ADMINISTRATOR defaultWorkspace must be 'admin'");
     }
 
     @Test

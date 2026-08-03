@@ -38,7 +38,7 @@ public class GradeValueEntity {
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder;
 
-     @Column(name = "active", nullable = false)
+     @Column(name = "is_active", nullable = false)
      private boolean active;
 
      // ===== getters / setters =====

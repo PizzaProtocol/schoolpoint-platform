@@ -21,7 +21,7 @@ public class CourseEntity implements AuditableEntity {
     @Id
     private Long id;
 
-    @Column(name = "active")
+    @Column(name = "is_active")
     private boolean active = true;
 
     @ManyToOne
