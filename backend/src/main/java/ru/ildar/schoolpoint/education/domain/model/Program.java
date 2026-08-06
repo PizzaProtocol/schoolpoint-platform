@@ -54,7 +54,7 @@ import java.util.UUID;
  * </ul>
  */
 @Entity
-@Table(name = "program")
+@Table(name = "education_program")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Program extends ContentBaseEntity {
@@ -84,15 +84,61 @@ public class Program extends ContentBaseEntity {
     @Column(name = "snapshot_id")
     private UUID snapshotId;
 
+    /**
+     * ID исходной (published) программы, из которой был создан этот Draft
+     * (ADR-014 Copy-on-Write). Null для программ, созданных с нуля.
+     */
+    @Column(name = "copied_from_program_id")
+    private Long copiedFromProgramId;
+
     @Column(name = "is_archived", nullable = false)
     private Boolean isArchived = false;
 
     public Program(EducationSystemEntity educationSystem, String title, String code, String description, String goals, Long createdBy) {
+        this(educationSystem, title, code, description, goals, null, createdBy);
+    }
+
+    /**
+     * Создаёт рабочую копию (Draft) опубликованной программы по ADR-014.
+     * <p>
+     * Копируется только Definition Data: метаданные программы и флаг
+     * {@code copiedFromProgramId}. Операционные поля (publishedVersion,
+     * snapshotId, isArchived, версии, аудит) сбрасываются: это новый черновик.
+     *
+     * @param source программа-источник (обязана быть опубликованной)
+     * @param createdBy пользователь, создающий черновик
+     */
+    public static Program draftCopyOf(Program source, Long createdBy) {
+        Program draft = new Program(
+                source.getEducationSystem(),
+                source.getTitle(),
+                uniqueDraftCode(source.getCode()),
+                source.getDescription(),
+                source.getGoals(),
+                createdBy);
+        draft.copiedFromProgramId = source.getId();
+        return draft;
+    }
+
+    /**
+     * Код программы уникален (uq_program_code), поэтому черновик не может копировать
+     * code источника как есть — добавляется суффикс с коротким случайным токеном.
+     */
+    private static String uniqueDraftCode(String sourceCode) {
+        if (sourceCode == null || sourceCode.isBlank()) {
+            return null;
+        }
+        return sourceCode + "-DRAFT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private Program(EducationSystemEntity educationSystem, String title, String code, String description,
+                    String goals, Long copiedFromProgramId, Long createdBy) {
         this.educationSystem = educationSystem;
         this.title = title;
         this.code = code;
         this.description = description;
         this.goals = goals;
+        this.copiedFromProgramId = copiedFromProgramId;
         this.currentVersion = 1;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;

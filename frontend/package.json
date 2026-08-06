@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/generate-audit-types.mjs && node scripts/generate-translation-keys.mjs && node scripts/navigation-audit.mjs && tsc -b && vite build",
+    "build": "node scripts/generate-audit-types.mjs && node scripts/generate-translation-keys.mjs && node scripts/navigation-audit.mjs && node scripts/validate-boundaries.mjs && tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "navigation:audit": "node scripts/navigation-audit.mjs",
+    "boundaries:validate": "node scripts/validate-boundaries.mjs",
     "generate:audit-types": "node scripts/generate-audit-types.mjs"
   },
   "dependencies": {

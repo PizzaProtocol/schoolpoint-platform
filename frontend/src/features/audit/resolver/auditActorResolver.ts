@@ -13,14 +13,6 @@ export interface ActorDisplayInfo {
   avatar: ActorAvatarInfo;
 }
 
-const ACTOR_ICON_MAP: Record<string, { icon: string; color: string }> = {
-  SYSTEM: { icon: 'Settings', color: '#6B7280' },
-  SCHEDULER: { icon: 'Settings', color: '#6B7280' },
-  SERVICE_ACCOUNT: { icon: 'Settings', color: '#6B7280' },
-  ANONYMOUS: { icon: 'PersonOutline', color: '#8B8B8B' },
-  UNAUTHORIZED: { icon: 'LockPerson', color: '#EF4444' },
-};
-
 const SYSTEM_TYPES: string[] = ['SYSTEM', 'SCHEDULER', 'SERVICE_ACCOUNT'];
 
 function getInitials(name: string): string {

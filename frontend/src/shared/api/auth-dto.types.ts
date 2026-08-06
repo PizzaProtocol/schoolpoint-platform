@@ -33,7 +33,11 @@ export interface UserBaseDto {
   mustChangePassword: boolean;
   emailVerified: boolean;
   permissions: string[];
-  availableWorkspaces: string[];
+  /**
+   * Default workspace identifier.
+   * Backend always returns a valid workspace key.
+   */
+  defaultWorkspace: string;
 }
 
 /**

@@ -41,9 +41,9 @@ const ROUTE_FILES = {
   SystemAdmin: 'src/features/workspaces/SystemAdminRoutes.tsx',
   PlatformAdmin: 'src/features/workspaces/PlatformAdminRoutes.tsx',
   ContentStudio: 'src/features/workspaces/ContentStudioRoutes.tsx',
-  Teacher: 'src/features/workspaces/TeacherRouter.tsx',
-  Student: 'src/features/workspaces/StudentRouter.tsx',
-  Parent: 'src/features/workspaces/ParentRouter.tsx',
+  Teacher: 'src/features/workspaces/TeacherRoutes.tsx',
+  Student: 'src/features/workspaces/StudentRoutes.tsx',
+  Parent: 'src/features/workspaces/ParentRoutes.tsx',
 };
 
 const WORKSPACE_PREFIXES = {

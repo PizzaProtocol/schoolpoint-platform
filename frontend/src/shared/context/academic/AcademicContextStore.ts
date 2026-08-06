@@ -83,6 +83,9 @@ export const useAcademicContextStore = createWithEqualityFn<AcademicContextStore
             updates[f] = undefined;
             updates[nameField[f]] = undefined;
           }
+          if (field === 'educationSystemId' || field === 'programId' || field === 'gradeId') {
+            updates.programGradeId = undefined;
+          }
         }
 
         return {

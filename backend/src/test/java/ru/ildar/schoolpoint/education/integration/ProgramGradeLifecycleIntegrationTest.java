@@ -7,16 +7,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.education.application.dto.UpdateGradesRequest;
 import ru.ildar.schoolpoint.education.application.service.ProgramService;
-import ru.ildar.schoolpoint.education.domain.model.CurriculumStatus;
-import ru.ildar.schoolpoint.education.domain.model.Curriculum;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
 
 import java.util.List;
 
@@ -40,9 +36,6 @@ class ProgramGradeLifecycleIntegrationTest {
 
     @Autowired
     private ProgramService programService;
-
-    @Autowired
-    private EducationCurriculumRepository curriculumRepository;
 
     @PersistenceContext
     private EntityManager em;
@@ -86,7 +79,7 @@ class ProgramGradeLifecycleIntegrationTest {
             .getSingleResult()).longValue();
 
         programId = ((Number) em.createNativeQuery("""
-            INSERT INTO program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
+            INSERT INTO education_program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
             VALUES (:esId, :title, 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
@@ -142,15 +135,15 @@ class ProgramGradeLifecycleIntegrationTest {
             .getSingleResult()).longValue();
     }
 
-    private Long insertCurriculum(Long programGradeSubjectId, CurriculumStatus status) {
+    private Long insertTopic(Long programGradeSubjectId) {
         return ((Number) em.createNativeQuery("""
-            INSERT INTO curriculum (program_grade_subject_id, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at)
-            VALUES (:pgsId, 'Test Curr', :sort, :status, 1, :userId, :userId, NOW(), NOW())
+            INSERT INTO topic (program_grade_subject_id, code, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at)
+            VALUES (:pgsId, :code, 'Test Topic', :sort, 'DRAFT', 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
             .setParameter("pgsId", programGradeSubjectId)
+            .setParameter("code", "topic-" + uniqueCode())
             .setParameter("sort", uniqueSort())
-            .setParameter("status", status.name())
             .setParameter("userId", userId)
             .getSingleResult()).longValue();
     }
@@ -245,23 +238,23 @@ class ProgramGradeLifecycleIntegrationTest {
     class DeleteSubject {
 
         @Test
-        void subjectWithCurriculum_throws409_andStaysActive() {
+        void subjectWithTopics_throws409_andStaysActive() {
             Long gradeLevelId = insertGradeLevel();
             Long subjectId = insertSubject();
             Long programGradeId = insertProgramGrade(gradeLevelId);
             Long programGradeSubjectId = insertProgramGradeSubject(programGradeId, subjectId);
-            insertCurriculum(programGradeSubjectId, CurriculumStatus.DRAFT);
+            insertTopic(programGradeSubjectId);
             em.flush();
 
             assertThatThrownBy(() -> programService.deleteSubject(programId, programGradeSubjectId, userId))
                     .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("active curriculum");
+                    .hasMessageContaining("content");
 
             assertThat(isActive(programGradeSubjectId, "program_grade_subject", "id")).isTrue();
         }
 
         @Test
-        void subjectWithoutCurriculum_isSoftDeleted() {
+        void subjectWithoutTopics_isSoftDeleted() {
             Long gradeLevelId = insertGradeLevel();
             Long subjectId = insertSubject();
             Long programGradeId = insertProgramGrade(gradeLevelId);
@@ -272,81 +265,6 @@ class ProgramGradeLifecycleIntegrationTest {
             em.flush();
 
             assertThat(isActive(programGradeSubjectId, "program_grade_subject", "id")).isFalse();
-        }
-    }
-
-    // ========= зомби-фильтр в EducationCurriculumRepository =========
-
-    @Nested
-    class ZombieCurriculumFilter {
-
-        @Test
-        void findByProgramId_excludesCurriculaOfDeletedGradeSubjects() {
-            Long gradeLevelId = insertGradeLevel();
-            Long subjectId = insertSubject();
-            Long programGradeId = insertProgramGrade(gradeLevelId);
-            Long programGradeSubjectId = insertProgramGradeSubject(programGradeId, subjectId);
-            insertCurriculum(programGradeSubjectId, CurriculumStatus.DRAFT);
-            em.flush();
-
-            assertThat(curriculumRepository.findByProgramId(programId, PageRequest.of(0, 10)).getContent())
-                    .hasSize(1);
-
-            em.createNativeQuery("""
-                UPDATE program_grade_subject SET is_deleted = true, deleted_at = NOW() WHERE id = :id
-                """)
-                .setParameter("id", programGradeSubjectId)
-                .executeUpdate();
-            em.flush();
-
-            assertThat(curriculumRepository.findByProgramId(programId, PageRequest.of(0, 10)).getContent())
-                    .isEmpty();
-        }
-
-        @Test
-        void findByProgramId_excludesCurriculaOfDeletedGrades() {
-            Long gradeLevelId = insertGradeLevel();
-            Long subjectId = insertSubject();
-            Long programGradeId = insertProgramGrade(gradeLevelId);
-            Long programGradeSubjectId = insertProgramGradeSubject(programGradeId, subjectId);
-            insertCurriculum(programGradeSubjectId, CurriculumStatus.DRAFT);
-            em.flush();
-
-            assertThat(curriculumRepository.findByProgramId(programId, PageRequest.of(0, 10)).getContent())
-                    .hasSize(1);
-
-            em.createNativeQuery("""
-                UPDATE program_grade SET is_deleted = true, deleted_at = NOW() WHERE id = :id
-                """)
-                .setParameter("id", programGradeId)
-                .executeUpdate();
-            em.flush();
-
-            assertThat(curriculumRepository.findByProgramId(programId, PageRequest.of(0, 10)).getContent())
-                    .isEmpty();
-        }
-
-        @Test
-        void countByProgramIdAndStatus_excludesZombieCurricula() {
-            Long gradeLevelId = insertGradeLevel();
-            Long subjectId = insertSubject();
-            Long programGradeId = insertProgramGrade(gradeLevelId);
-            Long programGradeSubjectId = insertProgramGradeSubject(programGradeId, subjectId);
-            insertCurriculum(programGradeSubjectId, CurriculumStatus.PUBLISHED);
-            em.flush();
-
-            assertThat(curriculumRepository.countByProgramIdAndStatus(programId, CurriculumStatus.PUBLISHED))
-                    .isEqualTo(1L);
-
-            em.createNativeQuery("""
-                UPDATE program_grade_subject SET is_deleted = true, deleted_at = NOW() WHERE id = :id
-                """)
-                .setParameter("id", programGradeSubjectId)
-                .executeUpdate();
-            em.flush();
-
-            assertThat(curriculumRepository.countByProgramIdAndStatus(programId, CurriculumStatus.PUBLISHED))
-                    .isZero();
         }
     }
 }

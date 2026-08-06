@@ -273,7 +273,7 @@ class GradeLevelIntegrationTest {
                     new GradeLevelCreateRequest("Protected", null, educationSystemId, 1), userId);
 
             Long programId = ((Number) em.createNativeQuery("""
-                INSERT INTO program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
+                INSERT INTO education_program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
                 VALUES (:esId, 'Test Program', 0, :userId, :userId, NOW(), NOW())
                 RETURNING id
                 """)

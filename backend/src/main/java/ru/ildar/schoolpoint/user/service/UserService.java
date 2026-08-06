@@ -12,7 +12,6 @@ import ru.ildar.schoolpoint.workspace.service.WorkspacePolicy;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 public class UserService {
@@ -38,15 +37,7 @@ public class UserService {
                 .collect(java.util.stream.Collectors.toSet());
         Set<String> permissions = permissionService.resolveEffectivePermissions(user);
 
-        EnumSet<Workspace> resolvedWorkspaces = workspacePolicy.resolve(
-                user.getRole() != null ? List.of(user.getRole().getCode()) : List.of());
-        Set<String> workspaceSlugs = resolvedWorkspaces.stream()
-                .map(Workspace::getSlug)
-                .collect(Collectors.toSet());
-        String primaryWorkspace = resolvedWorkspaces.stream()
-                .findFirst()
-                .map(Workspace::getSlug)
-                .orElse(null);
+        String defaultWorkspace = resolveDefaultWorkspace(user);
 
         return new CurrentUserResponse(
                 user.getId(),
@@ -56,9 +47,20 @@ public class UserService {
                 user.getGender(),
                 user.getAvatarUrl(),
                 roles,
-                primaryWorkspace,
-                permissions,
-                workspaceSlugs
+                defaultWorkspace,
+                permissions
         );
+    }
+
+    private String resolveDefaultWorkspace(UserEntity user) {
+        if (user.getRole() == null) {
+            return null;
+        }
+        EnumSet<Workspace> workspaces = workspacePolicy.resolve(
+                List.of(user.getRole().getCode()));
+        return workspaces.stream()
+                .findFirst()
+                .map(Workspace::getSlug)
+                .orElse(null);
     }
 }

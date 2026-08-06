@@ -23,9 +23,12 @@ public class ErrorCodeHttpStatusResolver {
         map.put("PROGRAM_EDUCATION_SYSTEM_REQUIRED", HttpStatus.CONFLICT);
         map.put("PROGRAM_MUST_HAVE_GRADES", HttpStatus.CONFLICT);
         map.put("GRADE_MUST_HAVE_SUBJECTS", HttpStatus.CONFLICT);
-        map.put("CURRICULUM_PUBLISHED_DELETE_FORBIDDEN", HttpStatus.CONFLICT);
-        map.put("CURRICULUM_MUST_HAVE_TOPICS", HttpStatus.CONFLICT);
-        map.put("CURRICULUM_RESTORE_CONFLICT", HttpStatus.CONFLICT);
+        map.put("PROGRAM_GRADE_SUBJECT_INACTIVE", HttpStatus.CONFLICT);
+        map.put("PROGRAM_GRADE_SUBJECT_DUPLICATE", HttpStatus.CONFLICT);
+        map.put("PROGRAM_GRADE_SUBJECT_SORT_ORDER_CONFLICT", HttpStatus.CONFLICT);
+        map.put("PROGRAM_STRUCTURE_READ_ONLY", HttpStatus.CONFLICT);
+        map.put("PROGRAM_NOT_PUBLISHED", HttpStatus.CONFLICT);
+        map.put("PROGRAM_DELETE_PUBLISHED_FORBIDDEN", HttpStatus.CONFLICT);
         map.put("APPROVAL_ILLEGAL_TRANSITION", HttpStatus.BAD_REQUEST);
         map.put("APPROVAL_EXECUTION_ERROR", HttpStatus.INTERNAL_SERVER_ERROR);
         map.put("APPROVAL_HANDLER_NOT_FOUND", HttpStatus.BAD_REQUEST);

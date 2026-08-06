@@ -13,10 +13,14 @@ import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.education.application.mapper.LessonMapper;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
+import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 
 import java.util.Optional;
 
@@ -38,6 +42,8 @@ class LessonServiceDeleteTest {
     private LessonMapper lessonMapper;
     @Mock
     private Audit audit;
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
 
     private LessonService service;
 
@@ -53,7 +59,9 @@ class LessonServiceDeleteTest {
     void setUp() {
         service = new LessonService(
                 lessonRepository, topicRepository, activityRepository,
-                lessonMapper, audit
+                lessonMapper, audit,
+                new ProgramGradeSubjectGuard(programGradeSubjectRepository),
+                mock(ProgramStructureEditPolicy.class)
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -61,9 +69,23 @@ class LessonServiceDeleteTest {
         lenient().when(auditDsl.custom(any(), any(), any(), any(), any())).thenReturn(auditDsl);
         lenient().when(auditDsl.by(any(), any(), any(), any())).thenReturn(auditDsl);
 
+        ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
+        ProgramGrade pg = mock(ProgramGrade.class);
+        Program program = mock(Program.class);
+        lenient().when(pgs.getIsActive()).thenReturn(true);
+        lenient().when(pgs.isDeleted()).thenReturn(false);
+        lenient().when(pgs.getProgramGrade()).thenReturn(pg);
+        lenient().when(pg.isDeleted()).thenReturn(false);
+        lenient().when(pg.getProgram()).thenReturn(program);
+        lenient().when(program.isDeleted()).thenReturn(false);
+
+        Topic topic = mock(Topic.class);
+        lenient().when(topic.getProgramGradeSubject()).thenReturn(pgs);
+
         lesson = mock(Lesson.class);
         lenient().when(lesson.getId()).thenReturn(LESSON_ID);
         lenient().when(lesson.getTitle()).thenReturn("Test Lesson");
+        lenient().when(lesson.getTopic()).thenReturn(topic);
     }
 
     @Test

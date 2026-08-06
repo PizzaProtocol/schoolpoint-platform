@@ -40,7 +40,9 @@ const STATUS_COLORS: Record<string, string> = {
   offline: 'text.disabled',
 };
 
-function formatLogin(dateStr: string | undefined | null): string {
+type TFunction = (key: string) => string;
+
+function formatLogin(dateStr: string | undefined | null, t: TFunction): string {
   if (!dateStr) return '';
   try {
     const date = new Date(dateStr);
@@ -49,8 +51,8 @@ function formatLogin(dateStr: string | undefined | null): string {
     const diffDays = Math.floor(diffMs / 86400000);
     const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    if (diffDays === 0) return 'Today, ' + time;
-    if (diffDays === 1) return 'Yesterday, ' + time;
+    if (diffDays === 0) return `${t('common.today')}, ${time}`;
+    if (diffDays === 1) return `${t('common.yesterday')}, ${time}`;
     return date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + time;
   } catch {
     return '';
@@ -151,7 +153,7 @@ export const SidebarUserCard: React.FC<SidebarUserCardProps> = React.memo(({ col
         {user.primaryRoleTitle && <Typography variant="caption" color="text.secondary">{user.primaryRoleTitle}</Typography>}
         {user.organizationName && <Typography variant="caption" color="text.secondary">{user.organizationName}</Typography>}
         {user.activeWorkspaceTitle && <Typography variant="caption" color="primary">{user.activeWorkspaceTitle}</Typography>}
-        {formatLogin(user.lastLoginAt) && <Typography variant="caption" color="text.disabled">{formatLogin(user.lastLoginAt)}</Typography>}
+        {formatLogin(user.lastLoginAt, t as TFunction) && <Typography variant="caption" color="text.disabled">{formatLogin(user.lastLoginAt, t as TFunction)}</Typography>}
       </Box>
     );
 

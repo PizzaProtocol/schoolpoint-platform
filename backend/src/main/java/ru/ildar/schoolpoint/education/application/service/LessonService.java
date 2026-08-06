@@ -15,12 +15,15 @@ import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
+import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.mapper.LessonMapper;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+
+import java.util.List;
 
 @Slf4j
 @Service
@@ -35,10 +38,12 @@ public class LessonService {
     private final EducationActivityRepository activityRepository;
     private final LessonMapper lessonMapper;
     private final Audit audit;
+    private final ProgramGradeSubjectGuard programGradeSubjectGuard;
+    private final ProgramStructureEditPolicy programStructureEditPolicy;
 
-    public Page<LessonResponse> findByTopic(Long topicId, Pageable pageable) {
+    public Page<LessonResponse> findByTopic(Long topicId, String search, Pageable pageable) {
         getTopic(topicId);
-        return lessonRepository.findByTopicIdAndIsDeletedFalse(topicId, pageable)
+        return lessonRepository.searchByTopicId(topicId, search, pageable)
                 .map(lessonMapper::toResponse);
     }
 
@@ -49,6 +54,8 @@ public class LessonService {
     @Transactional
     public LessonResponse create(Long topicId, LessonCreateRequest request, Long userId) {
         Topic topic = getTopic(topicId);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(topic.getProgramGradeSubject());
 
         validateCodeUniqueness(topicId, request.getCode(), null);
 
@@ -74,6 +81,8 @@ public class LessonService {
     @Transactional
     public LessonResponse update(Long topicId, Long id, LessonUpdateRequest request, Long userId) {
         Lesson lesson = getLesson(topicId, id);
+        programStructureEditPolicy.requireStructureEditable(lesson);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(lesson.getTopic().getProgramGradeSubject());
 
         validateCodeUniqueness(topicId, request.getCode(), id);
 
@@ -97,7 +106,11 @@ public class LessonService {
     @Transactional
     public LessonResponse moveToTopic(Long topicId, Long id, Long newTopicId, Long userId) {
         Lesson lesson = getLesson(topicId, id);
+        programStructureEditPolicy.requireStructureEditable(lesson);
         Topic newTopic = getTopic(newTopicId);
+        programStructureEditPolicy.requireStructureEditable(newTopic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(lesson.getTopic().getProgramGradeSubject());
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(newTopic.getProgramGradeSubject());
 
         validateCodeUniqueness(newTopicId, lesson.getCode(), id);
 
@@ -117,6 +130,8 @@ public class LessonService {
     @Transactional
     public void delete(Long topicId, Long id, Long userId) {
         Lesson lesson = getLesson(topicId, id);
+        programStructureEditPolicy.requireStructureEditable(lesson);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(lesson.getTopic().getProgramGradeSubject());
 
         if (activityRepository.existsByLessonIdAndIsDeletedFalse(id)) {
             throw new ResourceHasActiveChildrenException(
@@ -130,6 +145,24 @@ public class LessonService {
 
         auditLesson(AuditEventType.LESSON_DELETED, lesson, userId, ContentDetails.deleted(
             RESOURCE_TYPE, String.valueOf(id), lesson.getTitle()));
+    }
+
+    @Transactional
+    public void reorder(Long topicId, ReorderRequest request, Long userId) {
+        Topic topic = getTopic(topicId);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(topic.getProgramGradeSubject());
+
+        List<Lesson> lessons = lessonRepository.findByTopicIdAndIsDeletedFalseOrderBySortOrderAsc(topicId);
+        ReorderSupport.apply(lessons, Lesson::getId, Lesson::getSortOrder, (l, order) -> l.applySortOrder(order, userId), request);
+        lessonRepository.saveAll(lessons);
+        log.info("Reordered Lessons: topicId={}, count={}", topicId, lessons.size());
+
+        audit.record()
+            .custom(AuditEventType.LESSON_UPDATED, RESOURCE_TYPE, String.valueOf(topicId), topic.getTitle(),
+                    ContentDetails.reordered(RESOURCE_TYPE, lessons.size()))
+            .by(userId, null, null, null)
+            .commit();
     }
 
     private Lesson getLesson(Long topicId, Long id) {

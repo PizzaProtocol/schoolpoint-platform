@@ -7,6 +7,7 @@ import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { resolveIconWithFallback } from '../services/IconResolver';
 import { NavigationLabelResolver } from '../../../shared/navigation/services/NavigationLabelResolver';
 import { useNodeRoute } from '../hooks/useNodeRoute';
+import { getNavigationIndex } from '../../../shared/navigation/services';
 import type { NavigationNode } from '../api/navigationApi';
 
 const R = { inner: 2 };
@@ -39,11 +40,12 @@ export const NavigationItem: React.FC<NavigationItemProps> = React.memo(({ item,
     }
   }, [route, navigate, isExternal]);
 
-  const isActive = route
-    ? (item.metadata?.matchExact === 'true'
-        ? location.pathname === route
-        : location.pathname.startsWith(route))
-    : false;
+  const isActive = React.useMemo(() => {
+    if (!route) return false;
+    const index = getNavigationIndex();
+    const activeNode = index.getByRoute(location.pathname);
+    return activeNode?.code === item.code;
+  }, [route, location.pathname, item.code]);
 
   if (label === null) return null;
 

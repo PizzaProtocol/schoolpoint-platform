@@ -1,32 +1,17 @@
 import type { NavTargetEntry } from './types';
 
+/**
+ * Content workspace targets.
+ *
+ * Keys mirror the backend {@code NavigationTarget} screen codes returned in
+ * the navigation tree (the backend contract); values resolve to frontend
+ * routes via {@code WORKSPACE_PREFIX_MAP}.
+ */
 export const contentTargets = {
   CONTENT_DASHBOARD: { suffix: '', workspaces: ['content'] as const },
-  CONTENT_SUBJECTS: { suffix: '/subjects', workspaces: ['content'] as const },
-  CONTENT_TOPICS: { suffix: '/topics', workspaces: ['content'] as const },
-  CONTENT_LESSONS: { suffix: '/lessons', workspaces: ['content'] as const },
-  CONTENT_EXERCISES: { suffix: '/exercises', workspaces: ['content'] as const },
-  CONTENT_QUESTIONS: { suffix: '/questions', workspaces: ['content'] as const },
-  CONTENT_TESTS: { suffix: '/tests', workspaces: ['content'] as const },
-  CONTENT_SCENARIOS: { suffix: '/scenarios', workspaces: ['content'] as const },
-  CONTENT_EXAMS: { suffix: '/exams', workspaces: ['content'] as const },
-  LIBRARY: { suffix: '/library', workspaces: ['content'] as const },
-  CHARACTERS: { suffix: '/characters', workspaces: ['content'] as const },
-  IMAGES: { suffix: '/images', workspaces: ['content'] as const },
-  VIDEOS: { suffix: '/videos', workspaces: ['content'] as const },
-  AUDIO: { suffix: '/audio', workspaces: ['content'] as const },
-  DRAFTS: { suffix: '/drafts', workspaces: ['content'] as const },
-  REVIEW: { suffix: '/review', workspaces: ['content'] as const },
-  PUBLISHED: { suffix: '/published', workspaces: ['content'] as const },
-  ARCHIVE: { suffix: '/archive', workspaces: ['content'] as const },
-  COVERAGE: { suffix: '/coverage', workspaces: ['content'] as const },
-  USAGE: { suffix: '/usage', workspaces: ['content'] as const },
-  RECOMMENDATIONS: { suffix: '/recommendations', workspaces: ['content'] as const },
-  COURSES: { suffix: '/courses', workspaces: ['content'] as const },
-  CHAPTERS: { suffix: '/chapters', workspaces: ['content'] as const },
-  ACTIVITIES: { suffix: '/activities', workspaces: ['content'] as const },
-  CONTENT_SUGGESTIONS: { suffix: '/suggestions', workspaces: ['content'] as const },
-  CONTENT_DRAFTS: { suffix: '/drafts', workspaces: ['content'] as const },
-  CONTENT_HISTORY: { suffix: '/history', workspaces: ['content'] as const },
-  CONTENT_ACTIVITIES: { suffix: '/activities', workspaces: ['content'] as const },
+  TOPICS: { suffix: '/topics', workspaces: ['content'] as const },
+  LESSONS: { suffix: '/lessons', workspaces: ['content'] as const },
+  EXERCISES: { suffix: '/exercises', workspaces: ['content'] as const },
+  TOPIC_PROPOSALS: { suffix: '/suggestions', workspaces: ['content'] as const },
+  SCENARIOS: { suffix: '/scenarios', workspaces: ['content'] as const },
 } as const satisfies Record<string, NavTargetEntry>;

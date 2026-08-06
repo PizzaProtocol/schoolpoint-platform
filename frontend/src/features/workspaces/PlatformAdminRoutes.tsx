@@ -8,6 +8,17 @@ import { usersRoutes } from './usersRoutes';
 import { referenceRoutes } from './referenceRoutes';
 import { educationSystemRoutes } from './educationSystemRoutes';
 
+const ProgramsListPage = React.lazy(() => import('../platform-administration/programs/pages/ProgramsListPage'));
+const ProgramDetailsPage = React.lazy(() => import('../platform-administration/programs/pages/ProgramDetailsPage'));
+const ProgramOverviewTab = React.lazy(() => import('../platform-administration/programs/pages/ProgramOverviewTab'));
+const ProgramGradesTab = React.lazy(() => import('../platform-administration/programs/pages/ProgramGradesTab'));
+const ProgramHistoryTab = React.lazy(() => import('../platform-administration/programs/pages/ProgramHistoryTab'));
+const ProgramSettingsTab = React.lazy(() => import('../platform-administration/programs/pages/ProgramSettingsTab'));
+const ProgramGradeSubjectPage = React.lazy(() => import('../platform-administration/programs/pages/ProgramGradeSubjectPage'));
+const GradeSubjectTopicsTab = React.lazy(() => import('../platform-administration/programs/pages/GradeSubjectTopicsTab'));
+const GradeSubjectLessonsTab = React.lazy(() => import('../platform-administration/programs/pages/GradeSubjectLessonsTab'));
+const GradeSubjectSettingsTab = React.lazy(() => import('../platform-administration/programs/pages/GradeSubjectSettingsTab'));
+
 const platformAdminRoutes: RouteObject[] = [
   {
     index: true,
@@ -23,6 +34,31 @@ const platformAdminRoutes: RouteObject[] = [
         element: <Navigate to={ADMIN_ROUTES.referenceEducationSystems} replace />,
       },
       ...educationSystemRoutes,
+      {
+        path: ADMIN_PATH_SEGMENTS.programs,
+        element: <ProgramsListPage />,
+      },
+      {
+        path: `${ADMIN_PATH_SEGMENTS.programs}/:id`,
+        element: <ProgramDetailsPage />,
+        children: [
+          { index: true, element: <ProgramOverviewTab /> },
+          { path: 'general', element: <ProgramOverviewTab /> },
+          { path: 'structure', element: <ProgramGradesTab /> },
+          { path: 'history', element: <ProgramHistoryTab /> },
+          { path: 'settings', element: <ProgramSettingsTab /> },
+          {
+            path: 'grades/:gradeLevelId/subjects/:subjectId',
+            element: <ProgramGradeSubjectPage />,
+            children: [
+              { index: true, element: <GradeSubjectTopicsTab /> },
+              { path: 'topics', element: <GradeSubjectTopicsTab /> },
+              { path: 'lessons', element: <GradeSubjectLessonsTab /> },
+              { path: 'settings', element: <GradeSubjectSettingsTab /> },
+            ],
+          },
+        ],
+      },
     ],
   },
 ];

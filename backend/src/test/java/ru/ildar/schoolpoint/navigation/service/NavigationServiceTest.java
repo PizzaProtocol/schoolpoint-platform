@@ -310,12 +310,14 @@ class NavigationServiceTest {
         when(itemRepository.findAllActiveWithoutModule(anyList())).thenReturn(List.of());
         when(permissionService.resolveEffectivePermissions(user)).thenReturn(Set.of("SCHOOL_VIEW"));
 
-        // Visibility policy: reject hidden items
+        // Visibility policy mock simulates the real filter chain: ScreenPermissionFilter
+        // would reject SUBJECTS (screen REFERENCE_SUBJECTS requires SUBJECT_MANAGE,
+        // which the user lacks). Only SCHOOLS passes.
         when(visibilityPolicy.filter(anyList(), any())).thenAnswer(invocation -> {
             List<NavigationItemEntity> items = invocation.getArgument(0);
             Set<Long> allowed = new HashSet<>();
             for (NavigationItemEntity item : items) {
-                if (item.getDefaultState() != NavigationDefaultState.HIDDEN) {
+                if (item.getCode().equals("SCHOOLS")) {
                     allowed.add(item.getId());
                 }
             }

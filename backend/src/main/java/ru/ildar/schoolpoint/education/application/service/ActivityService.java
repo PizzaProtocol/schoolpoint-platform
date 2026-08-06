@@ -11,12 +11,15 @@ import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ActivityCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
+import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.mapper.ActivityMapper;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.domain.model.ActivityType;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
+
+import java.util.List;
 
 @Slf4j
 @Service
@@ -27,10 +30,12 @@ public class ActivityService {
     private final EducationActivityRepository activityRepository;
     private final EducationLessonRepository lessonRepository;
     private final ActivityMapper activityMapper;
+    private final ProgramGradeSubjectGuard programGradeSubjectGuard;
+    private final ProgramStructureEditPolicy programStructureEditPolicy;
 
-    public Page<ActivityResponse> findByLesson(Long lessonId, Pageable pageable) {
+    public Page<ActivityResponse> findByLesson(Long lessonId, String search, Pageable pageable) {
         getLesson(lessonId);
-        return activityRepository.findByLessonIdAndIsDeletedFalse(lessonId, pageable)
+        return activityRepository.searchByLessonId(lessonId, search, pageable)
                 .map(activityMapper::toResponse);
     }
 
@@ -41,6 +46,8 @@ public class ActivityService {
     @Transactional
     public ActivityResponse create(Long lessonId, ActivityCreateRequest request, Long userId) {
         Lesson lesson = getLesson(lessonId);
+        programStructureEditPolicy.requireStructureEditable(lesson);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(lesson.getTopic().getProgramGradeSubject());
 
         validateCodeUniqueness(lessonId, request.getCode(), null);
 
@@ -70,6 +77,8 @@ public class ActivityService {
     @Transactional
     public ActivityResponse update(Long lessonId, Long id, ActivityUpdateRequest request, Long userId) {
         Activity activity = getActivity(lessonId, id);
+        programStructureEditPolicy.requireStructureEditable(activity);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(activity.getLesson().getTopic().getProgramGradeSubject());
 
         validateCodeUniqueness(lessonId, activity.getCode(), id);
 
@@ -97,10 +106,24 @@ public class ActivityService {
     @Transactional
     public void delete(Long lessonId, Long id, Long userId) {
         Activity activity = getActivity(lessonId, id);
+        programStructureEditPolicy.requireStructureEditable(activity);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(activity.getLesson().getTopic().getProgramGradeSubject());
 
         activity.markDeleted(userId);
         activityRepository.save(activity);
         log.info("ACTIVITY_DELETED id={}", id);
+    }
+
+    @Transactional
+    public void reorder(Long lessonId, ReorderRequest request, Long userId) {
+        Lesson lesson = getLesson(lessonId);
+        programStructureEditPolicy.requireStructureEditable(lesson);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(lesson.getTopic().getProgramGradeSubject());
+
+        List<Activity> activities = activityRepository.findByLessonIdAndIsDeletedFalseOrderBySortOrderAsc(lessonId);
+        ReorderSupport.apply(activities, Activity::getId, Activity::getSortOrder, (a, order) -> a.applySortOrder(order, userId), request);
+        activityRepository.saveAll(activities);
+        log.info("Reordered Activities: lessonId={}, count={}", lessonId, activities.size());
     }
 
     private Lesson getLesson(Long lessonId) {

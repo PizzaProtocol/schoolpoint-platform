@@ -52,7 +52,7 @@ const ACTIONS = [
     id: 'add-program',
     iconKey: QuickActionIcon.PROGRAM,
     labelKey: 'adminDashboard.actionAddProgram',
-    path: '/content/programs',
+    path: '/admin/programs',
     color: '#FF9800',
     capability: Capability.ADD_PROGRAM,
     group: QuickActionGroup.PLATFORM_ADMIN,

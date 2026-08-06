@@ -87,6 +87,16 @@ public class Lesson extends ContentBaseEntity {
     }
 
     /**
+     * Применяет новый порядок сортировки без изменения версии контента.
+     * <p>
+     * Используется при переупорядочивании списка уроков (drag & drop).
+     */
+    public void applySortOrder(Integer sortOrder, Long updatedBy) {
+        this.sortOrder = sortOrder;
+        this.updatedBy = updatedBy;
+    }
+
+    /**
      * Публикация урока.
      * <p>
      * Публикация НЕ увеличивает версию: publishedVersion = currentVersion.

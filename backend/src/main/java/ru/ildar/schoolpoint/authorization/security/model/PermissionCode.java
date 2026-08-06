@@ -243,24 +243,6 @@ public final class PermissionCode {
     public static final String PROGRAM_DEACTIVATE = "PROGRAM_DEACTIVATE";
     public static final String PROGRAM_RESTORE = "PROGRAM_RESTORE";
 
-    // ---- CURRICULUM ----
-    public static final String CURRICULUM_VIEW = "CURRICULUM_VIEW";
-    public static final String CURRICULUM_CREATE = "CURRICULUM_CREATE";
-    public static final String CURRICULUM_EDIT = "CURRICULUM_EDIT";
-    public static final String CURRICULUM_PUBLISH = "CURRICULUM_PUBLISH";
-    public static final String CURRICULUM_ARCHIVE = "CURRICULUM_ARCHIVE";
-    public static final String CURRICULUM_RESTORE = "CURRICULUM_RESTORE";
-
-    // ---- PROGRAM_CURRICULUM ----
-    public static final String PROGRAM_CURRICULUM_VIEW = "PROGRAM_CURRICULUM_VIEW";
-    public static final String PROGRAM_CURRICULUM_CREATE = "PROGRAM_CURRICULUM_CREATE";
-    public static final String PROGRAM_CURRICULUM_EDIT = "PROGRAM_CURRICULUM_EDIT";
-    public static final String PROGRAM_CURRICULUM_DELETE = "PROGRAM_CURRICULUM_DELETE";
-    public static final String PROGRAM_CURRICULUM_ACTIVATE = "PROGRAM_CURRICULUM_ACTIVATE";
-    public static final String PROGRAM_CURRICULUM_DEACTIVATE = "PROGRAM_CURRICULUM_DEACTIVATE";
-    public static final String PROGRAM_CURRICULUM_ARCHIVE = "PROGRAM_CURRICULUM_ARCHIVE";
-    public static final String PROGRAM_CURRICULUM_RESTORE = "PROGRAM_CURRICULUM_RESTORE";
-
     // ---- CURRICULUM_GRADE_SUBJECT ----
     public static final String CURRICULUM_GRADE_SUBJECT_VIEW = "CURRICULUM_GRADE_SUBJECT_VIEW";
     public static final String CURRICULUM_GRADE_SUBJECT_CREATE = "CURRICULUM_GRADE_SUBJECT_CREATE";

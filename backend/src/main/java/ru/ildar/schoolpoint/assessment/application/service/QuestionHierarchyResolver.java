@@ -33,7 +33,7 @@ public class QuestionHierarchyResolver {
     private static HierarchyResult doResolve(Activity activity) {
         var lesson = activity.getLesson();
         var topic = lesson.getTopic();
-        var pgs = topic.getCurriculum().getProgramGradeSubject();
+        var pgs = topic.getProgramGradeSubject();
         return new HierarchyResult(
                 pgs.getSubject().getId(),
                 topic.getId(),

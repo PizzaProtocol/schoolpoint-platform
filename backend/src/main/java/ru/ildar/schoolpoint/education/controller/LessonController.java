@@ -15,6 +15,7 @@ import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
+import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.service.LessonService;
 
 @RestController
@@ -26,13 +27,26 @@ public class LessonController {
     private final LessonService lessonService;
 
     @GetMapping
-    @Operation(summary = "List lessons by topic", description = "Get paginated lessons for a topic")
+    @Operation(summary = "List lessons by topic", description = "Get paginated lessons for a topic with search")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
     public Page<LessonResponse> findByTopic(
             @PathVariable Long topicId,
+            @Parameter(description = "Search by title or code") @RequestParam(required = false) String search,
             @ParameterObject Pageable pageable
     ) {
-        return lessonService.findByTopic(topicId, pageable);
+        return lessonService.findByTopic(topicId, search, pageable);
+    }
+
+    @PostMapping("/reorder")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Reorder lessons", description = "Reorder lessons within a topic (full list of ids with new sortOrder)")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public void reorder(
+            @PathVariable Long topicId,
+            @Valid @RequestBody ReorderRequest request,
+            CurrentUser currentUser
+    ) {
+        lessonService.reorder(topicId, request, currentUser.userId());
     }
 
     @GetMapping("/{id}")

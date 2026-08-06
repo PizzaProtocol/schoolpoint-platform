@@ -1,9 +1,12 @@
 package ru.ildar.schoolpoint.education.infrastructure.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -17,6 +20,14 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
 
     @EntityGraph(attributePaths = {"educationSystem"})
     Optional<Program> findByIdAndIsDeletedFalse(Long id);
+
+    /**
+     * Блокирующее чтение программы: сериализует конкурирующие модификации
+     * агрегата (например, вычисление следующего sortOrder при добавлении классов).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Program p WHERE p.id = :id")
+    Optional<Program> findByIdForUpdate(@Param("id") Long id);
 
     @EntityGraph(attributePaths = {"educationSystem"})
     List<Program> findByIsDeletedFalse();
@@ -33,4 +44,23 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
     Page<Program> search(@Param("search") String search, Pageable pageable);
 
     boolean existsByEducationSystemIdAndIsDeletedFalse(Long educationSystemId);
+
+    /**
+     * Обнуляет {@code copied_from_program_id} у всех программ, ссылающихся на удаляемую
+     * (ADR-014 lineage). Выполняется перед физическим удалением программы, иначе
+     * внешний ключ {@code fk_program_copied_from} не позволит удалить строку.
+     */
+    @Modifying
+    @Query("UPDATE Program p SET p.copiedFromProgramId = null WHERE p.copiedFromProgramId = :programId")
+    void clearCopiedFromReferences(@Param("programId") Long programId);
+
+    /**
+     * Физическое удаление программы bulk-запросом. В отличие от {@code em.remove()}
+     * не помечает экземпляр как удалённый в persistence context, поэтому дочерние
+     * сущности, загруженные в контекст на этапе каскадного удаления, не вызывают
+     * {@code TransientObjectException} при flush.
+     */
+    @Modifying
+    @Query("DELETE FROM Program p WHERE p.id = :id")
+    void hardDeleteById(@Param("id") Long id);
 }

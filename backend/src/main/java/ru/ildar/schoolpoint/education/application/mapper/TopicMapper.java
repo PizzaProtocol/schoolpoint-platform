@@ -8,7 +8,7 @@ import ru.ildar.schoolpoint.education.domain.model.Topic;
 @Mapper(componentModel = "spring")
 public interface TopicMapper {
 
-    @Mapping(source = "curriculum.id", target = "curriculumId")
-    @Mapping(source = "curriculum.title", target = "curriculumTitle")
+    @Mapping(source = "programGradeSubject.id", target = "programGradeSubjectId")
+    @Mapping(source = "programGradeSubject.subject.name", target = "subjectName")
     TopicResponse toResponse(Topic topic);
 }

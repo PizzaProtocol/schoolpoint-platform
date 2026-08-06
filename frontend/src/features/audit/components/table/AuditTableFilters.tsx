@@ -61,10 +61,10 @@ export const AuditTableFilters: React.FC<AuditTableFiltersProps> = ({ filters, o
           </FormControl>
 
           <FormControl size="small" sx={{ minWidth: 130 }}>
-            <InputLabel>{t('audit.riskLow' as 'audit.riskLow')}</InputLabel>
+            <InputLabel>{t('audit.riskLow' as const)}</InputLabel>
             <Select
               value={filters.riskLevel ?? ''}
-              label={t('audit.riskLow' as 'audit.riskLow')}
+              label={t('audit.riskLow' as const)}
               onChange={(e) => update({ riskLevel: (e.target.value || null) as RiskLevel | null })}
             >
               <MenuItem value="">{t('audit.all')}</MenuItem>

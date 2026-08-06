@@ -36,6 +36,9 @@ public class GradeLevelEntity extends ContentBaseEntity {
     @Column(nullable = false, length = 200)
     private String name;
 
+    @Column(name = "level")
+    private Integer level;
+
     @Column(columnDefinition = "TEXT")
     private String description;
 

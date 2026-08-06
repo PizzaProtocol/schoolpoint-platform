@@ -3,6 +3,7 @@ package ru.ildar.schoolpoint.support;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import ru.ildar.schoolpoint.audit.service.AuditPublisher;
 import ru.ildar.schoolpoint.common.infrastructure.outbox.OutboxCleanupJob;
 import ru.ildar.schoolpoint.common.infrastructure.outbox.OutboxEventRepository;
 import ru.ildar.schoolpoint.common.infrastructure.outbox.OutboxProcessorService;
@@ -128,4 +129,15 @@ public class TestOutboxConfig {
      * no-op implementations above, the real repository bean is never called during
      * integration tests. The bean only needs to exist so that DI resolution succeeds.
      */
+
+    /**
+     * No-op AuditPublisher that silently drops all audit events.
+     * Replaces the real component to prevent audit INSERTs into audit_events table
+     * which uses jsonb/TIMESTAMPTZ types unsupported by H2.
+     */
+    @Bean
+    @Primary
+    public AuditPublisher auditPublisher() {
+        return org.mockito.Mockito.mock(AuditPublisher.class);
+    }
 }

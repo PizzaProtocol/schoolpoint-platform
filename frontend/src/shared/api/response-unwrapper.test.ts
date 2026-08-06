@@ -6,7 +6,7 @@ const userPayload = {
   username: 'admin',
   primaryRole: 'SYSTEM_ADMIN',
   roles: ['SYSTEM_ADMIN'],
-  availableWorkspaces: ['system'],
+  defaultWorkspace: 'system',
 };
 
 describe('tryUnwrap', () => {

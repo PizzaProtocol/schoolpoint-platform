@@ -20,8 +20,8 @@ import ru.ildar.schoolpoint.education.application.dto.ProgramUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.ProgramMapper;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.dictionary.gradelevel.mapper.GradeLevelMapper;
@@ -46,7 +46,7 @@ class ProgramServiceArchiveRestoreTest {
     @Mock
     private ProgramGradeSubjectRepository programGradeSubjectRepository;
     @Mock
-    private EducationCurriculumRepository curriculumRepository;
+    private EducationTopicRepository topicRepository;
     @Mock
     private EducationSystemRepository educationSystemRepository;
     @Mock
@@ -58,7 +58,11 @@ class ProgramServiceArchiveRestoreTest {
     @Mock
     private GradeLevelMapper gradeLevelMapper;
     @Mock
+    private ProgramStructureService programStructureService;
+    @Mock
     private Audit audit;
+    @Mock
+    private ProgramDeletionService programDeletionService;
 
     private ProgramService service;
 
@@ -78,9 +82,10 @@ class ProgramServiceArchiveRestoreTest {
     void setUp() {
         service = new ProgramService(
                 programRepository, programGradeRepository, programGradeSubjectRepository,
-                curriculumRepository,
+                topicRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
-                subjectRepository, programMapper, audit
+                subjectRepository, programMapper, programStructureService,
+                mock(ProgramDraftFactory.class), audit, programDeletionService
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -180,7 +185,6 @@ class ProgramServiceArchiveRestoreTest {
 
             assertThat(result).isNotNull();
             verify(programGradeSubjectRepository, never()).existsByProgramIdAndIsDeletedFalse(any());
-            verify(curriculumRepository, never()).countByProgramIdAndStatus(any(), any());
             verify(archivedProgram, never()).archive(any());
             verify(programRepository, never()).save(any());
             verifyNoInteractions(audit);
@@ -541,12 +545,12 @@ class ProgramServiceArchiveRestoreTest {
         @Test
         void deleteActiveProgram() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
-            when(programRepository.save(activeProgram)).thenReturn(activeProgram);
 
             service.delete(PROGRAM_ID, USER_ID);
 
-            verify(activeProgram).markDeleted(USER_ID);
-            verify(programRepository).save(activeProgram);
+            verify(programDeletionService).delete(activeProgram);
+            verify(activeProgram, never()).markDeleted(any());
+            verify(programRepository, never()).save(any());
             verify(auditDsl).custom(
                     eq(AuditEventType.PROGRAM_DELETED),
                     eq("PROGRAM"),
@@ -561,12 +565,12 @@ class ProgramServiceArchiveRestoreTest {
         @Test
         void deleteArchivedProgram() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(archivedProgram));
-            when(programRepository.save(archivedProgram)).thenReturn(archivedProgram);
 
             service.delete(PROGRAM_ID, USER_ID);
 
-            verify(archivedProgram).markDeleted(USER_ID);
-            verify(programRepository).save(archivedProgram);
+            verify(programDeletionService).delete(archivedProgram);
+            verify(archivedProgram, never()).markDeleted(any());
+            verify(programRepository, never()).save(any());
             verify(auditDsl).custom(
                     eq(AuditEventType.PROGRAM_DELETED),
                     eq("PROGRAM"),
@@ -590,21 +594,20 @@ class ProgramServiceArchiveRestoreTest {
                     .isInstanceOf(NotFoundException.class)
                     .hasMessageContaining("Program not found");
 
+            verify(programDeletionService, never()).delete(any());
             verify(programRepository, never()).save(any());
             verifyNoInteractions(audit);
         }
 
         @Test
-        void deleteProgramWithActiveGrades_throws409() {
+        void deleteDraftWithChildren_isDelegatedToDeletionService() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
-            when(programGradeRepository.existsByProgramIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(true);
 
-            assertThatThrownBy(() -> service.delete(PROGRAM_ID, USER_ID))
-                    .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("active grade levels");
+            service.delete(PROGRAM_ID, USER_ID);
 
+            verify(programDeletionService).delete(activeProgram);
             verify(programRepository, never()).save(any());
-            verifyNoInteractions(audit);
+            verify(auditDsl).commit();
         }
     }
 }

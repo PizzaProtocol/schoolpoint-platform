@@ -8,8 +8,8 @@
 ```
 ProgramDetails (/content/programs/:id)
  ├─ general    — Основная информация (ProgramOverviewTab)
- ├─ classes    — Классы программы (ProgramGradesTab)
- ├─ subjects   — Предметы классов (ProgramSubjectsTab)
+ ├─ structure  — Структура программы (ProgramGradesTab: классы, предметы, мастер, порядок)
+ ├─ curriculums — Учебные планы (ProgramCurriculumsTab)
  ├─ history    — История (продуманная заглушка)
  └─ settings   — Настройки (ProgramSettingsTab)
 
@@ -41,7 +41,7 @@ ProgramSubjectDetail (/content/programs/:id/subjects/:subjectId)
 
 ### Страницы / компоненты (`src/features/programs/pages`)
 - `ProgramsListPage` — список программ
-- `ProgramDetailsPage` — контейнер вкладок (TABS general/classes/subjects/history/settings)
+- `ProgramDetailsPage` — контейнер вкладок (TABS general/structure/curriculums/history/settings)
 - `ProgramOverviewTab`, `ProgramGradesTab`, `ProgramSubjectsTab`, `ProgramHistoryTab`, `ProgramSettingsTab`
 - `ProgramSubjectDetailPage` — контейнер вкладок (topics/lessons/settings)
 - `SubjectTopicsTab`, `SubjectLessonsTab`, `SubjectSettingsTab`

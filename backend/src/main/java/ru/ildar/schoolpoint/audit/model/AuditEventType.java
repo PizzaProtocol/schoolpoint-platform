@@ -237,17 +237,33 @@ public enum AuditEventType {
     PROGRAM_DELETED(AuditEventCategory.CONTENT),
     PROGRAM_DELETE_FAILED(AuditEventCategory.CONTENT),
 
+    /**
+     * @deprecated Curriculum удалён из системы. Ключи сохранены для чтения
+     * исторических записей audit_log. Новые события не пишутся.
+     */
+    @Deprecated
     CURRICULUM_CREATED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_CREATE_FAILED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_UPDATED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_UPDATE_FAILED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_PUBLISHED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_PUBLISH_FAILED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_ARCHIVED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_ARCHIVE_FAILED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_RESTORED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_RESTORE_FAILED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_DELETED(AuditEventCategory.CONTENT),
+    @Deprecated
     CURRICULUM_DELETE_FAILED(AuditEventCategory.CONTENT),
 
     CURRICULUM_GRADE_CREATED(AuditEventCategory.CONTENT),

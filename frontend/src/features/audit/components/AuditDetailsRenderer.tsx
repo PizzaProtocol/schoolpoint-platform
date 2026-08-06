@@ -35,7 +35,7 @@ export const AuditDetailsRenderer: React.FC<AuditDetailsRendererProps> = ({ deta
   const Renderer = registry.get(schema);
 
   if (Renderer) {
-    return <Renderer details={details} />;
+    return React.createElement(Renderer, { details });
   }
 
   if (details.message) {

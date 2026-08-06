@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router-dom';
 import { Navigate } from 'react-router-dom';
 import { GuardedRoute, PermissionCode } from '../../shared/rbac';
 import { GuardedEducationSystemRoute } from '../education-system/components/GuardedEducationSystemRoute';
-import { EDUCATION_SYSTEM_ROUTE_SEGMENTS, ROUTES } from '../../app/router/routes';
+import { EDUCATION_SYSTEM_ROUTE_SEGMENTS, ADMIN_ROUTES } from '../../app/router/routes';
 import { EducationSystemDetailPage } from '../education-system/pages/EducationSystemDetailPage';
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTypeListPage';
@@ -30,7 +30,7 @@ export const educationSystemRoutes: RouteObject[] = [
       },
       {
         path: EDUCATION_SYSTEM_ROUTE_SEGMENTS.programs,
-        element: <Navigate to={`${ROUTES.content}/programs`} replace />,
+        element: <Navigate to={ADMIN_ROUTES.programs} replace />,
       },
     ],
   },

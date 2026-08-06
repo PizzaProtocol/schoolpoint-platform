@@ -123,24 +123,20 @@ export const SYSTEM_ROUTES = {
  */
 export const ADMIN_PATH_SEGMENTS = {
   users:                     'users',
+  programs:                  'programs',
   referenceSubjects:         'reference/subjects',
   referenceSubjectTypes:     'reference/subject-types',
   referenceLearningAreas:    'reference/learning-areas',
-  referenceEducationAreas:   'reference/education-areas',
   referenceEducationSystems: 'reference/education-systems',
-  referenceClasses:          'reference/classes',
-  referenceGrades:           'reference/grades',
   educationSystems:          'education-systems',
 } as const;
 
 export const ADMIN_ROUTES = {
+  programs:                   `${ROUTES.admin}/programs` as const,
   referenceSubjects:          `${ROUTES.admin}/reference/subjects` as const,
   referenceSubjectTypes:      `${ROUTES.admin}/reference/subject-types` as const,
   referenceLearningAreas:     `${ROUTES.admin}/reference/learning-areas` as const,
-  referenceEducationAreas:    `${ROUTES.admin}/reference/education-areas` as const,
   referenceEducationSystems:  `${ROUTES.admin}/reference/education-systems` as const,
-  referenceClasses:           `${ROUTES.admin}/reference/classes` as const,
-  referenceGrades:            `${ROUTES.admin}/reference/grades` as const,
   referenceCities:            `${ROUTES.admin}/reference/cities` as const,
   referenceDistricts:         `${ROUTES.admin}/reference/districts` as const,
   referenceStreets:           `${ROUTES.admin}/reference/streets` as const,
@@ -155,8 +151,6 @@ export const ADMIN_ROUTES = {
   organizations:              `${ROUTES.admin}/organizations` as const,
   schools:                    `${ROUTES.admin}/schools` as const,
   classes:                    `${ROUTES.admin}/classes` as const,
-  gradingSystems:             `${ROUTES.admin}/grading-systems` as const,
-  scoreRules:                 `${ROUTES.admin}/score-rules` as const,
   statistics:                 `${ROUTES.admin}/statistics` as const,
   security:                   `${ROUTES.admin}/settings/security` as const,
   students:                   `${ROUTES.admin}/students` as const,
@@ -191,7 +185,6 @@ export const CONTENT_ROUTES = {
   coverage:        `${ROUTES.content}/coverage` as const,
   usage:           `${ROUTES.content}/usage` as const,
   recommendations: `${ROUTES.content}/recommendations` as const,
-  programs:        `${ROUTES.content}/programs` as const,
   sections:        `${ROUTES.content}/sections` as const,
   exams:           `${ROUTES.content}/exams` as const,
   suggestions:     `${ROUTES.content}/suggestions` as const,
@@ -206,15 +199,6 @@ export const CONTENT_ROUTES = {
  */
 export const CONTENT_ROUTE_SEGMENTS = {
   dashboard:       '',
-  programs:          'programs',
-  programGeneral:    'general',
-  programClasses:    'classes',
-  programSubjects:   'subjects',
-  programSubjectTopics: 'topics',
-  programSubjectLessons: 'lessons',
-  programSubjectSettings: 'settings',
-  programHistory:    'history',
-  programSettings:   'settings',
   overview:          'overview',
   content:           'content',
   curriculum:        'curriculum',
@@ -303,11 +287,8 @@ export const REFERENCE_ROUTE_SEGMENTS = {
   subjects:             'subjects',
   subjectTypes:         'subject-types',
   learningAreas:        'learning-areas',
-  educationAreas:       'education-areas',
   educationSystems:     'education-systems',
   programs:             'programs',
-  classes:              'classes',
-  grades:               'grades',
 } as const;
 
 export const PASSWORD_CHANGE_ALLOWED_ROUTES: readonly RoutePath[] = [

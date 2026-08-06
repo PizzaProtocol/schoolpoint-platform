@@ -1,5 +1,7 @@
 import React from 'react';
-import { Box, Grid2, Card, Typography, Button } from '@mui/material';
+import { Box, Grid2, Card, CardActionArea, CardContent, Typography, Button } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+import { MenuBook as TopicsIcon, School as LessonsIcon, FitnessCenter as ExercisesIcon, Quiz as TestsIcon } from '@mui/icons-material';
 import { KPIStrip } from '../components/KPIStrip';
 import { QuickActions } from '../components/QuickActions';
 import { ContinueWorkingCard } from '../components/ContinueWorkingCard';
@@ -71,6 +73,32 @@ export const ContentStudioDashboardPage: React.FC<ContentStudioDashboardPageProp
             }
           />
         </Card>
+      )}
+
+      {hasContext && (
+        <Grid2 container spacing={2}>
+          {[
+            { title: 'Темы', icon: <TopicsIcon />, path: '/content/topics', color: 'primary' as const },
+            { title: 'Уроки', icon: <LessonsIcon />, path: '/content/lessons', color: 'secondary' as const },
+            { title: 'Упражнения', icon: <ExercisesIcon />, path: '/content/exercises', color: 'success' as const },
+            { title: 'Тесты', icon: <TestsIcon />, path: '/content/tests', color: 'warning' as const },
+          ].map((item) => (
+            <Grid2 key={item.title} size={{ xs: 12, sm: 6, md: 3 }}>
+              <Card variant="outlined" sx={{ height: '100%' }}>
+                <CardActionArea component={RouterLink} to={item.path} sx={{ height: '100%' }}>
+                  <CardContent sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, py: 3 }}>
+                    <Box sx={{ color: `${item.color}.main`, display: 'flex' }}>
+                      {item.icon}
+                    </Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                      {item.title}
+                    </Typography>
+                  </CardContent>
+                </CardActionArea>
+              </Card>
+            </Grid2>
+          ))}
+        </Grid2>
       )}
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

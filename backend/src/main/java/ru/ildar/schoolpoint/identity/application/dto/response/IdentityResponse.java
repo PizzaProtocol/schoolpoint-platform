@@ -18,11 +18,12 @@ import java.util.List;
  * <p>All fields are flat — no nested {@code user} or {@code role} objects.
  * The frontend receives identical data regardless of which endpoint it calls.
  *
- * @param primaryRole        the user's primary (highest-priority / default) role code;
- *                           this role is included in {@link #roles}
- * @param roles              all roles assigned to the user
- * @param availableWorkspaces workspace slugs available to the authenticated user
- *                           based on the effective authorization model
+ * @param primaryRole      the user's primary (highest-priority / default) role code;
+ *                         this role is included in {@link #roles}
+ * @param roles            all roles assigned to the user
+ * @param defaultWorkspace the workspace slug the user lands in after login
+ *                         (e.g. "content", "admin", "teacher")
+ * @param permissions      all effective permission codes for the user
  */
 public record IdentityResponse(
         Long id,
@@ -37,7 +38,7 @@ public record IdentityResponse(
         Instant createdAt,
         String primaryRole,
         List<String> roles,
-        List<String> permissions,
-        List<String> availableWorkspaces
+        String defaultWorkspace,
+        List<String> permissions
 ) {
 }

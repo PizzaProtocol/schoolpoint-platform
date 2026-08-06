@@ -1,6 +1,7 @@
 package ru.ildar.schoolpoint.education.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +15,7 @@ import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.education.application.dto.ActivityCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
+import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.service.ActivityService;
 
 @RestController
@@ -25,13 +27,26 @@ public class ActivityController {
     private final ActivityService activityService;
 
     @GetMapping
-    @Operation(summary = "List activities by lesson", description = "Get paginated activities for a lesson")
+    @Operation(summary = "List activities by lesson", description = "Get paginated activities for a lesson with search")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).ACTIVITY_VIEW)")
     public Page<ActivityResponse> findByLesson(
             @PathVariable Long lessonId,
+            @Parameter(description = "Search by title or code") @RequestParam(required = false) String search,
             @ParameterObject Pageable pageable
     ) {
-        return activityService.findByLesson(lessonId, pageable);
+        return activityService.findByLesson(lessonId, search, pageable);
+    }
+
+    @PostMapping("/reorder")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Reorder activities", description = "Reorder activities within a lesson (full list of ids with new sortOrder)")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).ACTIVITY_EDIT)")
+    public void reorder(
+            @PathVariable Long lessonId,
+            @Valid @RequestBody ReorderRequest request,
+            CurrentUser currentUser
+    ) {
+        activityService.reorder(lessonId, request, currentUser.userId());
     }
 
     @GetMapping("/{id}")

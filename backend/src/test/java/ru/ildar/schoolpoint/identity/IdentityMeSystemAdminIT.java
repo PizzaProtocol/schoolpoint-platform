@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>{@code gender}, {@code avatarUrl}, {@code createdAt}</li>
  *   <li>{@code primaryRole}, {@code roles}</li>
  *   <li>{@code permissions} — all active permission codes</li>
- *   <li>{@code availableWorkspaces} — resolved workspace slugs</li>
+ *   <li>{@code defaultWorkspace} — resolved workspace slug</li>
  * </ul>
  *
  * <p>This test guarantees that login and identity/me return consistent
@@ -89,20 +89,12 @@ class IdentityMeSystemAdminIT extends AbstractPostgresIntegrationTest {
         assertTrue(permCodes.contains("SYSTEM_WORKSPACE_ACCESS"),
             "SYSTEM_ADMIN must have SYSTEM_WORKSPACE in permissions");
 
-        // 5. availableWorkspaces — determined by role via WorkspacePolicy
-        JsonNode workspaces = body.get("availableWorkspaces");
-        assertNotNull(workspaces, "availableWorkspaces must be present");
-        assertTrue(workspaces.isArray(), "availableWorkspaces must be an array");
-        assertEquals(1, workspaces.size(),
-            "SYSTEM_ADMIN must have exactly one workspace");
-
-        Set<String> workspaceSet = streamToSet(workspaces);
-        assertTrue(workspaceSet.contains("system"),
+        // 5. defaultWorkspace — determined by role via WorkspacePolicy
+        JsonNode workspace = body.get("defaultWorkspace");
+        assertNotNull(workspace, "defaultWorkspace must be present");
+        assertTrue(workspace.isTextual(), "defaultWorkspace must be a string");
+        assertEquals("system", workspace.asText(),
             "SYSTEM_ADMIN must resolve to 'system' workspace");
-        assertFalse(workspaceSet.contains("admin"),
-            "SYSTEM_ADMIN must NOT resolve to 'admin' workspace — workspace is determined by role, not permissions");
-        assertFalse(workspaceSet.contains("teacher"),
-            "SYSTEM_ADMIN must NOT resolve to 'teacher' workspace");
     }
 
     @Test
@@ -119,7 +111,7 @@ class IdentityMeSystemAdminIT extends AbstractPostgresIntegrationTest {
             .andExpect(jsonPath("$.username").value(admin.getUsername()))
             .andExpect(jsonPath("$.primaryRole").value(RoleCode.SYSTEM_ADMIN.name()))
             .andExpect(jsonPath("$.permissions").isArray())
-            .andExpect(jsonPath("$.availableWorkspaces").isArray())
+            .andExpect(jsonPath("$.defaultWorkspace").value("system"))
             .andReturn();
 
         JsonNode body = objectMapper.readTree(meResult.getResponse().getContentAsString());
@@ -127,9 +119,10 @@ class IdentityMeSystemAdminIT extends AbstractPostgresIntegrationTest {
         assertEquals(admin.getId().longValue(), body.get("id").asLong(),
             "id must match login response");
 
-        JsonNode workspaces = body.get("availableWorkspaces");
-        assertFalse(workspaces.isEmpty(),
-            "availableWorkspaces must not be empty after reloadIdentity");
+        JsonNode workspace = body.get("defaultWorkspace");
+        assertNotNull(workspace, "defaultWorkspace must not be null after reloadIdentity");
+        assertEquals("system", workspace.asText(),
+            "defaultWorkspace must be 'system' after reloadIdentity");
 
         JsonNode permissions = body.get("permissions");
         assertFalse(permissions.isEmpty(),

@@ -18,4 +18,6 @@ public class ProgramGradeSubjectResponse {
     private Integer gradeLevel;
     private Long subjectId;
     private String subjectName;
+    private Integer sortOrder;
+    private Boolean active;
 }

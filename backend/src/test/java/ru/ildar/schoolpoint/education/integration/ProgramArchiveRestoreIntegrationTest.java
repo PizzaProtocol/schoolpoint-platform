@@ -80,7 +80,7 @@ class ProgramArchiveRestoreIntegrationTest {
             .getSingleResult()).longValue();
 
         programId = ((Number) em.createNativeQuery("""
-            INSERT INTO program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
+            INSERT INTO education_program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
             VALUES (:esId, :title, 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
@@ -91,7 +91,7 @@ class ProgramArchiveRestoreIntegrationTest {
     }
 
     private Object programField(String column) {
-        return em.createNativeQuery("SELECT " + column + " FROM program WHERE id = :id")
+        return em.createNativeQuery("SELECT " + column + " FROM education_program WHERE id = :id")
             .setParameter("id", programId)
             .getSingleResult();
     }
@@ -153,6 +153,12 @@ class ProgramArchiveRestoreIntegrationTest {
         }
     }
 
+    private boolean programRowExists() {
+        return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM education_program WHERE id = :id")
+                .setParameter("id", programId)
+                .getSingleResult()).longValue() > 0;
+    }
+
     // ========= archive() =========
 
     @Nested
@@ -173,7 +179,7 @@ class ProgramArchiveRestoreIntegrationTest {
         @Test
         void archiveProgramUnpublishesIt() {
             em.createNativeQuery("""
-                UPDATE program SET published_version = 1, snapshot_id = gen_random_uuid() WHERE id = :id
+                UPDATE education_program SET published_version = 1, snapshot_id = gen_random_uuid() WHERE id = :id
                 """)
                 .setParameter("id", programId)
                 .executeUpdate();
@@ -201,7 +207,7 @@ class ProgramArchiveRestoreIntegrationTest {
         @Test
         void archiveDeletedProgram_throwsBusinessException() {
             em.createNativeQuery("""
-                UPDATE program SET is_deleted = true, deleted_at = NOW() WHERE id = :id
+                UPDATE education_program SET is_deleted = true, deleted_at = NOW() WHERE id = :id
                 """)
                 .setParameter("id", programId)
                 .executeUpdate();
@@ -258,7 +264,7 @@ class ProgramArchiveRestoreIntegrationTest {
         }
 
         @Test
-        void archiveProgramWithOnlyZombiePublishedCurricula_succeeds() throws Exception {
+        void archiveProgramWithOnlyZombiePublishedContent_succeeds() throws Exception {
             Long subjectId = ((Number) em.createNativeQuery("""
                 INSERT INTO subject_dictionary (name, name_key, subject_type_id, sort_order, is_active, created_at, updated_at)
                 VALUES (:name, 'key.subject', 1, :sort, true, NOW(), NOW())
@@ -298,10 +304,11 @@ class ProgramArchiveRestoreIntegrationTest {
                 .getSingleResult()).longValue();
 
             em.createNativeQuery("""
-                INSERT INTO curriculum (program_grade_subject_id, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at)
-                VALUES (:pgsId, 'Zombie Published Curr', :sort, 'PUBLISHED', 1, :userId, :userId, NOW(), NOW())
+                INSERT INTO topic (program_grade_subject_id, code, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at)
+                VALUES (:pgsId, :code, 'Zombie Published Topic', :sort, 'PUBLISHED', 1, :userId, :userId, NOW(), NOW())
                 """)
                 .setParameter("pgsId", programGradeSubjectId)
+                .setParameter("code", "t" + uniqueSort())
                 .setParameter("sort", uniqueSort())
                 .setParameter("userId", userId)
                 .executeUpdate();
@@ -351,7 +358,7 @@ class ProgramArchiveRestoreIntegrationTest {
         @Test
         void restoreSoftDeletedProgram() {
             em.createNativeQuery("""
-                UPDATE program SET is_deleted = true, deleted_at = NOW() WHERE id = :id
+                UPDATE education_program SET is_deleted = true, deleted_at = NOW() WHERE id = :id
                 """)
                 .setParameter("id", programId)
                 .executeUpdate();
@@ -373,7 +380,7 @@ class ProgramArchiveRestoreIntegrationTest {
             em.flush();
 
             em.createNativeQuery("""
-                UPDATE program SET is_deleted = true, deleted_at = NOW() WHERE id = :id
+                UPDATE education_program SET is_deleted = true, deleted_at = NOW() WHERE id = :id
                 """)
                 .setParameter("id", programId)
                 .executeUpdate();
@@ -499,9 +506,7 @@ class ProgramArchiveRestoreIntegrationTest {
 
             em.flush();
 
-            assertProgramBoolean("is_deleted", true);
-            assertThat(programField("deleted_at")).isNotNull();
-            assertThat(programField("updated_by")).isEqualTo(userId);
+            assertThat(programRowExists()).isFalse();
         }
 
         @Test
@@ -513,9 +518,7 @@ class ProgramArchiveRestoreIntegrationTest {
 
             em.flush();
 
-            assertProgramBoolean("is_deleted", true);
-            assertThat(programField("deleted_at")).isNotNull();
-            assertThat(programField("updated_by")).isEqualTo(userId);
+            assertThat(programRowExists()).isFalse();
         }
 
         @Test
@@ -525,15 +528,19 @@ class ProgramArchiveRestoreIntegrationTest {
         }
 
         @Test
-        void deleteProgramWithActiveGrades_throws409() {
+        void deletePublishedProgram_throws409() {
             insertGradeWithSubject();
+            em.flush();
+            programService.publish(programId, userId);
             em.flush();
 
             assertThatThrownBy(() -> programService.delete(programId, userId))
                     .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("active grade levels");
+                    .hasMessageContaining("Published programs cannot be deleted");
 
-            assertProgramBoolean("is_deleted", false);
+            em.flush();
+
+            assertThat(programRowExists()).isTrue();
         }
     }
 
@@ -594,9 +601,7 @@ class ProgramArchiveRestoreIntegrationTest {
 
             em.flush();
 
-            assertProgramBoolean("is_deleted", true);
-            assertThat(programField("deleted_at")).isNotNull();
-            assertThat(programField("updated_by")).isEqualTo(userId);
+            assertThat(programRowExists()).isFalse();
         }
     }
 }

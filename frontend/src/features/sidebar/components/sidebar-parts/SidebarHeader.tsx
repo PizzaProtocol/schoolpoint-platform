@@ -4,6 +4,7 @@ import { ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon } from
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useLocation } from 'react-router-dom';
 import { LogoMark, tokens } from '../../../../shared/design-system';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
 
 const R = { inner: 2, chip: '6px' };
 
@@ -14,6 +15,7 @@ interface SidebarHeaderProps {
 
 export const SidebarHeader: React.FC<SidebarHeaderProps> = ({ collapsed, onToggleCollapse }) => {
   const location = useLocation();
+  const { t } = useTranslation();
   const workspaceRoot = '/' + location.pathname.split('/')[1];
 
   return (
@@ -41,7 +43,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({ collapsed, onToggl
           '&:hover': { bgcolor: 'action.hover' },
           '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
         }}
-        aria-label="На главную"
+        aria-label={t('navigation.goHome')}
       >
         <LogoMark size={28} showWordmark={false} />
         <AnimatePresence>
@@ -69,7 +71,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({ collapsed, onToggl
           '&:hover': { bgcolor: 'action.hover', color: 'text.secondary' },
           '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
         }}
-        aria-label={collapsed ? 'Развернуть боковую панель' : 'Свернуть боковую панель'}
+        aria-label={collapsed ? t('navigation.expandSidebar') : t('navigation.collapseSidebar')}
       >
         {collapsed ? <ChevronRightIcon sx={{ fontSize: 18 }} /> : <ChevronLeftIcon sx={{ fontSize: 18 }} />}
       </IconButton>

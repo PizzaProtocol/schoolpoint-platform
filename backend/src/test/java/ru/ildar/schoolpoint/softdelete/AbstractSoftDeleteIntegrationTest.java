@@ -93,7 +93,7 @@ public abstract class AbstractSoftDeleteIntegrationTest {
 
     protected Long insertProgram() {
         return ((Number) em.createNativeQuery("""
-            INSERT INTO program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
+            INSERT INTO education_program (education_system_id, title, current_version, created_by, updated_by, created_at, updated_at)
             VALUES (1, :title, 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
@@ -152,13 +152,13 @@ public abstract class AbstractSoftDeleteIntegrationTest {
             .getSingleResult()).longValue();
     }
 
-    protected Long insertTopic(Long curriculumId, String code) {
+    protected Long insertTopic(Long programGradeSubjectId, String code) {
         return ((Number) em.createNativeQuery("""
-            INSERT INTO topic (curriculum_id, code, title, sort_order, current_version, created_by, updated_by, created_at, updated_at)
-            VALUES (:curriculumId, :code, :title, :sort, 1, :userId, :userId, NOW(), NOW())
+            INSERT INTO topic (program_grade_subject_id, code, title, sort_order, current_version, created_by, updated_by, created_at, updated_at)
+            VALUES (:pgsId, :code, :title, :sort, 1, :userId, :userId, NOW(), NOW())
             RETURNING id
             """)
-            .setParameter("curriculumId", curriculumId)
+            .setParameter("pgsId", programGradeSubjectId)
             .setParameter("code", code)
             .setParameter("title", "TP " + code)
             .setParameter("sort", uniqueSort())
@@ -194,19 +194,6 @@ public abstract class AbstractSoftDeleteIntegrationTest {
             .getSingleResult()).longValue();
     }
 
-    protected Long insertCurriculum(Long programGradeSubjectId, String title, Integer sortOrder) {
-        return ((Number) em.createNativeQuery("""
-            INSERT INTO curriculum (program_grade_subject_id, title, sort_order, status, current_version, created_by, updated_by, created_at, updated_at)
-            VALUES (:pgsId, :title, :sort, 'DRAFT', 1, :userId, :userId, NOW(), NOW())
-            RETURNING id
-            """)
-            .setParameter("pgsId", programGradeSubjectId)
-            .setParameter("title", title)
-            .setParameter("sort", sortOrder)
-            .setParameter("userId", userId)
-            .getSingleResult()).longValue();
-    }
-
     protected void softDeleteByCode(String table, String code) {
         em.createNativeQuery("""
             UPDATE %s SET is_deleted = true, deleted_at = NOW() WHERE code = :code
@@ -225,16 +212,6 @@ public abstract class AbstractSoftDeleteIntegrationTest {
             .executeUpdate();
     }
 
-    protected void softDeleteCurriculum(Long programGradeSubjectId, Integer sortOrder) {
-        em.createNativeQuery("""
-            UPDATE curriculum SET is_deleted = true, deleted_at = NOW()
-            WHERE program_grade_subject_id = :pgsId AND sort_order = :sortOrder
-            """)
-            .setParameter("pgsId", programGradeSubjectId)
-            .setParameter("sortOrder", sortOrder)
-            .executeUpdate();
-    }
-
     protected EducationFixture createFullHierarchy() {
         Long programId = insertProgram();
         Long gradeLevelId = insertGradeLevel("Grade " + uniqueCode());
@@ -246,14 +223,12 @@ public abstract class AbstractSoftDeleteIntegrationTest {
         Long programGradeId = insertProgramGrade(programId, gradeLevelId);
         Long pgsId = insertProgramGradeSubject(programGradeId, subjectId);
 
-        int curriculumSort = uniqueSort();
-        Long curriculumId = insertCurriculum(pgsId, "CR " + uniqueCode(), curriculumSort);
         String topicCode = uniqueCode();
-        Long topicId = insertTopic(curriculumId, topicCode);
+        Long topicId = insertTopic(pgsId, topicCode);
         String lessonCode = uniqueCode();
         Long lessonId = insertLesson(topicId, lessonCode);
         String activityCode = uniqueCode();
         Long activityId = insertActivity(lessonId, activityCode);
-        return new EducationFixture(pgsId, curriculumSort, curriculumId, topicId, lessonId, activityId);
+        return new EducationFixture(pgsId, topicId, lessonId, activityId);
     }
 }

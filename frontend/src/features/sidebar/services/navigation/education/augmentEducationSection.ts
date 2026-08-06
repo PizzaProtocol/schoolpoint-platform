@@ -27,21 +27,8 @@ const EDUCATION_SECTIONS: EducationSectionConfig[] = [
     items: [
       { target: 'REFERENCE_LEARNING_AREAS' },
       { target: 'REFERENCE_SUBJECTS' },
-      { target: 'SUBJECT_TYPES', icon: 'category', titleKey: 'navigation.subjectTypes', nodeType: 'menu' },
+      { target: 'REFERENCE_SUBJECT_TYPES', icon: 'category', titleKey: 'navigation.subjectTypes', nodeType: 'menu' },
       { target: 'PROGRAMS', icon: 'auto_stories', titleKey: 'navigation.programs', nodeType: 'menu' },
-    ],
-  },
-  {
-    dividerBefore: true,
-    items: [
-      { target: 'REFERENCE_SCHOOLS', icon: 'location_city', titleKey: 'navigation.schools', nodeType: 'menu' },
-    ],
-  },
-  {
-    titleKey: 'navigation.academicProcesses',
-    dividerBefore: true,
-    items: [
-      { target: 'REFERENCE_GRADES', icon: 'grading', titleKey: 'navigation.gradeLevels', nodeType: 'menu' },
     ],
   },
 ];
@@ -50,11 +37,15 @@ const EDUCATION_TARGETS: NavigationTarget[] = EDUCATION_SECTIONS.flatMap((s) => 
 
 const REFERENCE_TARGETS = new Set([
   'REFERENCE_SUBJECTS',
-  'REFERENCE_SCHOOLS',
-  'REFERENCE_GRADES',
   'REFERENCE_LEARNING_AREAS',
   'REFERENCE_EDUCATION_SYSTEMS',
 ]);
+
+/**
+ * Retired navigation targets that the backend may still return but which no
+ * longer have a frontend screen. They must never survive in the sidebar.
+ */
+const RETIRED_TARGETS = new Set<NavigationTarget>(['REFERENCE_GRADE_SUBJECTS']);
 
 function hasReferenceTarget(node: NavigationNode): boolean {
   return !!node.target && REFERENCE_TARGETS.has(node.target);
@@ -80,7 +71,7 @@ function findDictionariesModule(tree: NavigationNode[]): NavigationNode | null {
 /**
  * Map a backend-provided target to the frontend target of record.
  * REFERENCE_PROGRAMS is the legacy backend target for the programs page;
- * it is now served by the content workspace (PROGRAMS).
+ * it is now served by the platform administration workspace (PROGRAMS).
  */
 function resolveEducationTarget(target: string | null | undefined): NavigationTarget | undefined {
   if (target === 'REFERENCE_PROGRAMS') return 'PROGRAMS';
@@ -195,7 +186,7 @@ export function augmentEducationSection(tree: NavigationNode[]): NavigationNode[
   } else {
     existingNodes = collectEducationNodes(module.children);
     const existingTargets = new Set(existingNodes.keys());
-    removeNodesByTargets(module.children, existingTargets);
+    removeNodesByTargets(module.children, new Set([...existingTargets, ...RETIRED_TARGETS]));
   }
 
   const children = buildEducationNodes(existingNodes);

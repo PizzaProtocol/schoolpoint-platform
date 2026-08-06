@@ -24,6 +24,7 @@ import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.infrastructure.repository.*;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 
@@ -44,13 +45,16 @@ public class ProgramService {
     private final EducationProgramRepository programRepository;
     private final ProgramGradeRepository programGradeRepository;
     private final ProgramGradeSubjectRepository programGradeSubjectRepository;
-    private final EducationCurriculumRepository curriculumRepository;
+    private final EducationTopicRepository topicRepository;
     private final EducationSystemRepository educationSystemRepository;
     private final GradeLevelRepository gradeLevelRepository;
     private final GradeLevelMapper gradeLevelMapper;
     private final SubjectRepository subjectRepository;
     private final ProgramMapper programMapper;
+    private final ProgramStructureService programStructureService;
+    private final ProgramDraftFactory programDraftFactory;
     private final Audit audit;
+    private final ProgramDeletionService programDeletionService;
 
     public Page<ProgramResponse> search(String search, Pageable pageable) {
         Page<Program> programs;
@@ -145,14 +149,7 @@ public class ProgramService {
     public void delete(Long id, Long userId) {
         Program program = getActiveProgram(id);
 
-        if (programGradeRepository.existsByProgramIdAndIsDeletedFalse(id)) {
-            throw new ResourceHasActiveChildrenException(
-                    "Program", "ProgramGrade",
-                    "Cannot delete program: it has active grade levels. Delete them first.");
-        }
-
-        program.markDeleted(userId);
-        programRepository.save(program);
+        programDeletionService.delete(program);
         log.info("PROGRAM_DELETED id={} userId={}", id, userId);
 
         audit.record()
@@ -169,6 +166,8 @@ public class ProgramService {
         validatePublishState(program);
         validatePublishChildren(program);
 
+        archivePreviouslyPublishedVersions(program, userId);
+
         program.publish(null, userId);
         Program saved = programRepository.save(program);
         log.info("PROGRAM_PUBLISHED id={} version={} userId={}", saved.getId(), saved.getPublishedVersion(), userId);
@@ -180,6 +179,38 @@ public class ProgramService {
             .commit();
 
         return toResponseWithCounts(saved);
+    }
+
+    /**
+     * Создание рабочей копии (Draft) программы (ADR-014, Copy-on-Write).
+     * <p>
+     * Разрешено только для <b>опубликованной</b> программы: именно публикация
+     * делает программу ReadOnly для структуры, и дальнейшие изменения
+     * выполняются в новом черновике ({@code copiedFromProgramId} → источник).
+     *
+     * @throws ConflictException с кодом {@code PROGRAM_NOT_PUBLISHED}, если источник не опубликован
+     */
+    @Transactional
+    public ProgramResponse createDraft(Long id, Long userId) {
+        Program source = getActiveProgram(id);
+
+        if (!source.isPublished()) {
+            throw new ConflictException(
+                    "Cannot create a draft from program " + id + ": it is not published.",
+                    "PROGRAM_NOT_PUBLISHED"
+            );
+        }
+
+        Program draft = programDraftFactory.createDraft(source, userId);
+        log.info("PROGRAM_DRAFT_CREATED id={} copiedFrom={} userId={}", draft.getId(), id, userId);
+
+        audit.record()
+            .custom(AuditEventType.PROGRAM_CREATED, RESOURCE_TYPE, String.valueOf(draft.getId()), draft.getTitle(),
+                    ContentDetails.created(RESOURCE_TYPE, String.valueOf(draft.getId()), draft.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+
+        return toResponseWithCounts(draft);
     }
 
     @Transactional
@@ -283,13 +314,15 @@ public class ProgramService {
         programGradeRepository.saveAll(gradesToRemove);
 
         List<ProgramGrade> gradesToAdd = new ArrayList<>();
+        int nextSortOrder = programGradeRepository.maxSortOrderByProgramId(programId);
         for (Long gradeLevelId : requestedGradeLevelIds) {
             if (existingGradeLevelIds.contains(gradeLevelId)) {
                 continue;
             }
             GradeLevelEntity gradeLevel = gradeLevelRepository.findById(gradeLevelId)
                     .orElseThrow(() -> new NotFoundException("GradeLevel not found: " + gradeLevelId));
-            gradesToAdd.add(new ProgramGrade(program, gradeLevel, userId));
+            nextSortOrder++;
+            gradesToAdd.add(new ProgramGrade(program, gradeLevel, nextSortOrder, userId));
         }
         programGradeRepository.saveAll(gradesToAdd);
 
@@ -298,7 +331,7 @@ public class ProgramService {
 
     public List<ProgramGradeSubjectResponse> getSubjects(Long programId) {
         getActiveProgram(programId);
-        List<ProgramGradeSubject> subjects = programGradeSubjectRepository.findByProgramId(programId);
+        List<ProgramGradeSubject> subjects = programGradeSubjectRepository.findByProgramIdOrdered(programId);
         return subjects.stream()
                 .map(pgs -> new ProgramGradeSubjectResponse(
                         pgs.getId(),
@@ -308,7 +341,9 @@ public class ProgramService {
                         pgs.getProgramGrade().getGradeLevel().getName(),
                         pgs.getProgramGrade().getGradeLevel().getSortOrder(),
                         pgs.getSubject().getId(),
-                        pgs.getSubject().getName()))
+                        pgs.getSubject().getName(),
+                        pgs.getSortOrder(),
+                        pgs.getIsActive()))
                 .toList();
     }
 
@@ -323,29 +358,20 @@ public class ProgramService {
                 pgs.getProgramGrade().getGradeLevel().getName(),
                 pgs.getProgramGrade().getGradeLevel().getSortOrder(),
                 pgs.getSubject().getId(),
-                pgs.getSubject().getName());
+                pgs.getSubject().getName(),
+                pgs.getSortOrder(),
+                pgs.getIsActive());
     }
 
     @Transactional
     public List<ProgramGradeSubjectResponse> addSubject(Long programId, AddSubjectRequest request, Long userId) {
-        Program program = getActiveProgram(programId);
-
-        SubjectEntity subject = subjectRepository.findById(request.getSubjectId())
+        getActiveProgram(programId);
+        subjectRepository.findById(request.getSubjectId())
                 .orElseThrow(() -> new NotFoundException("Subject not found: " + request.getSubjectId()));
 
         if (request.getGradeLevelIds() != null) {
             for (Long gradeLevelId : request.getGradeLevelIds()) {
-                ProgramGrade pg = programGradeRepository
-                        .findByProgramIdAndGradeLevelIdAndIsDeletedFalse(programId, gradeLevelId)
-                        .orElseThrow(() -> new NotFoundException(
-                                "Grade " + gradeLevelId + " not assigned to program " + programId));
-
-                boolean exists = programGradeSubjectRepository
-                        .existsByProgramGradeIdAndSubjectIdAndIsDeletedFalse(pg.getId(), request.getSubjectId());
-                if (!exists) {
-                    ProgramGradeSubject pgs = new ProgramGradeSubject(pg, subject, userId);
-                    programGradeSubjectRepository.save(pgs);
-                }
+                programStructureService.addSubjectToGrade(programId, gradeLevelId, request.getSubjectId(), userId);
             }
         }
 
@@ -358,11 +384,10 @@ public class ProgramService {
         ProgramGradeSubject pgs = programGradeSubjectRepository.findByIdAndIsDeletedFalse(subjectId)
                 .orElseThrow(() -> new NotFoundException("ProgramGradeSubject not found: " + subjectId));
 
-        boolean hasCurricula = curriculumRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(subjectId);
-        if (hasCurricula) {
+        if (topicRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(pgs.getId())) {
             throw new ResourceHasActiveChildrenException(
-                    "ProgramGradeSubject", "Curriculum",
-                    "Cannot delete subject: it has active curriculum(-a). Delete them first.");
+                    "ProgramGradeSubject", "Topic",
+                    "Cannot delete subject: it has topics with content. Delete the topics first.");
         }
 
         pgs.markDeleted(userId);
@@ -389,6 +414,38 @@ public class ProgramService {
     private void validatePublishState(Program program) {
         if (program.isArchived()) {
             throw new BusinessException("Cannot publish archived program: " + program.getId());
+        }
+    }
+
+    /**
+     * Публикация новой версии программы (Draft) автоматически архивирует
+     * предыдущую опубликованную версию той же lineage (ADR-014).
+     * <p>
+     * Lineage строится по цепочке {@code copiedFromProgramId}: поднимаемся от
+     * публикуемой программы к корню (оригиналу), затем архивируем каждую
+     * опубликованную программу из этой цепочки, кроме самой публикуемой.
+     */
+    private void archivePreviouslyPublishedVersions(Program newPublished, Long userId) {
+        List<Program> lineage = new ArrayList<>();
+        Long currentId = newPublished.getCopiedFromProgramId();
+        Set<Long> visited = new java.util.HashSet<>();
+        while (currentId != null && visited.add(currentId)) {
+            Program ancestor = programRepository.findById(currentId).orElse(null);
+            if (ancestor == null) {
+                break;
+            }
+            lineage.add(ancestor);
+            currentId = ancestor.getCopiedFromProgramId();
+        }
+
+        for (Program previous : lineage) {
+            if (previous.isDeleted() || previous.isArchived() || !previous.isPublished()) {
+                continue;
+            }
+            previous.archive(userId);
+            programRepository.save(previous);
+            log.info("PROGRAM_PREVIOUS_VERSION_ARCHIVED id={} supersededBy={} userId={}",
+                    previous.getId(), newPublished.getId(), userId);
         }
     }
 

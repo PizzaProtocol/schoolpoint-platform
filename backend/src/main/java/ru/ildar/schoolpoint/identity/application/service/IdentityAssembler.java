@@ -23,7 +23,7 @@ import java.util.Set;
  * <p>Responsibilities:
  * <ul>
  *   <li>Obtains effective permissions from {@link PermissionService}</li>
- *   <li>Obtains available workspaces from {@link WorkspacePolicy}</li>
+ *   <li>Obtains default workspace from {@link WorkspacePolicy}</li>
  *   <li>Extract primary role from the user's role entity</li>
  *   <li>Build the canonical {@link IdentityResponse}</li>
  * </ul>
@@ -71,11 +71,7 @@ public class IdentityAssembler {
                 .sorted()
                 .toList();
 
-        EnumSet<Workspace> resolvedWorkspaces = workspacePolicy.resolve(
-                user.getRole() != null ? List.of(user.getRole().getCode()) : List.of());
-        List<String> availableWorkspaces = resolvedWorkspaces.stream()
-                .map(Workspace::getSlug)
-                .toList();
+        String defaultWorkspace = resolveDefaultWorkspace(user);
 
         return new IdentityResponse(
                 user.getId(),
@@ -90,8 +86,20 @@ public class IdentityAssembler {
                 user.getCreatedAt(),
                 primaryRole,
                 roles,
-                sortedPermissions,
-                availableWorkspaces
+                defaultWorkspace,
+                sortedPermissions
         );
+    }
+
+    private String resolveDefaultWorkspace(UserEntity user) {
+        if (user.getRole() == null) {
+            return null;
+        }
+        EnumSet<Workspace> workspaces = workspacePolicy.resolve(
+                List.of(user.getRole().getCode()));
+        return workspaces.stream()
+                .findFirst()
+                .map(Workspace::getSlug)
+                .orElse(null);
     }
 }

@@ -1,4 +1,5 @@
 import { apiClient } from '../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../shared/api/endpoints';
 import type { AuditSearchRequest } from './models/AuditSearchRequest';
 import type { AuditSearchResponse } from './models/AuditSearchResponse';
 
@@ -30,5 +31,13 @@ export const auditApi = {
     if (request.sortBy) params.append('sort', `${request.sortBy},${request.sortOrder ?? 'desc'}`);
 
     return await apiClient.get<AuditSearchResponse>(`${ENDPOINT}?${params.toString()}`);
+  },
+
+  getTimeline: async (
+    resourceType: string,
+    resourceId: string | number,
+  ): Promise<AuditSearchResponse> => {
+    const url = API_ENDPOINTS.admin.audit.timeline(resourceType, resourceId);
+    return await apiClient.get<AuditSearchResponse>(url);
   },
 };

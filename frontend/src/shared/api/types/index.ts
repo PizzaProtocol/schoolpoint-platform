@@ -21,3 +21,6 @@ export type {
   ContextSubject,
   ContextGrade,
 } from './content-context.types';
+
+export type { ReorderItemRequest, ReorderRequest } from './Reorder';
+

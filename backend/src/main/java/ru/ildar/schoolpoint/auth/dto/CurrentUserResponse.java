@@ -12,8 +12,7 @@ public record CurrentUserResponse(
     Gender gender,
     String avatarUrl,
     Set<String> roles,
-    String primaryWorkspace,
-    Set<String> permissions,
-    Set<String> availableWorkspaces
+    String defaultWorkspace,
+    Set<String> permissions
 ) {
 }

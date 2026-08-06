@@ -7,6 +7,7 @@ public record GradeLevelResponse(
     String code,
     String name,
     String description,
+    Integer level,
     GradeLevelEducationSystemRef educationSystem,
     Integer sortOrder,
     Boolean isActive,

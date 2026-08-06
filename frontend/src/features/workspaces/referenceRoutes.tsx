@@ -1,12 +1,11 @@
 import type { RouteObject } from 'react-router-dom';
 import { Navigate } from 'react-router-dom';
 import { GuardedRoute, PermissionCode } from '../../shared/rbac';
-import { ADMIN_ROUTES, REFERENCE_ROUTE_SEGMENTS, ROUTES } from '../../app/router/routes';
+import { ADMIN_ROUTES, REFERENCE_ROUTE_SEGMENTS } from '../../app/router/routes';
 import { SubjectListPage } from '../reference/subjects/pages/SubjectListPage';
 import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTypeListPage';
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { EducationSystemListPage } from '../reference/education-systems/pages/EducationSystemListPage';
-import GradeLevelsPage from '../reference/grade-levels/pages/GradeLevelsPage';
 
 export const referenceRoutes: RouteObject[] = [
   {
@@ -25,24 +24,12 @@ export const referenceRoutes: RouteObject[] = [
         element: <GuardedRoute permission={PermissionCode.LEARNING_AREA_VIEW}><LearningAreaListPage /></GuardedRoute>,
       },
       {
-        path: REFERENCE_ROUTE_SEGMENTS.educationAreas,
-        element: <Navigate to={ADMIN_ROUTES.referenceLearningAreas} replace />,
-      },
-      {
         path: REFERENCE_ROUTE_SEGMENTS.educationSystems,
         element: <GuardedRoute permission={PermissionCode.EDUCATION_SYSTEM_VIEW}><EducationSystemListPage /></GuardedRoute>,
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.programs,
-        element: <Navigate to={`${ROUTES.content}/programs`} replace />,
-      },
-      {
-        path: REFERENCE_ROUTE_SEGMENTS.classes,
-        element: <Navigate to={`${ROUTES.content}/programs`} replace />,
-      },
-      {
-        path: REFERENCE_ROUTE_SEGMENTS.grades,
-        element: <GuardedRoute permission={PermissionCode.GRADE_LEVEL_VIEW}><GradeLevelsPage /></GuardedRoute>,
+        element: <Navigate to={ADMIN_ROUTES.programs} replace />,
       },
     ],
   },

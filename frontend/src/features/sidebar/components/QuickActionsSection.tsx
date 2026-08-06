@@ -38,7 +38,7 @@ export const QuickActionsSection: React.FC<QuickActionsSectionProps> = React.mem
   if (collapsed) {
     return (
       <Box sx={{ px: 1, pb: 1 }}>
-        <Tooltip title={t('navigation.quickActions') || 'Quick Actions'} placement="right">
+        <Tooltip title={t('navigation.quickActions')} placement="right">
           <Box sx={{ display: 'flex', justifyContent: 'center', color: 'text.secondary' }}>
             <BoltIcon sx={{ fontSize: 18 }} />
           </Box>
@@ -53,7 +53,7 @@ export const QuickActionsSection: React.FC<QuickActionsSectionProps> = React.mem
         variant="caption"
         sx={{ display: 'block', px: 0.5, mb: 0.25, fontWeight: 600, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.6rem' }}
       >
-        {t('navigation.quickActions') || 'Quick Actions'}
+        {t('navigation.quickActions')}
       </Typography>
       {actions.map((node) => (
         <ListItemButton

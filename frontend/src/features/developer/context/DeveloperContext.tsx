@@ -44,7 +44,9 @@ export const DeveloperProvider = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState<string | null>(null);
   const refreshingRef = useRef(false);
   const sessionRef = useRef(session);
-  sessionRef.current = session;
+  useEffect(() => {
+    sessionRef.current = session;
+  });
 
   const setSessionAndClear = useCallback((status: DeveloperSessionStatus) => {
     setSession(status);

@@ -22,12 +22,9 @@ describe('resolveNavigationTarget', () => {
       expect(resolveNavigationTarget(NT.ROLE_ASSIGNMENT, 'admin')).toBe('/system/role-assignment');
     });
 
-    it('CURRICULUM always resolves to /content/curriculum', () => {
-      expect(resolveNavigationTarget(NT.CURRICULUM, 'admin')).toBe('/content/curriculum');
-    });
-
-    it('PROGRAMS always resolves to /content/programs', () => {
-      expect(resolveNavigationTarget(NT.PROGRAMS, 'admin')).toBe('/content/programs');
+    it('PROGRAMS always resolves to /admin/programs', () => {
+      expect(resolveNavigationTarget(NT.PROGRAMS, 'admin')).toBe('/admin/programs');
+      expect(resolveNavigationTarget(NT.PROGRAMS, 'content')).toBe('/admin/programs');
     });
   });
 
@@ -120,20 +117,24 @@ describe('resolveNavigationTarget', () => {
       expect(resolveNavigationTarget(NT.CONTENT_DASHBOARD, 'content')).toBe('/content');
     });
 
-    it('CONTENT_SUBJECTS resolves to /content/subjects', () => {
-      expect(resolveNavigationTarget(NT.CONTENT_SUBJECTS, 'content')).toBe('/content/subjects');
+    it('PROGRAMS resolves to /admin/programs (Platform Administration workspace)', () => {
+      expect(resolveNavigationTarget(NT.PROGRAMS, 'content')).toBe('/admin/programs');
     });
 
-    it('CONTENT_TOPICS resolves to /content/topics', () => {
-      expect(resolveNavigationTarget(NT.CONTENT_TOPICS, 'content')).toBe('/content/topics');
-    });
-
-    it('QUESTION_BANK resolves to /content/questions', () => {
-      expect(resolveNavigationTarget(NT.QUESTION_BANK, 'content')).toBe('/content/questions');
+    it('TOPIC_PROPOSALS resolves to /content/suggestions', () => {
+      expect(resolveNavigationTarget(NT.TOPIC_PROPOSALS, 'content')).toBe('/content/suggestions');
     });
 
     it('QUIZZES resolves to /content/tests', () => {
       expect(resolveNavigationTarget(NT.QUIZZES, 'content')).toBe('/content/tests');
+    });
+
+    it('SCENARIOS resolves to /content/scenarios', () => {
+      expect(resolveNavigationTarget(NT.SCENARIOS, 'content')).toBe('/content/scenarios');
+    });
+
+    it('QUESTION_BANK resolves to /content/questions', () => {
+      expect(resolveNavigationTarget(NT.QUESTION_BANK, 'content')).toBe('/content/questions');
     });
   });
 

@@ -3,6 +3,7 @@ package ru.ildar.schoolpoint.education.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,13 +16,17 @@ import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.education.application.dto.*;
 import ru.ildar.schoolpoint.education.application.mapper.TopicMapper;
-import ru.ildar.schoolpoint.education.domain.model.Curriculum;
-import ru.ildar.schoolpoint.education.domain.model.CurriculumStatus;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
+import ru.ildar.schoolpoint.education.domain.model.TopicStatus;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -32,36 +37,34 @@ public class TopicService {
     private static final String RESOURCE_TYPE = "TOPIC";
 
     private final EducationTopicRepository topicRepository;
-    private final EducationCurriculumRepository curriculumRepository;
+    private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final EducationLessonRepository lessonRepository;
+    private final EducationActivityRepository activityRepository;
     private final TopicMapper topicMapper;
     private final Audit audit;
     private final TopicSnapshotService topicSnapshotService;
+    private final ProgramGradeSubjectGuard programGradeSubjectGuard;
+    private final ProgramStructureEditPolicy programStructureEditPolicy;
 
-    public Page<TopicResponse> findByCurriculum(Long curriculumId, Pageable pageable) {
-        return topicRepository.findByCurriculumIdAndIsDeletedFalse(curriculumId, pageable)
-                .map(topicMapper::toResponse);
+    public Page<TopicResponse> findByProgramGradeSubject(Long subjectId, String search, TopicStatus status, Pageable pageable) {
+        Page<Topic> page = topicRepository.search(subjectId, search, status, pageable);
+        return new PageImpl<>(enrichTopics(page.getContent()), pageable, page.getTotalElements());
     }
 
-    public TopicResponse findById(Long curriculumId, Long id) {
-        return topicRepository.findByIdAndCurriculumIdAndIsDeletedFalse(id, curriculumId)
-                .map(topicMapper::toResponse)
-                .orElseThrow(() -> new NotFoundException("Topic not found: " + id));
+    public TopicResponse findById(Long subjectId, Long id) {
+        return toResponseWithCounts(findTopicInProgramGradeSubject(subjectId, id));
     }
 
     @Transactional
-    public TopicResponse create(Long curriculumId, TopicCreateRequest request, Long userId) {
-        Curriculum curriculum = getActiveCurriculum(curriculumId);
+    public TopicResponse create(Long subjectId, TopicCreateRequest request, Long userId) {
+        ProgramGradeSubject pgs = programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
+        programStructureEditPolicy.requireStructureEditable(pgs);
 
-        if (curriculum.getStatus() == CurriculumStatus.ARCHIVED) {
-            throw new BusinessException("Cannot create topic in archived curriculum");
-        }
-
-        validateCodeUniqueness(curriculumId, request.getCode(), null);
-        validateSortOrderUniqueness(curriculumId, request.getSortOrder(), null);
+        validateCodeUniqueness(subjectId, request.getCode(), null);
+        validateSortOrderUniqueness(subjectId, request.getSortOrder(), null);
 
         Topic topic = new Topic(
-            curriculum,
+            pgs,
             request.getCode(),
             request.getTitle(),
             request.getDescription(),
@@ -72,19 +75,21 @@ public class TopicService {
         );
 
         Topic saved = topicRepository.save(topic);
-        log.info("Created Topic: id={}, code={}, curriculumId={}", saved.getId(), saved.getCode(), curriculumId);
+        log.info("Created Topic: id={}, code={}, subjectId={}", saved.getId(), saved.getCode(), subjectId);
 
         recordAudit(AuditEventType.TOPIC_CREATED, saved, userId,
                 ContentDetails.created(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
 
-        return topicMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
-    public TopicResponse update(Long curriculumId, Long id, TopicUpdateRequest request, Long userId) {
-        Topic topic = findTopicInCurriculum(curriculumId, id);
+    public TopicResponse update(Long subjectId, Long id, TopicUpdateRequest request, Long userId) {
+        Topic topic = findTopicInProgramGradeSubject(subjectId, id);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
 
-        validateSortOrderUniqueness(curriculumId, request.getSortOrder(), id);
+        validateSortOrderUniqueness(subjectId, request.getSortOrder(), id);
 
         topic.update(
             request.getTitle(),
@@ -100,26 +105,30 @@ public class TopicService {
         recordAudit(AuditEventType.TOPIC_UPDATED, saved, userId,
                 ContentDetails.updated(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
 
-        return topicMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
-    public TopicResponse publish(Long curriculumId, Long id, Long userId) {
-        Topic topic = findTopicInCurriculum(curriculumId, id);
+    public TopicResponse publish(Long subjectId, Long id, Long userId) {
+        Topic topic = findTopicInProgramGradeSubject(subjectId, id);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        ProgramGradeSubject pgs = resolveProgramGradeSubject(subjectId);
 
-        topic.publish(topicSnapshotService.createSnapshot(topic), userId);
+        topic.publish(pgs.getIsActive(), topicSnapshotService.createSnapshot(topic), userId);
         Topic saved = topicRepository.save(topic);
         log.info("Published Topic: id={}", saved.getId());
 
         recordAudit(AuditEventType.TOPIC_PUBLISHED, saved, userId,
                 ContentDetails.updated(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
 
-        return topicMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
-    public TopicResponse archive(Long curriculumId, Long id, Long userId) {
-        Topic topic = findTopicInCurriculum(curriculumId, id);
+    public TopicResponse archive(Long subjectId, Long id, Long userId) {
+        Topic topic = findTopicInProgramGradeSubject(subjectId, id);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
         topic.archive(userId);
         Topic saved = topicRepository.save(topic);
         log.info("Archived Topic: id={}", saved.getId());
@@ -127,12 +136,14 @@ public class TopicService {
         recordAudit(AuditEventType.TOPIC_ARCHIVED, saved, userId,
                 ContentDetails.updated(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
 
-        return topicMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
-    public TopicResponse restore(Long curriculumId, Long id, Long userId) {
-        Topic topic = findTopicInCurriculum(curriculumId, id);
+    public TopicResponse restore(Long subjectId, Long id, Long userId) {
+        Topic topic = findTopicInProgramGradeSubject(subjectId, id);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
         topic.restore(userId);
         Topic saved = topicRepository.save(topic);
         log.info("Restored Topic to DRAFT: id={}", saved.getId());
@@ -140,12 +151,14 @@ public class TopicService {
         recordAudit(AuditEventType.TOPIC_RESTORED, saved, userId,
                 ContentDetails.restored(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
 
-        return topicMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
-    public TopicResponse changeVisibility(Long curriculumId, Long id, TopicVisibilityChangeRequest request, Long userId) {
-        Topic topic = findTopicInCurriculum(curriculumId, id);
+    public TopicResponse changeVisibility(Long subjectId, Long id, TopicVisibilityChangeRequest request, Long userId) {
+        Topic topic = findTopicInProgramGradeSubject(subjectId, id);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
         topic.changeVisibility(request.getVisibilityScope(), userId);
 
         Topic saved = topicRepository.save(topic);
@@ -154,12 +167,14 @@ public class TopicService {
         recordAudit(AuditEventType.TOPIC_VISIBILITY_CHANGED, saved, userId,
                 ContentDetails.updated(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
 
-        return topicMapper.toResponse(saved);
+        return toResponseWithCounts(saved);
     }
 
     @Transactional
-    public void delete(Long curriculumId, Long id, Long userId) {
-        Topic topic = findTopicInCurriculum(curriculumId, id);
+    public void delete(Long subjectId, Long id, Long userId) {
+        Topic topic = findTopicInProgramGradeSubject(subjectId, id);
+        programStructureEditPolicy.requireStructureEditable(topic);
+        programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
 
         if (lessonRepository.existsByTopicIdAndIsDeletedFalse(id)) {
             throw new ResourceHasActiveChildrenException(
@@ -175,6 +190,55 @@ public class TopicService {
                 ContentDetails.deleted(RESOURCE_TYPE, String.valueOf(saved.getId()), saved.getTitle()));
     }
 
+    @Transactional
+    public void reorder(Long subjectId, ReorderRequest request, Long userId) {
+        ProgramGradeSubject pgs = programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
+        programStructureEditPolicy.requireStructureEditable(pgs);
+
+        List<Topic> topics = topicRepository.findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(subjectId);
+        ReorderSupport.apply(topics, Topic::getId, Topic::getSortOrder, (t, order) -> t.applySortOrder(order, userId), request);
+        topicRepository.saveAll(topics);
+        log.info("Reordered Topics: subjectId={}, count={}", subjectId, topics.size());
+
+        audit.record()
+            .custom(AuditEventType.TOPIC_UPDATED, RESOURCE_TYPE, String.valueOf(subjectId), pgs.getSubject().getName(),
+                    ContentDetails.reordered(RESOURCE_TYPE, topics.size()))
+            .by(userId, null, null, null)
+            .commit();
+    }
+
+    private List<TopicResponse> enrichTopics(List<Topic> topics) {
+        if (topics.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = topics.stream().map(Topic::getId).toList();
+        Map<Long, Long> lessonCounts = toCountMap(lessonRepository.countByTopicIdsGrouped(ids));
+        Map<Long, Long> activityCounts = toCountMap(activityRepository.countByTopicIdsGrouped(ids));
+        return topics.stream()
+                .map(t -> {
+                    TopicResponse response = topicMapper.toResponse(t);
+                    response.setLessonCount(lessonCounts.getOrDefault(t.getId(), 0L).intValue());
+                    response.setActivityCount(activityCounts.getOrDefault(t.getId(), 0L).intValue());
+                    return response;
+                })
+                .toList();
+    }
+
+    private TopicResponse toResponseWithCounts(Topic topic) {
+        TopicResponse response = topicMapper.toResponse(topic);
+        response.setLessonCount((int) lessonRepository.countByTopicIdAndIsDeletedFalse(topic.getId()));
+        response.setActivityCount((int) activityRepository.countByLessonTopicIdAndIsDeletedFalse(topic.getId()));
+        return response;
+    }
+
+    private static Map<Long, Long> toCountMap(List<Object[]> rows) {
+        return rows.stream().collect(Collectors.toMap(
+                row -> (Long) row[0],
+                row -> (Long) row[1],
+                Long::sum
+        ));
+    }
+
     private void recordAudit(AuditEventType eventType, Topic topic, Long userId, AuditDetails details) {
         audit.record()
             .custom(eventType, RESOURCE_TYPE, String.valueOf(topic.getId()), topic.getTitle(), details)
@@ -182,56 +246,59 @@ public class TopicService {
             .commit();
     }
 
-    private Topic findTopicInCurriculum(Long curriculumId, Long topicId) {
-        return topicRepository.findByIdAndCurriculumIdAndIsDeletedFalse(topicId, curriculumId)
+    private Topic findTopicInProgramGradeSubject(Long subjectId, Long topicId) {
+        return topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(topicId, subjectId)
                 .orElseThrow(() -> new NotFoundException("Topic not found: " + topicId));
     }
 
-    private Curriculum getActiveCurriculum(Long id) {
-        Curriculum curriculum = curriculumRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new NotFoundException("Curriculum not found: " + id));
-        ProgramGradeSubject pgs = curriculum.getProgramGradeSubject();
-        if (pgs.isDeleted() || pgs.getProgramGrade().isDeleted()
+    /**
+     * Загружает активную цепочку родителя без проверки isActive.
+     * Инвариант «родитель активен» выполняет доменная сущность Topic в publish().
+     */
+    private ProgramGradeSubject resolveProgramGradeSubject(Long id) {
+        ProgramGradeSubject pgs = programGradeSubjectRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new NotFoundException("ProgramGradeSubject not found: " + id));
+        if (pgs.getProgramGrade().isDeleted()
                 || pgs.getProgramGrade().getProgram().isDeleted()) {
-            throw new NotFoundException("Curriculum not found: " + id);
+            throw new NotFoundException("ProgramGradeSubject not found: " + id);
         }
-        return curriculum;
+        return pgs;
     }
 
     /**
-     * Validates uniqueness of {@code code} within the curriculum.
+     * Validates uniqueness of {@code code} within the program grade subject.
      * <p>
      * When {@code excludeId} is non-null (update scenario), the check excludes
      * the topic being updated to avoid false conflict with its own code.
      * Currently only create (excludeId=null) is used because code is immutable,
      * but the parameter is kept for future scenarios (e.g. admin override).
      */
-    private void validateCodeUniqueness(Long curriculumId, String code, Long excludeId) {
+    private void validateCodeUniqueness(Long subjectId, String code, Long excludeId) {
         if (excludeId == null) {
-            if (topicRepository.existsByCurriculumIdAndCodeAndIsDeletedFalse(curriculumId, code)) {
-                throw new BusinessException("Topic with code already exists in this curriculum: " + code);
+            if (topicRepository.existsByProgramGradeSubjectIdAndCodeAndIsDeletedFalse(subjectId, code)) {
+                throw new BusinessException("Topic with code already exists in this subject: " + code);
             }
         } else {
-            if (topicRepository.existsByCurriculumIdAndCodeAndIdNotAndIsDeletedFalse(curriculumId, code, excludeId)) {
-                throw new BusinessException("Topic with code already exists in this curriculum: " + code);
+            if (topicRepository.existsByProgramGradeSubjectIdAndCodeAndIdNotAndIsDeletedFalse(subjectId, code, excludeId)) {
+                throw new BusinessException("Topic with code already exists in this subject: " + code);
             }
         }
     }
 
     /**
-     * Validates uniqueness of {@code sortOrder} within the curriculum.
+     * Validates uniqueness of {@code sortOrder} within the program grade subject.
      * <p>
      * When {@code excludeId} is non-null (update scenario), the check excludes
      * the topic being updated to avoid false conflict with its own sort order.
      */
-    private void validateSortOrderUniqueness(Long curriculumId, Integer sortOrder, Long excludeId) {
+    private void validateSortOrderUniqueness(Long subjectId, Integer sortOrder, Long excludeId) {
         if (excludeId == null) {
-            if (topicRepository.existsByCurriculumIdAndSortOrderAndIsDeletedFalse(curriculumId, sortOrder)) {
-                throw new BusinessException("Topic with sort order already exists in this curriculum: " + sortOrder);
+            if (topicRepository.existsByProgramGradeSubjectIdAndSortOrderAndIsDeletedFalse(subjectId, sortOrder)) {
+                throw new BusinessException("Topic with sort order already exists in this subject: " + sortOrder);
             }
         } else {
-            if (topicRepository.existsByCurriculumIdAndSortOrderAndIdNotAndIsDeletedFalse(curriculumId, sortOrder, excludeId)) {
-                throw new BusinessException("Topic with sort order already exists in this curriculum: " + sortOrder);
+            if (topicRepository.existsByProgramGradeSubjectIdAndSortOrderAndIdNotAndIsDeletedFalse(subjectId, sortOrder, excludeId)) {
+                throw new BusinessException("Topic with sort order already exists in this subject: " + sortOrder);
             }
         }
     }

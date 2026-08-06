@@ -50,40 +50,32 @@ function makeItem(code: string, target?: string, options?: { icon?: string; titl
   };
 }
 
-/** Expected order including dividers and headers. */
-const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider' | 'header')[] = [
+/** Expected order including dividers. */
+const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider')[] = [
   'REFERENCE_EDUCATION_SYSTEMS',
   'divider',
   'REFERENCE_LEARNING_AREAS',
   'REFERENCE_SUBJECTS',
-  'SUBJECT_TYPES',
+  'REFERENCE_SUBJECT_TYPES',
   'PROGRAMS',
-  'divider',
-  'REFERENCE_SCHOOLS',
-  'header',
-  'divider',
-  'REFERENCE_GRADES',
 ];
 
 describe('augmentEducationSection', () => {
   describe('education group creation', () => {
-    it('creates education group with all 7 children, 3 dividers, and 1 header when all backend nodes are present', () => {
+    it('creates education group with all 5 children and 1 divider when all backend nodes are present', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
-          makeItem('subject_types', 'SUBJECT_TYPES'),
+          makeItem('subject_types', 'REFERENCE_SUBJECT_TYPES'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
-          makeItem('grades', 'REFERENCE_GRADES'),
         ]),
       ];
 
       const result = augmentEducationSection(tree);
 
       const module = result[0];
-      // All education items are inside the education group, so only 1 child remains
       expect(module.children).toHaveLength(1);
 
       const educationGroup = module.children[0];
@@ -92,8 +84,8 @@ describe('augmentEducationSection', () => {
       expect(educationGroup.titleKey).toBe('navigation.education');
       expect(educationGroup.icon).toBe('hub');
 
-      // 7 menu items + 3 dividers + 1 header = 11 total children
-      expect(educationGroup.children).toHaveLength(11);
+      // 5 menu items + 1 divider = 6 total children
+      expect(educationGroup.children).toHaveLength(6);
     });
 
     it('creates education group with mixed backend and injected nodes', () => {
@@ -101,7 +93,6 @@ describe('augmentEducationSection', () => {
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
         ]),
       ];
 
@@ -110,26 +101,23 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
 
-      // 7 menu items + 3 dividers + 1 header = 11 total children
-      expect(educationGroup.children).toHaveLength(11);
+      // 5 menu items + 1 divider = 6 total children
+      expect(educationGroup.children).toHaveLength(6);
 
-      // Verify targets, dividers, and headers are in correct order
       const items = educationGroup.children.map((c) =>
-        c.nodeType === 'divider' ? 'divider' : c.nodeType === 'header' ? 'header' : c.target
+        c.nodeType === 'divider' ? 'divider' : c.target
       );
       expect(items).toEqual(EXPECTED_ITEMS_WITH_SEPARATORS);
     });
 
-    it('inserts dividers between logical blocks', () => {
+    it('inserts divider between logical blocks', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('subject_types', 'SUBJECT_TYPES'),
+          makeItem('subject_types', 'REFERENCE_SUBJECT_TYPES'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
-          makeItem('grades', 'REFERENCE_GRADES'),
         ]),
       ];
 
@@ -138,26 +126,12 @@ describe('augmentEducationSection', () => {
       const educationGroup = result[0].children[0];
       const dividers = educationGroup.children.filter((c) => c.nodeType === 'divider');
 
-      expect(dividers).toHaveLength(3);
+      expect(dividers).toHaveLength(1);
 
-      // First divider after REFERENCE_EDUCATION_SYSTEMS
       const firstDividerIdx = educationGroup.children.findIndex(
         (c) => c.nodeType === 'divider'
       );
       expect(educationGroup.children[firstDividerIdx - 1].target).toBe('REFERENCE_EDUCATION_SYSTEMS');
-
-      // Second divider after PROGRAMS
-      const secondDividerIdx = educationGroup.children.findIndex(
-        (c, i) => c.nodeType === 'divider' && i > firstDividerIdx
-      );
-      expect(educationGroup.children[secondDividerIdx - 1].target).toBe('PROGRAMS');
-
-      // Third divider before GRADES (preceded by header, then SCHOOLS)
-      const thirdDividerIdx = educationGroup.children.findIndex(
-        (c, i) => c.nodeType === 'divider' && i > secondDividerIdx
-      );
-      expect(educationGroup.children[thirdDividerIdx - 1].nodeType).toBe('header');
-      expect(educationGroup.children[thirdDividerIdx - 2].target).toBe('REFERENCE_SCHOOLS');
     });
   });
 
@@ -170,7 +144,6 @@ describe('augmentEducationSection', () => {
       const tree = [
         makeModule('dictionaries', [
           existingNode,
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
         ]),
       ];
 
@@ -191,7 +164,6 @@ describe('augmentEducationSection', () => {
     it('moves existing nodes to correct position within education group', () => {
       const tree = [
         makeModule('dictionaries', [
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
         ]),
@@ -202,17 +174,15 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
 
-      // Filter out dividers and headers to check target order
       const targets = educationGroup.children
-        .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
+        .filter((c) => c.nodeType !== 'divider')
         .map((c) => c.target);
 
-      // New order: EDU_SYSTEMS(0), LEARNING_AREAS(1), SUBJECTS(2), ..., SCHOOLS(5), GRADES(6)
       expect(targets[0]).toBe('REFERENCE_EDUCATION_SYSTEMS');
       expect(targets[1]).toBe('REFERENCE_LEARNING_AREAS');
       expect(targets[2]).toBe('REFERENCE_SUBJECTS');
-      expect(targets[5]).toBe('REFERENCE_SCHOOLS');
-      expect(targets[6]).toBe('REFERENCE_GRADES');
+      expect(targets[3]).toBe('REFERENCE_SUBJECT_TYPES');
+      expect(targets[4]).toBe('PROGRAMS');
     });
   });
 
@@ -221,7 +191,6 @@ describe('augmentEducationSection', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
         ]),
       ];
 
@@ -230,21 +199,20 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
       const subjectTypes = educationGroup.children.find(
-        (c) => c.target === 'SUBJECT_TYPES',
+        (c) => c.target === 'REFERENCE_SUBJECT_TYPES',
       );
 
       expect(subjectTypes).toBeDefined();
-      expect(subjectTypes!.code).toBe('subject_types');
+      expect(subjectTypes!.code).toBe('reference_subject_types');
       expect(subjectTypes!.icon).toBe('category');
       expect(subjectTypes!.titleKey).toBe('navigation.subjectTypes');
       expect(subjectTypes!.nodeType).toBe('menu');
     });
 
-    it('injects PROGRAMS and REFERENCE_GRADES when missing', () => {
+    it('injects PROGRAMS when missing', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
         ]),
       ];
 
@@ -253,11 +221,10 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
       const targets = educationGroup.children
-        .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
+        .filter((c) => c.nodeType !== 'divider')
         .map((c) => c.target);
 
       expect(targets).toContain('PROGRAMS');
-      expect(targets).toContain('REFERENCE_GRADES');
       expect(targets).not.toContain('REFERENCE_CURRICULUM');
 
       const programs = educationGroup.children.find(
@@ -265,12 +232,6 @@ describe('augmentEducationSection', () => {
       );
       expect(programs!.icon).toBe('auto_stories');
       expect(programs!.titleKey).toBe('navigation.programs');
-
-      const grades = educationGroup.children.find(
-        (c) => c.target === 'REFERENCE_GRADES',
-      );
-      expect(grades!.icon).toBe('grading');
-      expect(grades!.titleKey).toBe('navigation.gradeLevels');
     });
   });
 
@@ -280,11 +241,9 @@ describe('augmentEducationSection', () => {
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
-          makeItem('subject_types', 'SUBJECT_TYPES'),
+          makeItem('subject_types', 'REFERENCE_SUBJECT_TYPES'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
-          makeItem('grades', 'REFERENCE_GRADES'),
         ]),
       ];
 
@@ -293,9 +252,8 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
 
-      // Count only menu items (not dividers or headers)
-      const menuItems = educationGroup.children.filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header');
-      expect(menuItems).toHaveLength(7);
+      const menuItems = educationGroup.children.filter((c) => c.nodeType !== 'divider');
+      expect(menuItems).toHaveLength(5);
 
       const targetCounts = menuItems.reduce(
         (acc, c) => {
@@ -350,7 +308,6 @@ describe('augmentEducationSection', () => {
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
         ]),
       ];
 
@@ -365,11 +322,9 @@ describe('augmentEducationSection', () => {
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
           makeItem('learning_areas', 'REFERENCE_LEARNING_AREAS'),
-          makeItem('subject_types', 'SUBJECT_TYPES'),
+          makeItem('subject_types', 'REFERENCE_SUBJECT_TYPES'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
           makeItem('programs', 'REFERENCE_PROGRAMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
-          makeItem('grades', 'REFERENCE_GRADES'),
         ]),
       ];
 
@@ -390,7 +345,6 @@ describe('augmentEducationSection', () => {
         ]),
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
         ]),
         makeModule('content', [
           makeItem('dashboard', 'CONTENT_DASHBOARD'),
@@ -408,6 +362,41 @@ describe('augmentEducationSection', () => {
     });
   });
 
+  describe('retired grade-subjects screen', () => {
+    it('drops legacy REFERENCE_GRADE_SUBJECTS node from an existing education group', () => {
+      const tree = [
+        makeModule('dictionaries', [
+          makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
+          makeItem('grade_subjects', 'REFERENCE_GRADE_SUBJECTS'),
+          makeItem('subjects', 'REFERENCE_SUBJECTS'),
+        ]),
+      ];
+
+      const result = augmentEducationSection(tree);
+
+      const educationGroup = result[0].children[0];
+      const targets = educationGroup.children
+        .filter((c) => c.nodeType !== 'divider')
+        .map((c) => c.target);
+
+      expect(targets).not.toContain('REFERENCE_GRADE_SUBJECTS');
+    });
+
+    it('removes legacy REFERENCE_GRADE_SUBJECTS node from module children when no education group exists', () => {
+      const tree = [
+        makeModule('dictionaries', [
+          makeItem('grade_subjects', 'REFERENCE_GRADE_SUBJECTS'),
+          makeItem('subjects', 'REFERENCE_SUBJECTS'),
+        ]),
+      ];
+
+      const result = augmentEducationSection(tree);
+
+      const module = result[0];
+      expect(module.children.some((c) => c.target === 'REFERENCE_GRADE_SUBJECTS')).toBe(false);
+    });
+  });
+
   describe('block structure', () => {
     it('groups Block 1 (education system) before Block 2 (content)', () => {
       const tree = [
@@ -421,7 +410,7 @@ describe('augmentEducationSection', () => {
 
       const educationGroup = result[0].children[0];
       const targets = educationGroup.children
-        .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
+        .filter((c) => c.nodeType !== 'divider')
         .map((c) => c.target);
 
       const eduSysIdx = targets.indexOf('REFERENCE_EDUCATION_SYSTEMS');
@@ -430,33 +419,10 @@ describe('augmentEducationSection', () => {
       expect(eduSysIdx).toBeLessThan(subjectsIdx);
     });
 
-    it('groups Block 3 (schools) after Block 2 (content)', () => {
+    it('groups Block 2 (content) after Block 1 (education system)', () => {
       const tree = [
         makeModule('dictionaries', [
-          makeItem('subjects', 'REFERENCE_SUBJECTS'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
-          makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
-        ]),
-      ];
-
-      const result = augmentEducationSection(tree);
-
-      const educationGroup = result[0].children[0];
-      const targets = educationGroup.children
-        .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
-        .map((c) => c.target);
-
-      const subjectsIdx = targets.indexOf('REFERENCE_SUBJECTS');
-      const schoolsIdx = targets.indexOf('REFERENCE_SCHOOLS');
-
-      expect(schoolsIdx).toBeGreaterThan(subjectsIdx);
-    });
-
-    it('groups Block 4 (grades) after Block 3 (schools)', () => {
-      const tree = [
-        makeModule('dictionaries', [
-          makeItem('grades', 'REFERENCE_GRADES'),
-          makeItem('schools', 'REFERENCE_SCHOOLS'),
+          makeItem('programs', 'REFERENCE_PROGRAMS'),
           makeItem('subjects', 'REFERENCE_SUBJECTS'),
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
         ]),
@@ -466,13 +432,13 @@ describe('augmentEducationSection', () => {
 
       const educationGroup = result[0].children[0];
       const targets = educationGroup.children
-        .filter((c) => c.nodeType !== 'divider' && c.nodeType !== 'header')
+        .filter((c) => c.nodeType !== 'divider')
         .map((c) => c.target);
 
-      const schoolsIdx = targets.indexOf('REFERENCE_SCHOOLS');
-      const gradesIdx = targets.indexOf('REFERENCE_GRADES');
+      const eduSysIdx = targets.indexOf('REFERENCE_EDUCATION_SYSTEMS');
+      const programsIdx = targets.indexOf('PROGRAMS');
 
-      expect(gradesIdx).toBeGreaterThan(schoolsIdx);
+      expect(programsIdx).toBeGreaterThan(eduSysIdx);
     });
   });
 });

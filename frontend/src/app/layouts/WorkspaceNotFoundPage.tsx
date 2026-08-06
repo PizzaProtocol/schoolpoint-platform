@@ -10,9 +10,8 @@ export const WorkspaceNotFoundPage: React.FC = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
 
-  const primaryWorkspace = user?.availableWorkspaces?.[0];
-  const safeRoute = primaryWorkspace
-    ? (WORKSPACE_DEFINITIONS.find((d) => d.id === primaryWorkspace)?.defaultRoute ?? '/system')
+  const safeRoute = user?.defaultWorkspace
+    ? (WORKSPACE_DEFINITIONS.find((d) => d.id === user.defaultWorkspace)?.defaultRoute ?? '/system')
     : '/system';
 
   return (

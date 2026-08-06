@@ -36,5 +36,9 @@ public enum NavigationTarget {
     LESSONS,
     EXERCISES,
     QUIZZES,
-    SCENARIOS;
+    SCENARIOS,
+    PROGRAMS,
+    QUESTIONS,
+    REFERENCE_SUBJECT_TYPES,
+    REFERENCE_CLASS_LETTERS;
 }

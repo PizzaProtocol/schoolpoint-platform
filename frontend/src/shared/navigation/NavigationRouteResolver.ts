@@ -16,7 +16,7 @@ export function resolveNavigationTarget(
   const entry = NAVIGATION_CONFIG[target];
   if (!entry) return null;
 
-  if (entry.absolute) return entry.absolute;
+  if ('absolute' in entry && entry.absolute) return entry.absolute;
 
   if (workspaceId && isWorkspaceKey(workspaceId)) {
     return WORKSPACE_PREFIX_MAP[workspaceId] + entry.suffix;

@@ -19,7 +19,7 @@
 
     <properties>
         <java.version>21</java.version>
-        <lombok.version>1.18.38</lombok.version>
+        <lombok.version>1.18.44</lombok.version>
         <flyway.version>10.15.0</flyway.version>
         <flyway.url>jdbc:postgresql://localhost:5432/schoolpoint</flyway.url>
         <flyway.user>postgres</flyway.user>

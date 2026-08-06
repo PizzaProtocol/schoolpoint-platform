@@ -7,17 +7,17 @@ import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.cmf.domain.enums.VisibilityScope;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.common.exception.ConflictException;
 
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Topic — тема в рамках {@link Curriculum}.
+ * Topic — тема в рамках {@link ProgramGradeSubject}.
  * <p>
- * Topic знает ровно одного родителя: Curriculum.
- * Никаких альтернативных путей (grade_subject_id, program_grade_subject_id).
+ * Topic знает ровно одного родителя: ProgramGradeSubject.
  * <p>
- * Иерархия: {@code Curriculum → Topic → Lesson → Activity}
+ * Иерархия: {@code ProgramGradeSubject → Topic → Lesson → Activity}
  */
 @Entity
 @Table(name = "topic")
@@ -26,8 +26,8 @@ import java.util.UUID;
 public class Topic extends ContentBaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "curriculum_id", nullable = false)
-    private Curriculum curriculum;
+    @JoinColumn(name = "program_grade_subject_id", nullable = false)
+    private ProgramGradeSubject programGradeSubject;
 
     @Column(name = "code", length = 50)
     private String code;
@@ -61,10 +61,10 @@ public class Topic extends ContentBaseEntity {
     @Column(name = "snapshot_id")
     private UUID snapshotId;
 
-    public Topic(Curriculum curriculum, String code, String title, String description,
+    public Topic(ProgramGradeSubject programGradeSubject, String code, String title, String description,
                  Integer sortOrder, Integer estimatedHours,
                  VisibilityScope visibilityScope, Long createdBy) {
-        this.curriculum = Objects.requireNonNull(curriculum, "curriculum must not be null");
+        this.programGradeSubject = Objects.requireNonNull(programGradeSubject, "programGradeSubject must not be null");
         this.code = code;
         this.title = Objects.requireNonNull(title, "title must not be null");
         this.description = description;
@@ -101,12 +101,14 @@ public class Topic extends ContentBaseEntity {
         this.currentVersion++;
     }
 
-    public void publish(UUID snapshotId, Long publishedBy) {
+    public void publish(boolean isParentActive, UUID snapshotId, Long publishedBy) {
+        if (!isParentActive) {
+            throw new ConflictException(
+                    "Cannot publish topic when parent subject is inactive",
+                    "PROGRAM_GRADE_SUBJECT_INACTIVE");
+        }
         if (this.status != TopicStatus.DRAFT && this.status != TopicStatus.PUBLISHED) {
             throw new BusinessException("Only DRAFT or PUBLISHED topic can be published, current status: " + this.status);
-        }
-        if (this.curriculum.getStatus() != CurriculumStatus.PUBLISHED) {
-            throw new BusinessException("Cannot publish topic when parent curriculum is not PUBLISHED");
         }
         if (this.status == TopicStatus.PUBLISHED
                 && this.publishedVersion != null
@@ -133,6 +135,19 @@ public class Topic extends ContentBaseEntity {
         }
         this.status = TopicStatus.DRAFT;
         this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
+    }
+
+    /**
+     * Применяет новый порядок сортировки без изменения версии контента.
+     * <p>
+     * Используется при переупорядочивании списка тем (drag & drop).
+     */
+    public void applySortOrder(Integer sortOrder, Long updatedBy) {
+        this.sortOrder = Objects.requireNonNull(sortOrder, "sortOrder must not be null");
+        if (sortOrder < 0) {
+            throw new BusinessException("sortOrder must be non-negative");
+        }
+        this.updatedBy = Objects.requireNonNull(updatedBy, "updatedBy must not be null");
     }
 
     public void changeVisibility(VisibilityScope newScope, Long userId) {

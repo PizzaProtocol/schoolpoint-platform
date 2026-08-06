@@ -4,10 +4,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.domain.model.TopicStatus;
 
 import java.util.List;
 import java.util.Optional;
@@ -15,36 +17,52 @@ import java.util.Optional;
 @Repository
 public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
 
-    @EntityGraph(attributePaths = {"curriculum"})
+    @EntityGraph(attributePaths = {"programGradeSubject"})
     Optional<Topic> findByIdAndIsDeletedFalse(Long id);
 
-    @EntityGraph(attributePaths = {"curriculum"})
-    Optional<Topic> findByIdAndCurriculumIdAndIsDeletedFalse(Long id, Long curriculumId);
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    Optional<Topic> findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(Long id, Long programGradeSubjectId);
 
-    @EntityGraph(attributePaths = {"curriculum"})
-    Page<Topic> findByCurriculumIdAndIsDeletedFalse(Long curriculumId, Pageable pageable);
-
-    @EntityGraph(attributePaths = {"curriculum"})
-    List<Topic> findByCurriculumIdAndIsDeletedFalseOrderBySortOrderAsc(Long curriculumId);
-
-    @EntityGraph(attributePaths = {"curriculum"})
-    @Query("SELECT t FROM Topic t WHERE t.isDeleted = false AND t.curriculum.id = :curriculumId AND " +
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t WHERE t.isDeleted = false AND t.programGradeSubject.id = :subjectId AND " +
            "(:search IS NULL OR LOWER(t.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "OR LOWER(t.code) LIKE LOWER(CONCAT('%', :search, '%')))")
-    Page<Topic> search(@Param("curriculumId") Long curriculumId,
-                       @Param("search") String search, Pageable pageable);
+           "OR LOWER(t.code) LIKE LOWER(CONCAT('%', :search, '%'))) AND " +
+           "(:status IS NULL OR t.status = :status)")
+    Page<Topic> search(@Param("subjectId") Long subjectId,
+                       @Param("search") String search,
+                       @Param("status") TopicStatus status,
+                       Pageable pageable);
 
-    Optional<Topic> findByCurriculumIdAndCodeAndIsDeletedFalse(Long curriculumId, String code);
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    List<Topic> findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(Long programGradeSubjectId);
 
-    boolean existsByCurriculumIdAndCodeAndIsDeletedFalse(Long curriculumId, String code);
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t WHERE t.isDeleted = false AND " +
+           "t.programGradeSubject.id = :subjectId AND t.id IN :ids ORDER BY t.sortOrder ASC")
+    List<Topic> findActiveByIds(@Param("subjectId") Long subjectId, @Param("ids") List<Long> ids);
 
-    boolean existsByCurriculumIdAndCodeAndIdNotAndIsDeletedFalse(Long curriculumId, String code, Long excludeId);
+    Optional<Topic> findByProgramGradeSubjectIdAndCodeAndIsDeletedFalse(Long programGradeSubjectId, String code);
 
-    boolean existsByCurriculumIdAndSortOrderAndIsDeletedFalse(Long curriculumId, Integer sortOrder);
+    boolean existsByProgramGradeSubjectIdAndCodeAndIsDeletedFalse(Long programGradeSubjectId, String code);
 
-    boolean existsByCurriculumIdAndSortOrderAndIdNotAndIsDeletedFalse(Long curriculumId, Integer sortOrder, Long excludeId);
+    boolean existsByProgramGradeSubjectIdAndCodeAndIdNotAndIsDeletedFalse(Long programGradeSubjectId, String code, Long excludeId);
 
-    long countByCurriculumIdAndIsDeletedFalse(Long curriculumId);
+    boolean existsByProgramGradeSubjectIdAndSortOrderAndIsDeletedFalse(Long programGradeSubjectId, Integer sortOrder);
 
-    boolean existsByCurriculumIdAndIsDeletedFalse(Long curriculumId);
+    boolean existsByProgramGradeSubjectIdAndSortOrderAndIdNotAndIsDeletedFalse(Long programGradeSubjectId, Integer sortOrder, Long excludeId);
+
+    long countByProgramGradeSubjectIdAndIsDeletedFalse(Long programGradeSubjectId);
+
+    boolean existsByProgramGradeSubjectIdAndIsDeletedFalse(Long programGradeSubjectId);
+
+    @Query("SELECT COUNT(t) > 0 FROM Topic t JOIN t.programGradeSubject pgs " +
+           "WHERE t.isDeleted = false AND pgs.isDeleted = false AND pgs.programGrade.id = :programGradeId")
+    boolean existsByProgramGradeIdAndIsDeletedFalse(@Param("programGradeId") Long programGradeId);
+
+    @Query("SELECT t FROM Topic t WHERE t.programGradeSubject.id IN :programGradeSubjectIds")
+    List<Topic> findByProgramGradeSubjectIdIn(@Param("programGradeSubjectIds") List<Long> programGradeSubjectIds);
+
+    @Modifying
+    @Query("DELETE FROM Topic t WHERE t.programGradeSubject.id IN :programGradeSubjectIds")
+    void deleteByProgramGradeSubjectIdIn(@Param("programGradeSubjectIds") List<Long> programGradeSubjectIds);
 }

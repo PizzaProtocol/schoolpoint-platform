@@ -157,7 +157,7 @@ export const SidebarSearch: React.FC<SidebarSearchProps> = React.memo(({ collaps
             {results.length === 0 ? (
               <Box sx={{ px: 2, py: 2, textAlign: 'center' }}>
                 <Typography variant="body2" color="text.secondary">
-                  No results for &ldquo;{query}&rdquo;
+                  {t('navigation.noResults', { query })}
                 </Typography>
               </Box>
             ) : (

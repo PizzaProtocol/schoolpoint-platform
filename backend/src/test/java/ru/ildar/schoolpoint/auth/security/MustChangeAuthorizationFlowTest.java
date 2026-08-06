@@ -103,7 +103,7 @@ class MustChangeAuthorizationFlowTest {
         user.requirePasswordChange();
         LoginResponse response = identityService.login(new LoginCommand("testadmin", OLD_PASSWORD), "127.0.0.1");
         assertTrue(response.user().mustChangePassword(), "Login response must carry mustChangePassword=true");
-        assertFalse(response.user().availableWorkspaces().isEmpty(), "availableWorkspaces must not be empty");
+        assertNotNull(response.user().defaultWorkspace(), "defaultWorkspace must not be null");
     }
 
     @Test

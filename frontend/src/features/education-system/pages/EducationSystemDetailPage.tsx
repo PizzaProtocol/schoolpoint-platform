@@ -5,7 +5,7 @@ import {
 import { OpenInNew as OpenIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { ROUTES } from '../../../app/router/routes';
+import { ROUTES, ADMIN_ROUTES } from '../../../app/router/routes';
 import { EducationSystemBreadcrumbs } from '../components/EducationSystemBreadcrumbs';
 import { EducationSystemRouteProvider, useEducationSystemRoute } from '../context/EducationSystemRouteContext';
 
@@ -41,14 +41,14 @@ const SECTIONS: SectionCardConfig[] = [
     title: 'Учебные планы',
     description: 'Управление учебными планами',
     path: 'curriculum',
-    href: `${ROUTES.content}/programs`,
+    href: ADMIN_ROUTES.programs,
   },
   {
     key: 'programs',
     title: 'Образовательные программы',
     description: 'Управление образовательными программами',
     path: 'programs',
-    href: `${ROUTES.content}/programs`,
+    href: ADMIN_ROUTES.programs,
   },
 ];
 

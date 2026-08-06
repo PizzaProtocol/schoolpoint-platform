@@ -16,6 +16,7 @@ import {
   Close as CloseIcon,
 } from '@mui/icons-material';
 import type { User } from '../../../shared/types';
+import { useTranslation } from '../../../shared/i18n/useTranslation';
 
 const R = { inner: 2, chip: '6px' };
 
@@ -25,6 +26,7 @@ interface WorkspaceSwitcherProps {
 }
 
 export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = React.memo(({ collapsed, user }) => {
+  const { t } = useTranslation();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const wsTitle = user?.activeWorkspaceTitle;
   const wsId = user?.activeWorkspace;
@@ -71,7 +73,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = React.memo(({
       >
         <WorkspaceIcon sx={{ fontSize: 16, color: 'primary.main' }} />
         <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, fontSize: '0.8rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {wsTitle || 'Workspace'}
+          {wsTitle || t('navigation.workspace')}
         </Typography>
         <ArrowDownIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
       </Box>
@@ -87,7 +89,10 @@ const WorkspaceMenu: React.FC<{
   onClose: () => void;
   wsTitle?: string | null;
   wsId?: string | null;
-}> = React.memo(({ anchorEl, onClose, wsTitle, wsId }) => (
+}> = React.memo(({ anchorEl, onClose, wsTitle, wsId }) => {
+  const { t } = useTranslation();
+
+  return (
   <Menu
     anchorEl={anchorEl}
     open={Boolean(anchorEl)}
@@ -103,15 +108,16 @@ const WorkspaceMenu: React.FC<{
     )}
     <MenuItem onClick={onClose}>
       <ListItemIcon><SwapIcon sx={{ fontSize: 18 }} /></ListItemIcon>
-      <ListItemText>Switch workspace</ListItemText>
+      <ListItemText>{t('profileMenu.switchWorkspace')}</ListItemText>
     </MenuItem>
     <MenuItem onClick={onClose}>
       <ListItemIcon><HistoryIcon sx={{ fontSize: 18 }} /></ListItemIcon>
-      <ListItemText>Workspace history</ListItemText>
+      <ListItemText>{t('navigation.workspaceHistory')}</ListItemText>
     </MenuItem>
     <MenuItem onClick={onClose}>
       <ListItemIcon><CloseIcon sx={{ fontSize: 18 }} /></ListItemIcon>
-      <ListItemText>Close</ListItemText>
+      <ListItemText>{t('common.close')}</ListItemText>
     </MenuItem>
   </Menu>
-));
+  );
+});

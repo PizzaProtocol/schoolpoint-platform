@@ -37,6 +37,8 @@ export const API_ENDPOINTS = {
     subjects: (programId: number) => `/api/content/context/programs/${programId}/subjects`,
     gradesByProgram: (programId: number) =>
       `/api/content/context/programs/${programId}/grades`,
+    subjectsByGrade: (programId: number, gradeId: number) =>
+      `/api/content/context/programs/${programId}/grades/${gradeId}/subjects`,
   },
 
   /** Reference data endpoints — excluded from tenant context headers */
@@ -45,46 +47,60 @@ export const API_ENDPOINTS = {
     subjectTypes: '/api/v1/subject-types',
     learningAreas: '/api/v1/learning-areas',
     educationSystems: '/api/v1/education-systems',
+    /** @deprecated GradeLevel reference — will be removed after migration to ProgramGrade model */
     gradeLevels: '/api/v1/grade-levels',
   },
 
   /**
    * Content hierarchy endpoints (Program → ProgramGrade → ProgramGradeSubject →
-   * Curriculum → Topic → Lesson → Activity). All paths are built from the
-   * owning parent id to enforce the linear chain.
+   * Topic → Lesson → Activity). All paths are built from the owning parent id
+   * to enforce the linear chain.
    */
   content: {
     programs: '/api/v1/programs',
     programsByEducationSystem: (id: number) => `/api/v1/programs/by-education-system/${id}`,
     program: (id: number) => `/api/v1/programs/${id}`,
     programPublish: (id: number) => `/api/v1/programs/${id}/publish`,
+    programDraft: (id: number) => `/api/v1/programs/${id}/draft`,
     programArchive: (id: number) => `/api/v1/programs/${id}/archive`,
     programRestore: (id: number) => `/api/v1/programs/${id}/restore`,
     programGrades: (programId: number) => `/api/v1/programs/${programId}/grades`,
     programSubjects: (programId: number) => `/api/v1/programs/${programId}/subjects`,
     programSubject: (programId: number, subjectId: number) =>
       `/api/v1/programs/${programId}/subjects/${subjectId}`,
-    programGradeSubjectCurriculums: (subjectId: number) =>
-      `/api/v1/program-grade-subjects/${subjectId}/curriculums`,
-    curriculums: '/api/v1/curriculums',
-    curriculumsByProgram: (programId: number) => `/api/v1/curriculums/by-program/${programId}`,
-    curriculum: (id: number) => `/api/v1/curriculums/${id}`,
-    curriculumPublish: (id: number) => `/api/v1/curriculums/${id}/publish`,
-    curriculumArchive: (id: number) => `/api/v1/curriculums/${id}/archive`,
-    curriculumRestore: (id: number) => `/api/v1/curriculums/${id}/restore`,
-    curriculumTopics: (curriculumId: number) => `/api/v1/curricula/${curriculumId}/topics`,
-    curriculumTopic: (curriculumId: number, id: number) =>
-      `/api/v1/curricula/${curriculumId}/topics/${id}`,
-    curriculumTopicPublish: (curriculumId: number, id: number) =>
-      `/api/v1/curricula/${curriculumId}/topics/${id}/publish`,
-    curriculumTopicArchive: (curriculumId: number, id: number) =>
-      `/api/v1/curricula/${curriculumId}/topics/${id}/archive`,
-    curriculumTopicRestore: (curriculumId: number, id: number) =>
-      `/api/v1/curricula/${curriculumId}/topics/${id}/restore`,
+    programStructure: (programId: number) => `/api/v1/programs/${programId}/structure`,
+    programStructureGenerate: (programId: number) =>
+      `/api/v1/programs/${programId}/structure/generate`,
+    programGrade: (programId: number, programGradeId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}`,
+    programGradeSubjects: (programId: number, programGradeId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects`,
+    programGradeSubject: (programId: number, programGradeId: number, subjectId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}`,
+    programGradesReorder: (programId: number) =>
+      `/api/v1/programs/${programId}/grades/reorder`,
+    programGradeSubjectsReorder: (programId: number, programGradeId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/reorder`,
+    programGradeSubjectsCopy: (programId: number) =>
+      `/api/v1/programs/${programId}/grades/copy-subjects`,
+    programGradeSubjectTopics: (programId: number, programGradeId: number, subjectId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics`,
+    programGradeSubjectTopic: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}`,
+    programGradeSubjectTopicsReorder: (programId: number, programGradeId: number, subjectId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/reorder`,
+    programGradeSubjectTopicPublish: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}/publish`,
+    programGradeSubjectTopicArchive: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}/archive`,
+    programGradeSubjectTopicRestore: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
+      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}/restore`,
     topicLessons: (topicId: number) => `/api/v1/topics/${topicId}/lessons`,
+    topicLessonsReorder: (topicId: number) => `/api/v1/topics/${topicId}/lessons/reorder`,
     topicLesson: (topicId: number, id: number) => `/api/v1/topics/${topicId}/lessons/${id}`,
     topicLessonMove: (topicId: number, id: number) => `/api/v1/topics/${topicId}/lessons/${id}/move`,
     lessonActivities: (lessonId: number) => `/api/v1/lessons/${lessonId}/activities`,
+    lessonActivitiesReorder: (lessonId: number) => `/api/v1/lessons/${lessonId}/activities/reorder`,
     lessonActivity: (lessonId: number, id: number) => `/api/v1/lessons/${lessonId}/activities/${id}`,
   },
 
@@ -121,6 +137,8 @@ export const API_ENDPOINTS = {
     administrators: '/api/v1/admin/administrators',
     audit: {
       events: '/api/v1/admin/audit/events',
+      timeline: (resourceType: string, resourceId: string | number) =>
+        `/api/v1/admin/audit/timeline/${resourceType}/${resourceId}`,
       exportCsv: '/api/v1/admin/audit/export/csv',
       exportJson: '/api/v1/admin/audit/export/json',
     },

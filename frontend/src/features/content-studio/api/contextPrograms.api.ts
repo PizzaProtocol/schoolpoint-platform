@@ -17,4 +17,10 @@ export const contextProgramsApi = {
       API_ENDPOINTS.contentContext.gradesByProgram(programId),
     );
   },
+
+  listSubjectsByGrade: (programId: number, gradeId: number): Promise<ContextSubject[]> => {
+    return apiClient.get<ContextSubject[]>(
+      API_ENDPOINTS.contentContext.subjectsByGrade(programId, gradeId),
+    );
+  },
 };

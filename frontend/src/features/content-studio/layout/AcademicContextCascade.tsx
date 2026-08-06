@@ -8,12 +8,16 @@ import {
 import {
   ArrowForward as ArrowIcon,
   Refresh as RefreshIcon,
+  School as SchoolIcon,
 } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { useContextPrograms } from '../hooks/useContextPrograms';
 import { useContextSubjects } from '../hooks/useContextSubjects';
 import { useContextGradesByProgram } from '../hooks/useContextGradesByProgram';
 import { useEducationSystemsList } from '@/features/reference/education-systems/hooks/useEducationSystems';
 import { useUpdateContextSelection } from '@/shared/context/academic/useAcademicContext';
+import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { tokens } from '../../../shared/design-system/tokens';
 import type { AcademicContext } from '@/shared/context/academic/academic-context.types';
 
 const LEVEL_HEIGHT = 56;
@@ -28,6 +32,13 @@ interface LevelState {
   value: number | undefined;
 }
 
+interface LevelSelectEmptyState {
+  title: string;
+  description?: string;
+  icon?: React.ReactNode;
+  actions?: React.ReactNode;
+}
+
 interface LevelSelectProps {
   label: string;
   state: LevelState;
@@ -35,15 +46,86 @@ interface LevelSelectProps {
   placeholder: string;
   emptyLabel: string;
   emptyDetail: string;
+  emptyState?: LevelSelectEmptyState;
 }
 
 const LevelSelect: React.FC<LevelSelectProps> = ({
-  label, state, onChange, placeholder, emptyLabel, emptyDetail,
+  label, state, onChange, placeholder, emptyLabel, emptyDetail, emptyState,
 }) => {
   const hasItems = state.items.length > 0;
   const showEmpty = !state.loading && !state.error && !hasItems && !state.disabled;
+  const showEmptyState = showEmpty && emptyState;
+  const showLegacyEmpty = showEmpty && !emptyState;
   const showError = state.error != null;
   const showDropdown = hasItems && !state.loading && !state.error;
+
+  if (showEmptyState) {
+    return (
+      <FormControl
+        size="small"
+        error={showError}
+        disabled={state.disabled && !state.loading}
+        sx={{ minWidth: LEVEL_MIN_WIDTH }}
+      >
+        <InputLabel sx={{ fontSize: '0.8rem' }}>{label}</InputLabel>
+        <Select
+          value=""
+          label={label}
+          displayEmpty
+          disabled
+          sx={{
+            height: LEVEL_HEIGHT,
+            fontSize: '0.8rem',
+            '& .MuiSelect-select': { display: 'flex', alignItems: 'center' },
+          }}
+          renderValue={() => (
+            <Typography variant="body2" color="text.secondary">{placeholder}</Typography>
+          )}
+        >
+          <MenuItem disabled>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <CircularProgress size={13} />
+              <Typography variant="body2">{placeholder}</Typography>
+            </Box>
+          </MenuItem>
+        </Select>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: tokens.spacing.s2,
+            px: 1.5,
+            py: 1.5,
+            mt: 0.5,
+            borderRadius: 1,
+            border: '1px dashed',
+            borderColor: 'divider',
+            bgcolor: 'action.hover',
+          }}
+        >
+          {emptyState.icon && (
+            <Box sx={{ color: 'text.secondary', '& .material-symbols-rounded': { fontSize: 28 } }}>
+              {emptyState.icon}
+            </Box>
+          )}
+          <Typography variant="body2" sx={{ fontWeight: tokens.font.weightSection }}>
+            {emptyState.title}
+          </Typography>
+          {emptyState.description && (
+            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'normal' }}>
+              {emptyState.description}
+            </Typography>
+          )}
+          {emptyState.actions && (
+            <Box sx={{ mt: tokens.spacing.s1 }}>
+              {emptyState.actions}
+            </Box>
+          )}
+        </Box>
+      </FormControl>
+    );
+  }
 
   return (
     <FormControl
@@ -61,9 +143,9 @@ const LevelSelect: React.FC<LevelSelectProps> = ({
           const item = state.items.find((i) => i.id === id);
           if (item) onChange(item);
         }}
-        displayEmpty={showEmpty}
+        displayEmpty={showLegacyEmpty}
         sx={{ height: LEVEL_HEIGHT, fontSize: '0.8rem', '& .MuiSelect-select': { display: 'flex', alignItems: 'center' } }}
-        renderValue={showEmpty ? () => <Typography variant="body2" color="text.secondary">{placeholder}</Typography> : undefined}
+        renderValue={showLegacyEmpty ? () => <Typography variant="body2" color="text.secondary">{placeholder}</Typography> : undefined}
       >
         {state.loading && (
           <MenuItem disabled sx={{ display: 'flex', gap: 1 }}>
@@ -71,7 +153,7 @@ const LevelSelect: React.FC<LevelSelectProps> = ({
             <Typography variant="body2">Загрузка...</Typography>
           </MenuItem>
         )}
-        {showEmpty && (
+        {showLegacyEmpty && (
           <MenuItem disabled sx={{ flexDirection: 'column', alignItems: 'flex-start', py: 1.5 }}>
             <Typography variant="body2" fontWeight={600}>{emptyLabel}</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25, whiteSpace: 'normal' }}>{emptyDetail}</Typography>
@@ -108,10 +190,12 @@ interface AcademicContextCascadeProps {
 export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
   editing, layout, onApply, onCancel, applying = false, isDirty = false, showApplyButton = false, hideButtons = false,
 }) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
   const updateSelection = useUpdateContextSelection();
   const { data: educationSystems = [], isLoading: esysLoading } = useEducationSystemsList();
   const { data: programs, isLoading: programsLoading, error: programsError } = useContextPrograms();
-  const { data: subjectsLocal, isLoading: subjectsLocalLoading, error: subjectsLocalError } = useContextSubjects(editing.programId);
+  const { data: subjectsLocal, isLoading: subjectsLocalLoading, error: subjectsLocalError } = useContextSubjects(editing.programId, editing.gradeId);
   const { data: gradesLocal, isLoading: gradesLocalLoading, error: gradesLocalError } = useContextGradesByProgram(editing.programId);
 
   const filteredPrograms = programs?.filter((p) => p.educationSystemId === editing.educationSystemId);
@@ -121,6 +205,24 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
   const gradeDisabled = editing.programId == null;
   const subjDisabled = editing.gradeId == null;
   const hasFullContext = editing.educationSystemId != null && editing.programId != null && editing.gradeId != null && editing.subjectId != null;
+
+  const gradeEmptyState: LevelSelectEmptyState | undefined = editing.programId != null
+    ? {
+        title: t('context.structureMissingTitle'),
+        description: t('context.structureMissingDescription'),
+        icon: <SchoolIcon />,
+        actions: (
+          <Button
+            variant="contained"
+            size="small"
+            onClick={() => navigate(`/admin/programs/${editing.programId}/structure`)}
+            sx={{ textTransform: 'none' }}
+          >
+            {t('context.openProgramStructure')}
+          </Button>
+        ),
+      }
+    : undefined;
 
   const cascade = (
     <>
@@ -139,7 +241,10 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
       <LevelSelect label="Класс"
         state={{ disabled: gradeDisabled, loading: gradesLocalLoading && editing.programId != null, error: gradesLocalError, items: gradesLocal ?? [], value: editing.gradeId }}
         onChange={(item) => updateSelection('gradeId', item)}
-        placeholder="Выберите класс" emptyLabel="Нет классов" emptyDetail="В выбранной программе не назначены классы." />
+        placeholder="Выберите класс"
+        emptyLabel={t('context.structureMissingTitle')}
+        emptyDetail=""
+        emptyState={gradeEmptyState} />
       {layout === 'row' && <ArrowIcon sx={{ ...ARROW_SX, opacity: editing.gradeId != null ? 1 : 0.25 }} />}
 
       <LevelSelect label="Предмет"

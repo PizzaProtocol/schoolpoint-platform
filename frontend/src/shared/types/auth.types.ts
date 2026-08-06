@@ -35,10 +35,11 @@ export interface User {
   roles: Role[];
   permissions: PermissionCode[];
   /**
-   * Workspaces the user has access to.
-   * Backend always returns an array (may be empty).
+   * Default workspace identifier returned by backend.
+   * Used for initial routing and UI shell selection.
+   * NOT used for authorization — permissions are the source of truth.
    */
-  availableWorkspaces: WorkspaceId[];
+  defaultWorkspace: WorkspaceId;
   /**
    * Currently active workspace identifier.
    * Backend may omit or send null. Mapper converts null → undefined.

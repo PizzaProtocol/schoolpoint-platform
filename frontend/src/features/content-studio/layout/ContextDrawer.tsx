@@ -35,7 +35,6 @@ export const ContextDrawer: React.FC = () => {
   const applyEditing = useApplyEditing();
   const cancelEditing = useCancelEditing();
   const resetEditingContext = useResetEditingContext();
-
   const {
     drawerOpen,
     saveStatus,

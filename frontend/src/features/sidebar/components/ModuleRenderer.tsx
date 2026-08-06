@@ -50,7 +50,7 @@ export const ModuleRenderer: React.FC<ModuleRendererProps> = React.memo(({ item,
           <IconButton
             onClick={toggle}
             size="small"
-            aria-label={expanded ? 'Collapse module' : 'Expand module'}
+            aria-label={expanded ? t('navigation.collapseModule') : t('navigation.expandModule')}
             sx={{ width: 24, height: 24, color: 'text.disabled' }}
           >
             <motion.div

@@ -41,7 +41,7 @@ export const FavoritesSection: React.FC<FavoritesSectionProps> = React.memo(({ c
   if (collapsed) {
     return (
       <Box sx={{ px: 1, pb: 1 }}>
-        <Tooltip title={t('navigation.favorites') || 'Favorites'} placement="right">
+        <Tooltip title={t('navigation.favorites')} placement="right">
           <Box sx={{ display: 'flex', justifyContent: 'center', color: 'warning.main' }}>
             <StarIcon sx={{ fontSize: 18 }} />
           </Box>
@@ -56,7 +56,7 @@ export const FavoritesSection: React.FC<FavoritesSectionProps> = React.memo(({ c
         variant="caption"
         sx={{ display: 'block', px: 0.5, mb: 0.25, fontWeight: 600, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.6rem' }}
       >
-        {t('navigation.favorites') || 'Favorites'}
+        {t('navigation.favorites')}
       </Typography>
       {favorites.map((node) => (
         <ListItemButton

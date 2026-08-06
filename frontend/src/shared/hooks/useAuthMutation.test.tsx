@@ -254,7 +254,7 @@ describe('useChangePasswordRequiredMutation', () => {
       status: 'ACTIVE',
       mustChangePassword: false,
       emailVerified: true,
-      availableWorkspaces: ['admin'],
+      defaultWorkspace: 'admin',
       permissions: ['DASHBOARD_VIEW'],
       ...overrides,
     },
@@ -392,7 +392,7 @@ describe('useLoginMutation', () => {
           status: 'ACTIVE',
           mustChangePassword: false,
           emailVerified: true,
-          availableWorkspaces: ['admin'],
+          defaultWorkspace: 'admin',
         },
       },
     });
@@ -431,7 +431,7 @@ describe('useLoginMutation', () => {
           status: 'ACTIVE',
           mustChangePassword: false,
           emailVerified: true,
-          availableWorkspaces: ['admin'],
+          defaultWorkspace: 'admin',
         },
       },
     });
@@ -470,7 +470,7 @@ describe('useLoginMutation', () => {
           status: 'ACTIVE',
           mustChangePassword: true,
           emailVerified: true,
-          availableWorkspaces: ['admin'],
+          defaultWorkspace: 'admin',
         },
       },
     });
@@ -501,14 +501,14 @@ describe('useLoginMutation', () => {
       status: 'ACTIVE',
       mustChangePassword: false,
       emailVerified: true,
-      availableWorkspaces: ['admin'],
+      defaultWorkspace: 'admin',
     };
     mockPost.mockResolvedValueOnce({
       data: {
         accessToken: 'tok',
         tokenType: 'Bearer',
         expiresIn: 3600,
-        // Note: login response deliberately has NO availableWorkspaces
+        // Note: login response deliberately has NO defaultWorkspace
         // to prove the route is computed from the reloaded identity,
         // not from the login payload. This is the regression guard
         // for the /access-denied redirect bug.
@@ -525,7 +525,7 @@ describe('useLoginMutation', () => {
       },
     });
     // reloadIdentity is the canonical source — it returns the full user
-    // with availableWorkspaces.
+    // with defaultWorkspace.
     setupReloadIdentity(reloadedUser);
 
     const { result } = renderHook(() => useLoginMutation(), {
@@ -545,7 +545,7 @@ describe('useLoginMutation', () => {
 
   it('after success, roles[] fallback works when reloadIdentity omits primaryRole', async () => {
     // Regression test: when /identity/me returns a user without
-    // primaryRole but with roles[] and availableWorkspaces[],
+    // primaryRole but with defaultWorkspace,
     // getDefaultRoute should still resolve the correct dashboard.
     mockPost.mockResolvedValueOnce({
       data: {
@@ -561,7 +561,7 @@ describe('useLoginMutation', () => {
           status: 'ACTIVE',
           mustChangePassword: false,
           emailVerified: true,
-          availableWorkspaces: ['admin'],
+          defaultWorkspace: 'admin',
         },
       },
     });
@@ -574,7 +574,7 @@ describe('useLoginMutation', () => {
       status: 'ACTIVE',
       mustChangePassword: false,
       emailVerified: true,
-      availableWorkspaces: ['admin'],
+      defaultWorkspace: 'admin',
       permissions: [PermissionCode.DASHBOARD_VIEW],
     });
 
@@ -613,7 +613,7 @@ describe('useLoginMutation', () => {
       expect(result.current.isSuccess).toBe(true);
     });
 
-    // User must land on /admin (derived from availableWorkspaces),
+    // User must land on /admin (derived from defaultWorkspace),
     // NOT on /profile or /access-denied.
     expect(await screen.findByText('Admin Dashboard')).toBeInTheDocument();
     expect(screen.queryByText('Profile Page')).not.toBeInTheDocument();
@@ -624,7 +624,7 @@ describe('useLoginMutation', () => {
     // If /api/v1/identity/me fails, the user is still authenticated
     // (token is valid, login succeeded). The hook should fall back to
     // the login payload for routing. If the login payload ALSO lacks
-    // availableWorkspaces, the user lands on /login — never on
+    // defaultWorkspace, the user lands on /login — never on
     // /access-denied.
     mockPost.mockResolvedValueOnce({
       data: {
@@ -640,7 +640,7 @@ describe('useLoginMutation', () => {
           status: 'ACTIVE',
           mustChangePassword: false,
           emailVerified: true,
-          availableWorkspaces: ['admin'],
+          defaultWorkspace: 'admin',
         },
       },
     });
@@ -665,7 +665,7 @@ describe('useLoginMutation', () => {
     // Regression test for the /profile redirect bug. The bug surfaced
     // as: after successful login, /identity/me was returning an envelope
     // (or otherwise corrupted data) which the frontend mapped into a
-    // user with `id: undefined, availableWorkspaces: []`, sending the
+    // user with `id: undefined, defaultWorkspace: undefined`, sending the
     // admin to /profile via the fallback. The fix: the axios response
     // interceptor unwraps known envelope patterns, and the
     // fetchAndStoreIdentity flow guarantees a fully-typed User reaches
@@ -678,7 +678,7 @@ describe('useLoginMutation', () => {
       primaryRole: 'SYSTEM_ADMIN',
       roles: ['SYSTEM_ADMIN'],
       permissions: [PermissionCode.USER_VIEW, PermissionCode.SYSTEM_HEALTH_VIEW],
-      availableWorkspaces: ['system'],
+      defaultWorkspace: 'system',
       status: 'ACTIVE',
       mustChangePassword: false,
       emailVerified: true,
@@ -697,7 +697,7 @@ describe('useLoginMutation', () => {
           status: 'ACTIVE',
           mustChangePassword: false,
           emailVerified: true,
-          availableWorkspaces: ['system'],
+          defaultWorkspace: 'system',
           permissions: [{ code: PermissionCode.USER_VIEW }, { code: PermissionCode.SYSTEM_HEALTH_VIEW }],
         },
       },
@@ -768,7 +768,7 @@ describe('useLoginMutation', () => {
             status: 'ACTIVE',
             mustChangePassword: false,
             emailVerified: true,
-            availableWorkspaces: [workspaceId],
+defaultWorkspace: workspaceId,
           },
         },
       });
@@ -782,7 +782,7 @@ describe('useLoginMutation', () => {
         status: 'ACTIVE',
         mustChangePassword: false,
         emailVerified: true,
-        availableWorkspaces: [workspaceId as never],
+        defaultWorkspace: workspaceId as never,
         permissions: permissions as never[],
       });
 

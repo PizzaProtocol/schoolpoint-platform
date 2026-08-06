@@ -11,6 +11,7 @@ export interface GradeLevelResponse {
   code: string;
   name: string;
   description: string | null;
+  level: number | null;
   educationSystem: GradeLevelEducationSystemRef;
   sortOrder: number;
   isActive: boolean;
@@ -51,4 +52,7 @@ export interface GradeLevelUpdateRequest {
   isActive: boolean;
 }
 
-export type GradeLevel = Pick<GradeLevelResponse, 'id' | 'code' | 'name' | 'sortOrder' | 'isActive'>;
+export type GradeLevel = Pick<
+  GradeLevelResponse,
+  'id' | 'code' | 'name' | 'sortOrder' | 'isActive' | 'level'
+>;

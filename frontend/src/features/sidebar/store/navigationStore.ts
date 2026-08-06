@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { navigationApi, type NavigationNode } from '../api/navigationApi';
 import { getNavigationIndex } from '../../../shared/navigation/services/NavigationIndexService';
 import { cleanupRegistry } from '../../../shared/core/cleanupRegistry';
-import { augmentEducationSection, augmentDeveloperSection, augmentContentDashboard } from '../services/navigation';
+import { augmentEducationSection, augmentDeveloperSection } from '../services/navigation';
 
 type TargetMap = Record<string, string | null>;
 
@@ -60,8 +60,7 @@ async function fetchNavigationTree(
   try {
     const response = await navigationApi.getTree(abortController.signal);
     const subjectsAugmented = augmentEducationSection(response.tree);
-    const withDashboard = augmentContentDashboard(subjectsAugmented, workspaceId);
-    const tree = augmentDeveloperSection(withDashboard, workspaceId);
+    const tree = augmentDeveloperSection(subjectsAugmented, workspaceId);
 
     logDebug('Tree loaded', tree);
     logDebug('Target map', collectTargets(tree));

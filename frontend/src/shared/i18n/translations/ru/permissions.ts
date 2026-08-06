@@ -158,6 +158,8 @@ export const permissions = {
   GRADE_LEVEL_DEACTIVATE: { displayName: 'Деактивация уровней обучения', description: 'Позволяет деактивировать уровни обучения.' },
   GRADE_LEVEL_EXPORT: { displayName: 'Экспорт уровней обучения', description: 'Позволяет экспортировать данные уровней обучения.' },
   EDUCATION_SYSTEM_VIEW: { displayName: 'Просмотр систем образования', description: 'Просмотр систем образования.' },
+  SUBJECT_GRADE_RULE_VIEW: { displayName: 'Просмотр правил «предмет — классы»', description: 'Просмотр доступности предметов по образовательным системам и диапазонам классов.' },
+  SUBJECT_GRADE_RULE_MANAGE: { displayName: 'Управление правилами «предмет — классы»', description: 'Создание, изменение и удаление правил доступности предметов по классам.' },
   SUBJECT_VIEW: { displayName: 'Просмотр предметов', description: 'Просмотр предметов.' },
   PROGRAM_VIEW: { displayName: 'Просмотр программ', description: 'Просмотр образовательных программ.' },
   PROGRAM_ACTIVATE: { displayName: 'Активация программ', description: 'Активация образовательных программ.' },

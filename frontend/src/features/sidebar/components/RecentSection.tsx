@@ -41,7 +41,7 @@ export const RecentSection: React.FC<RecentSectionProps> = React.memo(({ collaps
   if (collapsed) {
     return (
       <Box sx={{ px: 1, pb: 1 }}>
-        <Tooltip title={t('navigation.recent') || 'Recent'} placement="right">
+        <Tooltip title={t('navigation.recent')} placement="right">
           <Box sx={{ display: 'flex', justifyContent: 'center', color: 'text.secondary' }}>
             <HistoryIcon sx={{ fontSize: 18 }} />
           </Box>
@@ -56,7 +56,7 @@ export const RecentSection: React.FC<RecentSectionProps> = React.memo(({ collaps
         variant="caption"
         sx={{ display: 'block', px: 0.5, mb: 0.25, fontWeight: 600, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.6rem' }}
       >
-        {t('navigation.recent') || 'Recent'}
+        {t('navigation.recent')}
       </Typography>
       {recent.map(({ node }) => (
         <ListItemButton

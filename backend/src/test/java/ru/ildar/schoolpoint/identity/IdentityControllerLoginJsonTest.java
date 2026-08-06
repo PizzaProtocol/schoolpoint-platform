@@ -62,8 +62,8 @@ class IdentityControllerLoginJsonTest {
                 Instant.parse("2026-07-14T10:00:00Z"),
                 "SYSTEM_ADMIN",
                 List.of("SYSTEM_ADMIN"),
-                List.of("SYSTEM_ADMIN_VIEW"),
-                List.of("system")
+                "system",
+                List.of("SYSTEM_ADMIN_VIEW")
         );
 
         LoginResponse loginResponse = new LoginResponse(
@@ -114,8 +114,8 @@ class IdentityControllerLoginJsonTest {
                 Instant.parse("2026-07-14T10:00:00Z"),
                 "STUDENT",
                 List.of("STUDENT"),
-                List.of("STUDENT_VIEW"),
-                List.of("student")
+                "student",
+                List.of("STUDENT_VIEW")
         );
 
         LoginResponse loginResponse = new LoginResponse(

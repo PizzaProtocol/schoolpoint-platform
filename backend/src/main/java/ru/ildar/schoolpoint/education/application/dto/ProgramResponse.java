@@ -25,6 +25,7 @@ public class ProgramResponse {
     private Integer currentVersion;
     private Integer publishedVersion;
     private UUID snapshotId;
+    private Long copiedFromProgramId;
     private int gradeCount;
     private int subjectCount;
     private Instant createdAt;

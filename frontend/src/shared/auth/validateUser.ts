@@ -25,7 +25,7 @@ const VALID_WORKSPACE_IDS = new Set(Object.values(WorkspaceId));
 const ALLOWED_USER_FIELDS = new Set<string>([
   'id', 'username', 'displayName', 'email',
   'primaryRole', 'primaryRoleTitle',
-  'roles', 'permissions', 'availableWorkspaces',
+  'roles', 'permissions', 'defaultWorkspace',
   'activeWorkspace', 'activeWorkspaceTitle',
   'organizationName', 'userStatus',
   'status', 'mustChangePassword', 'emailVerified',
@@ -63,8 +63,8 @@ function validateRolesArray(raw: unknown, field: string): Role[] {
   return validateEnumArray<Role>(raw, VALID_ROLES, field, 'Role');
 }
 
-function validateWorkspacesArray(raw: unknown, field: string): WorkspaceId[] {
-  return validateEnumArray<WorkspaceId>(raw, VALID_WORKSPACE_IDS, field, 'WorkspaceId');
+function validateWorkspace(raw: unknown, field: string): WorkspaceId {
+  return validateEnum(raw, VALID_WORKSPACE_IDS, field);
 }
 
 function validateOptionalWorkspace(raw: unknown, field: string): WorkspaceId | undefined {
@@ -125,7 +125,7 @@ export function validateUser(raw: unknown): User {
   const displayName = validateField('displayName', o.displayName, validateNonEmptyString);
   const roles     = validateField('roles', o.roles, validateRolesArray);
   const permissions = validateField('permissions', o.permissions, validateStringArray);
-  const availableWorkspaces = validateField('availableWorkspaces', o.availableWorkspaces, validateWorkspacesArray);
+  const defaultWorkspace = validateField('defaultWorkspace', o.defaultWorkspace, validateWorkspace);
   const status    = validateField('status', o.status, validateStatusField);
   const mustChangePassword = validateField('mustChangePassword', o.mustChangePassword, validateBoolean);
   const emailVerified = validateField('emailVerified', o.emailVerified, validateBoolean);
@@ -155,7 +155,7 @@ export function validateUser(raw: unknown): User {
   return {
     id, username, displayName, email,
     primaryRole, primaryRoleTitle,
-    roles, permissions, availableWorkspaces,
+    roles, permissions, defaultWorkspace,
     status, mustChangePassword, emailVerified, emailVerifiedAt,
     activeWorkspace, activeWorkspaceTitle,
     organizationName, userStatus,

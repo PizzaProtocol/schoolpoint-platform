@@ -31,4 +31,7 @@ export const common = {
     underDevelopment: 'Раздел в разработке',
     underDevelopmentDesc: 'Этот раздел находится в разработке и будет доступен в ближайшее время.',
     rowsPerPage: 'Строк на странице',
+    resetFilters: 'Сбросить фильтры',
+    today: 'Сегодня',
+    yesterday: 'Вчера',
 };

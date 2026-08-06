@@ -1,8 +1,5 @@
-import React from 'react';
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, cleanup } from '@testing-library/react';
 import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { NavigationTarget } from '../../../../shared/navigation/NavigationTarget';
 import { resolveNavigationTarget } from '../../../../shared/navigation/NavigationRouteResolver';
@@ -22,17 +19,6 @@ vi.mock('../../../../shared/rbac', () => ({
     hasPermission: () => true,
   }),
 }));
-
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{children}</MemoryRouter>
-    </QueryClientProvider>
-  );
-}
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -90,25 +76,25 @@ describe('LearningArea API param building', () => {
 
   it('builds list params with search', async () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
-    try { await apiClient.get('/api/v1/learning-areas?search=stem'); } catch {}
+    try { await apiClient.get('/api/v1/learning-areas?search=stem'); } catch { /* expected rejection */ }
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas?search=stem');
   });
 
   it('builds list params with active filter', async () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
-    try { await apiClient.get('/api/v1/learning-areas?active=true'); } catch {}
+    try { await apiClient.get('/api/v1/learning-areas?active=true'); } catch { /* expected rejection */ }
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas?active=true');
   });
 
   it('builds get by id URL', async () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
-    try { await apiClient.get('/api/v1/learning-areas/1'); } catch {}
+    try { await apiClient.get('/api/v1/learning-areas/1'); } catch { /* expected rejection */ }
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas/1');
   });
 
   it('builds getActive URL', async () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('x'));
-    try { await apiClient.get('/api/v1/learning-areas/active'); } catch {}
+    try { await apiClient.get('/api/v1/learning-areas/active'); } catch { /* expected rejection */ }
     expect(getSpy).toHaveBeenCalledWith('/api/v1/learning-areas/active');
   });
 });

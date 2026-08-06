@@ -55,6 +55,8 @@ export const permissions = {
   DRAFT_ARCHIVE: { description: 'Archive published draft' },
   DRAFT_RESTORE: { description: 'Restore archived draft' },
   EDUCATION_SYSTEM_VIEW: { description: 'View education systems directory' },
+  SUBJECT_GRADE_RULE_VIEW: { description: 'View subject availability by education system and grade range' },
+  SUBJECT_GRADE_RULE_MANAGE: { description: 'Create, update, and delete subject grade rules' },
   EXERCISE_VIEW: { description: 'View content exercises' },
   GRADE_LEVELS_VIEW: { description: 'View grade levels and classes' },
   GRADE_LEVEL_VIEW: { description: 'View grade levels' },

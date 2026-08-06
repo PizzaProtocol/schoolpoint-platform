@@ -21,7 +21,7 @@ import ru.ildar.schoolpoint.education.application.mapper.ProgramMapper;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
@@ -45,7 +45,7 @@ class ProgramServiceGradesTest {
     @Mock
     private ProgramGradeSubjectRepository programGradeSubjectRepository;
     @Mock
-    private EducationCurriculumRepository curriculumRepository;
+    private EducationTopicRepository topicRepository;
     @Mock
     private EducationSystemRepository educationSystemRepository;
     @Mock
@@ -56,6 +56,8 @@ class ProgramServiceGradesTest {
     private SubjectRepository subjectRepository;
     @Mock
     private ProgramMapper programMapper;
+    @Mock
+    private ProgramStructureService programStructureService;
     @Mock
     private Audit audit;
 
@@ -77,9 +79,10 @@ class ProgramServiceGradesTest {
     void setUp() {
         service = new ProgramService(
                 programRepository, programGradeRepository, programGradeSubjectRepository,
-                curriculumRepository,
+                topicRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
-                subjectRepository, programMapper, audit
+                subjectRepository, programMapper, programStructureService,
+                mock(ProgramDraftFactory.class), audit, mock(ProgramDeletionService.class)
         );
 
         AuditDsl auditDsl = mock(AuditDsl.class);
@@ -249,11 +252,11 @@ class ProgramServiceGradesTest {
     class DeleteSubject {
 
         @Test
-        void deletesSubjectWithoutCurricula() {
+        void deletesSubjectWithoutTopics() {
             stubActiveProgram();
             when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
                     .thenReturn(Optional.of(subject));
-            when(curriculumRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(SUBJECT_ID))
+            when(topicRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(SUBJECT_ID))
                     .thenReturn(false);
 
             service.deleteSubject(PROGRAM_ID, SUBJECT_ID, USER_ID);
@@ -263,16 +266,16 @@ class ProgramServiceGradesTest {
         }
 
         @Test
-        void subjectWithCurricula_throws409() {
+        void subjectWithTopics_throws409() {
             stubActiveProgram();
             when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
                     .thenReturn(Optional.of(subject));
-            when(curriculumRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(SUBJECT_ID))
+            when(topicRepository.existsByProgramGradeSubjectIdAndIsDeletedFalse(SUBJECT_ID))
                     .thenReturn(true);
 
             assertThatThrownBy(() -> service.deleteSubject(PROGRAM_ID, SUBJECT_ID, USER_ID))
                     .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("active curriculum");
+                    .hasMessageContaining("with content");
 
             verify(subject, never()).markDeleted(any());
             verify(programGradeSubjectRepository, never()).save(any());

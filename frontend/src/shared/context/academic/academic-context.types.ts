@@ -7,6 +7,7 @@ export interface AcademicContext {
   gradeName?: string;
   subjectId?: number;
   subjectName?: string;
+  programGradeId?: number;
 }
 
 export type ContextIdField =

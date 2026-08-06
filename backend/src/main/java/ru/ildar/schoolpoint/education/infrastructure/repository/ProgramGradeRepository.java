@@ -2,6 +2,9 @@ package ru.ildar.schoolpoint.education.infrastructure.repository;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 
@@ -15,13 +18,24 @@ public interface ProgramGradeRepository extends JpaRepository<ProgramGrade, Long
     List<ProgramGrade> findByProgramIdAndIsDeletedFalse(Long programId);
 
     @EntityGraph(attributePaths = {"gradeLevel"})
+    List<ProgramGrade> findByProgramIdAndIsDeletedFalseOrderBySortOrderAsc(Long programId);
+
+    @EntityGraph(attributePaths = {"gradeLevel"})
     Optional<ProgramGrade> findByProgramIdAndGradeLevelIdAndIsDeletedFalse(Long programId, Long gradeLevelId);
 
     List<ProgramGrade> findByProgramId(Long programId);
 
     void deleteByProgramId(Long programId);
 
-    int countByProgramIdAndIsDeletedFalse(Long programId);
+    @Modifying
+    @Query("DELETE FROM ProgramGrade pg WHERE pg.program.id = :programId")
+    void deleteAllByProgramId(@Param("programId") Long programId);
+
+    @Query("SELECT COUNT(pg) FROM ProgramGrade pg WHERE pg.program.id = :programId AND pg.isDeleted = false")
+    int countByProgramIdAndIsDeletedFalse(@Param("programId") Long programId);
+
+    @Query("SELECT COALESCE(MAX(pg.sortOrder), 0) FROM ProgramGrade pg WHERE pg.program.id = :programId AND pg.isDeleted = false")
+    int maxSortOrderByProgramId(@Param("programId") Long programId);
 
     boolean existsByGradeLevelIdAndIsDeletedFalse(Long gradeLevelId);
 

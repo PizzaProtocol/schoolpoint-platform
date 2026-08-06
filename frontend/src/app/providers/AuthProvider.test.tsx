@@ -43,7 +43,7 @@ const fullUser = {
   primaryRole: 'SYSTEM_ADMIN',
   roles: ['SYSTEM_ADMIN'],
   permissions: [PermissionCode.USER_VIEW],
-  availableWorkspaces: ['system'],
+  defaultWorkspace: 'system',
   status: 'ACTIVE' as const,
   mustChangePassword: false,
   emailVerified: true,
@@ -79,7 +79,7 @@ describe('AuthProvider — fetchAndStoreIdentity guards', () => {
       username: undefined as unknown as string,
       roles: [],
       permissions: [],
-      availableWorkspaces: [],
+      defaultWorkspace: 'system',
       primaryRole: null,
       displayName: '',
       email: '',
@@ -129,7 +129,7 @@ describe('AuthProvider — fetchAndStoreIdentity guards', () => {
     expect(persisted).toBeDefined();
     expect(persisted!.id).toBe(1);
     expect(persisted!.username).toBe('admin');
-    expect(persisted!.availableWorkspaces).toEqual(['system']);
+    expect(persisted!.defaultWorkspace).toBe('system');
     expect(persisted!.roles).toEqual(['SYSTEM_ADMIN']);
   });
 });

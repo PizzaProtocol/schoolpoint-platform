@@ -3,6 +3,7 @@ import type { AuthStorage } from '../services/auth/authStorageService';
 import type { IdentityMeDto } from '../api/auth-dto.types';
 import { mapIdentity } from './AuthMapper';
 import { validateUser } from './validateUser';
+import { migrateStoredUser } from './migrateStoredUser';
 import { IdentityDiscardedError } from './AuthErrors';
 import { SessionPhase, assertTransition, type SessionListener, type SessionState } from './sessionMachine';
 
@@ -331,7 +332,8 @@ export class SessionManager {
     if (storedToken && storedUserJson) {
       try {
         const parsedUser = JSON.parse(storedUserJson) as Record<string, unknown>;
-        const validatedUser = validateUser(parsedUser);
+        const migratedUser = migrateStoredUser(parsedUser);
+        const validatedUser = validateUser(migratedUser);
         this.applySession(SessionPhase.BOOTING, validatedUser, storedToken);
       } catch {
         this.deps.storage.clear();

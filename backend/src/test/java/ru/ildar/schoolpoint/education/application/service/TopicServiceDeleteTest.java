@@ -13,10 +13,14 @@ import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.education.application.mapper.TopicMapper;
+import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationCurriculumRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 
 import java.util.Optional;
 
@@ -31,9 +35,11 @@ class TopicServiceDeleteTest {
     @Mock
     private EducationTopicRepository topicRepository;
     @Mock
-    private EducationCurriculumRepository curriculumRepository;
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
     @Mock
     private EducationLessonRepository lessonRepository;
+    @Mock
+    private EducationActivityRepository activityRepository;
     @Mock
     private TopicMapper topicMapper;
     @Mock
@@ -44,7 +50,7 @@ class TopicServiceDeleteTest {
     private TopicService service;
 
     private static final Long USER_ID = 1L;
-    private static final Long CURRICULUM_ID = 100L;
+    private static final Long SUBJECT_ID = 100L;
     private static final Long TOPIC_ID = 200L;
 
     private Topic topic;
@@ -54,8 +60,10 @@ class TopicServiceDeleteTest {
     @BeforeEach
     void setUp() {
         service = new TopicService(
-                topicRepository, curriculumRepository, lessonRepository,
-                topicMapper, audit, topicSnapshotService
+                topicRepository, programGradeSubjectRepository, lessonRepository, activityRepository,
+                topicMapper, audit, topicSnapshotService,
+                new ProgramGradeSubjectGuard(programGradeSubjectRepository),
+                mock(ProgramStructureEditPolicy.class)
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -68,14 +76,30 @@ class TopicServiceDeleteTest {
         lenient().when(topic.getTitle()).thenReturn("Test Topic");
     }
 
+    private void stubActiveSubject() {
+        ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
+        ProgramGrade pg = mock(ProgramGrade.class);
+        Program program = mock(Program.class);
+        lenient().when(pgs.getId()).thenReturn(SUBJECT_ID);
+        lenient().when(pgs.getIsActive()).thenReturn(true);
+        lenient().when(pgs.isDeleted()).thenReturn(false);
+        lenient().when(pgs.getProgramGrade()).thenReturn(pg);
+        lenient().when(pg.isDeleted()).thenReturn(false);
+        lenient().when(pg.getProgram()).thenReturn(program);
+        lenient().when(program.isDeleted()).thenReturn(false);
+        lenient().when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
+                .thenReturn(Optional.of(pgs));
+    }
+
     @Test
     void deleteTopicWithoutLessons() {
-        when(topicRepository.findByIdAndCurriculumIdAndIsDeletedFalse(TOPIC_ID, CURRICULUM_ID))
+        stubActiveSubject();
+        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
                 .thenReturn(Optional.of(topic));
         when(lessonRepository.existsByTopicIdAndIsDeletedFalse(TOPIC_ID)).thenReturn(false);
         when(topicRepository.save(topic)).thenReturn(topic);
 
-        service.delete(CURRICULUM_ID, TOPIC_ID, USER_ID);
+        service.delete(SUBJECT_ID, TOPIC_ID, USER_ID);
 
         verify(topic).markDeleted(USER_ID);
         verify(topicRepository).save(topic);
@@ -91,11 +115,12 @@ class TopicServiceDeleteTest {
 
     @Test
     void deleteTopicWithLessons_throws409() {
-        when(topicRepository.findByIdAndCurriculumIdAndIsDeletedFalse(TOPIC_ID, CURRICULUM_ID))
+        stubActiveSubject();
+        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
                 .thenReturn(Optional.of(topic));
         when(lessonRepository.existsByTopicIdAndIsDeletedFalse(TOPIC_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.delete(CURRICULUM_ID, TOPIC_ID, USER_ID))
+        assertThatThrownBy(() -> service.delete(SUBJECT_ID, TOPIC_ID, USER_ID))
                 .isInstanceOf(ResourceHasActiveChildrenException.class)
                 .hasMessageContaining("active lessons")
                 .satisfies(ex -> {
@@ -109,23 +134,40 @@ class TopicServiceDeleteTest {
     }
 
     @Test
-    void deleteNonExistentTopic_throws404() {
-        when(topicRepository.findByIdAndCurriculumIdAndIsDeletedFalse(TOPIC_ID, CURRICULUM_ID))
-                .thenReturn(Optional.empty());
+    void deleteTopicWithInactiveSubject_throws409() {
+        ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
+        ProgramGrade pg = mock(ProgramGrade.class);
+        Program program = mock(Program.class);
+        lenient().when(pgs.getId()).thenReturn(SUBJECT_ID);
+        lenient().when(pgs.getIsActive()).thenReturn(false);
+        lenient().when(pgs.isDeleted()).thenReturn(false);
+        lenient().when(pgs.getProgramGrade()).thenReturn(pg);
+        lenient().when(pg.isDeleted()).thenReturn(false);
+        lenient().when(pg.getProgram()).thenReturn(program);
+        lenient().when(program.isDeleted()).thenReturn(false);
+        when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
+                .thenReturn(Optional.of(pgs));
+        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
+                .thenReturn(Optional.of(topic));
 
-        assertThatThrownBy(() -> service.delete(CURRICULUM_ID, TOPIC_ID, USER_ID))
-                .isInstanceOf(NotFoundException.class)
-                .hasMessageContaining("Topic not found");
+        assertThatThrownBy(() -> service.delete(SUBJECT_ID, TOPIC_ID, USER_ID))
+                .isInstanceOf(ConflictException.class)
+                .satisfies(ex -> {
+                    ConflictException conflict = (ConflictException) ex;
+                    assertThat(conflict.getCode()).isEqualTo("PROGRAM_GRADE_SUBJECT_INACTIVE");
+                });
 
+        verify(topic, never()).markDeleted(any());
         verifyNoInteractions(audit);
     }
 
     @Test
-    void deleteTopicWithDeletedCurriculumChain_throws404() {
-        when(topicRepository.findByIdAndCurriculumIdAndIsDeletedFalse(TOPIC_ID, CURRICULUM_ID))
+    void deleteNonExistentTopic_throws404() {
+        stubActiveSubject();
+        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.delete(CURRICULUM_ID, TOPIC_ID, USER_ID))
+        assertThatThrownBy(() -> service.delete(SUBJECT_ID, TOPIC_ID, USER_ID))
                 .isInstanceOf(NotFoundException.class)
                 .hasMessageContaining("Topic not found");
 

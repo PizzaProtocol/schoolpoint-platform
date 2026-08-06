@@ -489,4 +489,11 @@ eyebrow: 'Administration',
     eventUserUpdatedByAdmin: 'User updated by admin',
     eventUsernameChangeFailed: 'Username change failed',
     eventUsernameChanged: 'Username changed',
+    timeline: {
+        title: 'Change history',
+        emptyTitle: 'No change history yet',
+        emptyDesc: 'Events for this object will appear here after the first operation.',
+        loadFailed: 'Failed to load the change history. Please try again later.',
+        changes: 'Changes',
+    },
 };

@@ -63,7 +63,7 @@ describe('augmentDeveloperSection', () => {
       expect(developerNode.code).toBe('developer');
       expect(developerNode.target).toBe('DEVELOPER');
       expect(developerNode.icon).toBe('construction');
-      expect(developerNode.featureTitle).toBe('Developer');
+      expect(developerNode.titleKey).toBe('navigation.developer');
       expect(developerNode.order).toBe(999);
     });
 

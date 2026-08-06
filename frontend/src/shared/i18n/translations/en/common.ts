@@ -32,4 +32,7 @@ export const common = {
     underDevelopment: 'Under Development',
     underDevelopmentDesc: 'This section is under development and will be available soon.',
     rowsPerPage: 'Rows per page',
+    resetFilters: 'Reset filters',
+    today: 'Today',
+    yesterday: 'Yesterday',
 };

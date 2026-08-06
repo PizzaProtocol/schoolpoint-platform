@@ -21,10 +21,19 @@ public class ProgramGrade extends ContentBaseEntity {
     @JoinColumn(name = "grade_level_id", nullable = false)
     private GradeLevelEntity gradeLevel;
 
-    public ProgramGrade(Program program, GradeLevelEntity gradeLevel, Long createdBy) {
+    @Column(name = "sort_order", nullable = false)
+    private Integer sortOrder;
+
+    public ProgramGrade(Program program, GradeLevelEntity gradeLevel, int sortOrder, Long createdBy) {
         this.program = program;
         this.gradeLevel = gradeLevel;
+        this.sortOrder = sortOrder;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
+    }
+
+    public void applySortOrder(int sortOrder, Long updatedBy) {
+        this.sortOrder = sortOrder;
+        this.updatedBy = updatedBy;
     }
 }

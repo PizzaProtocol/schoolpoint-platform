@@ -44,7 +44,7 @@ export function augmentDeveloperSection(
     const developerNode: NavigationNode = {
       code: 'developer',
       nodeType: 'menu',
-      titleKey: undefined,
+      titleKey: 'navigation.developer',
       icon: 'construction',
       target: 'DEVELOPER' as NavigationNode['target'],
       screenCode: undefined,
@@ -57,7 +57,7 @@ export function augmentDeveloperSection(
       featureId: null,
       featureCode: null,
       workspace: null,
-      featureTitle: 'Developer',
+      featureTitle: null,
       description: null,
       beta: null,
       deprecated: null,

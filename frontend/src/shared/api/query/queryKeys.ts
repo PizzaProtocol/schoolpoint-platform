@@ -9,6 +9,8 @@ export const queryKeys = {
     context: ['context'] as const,
     contextPrograms: ['context', 'programs'] as const,
     contextSubjects: (programId: number) => ['context', 'subjects', programId] as const,
+    contextSubjectsByGrade: (programId: number, gradeId: number) =>
+      ['context', 'subjectsByGrade', programId, gradeId] as const,
     contextGradesByProgram: (programId: number) =>
       ['context', 'gradesByProgram', programId] as const,
   },
@@ -31,12 +33,6 @@ export const queryKeys = {
     ...queryKeyFactory('permissions'),
     catalog: () => ['permissions', 'catalog'] as const,
     userPermissions: (userId: number) => ['permissions', 'user', userId] as const,
-  },
-  programs: {
-    ...queryKeyFactory('programs'),
-  },
-  subjects: {
-    ...queryKeyFactory('subjects'),
   },
   gradeLevels: {
     all: ['grade-levels'] as const,
@@ -75,6 +71,8 @@ export const queryKeys = {
   },
   audit: {
     events: (filters: Record<string, unknown>) => ['audit', filters] as const,
+    timeline: (resourceType: string, resourceId: string | number) =>
+      ['audit', 'timeline', resourceType, String(resourceId)] as const,
     analytics: {
       statistics: (filters: Record<string, unknown>) =>
         ['auditStats', 'statistics', filters] as const,

@@ -3,7 +3,7 @@ import { subjectService } from '../api/subjectService';
 import { authStorageService } from '../../../../shared/services/auth';
 import type { SubjectFilters, CreateSubjectRequest, UpdateSubjectRequest } from '../types/subject';
 
-const SUBJECTS_KEY = ['subjects'] as const;
+export const SUBJECTS_KEY = ['subjects'] as const;
 const LEARNING_AREAS_KEY = ['learning-areas'] as const;
 
 export function useSubjectsList(filters: SubjectFilters) {

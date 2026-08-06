@@ -1,5 +1,7 @@
 package ru.ildar.schoolpoint.auth.security;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import ru.ildar.schoolpoint.authorization.permission.service.PermissionService;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
@@ -21,6 +23,8 @@ import java.util.Set;
  */
 public final class RoleAuthorityConverter {
 
+    private static final Logger log = LoggerFactory.getLogger(RoleAuthorityConverter.class);
+
     private final PermissionService permissionService;
 
     public RoleAuthorityConverter(PermissionService permissionService) {
@@ -37,15 +41,30 @@ public final class RoleAuthorityConverter {
      */
     public List<SimpleGrantedAuthority> toAuthorities(UserEntity user) {
         if (user == null || user.getRole() == null) {
+            log.info("[DIAG_RAC] user or role is null, returning empty authorities");
             return List.of();
         }
 
-        Set<String> permissionCodes = permissionService.resolveEffectivePermissions(user);
+        String roleCode = user.getRole().getCode() != null ? user.getRole().getCode().name() : "null";
+        log.info("[DIAG_RAC] Converting permissions for user: {}, role: {}", user.getUsername(), roleCode);
 
-        return permissionCodes.stream()
+        Set<String> permissionCodes = permissionService.resolveEffectivePermissions(user);
+        log.info("[DIAG_RAC] Effective permissions from PermissionService ({}):", permissionCodes.size());
+        for (String code : permissionCodes.stream().sorted().toList()) {
+            log.info("  -> DB permission: {}", code);
+        }
+
+        List<SimpleGrantedAuthority> authorities = permissionCodes.stream()
             .map(SimpleGrantedAuthority::new)
             .sorted(Comparator.comparing(SimpleGrantedAuthority::getAuthority))
             .toList();
+
+        log.info("[DIAG_RAC] GrantedAuthorities ({}):", authorities.size());
+        for (SimpleGrantedAuthority ga : authorities) {
+            log.info("  -> GrantedAuthority: {}", ga.getAuthority());
+        }
+
+        return authorities;
     }
 
     public SimpleGrantedAuthority toPermissionAuthority(String permissionCode) {

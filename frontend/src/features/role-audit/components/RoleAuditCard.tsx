@@ -109,7 +109,7 @@ function buildHeader(event: ReturnType<typeof normalizeAuditEvent>, t: ReturnTyp
   }
 }
 
-export const RoleAuditCard: React.FC<Props> = memo(({ event, contextMode = 'role' }) => {
+export const RoleAuditCard: React.FC<Props> = memo(({ event }) => {
   const { t } = useTranslation();
   const { language } = useLanguage();
   const [open, setOpen] = useState(false);

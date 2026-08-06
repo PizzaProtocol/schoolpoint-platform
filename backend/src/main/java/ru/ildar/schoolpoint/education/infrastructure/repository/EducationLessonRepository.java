@@ -4,11 +4,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -29,14 +31,45 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
     Page<Lesson> search(@Param("search") String search, Pageable pageable);
 
     @EntityGraph(attributePaths = {"topic"})
+    @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND l.topic.id = :topicId AND " +
+           "(:search IS NULL OR LOWER(l.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
+           "OR LOWER(l.code) LIKE LOWER(CONCAT('%', :search, '%')))")
+    Page<Lesson> searchByTopicId(@Param("topicId") Long topicId,
+                                 @Param("search") String search,
+                                 Pageable pageable);
+
+    @EntityGraph(attributePaths = {"topic"})
     Page<Lesson> findByTopicIdAndIsDeletedFalse(Long topicId, Pageable pageable);
 
     @EntityGraph(attributePaths = {"topic"})
-    Page<Lesson> findByTopicIdAndIsDeletedFalseOrderBySortOrderAsc(Long topicId, Pageable pageable);
+    List<Lesson> findByTopicIdAndIsDeletedFalseOrderBySortOrderAsc(Long topicId);
+
+    @EntityGraph(attributePaths = {"topic"})
+    @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND l.topic.id = :topicId " +
+           "AND l.id IN :ids ORDER BY l.sortOrder ASC")
+    List<Lesson> findActiveByTopicIdAndIds(@Param("topicId") Long topicId, @Param("ids") List<Long> ids);
+
+    long countByTopicIdAndIsDeletedFalse(Long topicId);
+
+    @Query("SELECT l.topic.id, COUNT(l) FROM Lesson l " +
+           "WHERE l.isDeleted = false AND l.topic.id IN :topicIds GROUP BY l.topic.id")
+    List<Object[]> countByTopicIdsGrouped(@Param("topicIds") List<Long> topicIds);
 
     boolean existsByTopicIdAndCodeAndIsDeletedFalse(Long topicId, String code);
 
     boolean existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(Long topicId, String code, Long excludeId);
 
     boolean existsByTopicIdAndIsDeletedFalse(Long topicId);
+
+    @Query("SELECT COUNT(l) > 0 FROM Lesson l JOIN l.topic t JOIN t.programGradeSubject pgs " +
+           "WHERE l.isDeleted = false AND t.isDeleted = false AND pgs.isDeleted = false " +
+           "AND pgs.programGrade.id = :programGradeId")
+    boolean existsByProgramGradeIdAndIsDeletedFalse(@Param("programGradeId") Long programGradeId);
+
+    @Query("SELECT l FROM Lesson l WHERE l.topic.id IN :topicIds")
+    List<Lesson> findByTopicIdIn(@Param("topicIds") List<Long> topicIds);
+
+    @Modifying
+    @Query("DELETE FROM Lesson l WHERE l.topic.id IN :topicIds")
+    void deleteByTopicIdIn(@Param("topicIds") List<Long> topicIds);
 }

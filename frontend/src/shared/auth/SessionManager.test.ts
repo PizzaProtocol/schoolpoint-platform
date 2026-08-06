@@ -16,7 +16,7 @@ function validUser(overrides: Partial<User> = {}): User {
     primaryRole: 'SYSTEM_ADMIN' as const,
     roles: ['SYSTEM_ADMIN' as const],
     permissions: ['DASHBOARD_VIEW'],
-    availableWorkspaces: ['system' as const],
+    defaultWorkspace: 'system' as const,
     status: 'ACTIVE' as const,
     mustChangePassword: false,
     emailVerified: true,
@@ -38,7 +38,7 @@ function validIdentityDto(overrides: Partial<IdentityMeDto> = {}): IdentityMeDto
     primaryRole: 'SYSTEM_ADMIN',
     roles: ['SYSTEM_ADMIN'],
     permissions: ['DASHBOARD_VIEW'],
-    availableWorkspaces: ['system'],
+    defaultWorkspace: 'system',
     ...overrides,
   };
 }

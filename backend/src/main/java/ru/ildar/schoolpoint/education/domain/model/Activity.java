@@ -87,4 +87,14 @@ public class Activity extends ContentBaseEntity {
     public void setMediaId(Long mediaId) {
         this.mediaId = mediaId;
     }
+
+    /**
+     * Применяет новый порядок сортировки.
+     * <p>
+     * Используется при переупорядочивании списка активностей (drag & drop).
+     */
+    public void applySortOrder(Integer sortOrder, Long updatedBy) {
+        this.sortOrder = sortOrder;
+        this.updatedBy = updatedBy;
+    }
 }

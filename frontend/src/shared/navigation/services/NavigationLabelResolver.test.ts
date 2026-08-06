@@ -13,32 +13,42 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Пользователи');
     });
 
-    it('falls back to title when titleKey has no translation', () => {
+    it('returns null when titleKey has no translation', () => {
       const t = makeT({});
       const node: LabelableNode = {
         titleKey: 'unknown.key',
         title: 'Предметы по классам',
         code: 'PROGRAM_GRADE_SUBJECTS',
       };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Предметы по классам');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
 
-    it('falls back to featureTitle when titleKey and title are absent', () => {
+    it('never falls back to the raw backend title', () => {
+      const t = makeT({});
+      const node: LabelableNode = {
+        titleKey: 'menu.audit_log',
+        title: 'Audit Log',
+        code: 'AUDIT_LOG',
+      };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
+    });
+
+    it('returns null when titleKey and featureTitle are absent', () => {
       const t = makeT({});
       const node: LabelableNode = {
         featureTitle: 'User Management',
         code: 'users',
       };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('User Management');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
 
-    it('returns code as fallback when titleKey, title and featureTitle are absent', () => {
+    it('returns null when code has no translation', () => {
       const t = makeT({});
       const node: LabelableNode = { code: 'SYS_DASHBOARD' };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('SYS_DASHBOARD');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
 
-    it('validates featureTitle also through i18n before using as-is', () => {
+    it('resolves featureTitle through i18n when it is a key', () => {
       const t = makeT({ 'User Management': 'Управление пользователями' });
       const node: LabelableNode = {
         titleKey: 'unknown.key',
@@ -48,10 +58,10 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Управление пользователями');
     });
 
-    it('returns empty code as fallback when all fallbacks are empty', () => {
+    it('returns null for empty code', () => {
       const t = makeT({});
       const node: LabelableNode = { code: '' };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
 
     it('returns translated titleKey even when title exists', () => {
@@ -64,14 +74,56 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Роли');
     });
 
-    it('returns title before featureTitle', () => {
-      const t = makeT({});
+    it('maps backend menu.* snake_case titleKey to navigation.* translation', () => {
+      const t = makeT({ 'navigation.myDashboard': 'Обзор системы' });
       const node: LabelableNode = {
-        title: 'Backend Title',
-        featureTitle: 'Legacy Title',
-        code: 'code',
+        titleKey: 'menu.my_dashboard',
+        title: 'My Dashboard',
+        code: 'MY_DASHBOARD',
       };
-      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Backend Title');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Обзор системы');
+    });
+
+    it('keeps backend menu.* titleKey translated for dictionary module', () => {
+      const t = makeT({ 'navigation.dictionaries': 'Справочники' });
+      const node: LabelableNode = {
+        titleKey: 'menu.dictionaries',
+        title: 'Dictionaries',
+        code: 'DICTIONARIES',
+      };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Справочники');
+    });
+
+    it('prefers a direct menu.* translation over the navigation.* alias', () => {
+      const t = makeT({ 'menu.dashboard': 'Главная', 'navigation.dashboard': 'Дашборд' });
+      const node: LabelableNode = { titleKey: 'menu.dashboard', code: 'DASHBOARD' };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Главная');
+    });
+
+    it('resolves system navigation module keys through navigation.*', () => {
+      const t = makeT({ 'navigation.sysDashboard': 'Панель системы', 'navigation.sysOverview': 'Обзор системы' });
+      const dashboard: LabelableNode = { titleKey: 'menu.sys_dashboard', code: 'SYS_DASHBOARD' };
+      const overview: LabelableNode = { titleKey: 'menu.sys_overview', code: 'SYS_OVERVIEW' };
+      expect(NavigationLabelResolver.resolveLabel(dashboard, t)).toBe('Панель системы');
+      expect(NavigationLabelResolver.resolveLabel(overview, t)).toBe('Обзор системы');
+    });
+
+    it('resolves system submenu keys through navigation.groups.* namespace', () => {
+      const t = makeT({ 'navigation.groups.systemDashboard': 'Системная панель' });
+      const node: LabelableNode = { titleKey: 'menu.sys_dashboard', code: 'SYS_DASHBOARD' };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Системная панель');
+    });
+
+    it('resolves audit and system config labels', () => {
+      const t = makeT({ 'navigation.auditLog': 'Журнал аудита', 'navigation.systemConfig': 'Конфигурация системы' });
+      expect(NavigationLabelResolver.resolveLabel({ titleKey: 'menu.audit_log', code: 'AUDIT_LOG' }, t)).toBe('Журнал аудита');
+      expect(NavigationLabelResolver.resolveLabel({ titleKey: 'menu.system_config', code: 'SYSTEM_CONFIG' }, t)).toBe('Конфигурация системы');
+    });
+
+    it('resolves code-based navigation keys for nodes without titleKey', () => {
+      const t = makeT({ 'navigation.sysAdministration': 'Администрирование системы' });
+      const node: LabelableNode = { code: 'SYS_ADMINISTRATION' };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Администрирование системы');
     });
 
     it('checks if code itself is a valid translation key', () => {
@@ -80,13 +132,20 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveLabel(node, t)).toBe('Главная панель');
     });
 
-    it('never returns the raw titleKey to the user', () => {
+    it('returns null instead of the raw titleKey', () => {
       const t = makeT({});
       const node: LabelableNode = { titleKey: 'menu.sys_dashboard', code: 'SYS_DASHBOARD' };
-      const result = NavigationLabelResolver.resolveLabel(node, t);
-      expect(result).not.toBe('menu.sys_dashboard');
-      expect(result).not.toBe('Sys Dashboard');
-      expect(result).toBe('SYS_DASHBOARD');
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
+    });
+
+    it('does not resolve non-translatable featureTitle to raw text', () => {
+      const t = makeT({});
+      const node: LabelableNode = {
+        titleKey: 'menu.developer',
+        featureTitle: 'Developer',
+        code: 'developer',
+      };
+      expect(NavigationLabelResolver.resolveLabel(node, t)).toBeNull();
     });
   });
 
@@ -96,7 +155,12 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBe('Поиск...');
     });
 
-    it('returns key when translation missing', () => {
+    it('aliases menu.* keys through navigation.*', () => {
+      const t = makeT({ 'navigation.sysDashboard': 'Панель системы' });
+      expect(NavigationLabelResolver.resolveRaw('menu.sys_dashboard', t)).toBe('Панель системы');
+    });
+
+    it('returns key when translation is missing', () => {
       const t = makeT({});
       expect(NavigationLabelResolver.resolveRaw('navigation.search', t)).toBe('navigation.search');
     });
@@ -108,7 +172,7 @@ describe('NavigationLabelResolver', () => {
       expect(NavigationLabelResolver.isTranslationAvailable('common.logout', t)).toBe(true);
     });
 
-    it('returns false when translation missing', () => {
+    it('returns false when translation is missing', () => {
       const t = makeT({});
       expect(NavigationLabelResolver.isTranslationAvailable('missing.key', t)).toBe(false);
     });

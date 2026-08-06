@@ -11,9 +11,9 @@ class TopicSoftDeleteIntegrationTest extends AbstractSoftDeleteIntegrationTest {
     void softDeleteThenRecreate_shouldSucceed() {
         EducationFixture fix = createFullHierarchy();
         String code = uniqueCode();
-        insertTopic(fix.curriculumId(), code);
+        insertTopic(fix.programGradeSubjectId(), code);
         softDeleteByCode("topic", code);
-        assertThatCode(() -> insertTopic(fix.curriculumId(), code))
+        assertThatCode(() -> insertTopic(fix.programGradeSubjectId(), code))
             .doesNotThrowAnyException();
     }
 
@@ -21,8 +21,8 @@ class TopicSoftDeleteIntegrationTest extends AbstractSoftDeleteIntegrationTest {
     void createDuplicate_shouldThrow() {
         EducationFixture fix = createFullHierarchy();
         String code = uniqueCode();
-        insertTopic(fix.curriculumId(), code);
-        assertThatThrownBy(() -> insertTopic(fix.curriculumId(), code))
+        insertTopic(fix.programGradeSubjectId(), code);
+        assertThatThrownBy(() -> insertTopic(fix.programGradeSubjectId(), code))
             .isInstanceOf(org.hibernate.exception.ConstraintViolationException.class);
     }
 
@@ -30,13 +30,13 @@ class TopicSoftDeleteIntegrationTest extends AbstractSoftDeleteIntegrationTest {
     void softDeleteRecreateThenDuplicate_shouldThrow() {
         EducationFixture fix = createFullHierarchy();
         String code = uniqueCode();
-        insertTopic(fix.curriculumId(), code);
+        insertTopic(fix.programGradeSubjectId(), code);
         softDeleteByCode("topic", code);
 
-        assertThatCode(() -> insertTopic(fix.curriculumId(), code))
+        assertThatCode(() -> insertTopic(fix.programGradeSubjectId(), code))
             .doesNotThrowAnyException();
 
-        assertThatThrownBy(() -> insertTopic(fix.curriculumId(), code))
+        assertThatThrownBy(() -> insertTopic(fix.programGradeSubjectId(), code))
             .isInstanceOf(org.hibernate.exception.ConstraintViolationException.class);
     }
 }

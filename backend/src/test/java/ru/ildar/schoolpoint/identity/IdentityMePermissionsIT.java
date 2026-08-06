@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>Checks:
  * <ul>
- *   <li>Response contains all fields: id, username, primaryRole, permissions, availableWorkspaces</li>
+ *   <li>Response contains all fields: id, username, primaryRole, permissions, defaultWorkspace</li>
  *   <li>SYSTEM_ADMIN gets all active permissions even when role_permissions is empty</li>
  *   <li>Non-SYSTEM_ADMIN roles get only their role_permissions</li>
  * </ul>
@@ -63,7 +63,7 @@ class IdentityMePermissionsIT extends AbstractPostgresIntegrationTest {
         assertNotNull(body.get("username"));
         assertNotNull(body.get("primaryRole"));
         assertNotNull(body.get("permissions"));
-        assertNotNull(body.get("availableWorkspaces"));
+        assertNotNull(body.get("defaultWorkspace"));
 
         assertEquals(RoleCode.SYSTEM_ADMIN.name(), body.get("primaryRole").asText());
 
@@ -79,14 +79,10 @@ class IdentityMePermissionsIT extends AbstractPostgresIntegrationTest {
         assertTrue(codes.contains("USER_VIEW"));
         assertTrue(codes.contains("AUDIT_VIEW"));
 
-        JsonNode workspaces = body.get("availableWorkspaces");
-        assertTrue(workspaces.isArray(), "availableWorkspaces must be an array of strings");
-        assertEquals(1, workspaces.size(),
-            "SYSTEM_ADMIN must have exactly one workspace (system)");
-        Set<String> workspaceSet = streamToSet(workspaces);
-        assertTrue(workspaceSet.contains("system"), "SYSTEM_ADMIN must resolve to 'system' workspace");
-        assertFalse(workspaceSet.contains("admin"),
-            "SYSTEM_ADMIN must NOT have 'admin' workspace — workspace is role-based, not permission-based");
+        JsonNode workspace = body.get("defaultWorkspace");
+        assertTrue(workspace.isTextual(), "defaultWorkspace must be a string");
+        assertEquals("system", workspace.asText(),
+            "SYSTEM_ADMIN must resolve to 'system' workspace");
     }
 
     @Test
@@ -123,9 +119,9 @@ class IdentityMePermissionsIT extends AbstractPostgresIntegrationTest {
         Set<String> codes = streamToSet(permissions);
         assertFalse(codes.contains("SYSTEM_ADMIN_CREATE"));
 
-        assertNotNull(body.get("availableWorkspaces"));
-        assertTrue(body.get("availableWorkspaces").isArray(),
-            "availableWorkspaces must be present as an array");
+        assertNotNull(body.get("defaultWorkspace"));
+        assertTrue(body.get("defaultWorkspace").isTextual(),
+            "defaultWorkspace must be present as a string");
     }
 
     private static Set<String> streamToSet(JsonNode array) {

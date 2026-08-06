@@ -12,7 +12,6 @@ import ru.ildar.schoolpoint.identity.application.dto.command.LoginCommand;
 import ru.ildar.schoolpoint.support.AbstractPostgresIntegrationTest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -107,9 +106,9 @@ class IdentityContractIT extends AbstractPostgresIntegrationTest {
         assertEquals(loginUser.get("permissions"), meBody.get("permissions"),
             roleCode + ": permissions must match");
 
-        // availableWorkspaces — same slugs
-        assertEquals(loginUser.get("availableWorkspaces"), meBody.get("availableWorkspaces"),
-            roleCode + ": availableWorkspaces must match");
+        // defaultWorkspace — same slug
+        assertEquals(loginUser.get("defaultWorkspace"), meBody.get("defaultWorkspace"),
+            roleCode + ": defaultWorkspace must match");
 
         // roles — same list
         assertEquals(loginUser.get("roles"), meBody.get("roles"),
@@ -121,15 +120,10 @@ class IdentityContractIT extends AbstractPostgresIntegrationTest {
         assertEquals(roleCode.name(), meBody.get("primaryRole").asText(),
             roleCode + ": identity/me primaryRole must match");
 
-        // availableWorkspaces is non-null and valid array
-        assertNotNull(loginUser.get("availableWorkspaces"), "login: availableWorkspaces must not be null");
-        assertNotNull(meBody.get("availableWorkspaces"), "identity/me: availableWorkspaces must not be null");
-        assertFalse(loginUser.get("availableWorkspaces").isEmpty(),
-            roleCode + ": login availableWorkspaces must not be empty");
-        assertFalse(meBody.get("availableWorkspaces").isEmpty(),
-            roleCode + ": identity/me availableWorkspaces must not be empty");
+        // defaultWorkspace is non-null and matches the role
+        assertNotNull(loginUser.get("defaultWorkspace"), "login: defaultWorkspace must not be null");
+        assertNotNull(meBody.get("defaultWorkspace"), "identity/me: defaultWorkspace must not be null");
 
-        // availableWorkspaces must contain exactly the workspace matching the role
         String expectedWorkspace = switch (roleCode) {
             case SYSTEM_ADMIN -> "system";
             case ADMINISTRATOR -> "admin";
@@ -138,15 +132,9 @@ class IdentityContractIT extends AbstractPostgresIntegrationTest {
             case STUDENT -> "student";
             case PARENT -> "parent";
         };
-        assertEquals(1, loginUser.get("availableWorkspaces").size(),
-            roleCode + ": login must have exactly one workspace");
-        assertEquals(expectedWorkspace,
-            loginUser.get("availableWorkspaces").get(0).asText(),
-            roleCode + ": login workspace must match role");
-        assertEquals(1, meBody.get("availableWorkspaces").size(),
-            roleCode + ": identity/me must have exactly one workspace");
-        assertEquals(expectedWorkspace,
-            meBody.get("availableWorkspaces").get(0).asText(),
-            roleCode + ": identity/me workspace must match role");
+        assertEquals(expectedWorkspace, loginUser.get("defaultWorkspace").asText(),
+            roleCode + ": login defaultWorkspace must match role");
+        assertEquals(expectedWorkspace, meBody.get("defaultWorkspace").asText(),
+            roleCode + ": identity/me defaultWorkspace must match role");
     }
 }
