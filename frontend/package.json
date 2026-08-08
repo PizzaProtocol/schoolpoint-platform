@@ -12,7 +12,11 @@
     "test:watch": "vitest",
     "navigation:audit": "node scripts/navigation-audit.mjs",
     "boundaries:validate": "node scripts/validate-boundaries.mjs",
-    "generate:audit-types": "node scripts/generate-audit-types.mjs"
+    "generate:audit-types": "node scripts/generate-audit-types.mjs",
+    "permissions:extract": "node scripts/extract-permissions.mjs",
+    "permissions:check": "node scripts/extract-permissions.mjs --check",
+    "permissions:validate": "node scripts/validate-permissions.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

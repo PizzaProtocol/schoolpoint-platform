@@ -2,20 +2,25 @@ import React, { useState } from 'react';
 import { Box, Button, ClickAwayListener, Grow, MenuItem, MenuList, Paper, Popper } from '@mui/material';
 import { Add as AddIcon, AutoAwesome as AiIcon, ExpandMore as ExpandIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import {
+  contentLessonCreateRoute,
+  contentTopicCreateRoute,
+  contentExerciseCreateRoute,
+  contentTestCreateRoute,
+} from '../../../../app/router/routes';
 
 interface ActionConfig {
   label: string;
   route: string;
-  aiRoute?: string;
+  aiRoute: string;
   tier: 'primary' | 'secondary' | 'tertiary';
 }
 
 const ACTIONS: ActionConfig[] = [
-  { label: 'Урок', route: `${CONTENT_ROUTES.lessons}/new`, aiRoute: `${CONTENT_ROUTES.lessons}/new?ai=true`, tier: 'primary' },
-  { label: 'Тема', route: `${CONTENT_ROUTES.topics}/new`, aiRoute: `${CONTENT_ROUTES.topics}/new?ai=true`, tier: 'secondary' },
-  { label: 'Упражнение', route: `${CONTENT_ROUTES.exercises}/new`, aiRoute: `${CONTENT_ROUTES.exercises}/new?ai=true`, tier: 'tertiary' },
-  { label: 'Тест', route: `${CONTENT_ROUTES.tests}/new`, aiRoute: `${CONTENT_ROUTES.tests}/new?ai=true`, tier: 'tertiary' },
+  { label: 'Урок', route: contentLessonCreateRoute(), aiRoute: contentLessonCreateRoute({ ai: true }), tier: 'primary' },
+  { label: 'Тема', route: contentTopicCreateRoute(), aiRoute: contentTopicCreateRoute({ ai: true }), tier: 'secondary' },
+  { label: 'Упражнение', route: contentExerciseCreateRoute(), aiRoute: contentExerciseCreateRoute({ ai: true }), tier: 'tertiary' },
+  { label: 'Тест', route: contentTestCreateRoute(), aiRoute: contentTestCreateRoute({ ai: true }), tier: 'tertiary' },
 ];
 
 export const QuickActions: React.FC = () => {
@@ -84,7 +89,7 @@ export const QuickActions: React.FC = () => {
                         <MenuItem onClick={() => handleNavigate(action.route)}>
                           Создать вручную
                         </MenuItem>
-                        <MenuItem onClick={() => handleNavigate(action.aiRoute!)} sx={{ color: 'primary.main' }}>
+                        <MenuItem onClick={() => handleNavigate(action.aiRoute)} sx={{ color: 'primary.main' }}>
                           <AiIcon sx={{ mr: 1, fontSize: 18 }} /> Создать с AI
                         </MenuItem>
                       </MenuList>

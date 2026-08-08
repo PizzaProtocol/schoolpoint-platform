@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
-import { PermissionGuard } from '@/shared/rbac';
+import { PermissionGuard, PermissionCode } from '@/shared/rbac';
 import { AuditTimeline } from '@/shared/audit/AuditTimeline';
 import { ResourceType } from '@/shared/audit/generated/ResourceType';
 import { ContextRequirement, useAcademicProgram } from '@/shared/context/academic/useAcademicContext';
@@ -16,7 +16,7 @@ const ContentAuditPage: React.FC = () => {
       <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}>
         {t('audit.timeline.title')}
       </Typography>
-      <PermissionGuard permission="AUDIT_VIEW">
+      <PermissionGuard permission={PermissionCode.AUDIT_VIEW}>
         <AcademicContextGuard requires={ContextRequirement.PROGRAM}>
           {program?.id ? (
             <AuditTimeline resourceType={ResourceType.PROGRAM} resourceId={program.id} />

@@ -164,7 +164,6 @@ public class ProgramService {
         Program program = getActiveProgram(id);
 
         validatePublishState(program);
-        validatePublishChildren(program);
 
         archivePreviouslyPublishedVersions(program, userId);
 
@@ -446,24 +445,6 @@ public class ProgramService {
             programRepository.save(previous);
             log.info("PROGRAM_PREVIOUS_VERSION_ARCHIVED id={} supersededBy={} userId={}",
                     previous.getId(), newPublished.getId(), userId);
-        }
-    }
-
-    private void validatePublishChildren(Program program) {
-        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalse(program.getId());
-        if (grades.isEmpty()) {
-            throw new ConflictException(
-                    "Cannot publish program without grade levels. Add at least one grade level first.",
-                    "PROGRAM_MUST_HAVE_GRADES"
-            );
-        }
-        for (ProgramGrade pg : grades) {
-            if (!programGradeSubjectRepository.existsByProgramGradeIdAndIsDeletedFalse(pg.getId())) {
-                throw new ConflictException(
-                        "Cannot publish program: grade level '" + pg.getGradeLevel().getName() + "' has no subjects. Add subjects first.",
-                        "GRADE_MUST_HAVE_SUBJECTS"
-                );
-            }
         }
     }
 }

@@ -10,7 +10,6 @@ const PAGE_LABELS: Record<string, string> = {
   'learning-areas': 'Образовательные области',
   'subject-types': 'Типы предметов',
   subjects: 'Предметы',
-  curriculum: 'Учебные планы',
   programs: 'Образовательные программы',
 };
 

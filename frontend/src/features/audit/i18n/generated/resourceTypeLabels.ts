@@ -13,7 +13,6 @@ export const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
   [ResourceType.QUESTION]: 'audit.targetTypeQuestion',
   [ResourceType.QUIZ]: 'audit.targetTypeQuiz',
   [ResourceType.PROGRAM]: 'audit.targetTypeProgram',
-  [ResourceType.CURRICULUM]: 'audit.targetTypeCurriculum',
   [ResourceType.GRADE]: 'audit.targetTypeGrade',
   [ResourceType.GRADE_SUBJECT]: 'audit.targetTypeGradeSubject',
   [ResourceType.ACHIEVEMENT]: 'audit.targetTypeAchievement',

@@ -72,10 +72,10 @@ export const UserDetailsPage: React.FC = () => {
     );
   };
 
-  const isAdmin = hasPermission('EMAIL_VERIFICATION_MANAGE');
-  const canEditUser = hasPermission('USER_EDIT');
+  const isAdmin = hasPermission(PermissionCode.USER_EMAIL_VERIFY);
+  const canEditUser = hasPermission(PermissionCode.USER_EDIT);
   const canResetPassword = hasPermission(PermissionCode.USER_VIEW);
-  const canLockUser = hasPermission('USER_LOCK');
+  const canLockUser = hasPermission(PermissionCode.USER_DEACTIVATE);
   const isVerified = user?.emailVerified === true;
 
   const handleEdit = () => {

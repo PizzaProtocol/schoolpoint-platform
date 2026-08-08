@@ -93,6 +93,7 @@ public final class AuditEventTypes {
         rules.put("_CLEAR", "_CLEARED");
         rules.put("_LOCK", "_LOCKED");
         rules.put("_CHANGE", "_CHANGED");
+        rules.put("_DUPLICATE", "_DUPLICATED");
         rules.put("_ROTATE", "_ROTATED");
         rules.put("_EXPIRE", "_EXPIRED");
         rules.put("_START", "_STARTED");

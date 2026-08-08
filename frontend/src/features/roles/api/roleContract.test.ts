@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import type { RoleSummaryResponse, RoleDetailsResponse } from './roleAssignmentApi';
 import type { RoleCode } from '../../../shared/types/rbac';
+import { PermissionCode } from '../../../shared/rbac';
 
 describe('RoleSummaryResponse contract (GET /api/v1/roles)', () => {
   it('has code, displayName and description as required fields', () => {
@@ -60,7 +61,7 @@ describe('RolePermissionsResponse contract (GET /api/v1/roles/{roleCode}/permiss
       assignedPermissions: [
         {
           id: 1,
-          code: 'USER_VIEW',
+          code: PermissionCode.USER_VIEW,
           displayName: 'View Users',
           shortDescription: 'View user list',
           longDescription: '',
@@ -92,11 +93,11 @@ describe('RoleDetailsResponse contract (GET /api/v1/roles/code/{roleCode})', () 
       code: 'TEACHER',
       displayName: 'Teacher',
       description: 'Teaching staff with classroom access',
-      permissions: ['USER_VIEW', 'USER_EDIT'],
+      permissions: [PermissionCode.USER_VIEW, PermissionCode.USER_EDIT],
     };
     expect(response.code).toBe('TEACHER');
     expect(response.displayName).toBe('Teacher');
     expect(response.description).toBe('Teaching staff with classroom access');
-    expect(response.permissions).toEqual(['USER_VIEW', 'USER_EDIT']);
+    expect(response.permissions).toEqual([PermissionCode.USER_VIEW, PermissionCode.USER_EDIT]);
   });
 });

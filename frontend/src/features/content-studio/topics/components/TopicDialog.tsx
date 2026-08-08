@@ -1,0 +1,51 @@
+import {
+  Box, Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
+} from '@mui/material';
+
+interface TopicDialogProps {
+  open: boolean;
+  title: string;
+  titleValue: string;
+  descriptionValue: string;
+  sortOrderValue: number;
+  estimatedHoursValue: string;
+  isPending: boolean;
+  onTitleChange: (v: string) => void;
+  onDescriptionChange: (v: string) => void;
+  onSortOrderChange: (v: number) => void;
+  onEstimatedHoursChange: (v: string) => void;
+  onSave: () => void;
+  onClose: () => void;
+}
+
+/**
+ * Модальное окно создания/редактирования темы. Переиспользуется на
+ * Topics List и Topic Details — форма, никакой бизнес-логики.
+ */
+export const TopicDialog: React.FC<TopicDialogProps> = ({
+  open, title, titleValue, descriptionValue,
+  sortOrderValue, estimatedHoursValue, isPending,
+  onTitleChange, onDescriptionChange,
+  onSortOrderChange, onEstimatedHoursChange,
+  onSave, onClose,
+}) => (
+  <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <DialogTitle sx={{ fontWeight: 600 }}>{title}</DialogTitle>
+    <DialogContent>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+        <TextField label="Название" value={titleValue} onChange={(e) => onTitleChange(e.target.value)} fullWidth required />
+        <TextField label="Описание" value={descriptionValue} onChange={(e) => onDescriptionChange(e.target.value)} fullWidth multiline rows={3} />
+        <TextField label="Порядок сортировки" type="number" value={sortOrderValue} onChange={(e) => onSortOrderChange(Number(e.target.value))} fullWidth />
+        <TextField label="Оценочное время (часы)" type="number" value={estimatedHoursValue} onChange={(e) => onEstimatedHoursChange(e.target.value)} fullWidth />
+      </Box>
+    </DialogContent>
+    <DialogActions sx={{ px: 3, pb: 2 }}>
+      <Button onClick={onClose} disabled={isPending}>Отмена</Button>
+      <Button variant="contained" onClick={onSave} disabled={isPending || !titleValue}>
+        Сохранить
+      </Button>
+    </DialogActions>
+  </Dialog>
+);
+
+export default TopicDialog;

@@ -7,7 +7,7 @@ import {
   AdminPanelSettings as AdminIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import { CONTENT_ROUTES, contentEntityRoute } from '../../../../app/router/routes';
 
 type UserRole = 'content_manager' | 'reviewer' | 'publisher' | 'content_admin';
 
@@ -75,7 +75,7 @@ export const MyQueueCard: React.FC<MyQueueCardProps> = ({ role, items }) => {
                 cursor: 'pointer', transition: 'background-color 150ms ease',
                 '&:hover': { bgcolor: 'action.hover' },
               }}
-              onClick={() => navigate(`${CONTENT_ROUTES[item.type === 'test' ? 'tests' : item.type === 'lesson' ? 'lessons' : 'topics']}/${item.id}`)}
+              onClick={() => navigate(contentEntityRoute(item.type, item.id))}
             >
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Typography variant="body2" sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

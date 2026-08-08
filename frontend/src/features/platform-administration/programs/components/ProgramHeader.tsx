@@ -7,6 +7,7 @@ import {
 } from '@mui/icons-material';
 import { PageHeader } from '../../../../shared/design-system';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { useProgramEditState } from '../../../../shared/context/academic/useProgramEditState';
 import { PermissionGuard, PermissionCode } from '../../../../shared/rbac';
 import type { Program, ProgramStatus } from '../types/Program';
 
@@ -44,6 +45,7 @@ export const ProgramHeader: React.FC<ProgramHeaderProps> = ({
   onDelete,
 }) => {
   const { t } = useTranslation();
+  const { canEditMetadata, canPublish, canArchive, canDelete } = useProgramEditState(program.status);
 
   const versionLabel =
     program.status === 'DRAFT' ? t('programs.versionDraftLabel')
@@ -90,53 +92,42 @@ export const ProgramHeader: React.FC<ProgramHeaderProps> = ({
       }
       actions={
         <Box sx={{ display: 'flex', gap: 1 }}>
-          {program.status === 'DRAFT' && (
-            <>
-              <PermissionGuard permission={PermissionCode.PROGRAM_EDIT}>
-                <Button
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={onEdit}
-                >
-                  {t('programs.editMetadataButton')}
-                </Button>
-              </PermissionGuard>
-              <PermissionGuard permission={PermissionCode.PROGRAM_ACTIVATE}>
-                <Button
-                  variant="contained"
-                  color="success"
-                  startIcon={<PublishIcon />}
-                  onClick={onPublish}
-                >
-                  {t('programs.publishButton')}
-                </Button>
-              </PermissionGuard>
-            </>
+          {canEditMetadata && (
+            <PermissionGuard permission={PermissionCode.PROGRAM_EDIT}>
+              <Button
+                variant="outlined"
+                startIcon={<EditIcon />}
+                onClick={onEdit}
+              >
+                {t('programs.editMetadataButton')}
+              </Button>
+            </PermissionGuard>
           )}
-          {program.status === 'PUBLISHED' && (
-            <>
-              <PermissionGuard permission={PermissionCode.PROGRAM_EDIT}>
-                <Button
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={onEdit}
-                >
-                  {t('programs.editMetadataButton')}
-                </Button>
-              </PermissionGuard>
-              <PermissionGuard permission={PermissionCode.PROGRAM_DEACTIVATE}>
-                <Button
-                  variant="outlined"
-                  color="warning"
-                  startIcon={<ArchiveIcon />}
-                  onClick={onArchive}
-                >
-                  {t('programs.archiveButton')}
-                </Button>
-              </PermissionGuard>
-            </>
+          {canPublish && (
+            <PermissionGuard permission={PermissionCode.PROGRAM_ACTIVATE}>
+              <Button
+                variant="contained"
+                color="success"
+                startIcon={<PublishIcon />}
+                onClick={onPublish}
+              >
+                {t('programs.publishButton')}
+              </Button>
+            </PermissionGuard>
           )}
-          {program.status === 'ARCHIVED' && (
+          {canArchive && (
+            <PermissionGuard permission={PermissionCode.PROGRAM_DEACTIVATE}>
+              <Button
+                variant="outlined"
+                color="warning"
+                startIcon={<ArchiveIcon />}
+                onClick={onArchive}
+              >
+                {t('programs.archiveButton')}
+              </Button>
+            </PermissionGuard>
+          )}
+          {canDelete && (
             <PermissionGuard permission={PermissionCode.PROGRAM_DELETE}>
               <Button
                 variant="outlined"

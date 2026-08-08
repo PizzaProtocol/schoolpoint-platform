@@ -9,4 +9,9 @@ export const context = {
   structureMissingDescription: 'No classes have been added to the selected educational program yet. Configure the program structure first, then you will be able to select a class and subject.',
   openProgramStructure: 'Go to program structure settings',
   selectProgramFirst: 'Select an educational program',
+  publishedProgramTitle: 'Published program',
+  publishedProgramMessage: 'This version is available for viewing only. Click Edit to start making changes.',
+  createWorkingDraft: 'Edit',
+  createWorkingDraftLoading: 'Preparing…',
+  draftCreated: 'Done. You can now edit the content.',
 };

@@ -71,3 +71,74 @@ insert into role_permissions (role_id, permission_id, created_at) values (2, 18,
 insert into role_permissions (role_id, permission_id, created_at) values (2, 19, now());
 insert into role_permissions (role_id, permission_id, created_at) values (2, 20, now());
 insert into role_permissions (role_id, permission_id, created_at) values (2, 21, now());
+
+-- Topic permissions (ids 22-28)
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_VIEW', 'View Topics', 'View topics', 'View topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_CREATE', 'Create Topics', 'Create topics', 'Create topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_EDIT', 'Edit Topics', 'Edit topics', 'Edit topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_DELETE', 'Delete Topics', 'Delete topics', 'Delete topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PUBLISH', 'Publish Topics', 'Publish topics', 'Publish topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_ARCHIVE', 'Archive Topics', 'Archive topics', 'Archive topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_RESTORE', 'Restore Topics', 'Restore topics', 'Restore topics', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+
+-- Lesson permissions (ids 29-35)
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_VIEW', 'View Lessons', 'View lessons', 'View lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_CREATE', 'Create Lessons', 'Create lessons', 'Create lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_EDIT', 'Edit Lessons', 'Edit lessons', 'Edit lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_DELETE', 'Delete Lessons', 'Delete lessons', 'Delete lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_PUBLISH', 'Publish Lessons', 'Publish lessons', 'Publish lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_ARCHIVE', 'Archive Lessons', 'Archive lessons', 'Archive lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('LESSON_RESTORE', 'Restore Lessons', 'Restore lessons', 'Restore lessons', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+
+-- Activity permissions (ids 36-42)
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_VIEW', 'View Activities', 'View activities', 'View activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_CREATE', 'Create Activities', 'Create activities', 'Create activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_EDIT', 'Edit Activities', 'Edit activities', 'Edit activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_DELETE', 'Delete Activities', 'Delete activities', 'Delete activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_PUBLISH', 'Publish Activities', 'Publish activities', 'Publish activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_ARCHIVE', 'Archive Activities', 'Archive activities', 'Archive activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('ACTIVITY_RESTORE', 'Restore Activities', 'Restore activities', 'Restore activities', 'CONTENT', 'CONTENT', true, true, false, now(), now());
+
+-- Grant TOPIC/LESSON/ACTIVITY to SYSTEM_ADMIN (role 1) and CONTENT_MANAGER (role 3)
+insert into role_permissions (role_id, permission_id, created_at) values (1, 22, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 23, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 24, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 25, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 26, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 27, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 28, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 29, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 30, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 31, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 32, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 33, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 34, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 35, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 36, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 37, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 38, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 39, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 40, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 41, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 42, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 22, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 23, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 24, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 25, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 26, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 27, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 28, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 29, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 30, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 31, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 32, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 33, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 34, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 35, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 36, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 37, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 38, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 39, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 40, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 41, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 42, now());

@@ -4,7 +4,7 @@
  * =============================================================================
  *
  * The frontend attaches a local icon and color to each permission CATEGORY
- * (USERS, AUDIT, CURRICULUM, ...). Categories are returned by the backend
+ * (USERS, AUDIT, PROGRAMS, ...). Categories are returned by the backend
  * via `PermissionResponse.category` (a plain string).
  *
  * This file is the ONLY place in the frontend that hardcodes anything
@@ -53,7 +53,6 @@ export type KnownPermissionCategory =
   | 'SETTINGS'
   | 'SYSTEM_HEALTH'
   | 'QUIZ'
-  | 'CURRICULUM'
   | 'SCHOOLS'
   | 'GRADE_LEVELS'
   | 'GRADING_SYSTEMS'
@@ -106,7 +105,6 @@ const CATEGORY_STYLES: Record<KnownPermissionCategory, CategoryStyle> = Object.f
   SETTINGS:         { icon: 'settings',            color: 'default' },
   SYSTEM_HEALTH:    { icon: 'monitoring',          color: 'error' },
   QUIZ:             { icon: 'assignment',          color: 'success' },
-  CURRICULUM:       { icon: 'menu_book',           color: 'primary' },
   SCHOOLS:          { icon: 'school',              color: 'success' },
   GRADE_LEVELS:     { icon: 'layers',              color: 'info' },
   GRADING_SYSTEMS:  { icon: 'check',               color: 'secondary' },

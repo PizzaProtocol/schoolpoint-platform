@@ -1,7 +1,11 @@
+export type ContextProgramStatus = 'DRAFT' | 'PUBLISHED';
+
 export interface ContextProgram {
   id: number;
   name: string;
   educationSystemId?: number;
+  isArchived?: boolean;
+  status: ContextProgramStatus;
 }
 
 export interface ContextSubject {

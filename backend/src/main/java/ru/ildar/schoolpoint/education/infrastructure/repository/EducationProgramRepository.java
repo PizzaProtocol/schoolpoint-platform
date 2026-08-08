@@ -29,8 +29,14 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
     @Query("SELECT p FROM Program p WHERE p.id = :id")
     Optional<Program> findByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * Программы, доступные рабочему контексту Content Studio: не удалённые и не архивные.
+     * Архивные программы непригодны для редактирования контента (PROGRAM_STRUCTURE_READ_ONLY),
+     * поэтому выборка исключает их на уровне БД.
+     */
     @EntityGraph(attributePaths = {"educationSystem"})
-    List<Program> findByIsDeletedFalse();
+    @Query("SELECT p FROM Program p WHERE p.isDeleted = false AND p.isArchived = false")
+    List<Program> findByIsDeletedFalseAndIsArchivedFalse();
 
     @EntityGraph(attributePaths = {"educationSystem"})
     Page<Program> findByIsDeletedFalse(Pageable pageable);
@@ -63,4 +69,18 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
     @Modifying
     @Query("DELETE FROM Program p WHERE p.id = :id")
     void hardDeleteById(@Param("id") Long id);
+
+    /**
+     * Поиск активного черновика (Draft) для опубликованной программы
+     * с пессимистической блокировкой (ADR-014 Copy-on-Write).
+     * <p>
+     * Гарантирует, что два конкурентных потока не создадут
+     * два черновика для одной программы: первый поток блокирует
+     * строку, второй ждёт завершения транзакции и читает
+     * уже созданный черновик.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Program p WHERE p.copiedFromProgramId = :sourceId " +
+           "AND p.publishedVersion IS NULL AND p.isDeleted = false AND p.isArchived = false")
+    Optional<Program> findActiveDraftForUpdate(@Param("sourceId") Long sourceId);
 }

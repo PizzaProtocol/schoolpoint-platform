@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PermissionCode } from '../../../shared/rbac/constants/permission-codes';
+import { PermissionCatalog } from '../../../shared/rbac/constants/permissionCatalog';
 import { permissions as ruPermissions } from '../../../shared/i18n/translations/ru/permissions';
 import { permissions as enPermissions } from '../../../shared/i18n/translations/en/permissions';
 
@@ -23,7 +23,7 @@ function findMissing(
 }
 
 function findKnownPermissionCodes(): string[] {
-  return Object.values(PermissionCode).filter(
+  return PermissionCatalog.values().filter(
     (v): v is string => typeof v === 'string',
   );
 }

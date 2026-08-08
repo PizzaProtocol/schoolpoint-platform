@@ -1,8 +1,11 @@
+import type { ContextProgramStatus } from '../../api/types/content-context.types';
+
 export interface AcademicContext {
   educationSystemId?: number;
   educationSystemName?: string;
   programId?: number;
   programName?: string;
+  programStatus?: ContextProgramStatus;
   gradeId?: number;
   gradeName?: string;
   subjectId?: number;
@@ -19,6 +22,7 @@ export type ContextIdField =
 export interface ContextSelection {
   id: number;
   name: string;
+  status?: ContextProgramStatus;
 }
 
 export interface AcademicContextActions {

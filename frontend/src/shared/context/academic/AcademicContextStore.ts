@@ -77,6 +77,10 @@ export const useAcademicContextStore = createWithEqualityFn<AcademicContextStore
           [nameField[field]]: selection?.name,
         };
 
+        if (field === 'programId') {
+          updates.programStatus = selection?.status;
+        }
+
         if (selection != null) {
           const toClear = cascadeClears[field];
           for (const f of toClear) {
@@ -85,6 +89,9 @@ export const useAcademicContextStore = createWithEqualityFn<AcademicContextStore
           }
           if (field === 'educationSystemId' || field === 'programId' || field === 'gradeId') {
             updates.programGradeId = undefined;
+          }
+          if (field === 'educationSystemId') {
+            updates.programStatus = undefined;
           }
         }
 

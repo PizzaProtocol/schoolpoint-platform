@@ -28,7 +28,6 @@ import ru.ildar.schoolpoint.dictionary.gradelevel.mapper.GradeLevelMapper;
 import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -356,8 +355,6 @@ class ProgramServiceArchiveRestoreTest {
         @Test
         void publishActiveProgram() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
-            when(programGradeRepository.findByProgramIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(List.of(grade));
-            when(programGradeSubjectRepository.existsByProgramGradeIdAndIsDeletedFalse(grade.getId())).thenReturn(true);
             when(programRepository.save(activeProgram)).thenReturn(activeProgram);
 
             ProgramResponse expected = new ProgramResponse();
@@ -409,35 +406,6 @@ class ProgramServiceArchiveRestoreTest {
             assertThatThrownBy(() -> service.publish(PROGRAM_ID, USER_ID))
                     .isInstanceOf(NotFoundException.class)
                     .hasMessageContaining("Program not found");
-
-            verify(programRepository, never()).save(any());
-            verify(programMapper, never()).toResponse(any());
-            verifyNoInteractions(audit);
-        }
-
-        @Test
-        void publishProgramWithoutGrades_throws409() {
-            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
-            when(programGradeRepository.findByProgramIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(List.of());
-
-            assertThatThrownBy(() -> service.publish(PROGRAM_ID, USER_ID))
-                    .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("without grade levels");
-
-            verify(programRepository, never()).save(any());
-            verify(programMapper, never()).toResponse(any());
-            verifyNoInteractions(audit);
-        }
-
-        @Test
-        void publishProgramWithGradeWithoutSubjects_throws409() {
-            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
-            when(programGradeRepository.findByProgramIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(List.of(grade));
-            when(programGradeSubjectRepository.existsByProgramGradeIdAndIsDeletedFalse(grade.getId())).thenReturn(false);
-
-            assertThatThrownBy(() -> service.publish(PROGRAM_ID, USER_ID))
-                    .isInstanceOf(ConflictException.class)
-                    .hasMessageContaining("has no subjects");
 
             verify(programRepository, never()).save(any());
             verify(programMapper, never()).toResponse(any());

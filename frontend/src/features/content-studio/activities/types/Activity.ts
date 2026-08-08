@@ -1,4 +1,4 @@
-export type ActivityType = 'QUIZ' | 'MEDIA' | 'TASK' | 'ASSIGNMENT';
+export type ActivityType = 'QUIZ' | 'MEDIA' | 'TASK' | 'ASSIGNMENT' | 'VIDEO' | 'DOCUMENT' | 'FLASHCARDS' | 'GAME' | 'SIMULATION';
 
 export interface Activity {
   id: number;
@@ -7,31 +7,31 @@ export interface Activity {
   code: string;
   title: string;
   description?: string | null;
-  activityType: string;
+  activityType: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
-  version?: number;
+  version: number;
 }
 
 export interface CreateActivityRequest {
   lessonId: number;
   code: string;
   title: string;
-  description?: string;
-  activityType: string;
-  quizId?: string;
-  mediaId?: number;
+  description?: string | null;
+  activityType: ActivityType;
+  quizId?: string | null;
+  mediaId?: number | null;
   sortOrder: number;
 }
 
 export interface UpdateActivityRequest {
-  title?: string;
-  description?: string;
-  activityType?: string;
-  quizId?: string;
-  mediaId?: number;
-  sortOrder?: number;
+  title: string;
+  description?: string | null;
+  activityType: ActivityType;
+  quizId?: string | null;
+  mediaId?: number | null;
+  sortOrder: number;
 }

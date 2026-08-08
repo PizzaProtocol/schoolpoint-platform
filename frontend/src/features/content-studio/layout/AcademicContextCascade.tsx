@@ -11,13 +11,15 @@ import {
   School as SchoolIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { useContextPrograms } from '../hooks/useContextPrograms';
+import { adminProgramStructureRoute } from '../../../app/router/routes';
+import { useActivePrograms } from '@/shared/context/academic/useActivePrograms';
 import { useContextSubjects } from '../hooks/useContextSubjects';
 import { useContextGradesByProgram } from '../hooks/useContextGradesByProgram';
 import { useEducationSystemsList } from '@/features/reference/education-systems/hooks/useEducationSystems';
 import { useUpdateContextSelection } from '@/shared/context/academic/useAcademicContext';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { tokens } from '../../../shared/design-system/tokens';
+import { PublishedProgramBanner } from '../components/PublishedProgramBanner';
 import type { AcademicContext } from '@/shared/context/academic/academic-context.types';
 
 const LEVEL_HEIGHT = 56;
@@ -194,11 +196,14 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
   const navigate = useNavigate();
   const updateSelection = useUpdateContextSelection();
   const { data: educationSystems = [], isLoading: esysLoading } = useEducationSystemsList();
-  const { data: programs, isLoading: programsLoading, error: programsError } = useContextPrograms();
+  const { data: programs, isLoading: programsLoading, error: programsError } = useActivePrograms();
   const { data: subjectsLocal, isLoading: subjectsLocalLoading, error: subjectsLocalError } = useContextSubjects(editing.programId, editing.gradeId);
   const { data: gradesLocal, isLoading: gradesLocalLoading, error: gradesLocalError } = useContextGradesByProgram(editing.programId);
 
   const filteredPrograms = programs?.filter((p) => p.educationSystemId === editing.educationSystemId);
+  const selectedPublishedProgram = filteredPrograms?.find(
+    (p) => p.id === editing.programId && p.status === 'PUBLISHED',
+  );
 
   const sysLoading = esysLoading && educationSystems.length === 0;
   const progDisabled = editing.educationSystemId == null;
@@ -215,7 +220,7 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
           <Button
             variant="contained"
             size="small"
-            onClick={() => navigate(`/admin/programs/${editing.programId}/structure`)}
+            onClick={() => { if (editing.programId != null) navigate(adminProgramStructureRoute(editing.programId)); }}
             sx={{ textTransform: 'none' }}
           >
             {t('context.openProgramStructure')}
@@ -258,6 +263,9 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {cascade}
+        {selectedPublishedProgram && (
+          <PublishedProgramBanner programId={selectedPublishedProgram.id} />
+        )}
         {!hideButtons && (
           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', mt: 0.5 }}>
             <Button size="small" onClick={onCancel} sx={{ fontSize: '0.75rem' }}>Отмена</Button>
@@ -271,18 +279,25 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
   }
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', height: LEVEL_HEIGHT, gap: 0 }}>
-      {cascade}
-      {isDirty && hasFullContext && showApplyButton && (
-        <Button
-          variant="contained"
-          size="small"
-          onClick={onApply}
-          disabled={applying}
-          sx={{ ml: 1.5, height: 36, fontSize: '0.8rem', textTransform: 'none', flexShrink: 0 }}
-        >
-          {applying ? <CircularProgress size={14} sx={{ color: 'inherit' }} /> : 'Применить'}
-        </Button>
+    <Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', height: LEVEL_HEIGHT, gap: 0 }}>
+        {cascade}
+        {isDirty && hasFullContext && showApplyButton && (
+          <Button
+            variant="contained"
+            size="small"
+            onClick={onApply}
+            disabled={applying}
+            sx={{ ml: 1.5, height: 36, fontSize: '0.8rem', textTransform: 'none', flexShrink: 0 }}
+          >
+            {applying ? <CircularProgress size={14} sx={{ color: 'inherit' }} /> : 'Применить'}
+          </Button>
+        )}
+      </Box>
+      {selectedPublishedProgram && (
+        <Box sx={{ mt: 1 }}>
+          <PublishedProgramBanner programId={selectedPublishedProgram.id} />
+        </Box>
       )}
     </Box>
   );

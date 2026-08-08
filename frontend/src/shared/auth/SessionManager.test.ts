@@ -4,6 +4,7 @@ import { SessionPhase, type SessionState } from './sessionMachine';
 import { IdentityDiscardedError } from './AuthErrors';
 import type { User } from '../types';
 import type { IdentityMeDto } from '../api/auth-dto.types';
+import { PermissionCode } from '../rbac';
 
 // ─── Helpers ──────────────────────────────────────────────────────
 
@@ -15,7 +16,7 @@ function validUser(overrides: Partial<User> = {}): User {
     email: 'admin@x.com',
     primaryRole: 'SYSTEM_ADMIN' as const,
     roles: ['SYSTEM_ADMIN' as const],
-    permissions: ['DASHBOARD_VIEW'],
+    permissions: [PermissionCode.DASHBOARD_VIEW],
     defaultWorkspace: 'system' as const,
     status: 'ACTIVE' as const,
     mustChangePassword: false,
@@ -37,7 +38,7 @@ function validIdentityDto(overrides: Partial<IdentityMeDto> = {}): IdentityMeDto
     gender: null,
     primaryRole: 'SYSTEM_ADMIN',
     roles: ['SYSTEM_ADMIN'],
-    permissions: ['DASHBOARD_VIEW'],
+    permissions: [PermissionCode.DASHBOARD_VIEW],
     defaultWorkspace: 'system',
     ...overrides,
   };

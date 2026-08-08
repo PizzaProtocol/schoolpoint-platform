@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Paper, Typography, Button, Chip } from '@mui/material';
 import { School as LessonIcon, Topic as TopicIcon, Quiz as TestIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import { CONTENT_ROUTES, contentEntityRoute } from '../../../../app/router/routes';
 
 interface ChangeEvent {
   id: number;
@@ -20,7 +20,6 @@ interface RecentChangesTimelineProps {
 }
 
 const TYPE_ICON = { lesson: LessonIcon, topic: TopicIcon, test: TestIcon };
-const ROUTE_MAP = { lesson: CONTENT_ROUTES.lessons, topic: CONTENT_ROUTES.topics, test: CONTENT_ROUTES.tests };
 
 const STATUS_BADGE: Record<ChangeEvent['status'], { label: string; color: string; bg: string }> = {
   draft: { label: 'Черновик', color: '#ED6C02', bg: 'rgba(237, 108, 2, 0.08)' },
@@ -68,7 +67,7 @@ export const RecentChangesTimeline: React.FC<RecentChangesTimelineProps> = ({ ev
                         cursor: 'pointer', transition: 'background-color 150ms ease',
                         '&:hover': { bgcolor: 'action.hover' },
                       }}
-                      onClick={() => navigate(`${ROUTE_MAP[event.entityType]}/${event.id}`)}
+                      onClick={() => navigate(contentEntityRoute(event.entityType, event.id))}
                     >
                       <Box sx={{ color: 'primary.main', display: 'flex' }}>
                         <Icon fontSize="small" />

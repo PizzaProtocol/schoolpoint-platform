@@ -3,7 +3,7 @@ import { Box, Paper, Typography, Button, alpha, Chip, LinearProgress } from '@mu
 import type { SvgIconComponent } from '@mui/icons-material';
 import { School as LessonIcon, Topic as TopicIcon, Quiz as TestIcon, AutoAwesome as AiIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import { contentEntityRoute } from '../../../../app/router/routes';
 
 interface ContinueWorkingItem {
   id: number;
@@ -24,11 +24,10 @@ interface ContinueWorkingCardProps {
 const TYPE_CONFIG: Record<ContinueWorkingItem['type'], {
   icon: SvgIconComponent;
   label: string;
-  path: string;
 }> = {
-  lesson: { icon: LessonIcon, label: 'Урок', path: CONTENT_ROUTES.lessons },
-  topic: { icon: TopicIcon, label: 'Тема', path: CONTENT_ROUTES.topics },
-  test: { icon: TestIcon, label: 'Тест', path: CONTENT_ROUTES.tests },
+  lesson: { icon: LessonIcon, label: 'Урок' },
+  topic: { icon: TopicIcon, label: 'Тема' },
+  test: { icon: TestIcon, label: 'Тест' },
 };
 
 const STATUS_COLORS = { warning: '#ED6C02', info: '#0288D1', success: '#2E7D32' } as const;
@@ -59,7 +58,7 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
         {items.map((item) => {
           const config = TYPE_CONFIG[item.type];
           const status = STATUS_CONFIG[item.status];
-          const itemPath = `${config.path}/${item.id}`;
+          const itemPath = contentEntityRoute(item.type, item.id);
           const Icon = config.icon;
           const progressPercent = Math.round(item.progress * 100);
 

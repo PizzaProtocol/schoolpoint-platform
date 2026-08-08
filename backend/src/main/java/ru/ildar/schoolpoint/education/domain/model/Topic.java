@@ -102,6 +102,12 @@ public class Topic extends ContentBaseEntity {
     }
 
     public void publish(boolean isParentActive, UUID snapshotId, Long publishedBy) {
+        if (this.title == null || this.title.isBlank()) {
+            throw new BusinessException("Topic title is required before publishing");
+        }
+        if (this.description == null || this.description.isBlank()) {
+            throw new BusinessException("Topic description is required before publishing");
+        }
         if (!isParentActive) {
             throw new ConflictException(
                     "Cannot publish topic when parent subject is inactive",

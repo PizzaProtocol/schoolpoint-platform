@@ -255,7 +255,7 @@ describe('useChangePasswordRequiredMutation', () => {
       mustChangePassword: false,
       emailVerified: true,
       defaultWorkspace: 'admin',
-      permissions: ['DASHBOARD_VIEW'],
+      permissions: [PermissionCode.DASHBOARD_VIEW],
       ...overrides,
     },
   });

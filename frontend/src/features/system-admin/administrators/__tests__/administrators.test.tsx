@@ -11,6 +11,7 @@ import { AdministratorStatsCards } from '../components/AdministratorStatsCards';
 import { AdministratorFilters } from '../components/AdministratorFilters';
 import { AdministratorTable } from '../components/AdministratorTable';
 import type { AdministratorSummary, AdministratorStats, AdministratorDetails, AdministratorAuditEvent } from '../types/administrators.types';
+import { PermissionCode } from '../../../../shared/rbac';
 
 vi.mock('../../../../shared/i18n/useTranslation', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -37,7 +38,7 @@ describe('administrators types', () => {
       id: 1, userId: 10, firstName: 'John', lastName: 'Doe',
       email: 'john@test.com', status: 'ACTIVE',
       assignedAt: '2024-01-15T10:00:00Z', lastLogin: null, lastActivity: null,
-      roles: ['ADMINISTRATOR'], effectivePermissions: ['USER_VIEW', 'USER_EDIT'],
+      roles: ['ADMINISTRATOR'], effectivePermissions: [PermissionCode.USER_VIEW, PermissionCode.USER_EDIT],
     };
     expect(details.roles).toContain('ADMINISTRATOR');
     expect(details.effectivePermissions.length).toBe(2);

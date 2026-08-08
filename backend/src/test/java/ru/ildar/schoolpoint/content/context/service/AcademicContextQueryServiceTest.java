@@ -17,6 +17,7 @@ import ru.ildar.schoolpoint.education.infrastructure.projection.GradeProjection;
 import ru.ildar.schoolpoint.education.infrastructure.projection.SubjectProjection;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
+import ru.ildar.schoolpoint.education.domain.model.ProgramStatus;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
@@ -76,26 +77,41 @@ class AcademicContextQueryServiceTest {
         @Test
         void returnsMappedPrograms() {
             var program = mock(Program.class);
-            var response = new ProgramContextResponse(PROGRAM_ID, "Test Program", 1L);
-            when(programRepository.findByIsDeletedFalse()).thenReturn(List.of(program));
+            var response = new ProgramContextResponse(PROGRAM_ID, "Test Program", 1L, false, ProgramStatus.PUBLISHED);
+            when(programRepository.findByIsDeletedFalseAndIsArchivedFalse()).thenReturn(List.of(program));
             when(contextMapper.toProgramResponse(program)).thenReturn(response);
 
             List<ProgramContextResponse> result = service.findPrograms();
 
             assertThat(result).containsExactly(response);
-            verify(programRepository).findByIsDeletedFalse();
+            verify(programRepository).findByIsDeletedFalseAndIsArchivedFalse();
             verify(contextMapper).toProgramResponse(program);
         }
 
         @Test
         void returnsEmptyListWhenNoneExist() {
-            when(programRepository.findByIsDeletedFalse()).thenReturn(List.of());
+            when(programRepository.findByIsDeletedFalseAndIsArchivedFalse()).thenReturn(List.of());
 
             List<ProgramContextResponse> result = service.findPrograms();
 
             assertThat(result).isEmpty();
-            verify(programRepository).findByIsDeletedFalse();
+            verify(programRepository).findByIsDeletedFalseAndIsArchivedFalse();
             verifyNoInteractions(contextMapper);
+        }
+
+        @Test
+        void delegatesToRepositoryThatExcludesArchived() {
+            var published = mock(Program.class);
+            var draft = mock(Program.class);
+            var response = new ProgramContextResponse(PROGRAM_ID, "Test Program", 1L, false, ProgramStatus.PUBLISHED);
+            when(programRepository.findByIsDeletedFalseAndIsArchivedFalse())
+                    .thenReturn(List.of(published, draft));
+            when(contextMapper.toProgramResponse(any())).thenReturn(response);
+
+            List<ProgramContextResponse> result = service.findPrograms();
+
+            assertThat(result).hasSize(2);
+            verify(programRepository).findByIsDeletedFalseAndIsArchivedFalse();
         }
     }
 
@@ -141,6 +157,20 @@ class AcademicContextQueryServiceTest {
             verify(programGradeSubjectRepository).findDistinctSubjectsByProgramId(PROGRAM_ID);
             verifyNoInteractions(contextMapper);
         }
+
+        @Test
+        void throwsNotFoundWhenProgramArchived() {
+            var program = mock(Program.class);
+            when(program.isArchived()).thenReturn(true);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+
+            assertThatThrownBy(() -> service.findSubjects(PROGRAM_ID))
+                    .isInstanceOf(NotFoundException.class)
+                    .hasMessageContaining(String.valueOf(PROGRAM_ID));
+
+            verify(programRepository).findByIdAndIsDeletedFalse(PROGRAM_ID);
+            verifyNoInteractions(programGradeSubjectRepository, contextMapper);
+        }
     }
 
     @Nested
@@ -166,6 +196,20 @@ class AcademicContextQueryServiceTest {
         @Test
         void throwsNotFoundWhenProgramMissing() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.findGrades(PROGRAM_ID, SUBJECT_ID))
+                    .isInstanceOf(NotFoundException.class)
+                    .hasMessageContaining(String.valueOf(PROGRAM_ID));
+
+            verify(programRepository).findByIdAndIsDeletedFalse(PROGRAM_ID);
+            verifyNoInteractions(subjectRepository, programGradeSubjectRepository, contextMapper);
+        }
+
+        @Test
+        void throwsNotFoundWhenProgramArchived() {
+            var program = mock(Program.class);
+            when(program.isArchived()).thenReturn(true);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
 
             assertThatThrownBy(() -> service.findGrades(PROGRAM_ID, SUBJECT_ID))
                     .isInstanceOf(NotFoundException.class)

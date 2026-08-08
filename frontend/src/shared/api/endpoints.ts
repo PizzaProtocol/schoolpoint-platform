@@ -83,18 +83,22 @@ export const API_ENDPOINTS = {
       `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/reorder`,
     programGradeSubjectsCopy: (programId: number) =>
       `/api/v1/programs/${programId}/grades/copy-subjects`,
-    programGradeSubjectTopics: (programId: number, programGradeId: number, subjectId: number) =>
-      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics`,
-    programGradeSubjectTopic: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
-      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}`,
-    programGradeSubjectTopicsReorder: (programId: number, programGradeId: number, subjectId: number) =>
-      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/reorder`,
-    programGradeSubjectTopicPublish: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
-      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}/publish`,
-    programGradeSubjectTopicArchive: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
-      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}/archive`,
-    programGradeSubjectTopicRestore: (programId: number, programGradeId: number, subjectId: number, topicId: number) =>
-      `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/${subjectId}/topics/${topicId}/restore`,
+    programGradeSubjectTopics: (programGradeSubjectId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics`,
+    programGradeSubjectTopic: (programGradeSubjectId: number, topicId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/${topicId}`,
+    programGradeSubjectTopicsReorder: (programGradeSubjectId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/reorder`,
+    programGradeSubjectTopicDuplicate: (programGradeSubjectId: number, topicId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/${topicId}/duplicate`,
+    programGradeSubjectTopicPublish: (programGradeSubjectId: number, topicId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/${topicId}/publish`,
+    programGradeSubjectTopicArchive: (programGradeSubjectId: number, topicId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/${topicId}/archive`,
+    programGradeSubjectTopicRestore: (programGradeSubjectId: number, topicId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/${topicId}/restore`,
+    programGradeSubjectTopicVisibility: (programGradeSubjectId: number, topicId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics/${topicId}/visibility`,
     topicLessons: (topicId: number) => `/api/v1/topics/${topicId}/lessons`,
     topicLessonsReorder: (topicId: number) => `/api/v1/topics/${topicId}/lessons/reorder`,
     topicLesson: (topicId: number, id: number) => `/api/v1/topics/${topicId}/lessons/${id}`,

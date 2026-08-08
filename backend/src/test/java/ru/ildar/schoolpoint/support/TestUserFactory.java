@@ -85,6 +85,11 @@ public class TestUserFactory {
         return createUserWithEmailAndUsername(email, username, rawPassword, "Administrator User", RoleCode.ADMINISTRATOR);
     }
 
+    public UserEntity createSystemAdmin(String email, String rawPassword) {
+        String username = usernameFromEmail(email);
+        return createUserWithEmailAndUsername(email, username, rawPassword, "System Admin User", RoleCode.SYSTEM_ADMIN);
+    }
+
     /**
      * Marks a user as BLOCKED using UserLifecycleService.
      *

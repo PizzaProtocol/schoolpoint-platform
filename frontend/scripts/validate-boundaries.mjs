@@ -19,7 +19,6 @@
  *     as a public component. Topic entity belongs to Content Studio; PA is a consumer.
  *
  * Legacy exceptions (pre-existing, tracked in migration plan):
- *   - src/shared/curriculum/**            -> cross-cutting workspace components (PA+CS)
  *   - src/shared/context/academic/**      -> depends on account preferences API for persistence
  *   - src/shared/navigation/**            -> legacy sidebar integration
  *   - src/shared/audit/**                 -> legacy audit feature dependency
@@ -41,7 +40,6 @@ const srcDir = path.join(rootDir, 'src');
 const CONTEXT_PREFIX = 'features' + path.sep;
 
 const legacySharedExceptions = [
-  /^shared[\\/]curriculum[\\/]/,
   /^shared[\\/]context[\\/]academic[\\/]/,
   /^shared[\\/]navigation[\\/]/,
   /^shared[\\/]utils[\\/]theme-mapper\.ts$/,

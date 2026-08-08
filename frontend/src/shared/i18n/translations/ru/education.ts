@@ -52,7 +52,6 @@ export const education = {
     tabs: {
       overview: 'Обзор',
       content: 'Содержание',
-      curriculum: 'Учебный план',
       approval: 'Согласование',
     },
     overview: {

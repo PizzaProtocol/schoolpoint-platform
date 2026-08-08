@@ -13,7 +13,7 @@ import { ResetPasswordDialog } from '../components/ResetPasswordDialog';
 import { HardDeleteDialog } from '../components/HardDeleteDialog';
 import { useUsers, useLockUser, useUnlockUser, useResetPassword, useDeleteUser } from '../hooks/useUsers';
 import { useUserStatistics } from '../hooks/useUserManagement';
-import { usePermissions } from '../../../shared/rbac';
+import { usePermissions, PermissionCode } from '../../../shared/rbac';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
 import type { UserAction, UserListFilters } from '../types/users.types';
@@ -86,7 +86,7 @@ export const UsersPage: React.FC = () => {
   const totalElements = data?.totalElements ?? 0;
   const currentPage = (data?.number ?? 0) + 1;
 
-  const canCreateStaff = hasPermission('USER_CREATE');
+  const canCreateStaff = hasPermission(PermissionCode.USER_CREATE);
 
   const handleUserAction = useCallback((action: UserAction) => {
     console.log('[TRACE] handleUserAction', action);

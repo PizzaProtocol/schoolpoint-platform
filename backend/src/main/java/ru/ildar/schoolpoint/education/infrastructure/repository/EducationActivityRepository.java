@@ -57,4 +57,14 @@ public interface EducationActivityRepository extends JpaRepository<Activity, Lon
     @Modifying
     @Query("DELETE FROM Activity a WHERE a.lesson.id IN :lessonIds")
     void deleteByLessonIdIn(@Param("lessonIds") List<Long> lessonIds);
+
+    /**
+     * Поиск активности по {@code code} в рамках Lesson.
+     * Используется {@link ru.ildar.schoolpoint.education.application.service.EditableStructureResolver}
+     * для маппинга активности между опубликованной и черновой версиями программы (ADR-014).
+     */
+    @EntityGraph(attributePaths = {"lesson"})
+    Optional<Activity> findByLessonIdAndCodeAndIsDeletedFalse(
+            @Param("lessonId") Long lessonId,
+            @Param("code") String code);
 }

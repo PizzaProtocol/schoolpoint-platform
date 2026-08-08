@@ -260,4 +260,10 @@ public class Program extends ContentBaseEntity {
     public boolean isPublished() {
         return publishedVersion != null;
     }
+
+    public ProgramStatus getStatus() {
+        if (isArchived()) return ProgramStatus.ARCHIVED;
+        if (isPublished()) return ProgramStatus.PUBLISHED;
+        return ProgramStatus.DRAFT;
+    }
 }

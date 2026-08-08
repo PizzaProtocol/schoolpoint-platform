@@ -1,43 +1,248 @@
-import { useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Box, Typography, Button, IconButton, Chip, Skeleton,
-  Dialog, DialogTitle, DialogContent, DialogActions, TextField,
+  Box, Typography, Button, Skeleton, Card, Divider,
 } from '@mui/material';
-import {
-  Add as AddIcon, Delete as DeleteIcon, Edit as EditIcon,
-  Publish as PublishIcon, Unarchive as UnarchiveIcon,
-} from '@mui/icons-material';
-import { useTopics, useCreateTopic, useUpdateTopic, useDeleteTopic, usePublishTopic, useArchiveTopic, useRestoreTopic } from '../hooks/useTopics';
+import { Add as AddIcon } from '@mui/icons-material';
+import { useTopics, useCreateTopic, useUpdateTopic, useDeleteTopic, usePublishTopic, useArchiveTopic } from '../hooks/useTopics';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { useContentEditorService } from '../../services/content-editor.service';
+import { ContentLifecycleStatus } from '../../lifecycle/ContentLifecycleStatus';
+import { ContentLifecycleActions } from '../../lifecycle/ContentLifecycleActions';
+import { ContentLifecyclePublish } from '../../lifecycle/ContentLifecyclePublish';
+import { ContentLifecycleHint } from '../../lifecycle/ContentLifecycleHint';
+import { ContentLifecycleReadiness } from '../../lifecycle/ContentLifecycleReadiness';
+import { ContentLifecycleContext } from '../../lifecycle/ContentLifecycleContext';
+import { buildTopicContentViewModel } from '../lifecycle';
+import { TopicDialog } from './TopicDialog';
+import { topicHasContent } from './topicMeta';
+import { formatAcademicHours, formatExercisesCount, formatLessonsCount } from '../../../../shared/utils/formatters';
+import { formatDate } from '../../../../shared/utils/date-utils';
 import type { Topic, TopicContext } from '../types/Topic';
 
 interface TopicSectionProps {
   context: TopicContext;
   title: string;
+  /** Read Only режим (ADR-014): опубликованная программа доступна только для просмотра */
+  readOnly?: boolean;
 }
 
-export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) => {
+/**
+ * Карточка темы — два смысловых блока, читается сверху вниз:
+ * <p>
+ * ВЕРХНИЙ БЛОК — СОСТОЯНИЕ темы («В каком состоянии?»): название, краткое
+ * описание, статус и версия, и сразу под ними действие «Опубликовать».
+ * Статус → версия → публикация воспринимаются единым жизненным циклом.
+ * <p>
+ * НИЖНИЙ БЛОК — ДЕЙСТВИЕ («Что нужно сделать дальше?»): готовность
+ * к публикации (прогресс «X из N требований») и следующий шаг.
+ * <p>
+ * Футер — вторичные метаданные.
+ * <p>
+ * Без правой колонки и панели: жизненный цикл встроен в контент
+ * (справа — только компактные иконки действий). Бизнес-логика, API
+ * и lifecycle НЕ меняются — только композиция.
+ */
+interface TopicRowProps {
+  topic: Topic;
+  readOnly?: boolean;
+  isPublishing: boolean;
+  onEdit: (topic: Topic) => void;
+  onPublish: (id: number) => void;
+  onDelete: (topic: Topic) => void;
+  onArchive: (id: number) => void;
+}
+
+/**
+ * Карточка отдельной темы — переиспользуется на странице Topic Details
+ * и внутри списков (TopicSection). Композиция компонентов lifecycle,
+ * бизнес-логики не содержит.
+ */
+export const TopicRow: React.FC<TopicRowProps> = ({
+  topic, readOnly = false, isPublishing,
+  onEdit, onPublish, onDelete, onArchive,
+}) => {
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [descriptionOverflows, setDescriptionOverflows] = useState(false);
+  const descriptionRef = useRef<HTMLParagraphElement>(null);
+
+  /** Показывает переключатель описания, только если текст не помещается в 2 строки. */
+  useLayoutEffect(() => {
+    const el = descriptionRef.current;
+    if (!el) return;
+    setDescriptionOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [topic.description]);
+
+  const model = buildTopicContentViewModel(topic, { readOnly });
+  /** Оценка времени показывается только при реальном наполнении (уроки + активности). */
+  const showHours = topicHasContent(topic);
+  /** Единая строка футера: только вторичная информация, без фона и иконок. */
+  const metaParts = [
+    topic.estimatedHours != null && showHours ? formatAcademicHours(topic.estimatedHours) : null,
+    topic.lessonCount != null ? formatLessonsCount(topic.lessonCount) : null,
+    topic.activityCount != null ? formatExercisesCount(topic.activityCount) : null,
+    topic.updatedAt ? `обновлено ${formatDate(topic.updatedAt)}` : null,
+  ].filter((part): part is string => part != null);
+
+  return (
+    <Card
+      variant="outlined"
+      sx={{
+        overflow: 'hidden',
+        borderRadius: 2,
+        transition: 'box-shadow 160ms ease, border-color 160ms ease',
+        '&:hover': { boxShadow: 1, borderColor: 'divider' },
+      }}
+    >
+      <Box sx={{ px: 2, pt: 1.5, pb: 1.25, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {/* Название темы + компактные действия (только иконки) */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+          <Typography
+            variant="body2"
+            sx={{ minWidth: 28, textAlign: 'right', color: 'text.secondary', fontWeight: 600, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
+          >
+            {topic.sortOrder}.
+          </Typography>
+          <Typography
+            component="span"
+            variant="body1"
+            sx={{
+              fontWeight: 600,
+              flex: 1,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {topic.title}
+          </Typography>
+          {!readOnly && (
+            <ContentLifecycleActions
+              model={model}
+              onEdit={() => onEdit(topic)}
+              onDelete={() => onDelete(topic)}
+              onArchive={() => onArchive(topic.id)}
+            />
+          )}
+        </Box>
+
+        {/* Краткое описание — видимо всегда (обрезается до 2 строк) */}
+        {topic.description ? (
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+            <Typography
+              ref={descriptionRef}
+              variant="body2"
+              color="text.secondary"
+              sx={{
+                width: '100%',
+                lineHeight: 1.5,
+                ...(descriptionExpanded
+                  ? {}
+                  : {
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }),
+              }}
+            >
+              {topic.description}
+            </Typography>
+            {descriptionOverflows && (
+              <Button
+                size="small"
+                onClick={() => setDescriptionExpanded((v) => !v)}
+                sx={{
+                  px: 0,
+                  mx: -1,
+                  mt: 0.25,
+                  textTransform: 'none',
+                  color: 'text.secondary',
+                  fontWeight: 500,
+                }}
+              >
+                {descriptionExpanded ? 'Скрыть описание' : 'Показать полностью'}
+              </Button>
+            )}
+          </Box>
+        ) : (
+          <Typography variant="body2" color="text.disabled">
+            Описание отсутствует
+          </Typography>
+        )}
+
+        {/* Статус и версия — часть жизненного цикла темы */}
+        <ContentLifecycleStatus model={model} />
+
+        {/* Действие «Опубликовать» — связано со статусом темы, в том же блоке */}
+        {!readOnly && (
+          <ContentLifecyclePublish
+            model={model}
+            isPending={isPublishing}
+            onPublish={() => onPublish(topic.id)}
+            compact
+          />
+        )}
+
+        <ContentLifecycleContext model={model} />
+      </Box>
+
+      {/* Разделитель: состояние темы → «что нужно сделать дальше» */}
+      {!readOnly && (model.checklist.length > 0 || model.nextStep) && (
+        <Divider />
+      )}
+
+      {/* Нижний блок: готовность к публикации и следующий шаг */}
+      {!readOnly && (
+        <Box sx={{ px: 2, py: 1.25, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          {model.checklist.length > 0 && <ContentLifecycleReadiness model={model} />}
+          {model.nextStep && <ContentLifecycleHint model={model} />}
+        </Box>
+      )}
+
+      {/* 6. Метаданные: приглушённая строка (дополнительная информация) */}
+      {metaParts.length > 0 && (
+        <Typography
+          variant="caption"
+          color="text.disabled"
+          sx={{
+            display: 'block',
+            px: 2,
+            py: 1,
+            borderTop: '1px solid',
+            borderColor: 'divider',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {metaParts.join(' · ')}
+        </Typography>
+      )}
+    </Card>
+  );
+};
+
+export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, readOnly = false }) => {
   const { data: topics, isLoading } = useTopics(context);
   const createTopic = useCreateTopic(context);
   const updateTopic = useUpdateTopic(context);
   const deleteTopic = useDeleteTopic(context);
   const publishTopic = usePublishTopic(context);
   const archiveTopic = useArchiveTopic(context);
-  const restoreTopic = useRestoreTopic(context);
+  const editor = useContentEditorService();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Topic | null>(null);
   const [editTarget, setEditTarget] = useState<Topic | null>(null);
 
   const [formTitle, setFormTitle] = useState('');
-  const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [sortOrder, setSortOrder] = useState(1);
   const [estimatedHours, setEstimatedHours] = useState('');
 
   const resetForm = () => {
     setFormTitle('');
-    setCode('');
     setDescription('');
     setSortOrder(1);
     setEstimatedHours('');
@@ -52,7 +257,6 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) =>
   const openEdit = (topic: Topic) => {
     setEditTarget(topic);
     setFormTitle(topic.title);
-    setCode(topic.code);
     setDescription(topic.description || '');
     setSortOrder(topic.sortOrder);
     setEstimatedHours(topic.estimatedHours?.toString() || '');
@@ -62,11 +266,9 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) =>
   const handleSave = () => {
     const data = {
       title: formTitle,
-      code,
       description: description || undefined,
       sortOrder,
       estimatedHours: estimatedHours ? Number(estimatedHours) : undefined,
-      visibilityScope: 'PRIVATE',
     };
     if (editTarget) {
       updateTopic.mutate({ id: editTarget.id, data }, { onSuccess: () => { setDialogOpen(false); resetForm(); } });
@@ -74,6 +276,17 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) =>
       createTopic.mutate(data, { onSuccess: () => { setDialogOpen(false); resetForm(); } });
     }
   };
+
+  /** Открывает редактор темы через сервис навигации (сам определяет контекст). */
+  const handleEdit = useCallback(async (topic: Topic) => {
+    if (editor.isPreparing) return;
+    const ready = await editor.openEditor({ kind: 'topic', entityId: topic.id, code: topic.code });
+    if (ready) openEdit(topic);
+  }, [editor]);
+
+  const handlePublish = useCallback((id: number) => publishTopic.mutate(id), [publishTopic]);
+  const handleArchive = useCallback((id: number) => archiveTopic.mutate(id), [archiveTopic]);
+  const handleDeleteRequest = useCallback((topic: Topic) => setDeleteTarget(topic), []);
 
   if (isLoading) {
     return (
@@ -84,14 +297,16 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) =>
   }
 
   return (
-    <Box sx={{ p: 2, pl: 5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+    <Box sx={{ p: 2, pl: 5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography variant="subtitle2" color="text.secondary">
           Темы «{title}» ({topics?.length ?? 0})
         </Typography>
-        <Button size="small" startIcon={<AddIcon />} onClick={openCreate}>
-          Добавить тему
-        </Button>
+        {!readOnly && (
+          <Button size="small" startIcon={<AddIcon />} onClick={openCreate}>
+            Добавить тему
+          </Button>
+        )}
       </Box>
 
       {(!topics || topics.length === 0) && (
@@ -100,75 +315,28 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) =>
         </Typography>
       )}
 
-      {topics?.map((topic, idx) => (
-        <Box
+      {topics?.map((topic) => (
+        <TopicRow
           key={topic.id}
-          sx={{
-            display: 'flex', alignItems: 'center', gap: 2, p: 1.5,
-            borderBottom: idx < topics.length - 1 ? '1px solid' : 'none',
-            borderColor: 'divider',
-            '&:hover': { bgcolor: 'action.hover' },
-          }}
-        >
-          <Typography variant="body2" color="text.secondary" sx={{ minWidth: 24, fontWeight: 600 }}>
-            {topic.sortOrder}
-          </Typography>
-          <Box sx={{ flex: 1 }}>
-            <Typography variant="body1" sx={{ fontWeight: 500 }}>
-              {topic.title}
-            </Typography>
-            {topic.description && (
-              <Typography variant="caption" color="text.secondary">
-                {topic.description}
-              </Typography>
-            )}
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Chip
-              label={topic.status === 'PUBLISHED' ? 'Опубликована' : topic.status === 'ARCHIVED' ? 'Архивирована' : 'Черновик'}
-              size="small"
-              color={topic.status === 'PUBLISHED' ? 'success' : topic.status === 'ARCHIVED' ? 'default' : 'warning'}
-              variant="outlined"
-            />
-            {topic.estimatedHours && (
-              <Chip label={`${topic.estimatedHours} ч`} size="small" variant="outlined" />
-            )}
-            {topic.status === 'DRAFT' && (
-              <IconButton size="small" color="success" onClick={() => publishTopic.mutate(topic.id)} title="Опубликовать">
-                <PublishIcon fontSize="small" />
-              </IconButton>
-            )}
-            {topic.status === 'PUBLISHED' && (
-              <IconButton size="small" color="warning" onClick={() => archiveTopic.mutate(topic.id)} title="Архивировать">
-                <DeleteIcon fontSize="small" />
-              </IconButton>
-            )}
-            {topic.status === 'ARCHIVED' && (
-              <IconButton size="small" onClick={() => restoreTopic.mutate(topic.id)} title="Восстановить">
-                <UnarchiveIcon fontSize="small" />
-              </IconButton>
-            )}
-            <IconButton size="small" onClick={() => openEdit(topic)}>
-              <EditIcon fontSize="small" />
-            </IconButton>
-            <IconButton size="small" color="error" onClick={() => setDeleteTarget(topic)}>
-              <DeleteIcon fontSize="small" />
-            </IconButton>
-          </Box>
-        </Box>
+          topic={topic}
+          readOnly={readOnly}
+          isPublishing={publishTopic.isPending}
+          onEdit={(t) => void handleEdit(t)}
+          onPublish={handlePublish}
+          onDelete={handleDeleteRequest}
+          onArchive={handleArchive}
+        />
       ))}
 
       <TopicDialog
         open={dialogOpen}
         title={editTarget ? 'Редактировать тему' : 'Создать тему'}
         titleValue={formTitle}
-        codeValue={code}
         descriptionValue={description}
         sortOrderValue={sortOrder}
         estimatedHoursValue={estimatedHours}
         isPending={createTopic.isPending || updateTopic.isPending}
         onTitleChange={setFormTitle}
-        onCodeChange={setCode}
         onDescriptionChange={setDescription}
         onSortOrderChange={setSortOrder}
         onEstimatedHoursChange={setEstimatedHours}
@@ -189,48 +357,3 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title }) =>
     </Box>
   );
 };
-
-interface TopicDialogProps {
-  open: boolean;
-  title: string;
-  titleValue: string;
-  codeValue: string;
-  descriptionValue: string;
-  sortOrderValue: number;
-  estimatedHoursValue: string;
-  isPending: boolean;
-  onTitleChange: (v: string) => void;
-  onCodeChange: (v: string) => void;
-  onDescriptionChange: (v: string) => void;
-  onSortOrderChange: (v: number) => void;
-  onEstimatedHoursChange: (v: string) => void;
-  onSave: () => void;
-  onClose: () => void;
-}
-
-export const TopicDialog: React.FC<TopicDialogProps> = ({
-  open, title, titleValue, codeValue, descriptionValue,
-  sortOrderValue, estimatedHoursValue, isPending,
-  onTitleChange, onCodeChange, onDescriptionChange,
-  onSortOrderChange, onEstimatedHoursChange,
-  onSave, onClose,
-}) => (
-  <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-    <DialogTitle sx={{ fontWeight: 600 }}>{title}</DialogTitle>
-    <DialogContent>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-        <TextField label="Название" value={titleValue} onChange={(e) => onTitleChange(e.target.value)} fullWidth required />
-        <TextField label="Код" value={codeValue} onChange={(e) => onCodeChange(e.target.value)} fullWidth required helperText="Уникальный код темы" />
-        <TextField label="Описание" value={descriptionValue} onChange={(e) => onDescriptionChange(e.target.value)} fullWidth multiline rows={3} />
-        <TextField label="Порядок сортировки" type="number" value={sortOrderValue} onChange={(e) => onSortOrderChange(Number(e.target.value))} fullWidth />
-        <TextField label="Оценочное время (часы)" type="number" value={estimatedHoursValue} onChange={(e) => onEstimatedHoursChange(e.target.value)} fullWidth />
-      </Box>
-    </DialogContent>
-    <DialogActions sx={{ px: 3, pb: 2 }}>
-      <Button onClick={onClose} disabled={isPending}>Отмена</Button>
-      <Button variant="contained" onClick={onSave} disabled={isPending || !titleValue || !codeValue}>
-        Сохранить
-      </Button>
-    </DialogActions>
-  </Dialog>
-);

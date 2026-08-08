@@ -10,26 +10,17 @@ import ru.ildar.schoolpoint.audit.dsl.AuditDsl;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
-import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ReorderItemRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
-import ru.ildar.schoolpoint.education.application.mapper.TopicMapper;
-import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -39,19 +30,13 @@ import static org.mockito.Mockito.*;
 class TopicServiceReorderTest {
 
     @Mock
-    private EducationTopicRepository topicRepository;
+    private EditableStructureService editableStructureService;
     @Mock
-    private ProgramGradeSubjectRepository programGradeSubjectRepository;
+    private TopicCommandService topicCommandService;
     @Mock
-    private EducationLessonRepository lessonRepository;
-    @Mock
-    private EducationActivityRepository activityRepository;
-    @Mock
-    private TopicMapper topicMapper;
+    private TopicQueryService topicQueryService;
     @Mock
     private Audit audit;
-    @Mock
-    private TopicSnapshotService topicSnapshotService;
 
     private TopicService service;
 
@@ -63,10 +48,8 @@ class TopicServiceReorderTest {
     @BeforeEach
     void setUp() {
         service = new TopicService(
-                topicRepository, programGradeSubjectRepository, lessonRepository, activityRepository,
-                topicMapper, audit, topicSnapshotService,
-                new ProgramGradeSubjectGuard(programGradeSubjectRepository),
-                mock(ProgramStructureEditPolicy.class)
+                editableStructureService, topicCommandService, topicQueryService,
+                new TopicAuditService(audit)
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -75,28 +58,18 @@ class TopicServiceReorderTest {
         lenient().when(auditDsl.by(any(), any(), any(), any())).thenReturn(auditDsl);
     }
 
-    private ProgramGradeSubject activePgs() {
+    private ProgramGradeSubject stubActivePgs() {
         ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
         ProgramGrade pg = mock(ProgramGrade.class);
-        Program program = mock(Program.class);
         SubjectEntity subject = mock(SubjectEntity.class);
         lenient().when(pgs.getId()).thenReturn(SUBJECT_ID);
-        lenient().when(pgs.getIsActive()).thenReturn(true);
-        lenient().when(pgs.isDeleted()).thenReturn(false);
         lenient().when(pgs.getProgramGrade()).thenReturn(pg);
         lenient().when(pg.isDeleted()).thenReturn(false);
-        lenient().when(pg.getProgram()).thenReturn(program);
-        lenient().when(program.isDeleted()).thenReturn(false);
         lenient().when(pgs.getSubject()).thenReturn(subject);
         lenient().when(subject.getName()).thenReturn("Математика 5");
+        lenient().when(editableStructureService.resolveProgramGradeSubject(SUBJECT_ID, USER_ID))
+                .thenReturn(pgs);
         return pgs;
-    }
-
-    private Topic topic(Long id, int sortOrder) {
-        Topic topic = mock(Topic.class);
-        lenient().when(topic.getId()).thenReturn(id);
-        lenient().when(topic.getSortOrder()).thenReturn(sortOrder);
-        return topic;
     }
 
     private ReorderRequest request(List<Topic> topicsInNewOrder) {
@@ -107,30 +80,22 @@ class TopicServiceReorderTest {
         return new ReorderRequest(items);
     }
 
-    private void stubActivePgs() {
-        ProgramGradeSubject pgs = activePgs();
-        when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
-                .thenReturn(Optional.of(pgs));
-    }
-
     @Test
-    void reorderTopics_appliesTwoPhaseRenumbering() {
-        stubActivePgs();
-        Topic t1 = topic(1L, 1);
-        Topic t2 = topic(2L, 2);
-        Topic t3 = topic(3L, 3);
-        when(topicRepository.findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(SUBJECT_ID))
-                .thenReturn(List.of(t1, t2, t3));
+    void reorderTopics_resolvesSubject_delegatesToCommandAndAudits() {
+        ProgramGradeSubject pgs = stubActivePgs();
+        Topic t1 = mock(Topic.class);
+        when(t1.getId()).thenReturn(1L);
+        Topic t2 = mock(Topic.class);
+        when(t2.getId()).thenReturn(2L);
+        Topic t3 = mock(Topic.class);
+        when(t3.getId()).thenReturn(3L);
 
-        service.reorder(SUBJECT_ID, request(List.of(t3, t1, t2)), USER_ID);
+        ReorderRequest request = request(List.of(t3, t1, t2));
+        when(topicCommandService.reorder(pgs, request, USER_ID)).thenReturn(3);
 
-        verify(t1).applySortOrder(1_000_001, USER_ID);
-        verify(t2).applySortOrder(1_000_002, USER_ID);
-        verify(t3).applySortOrder(1_000_003, USER_ID);
-        verify(t1).applySortOrder(2, USER_ID);
-        verify(t2).applySortOrder(3, USER_ID);
-        verify(t3).applySortOrder(1, USER_ID);
-        verify(topicRepository).saveAll(List.of(t1, t2, t3));
+        service.reorder(SUBJECT_ID, request, USER_ID);
+
+        verify(topicCommandService).reorder(pgs, request, USER_ID);
         verify(auditDsl).custom(
                 eq(AuditEventType.TOPIC_UPDATED),
                 eq("TOPIC"),
@@ -142,84 +107,28 @@ class TopicServiceReorderTest {
     }
 
     @Test
-    void reorderTopics_withIncompleteList_throws() {
-        stubActivePgs();
-        Topic t1 = topic(1L, 1);
-        Topic t2 = topic(2L, 2);
-        when(topicRepository.findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(SUBJECT_ID))
-                .thenReturn(List.of(t1, t2));
+    void reorderTopics_whenCommandThrows_noAudit() {
+        ProgramGradeSubject pgs = stubActivePgs();
+        ReorderRequest request = new ReorderRequest(List.of(new ReorderItemRequest(1L, 1)));
+        when(topicCommandService.reorder(pgs, request, USER_ID))
+                .thenThrow(new BusinessException("Reorder must cover all items of the parent"));
 
-        ReorderRequest partial = new ReorderRequest(List.of(new ReorderItemRequest(1L, 1)));
-
-        assertThatThrownBy(() -> service.reorder(SUBJECT_ID, partial, USER_ID))
+        assertThatThrownBy(() -> service.reorder(SUBJECT_ID, request, USER_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("cover all items");
 
-        verify(topicRepository, never()).saveAll(any());
         verifyNoInteractions(audit);
     }
 
     @Test
-    void reorderTopics_withForeignId_throws() {
-        stubActivePgs();
-        Topic t1 = topic(1L, 1);
-        when(topicRepository.findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(SUBJECT_ID))
-                .thenReturn(List.of(t1));
-
-        ReorderRequest foreign = new ReorderRequest(List.of(new ReorderItemRequest(99L, 1)));
-
-        assertThatThrownBy(() -> service.reorder(SUBJECT_ID, foreign, USER_ID))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("does not belong");
-    }
-
-    @Test
-    void reorderTopics_inInactiveSubject_throws() {
-        ProgramGradeSubject pgs = activePgs();
-        lenient().when(pgs.getIsActive()).thenReturn(false);
-        when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
-                .thenReturn(Optional.of(pgs));
-
-        assertThatThrownBy(() -> service.reorder(SUBJECT_ID, request(List.of(topic(1L, 1))), USER_ID))
-                .isInstanceOf(ConflictException.class)
-                .satisfies(ex -> {
-                    ConflictException conflict = (ConflictException) ex;
-                    assertThat(conflict.getCode()).isEqualTo("PROGRAM_GRADE_SUBJECT_INACTIVE");
-                });
-
-        verify(topicRepository, never()).findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(any());
-        verifyNoInteractions(audit);
-    }
-
-    @Test
-    void reorderTopics_unknownSubject_throws() {
-        when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
-                .thenReturn(Optional.empty());
+    void reorderTopics_unknownSubject_throws404_noAudit() {
+        when(editableStructureService.resolveProgramGradeSubject(SUBJECT_ID, USER_ID))
+                .thenThrow(new NotFoundException("ProgramGradeSubject not found: " + SUBJECT_ID));
 
         ReorderRequest request = new ReorderRequest(List.of(new ReorderItemRequest(1L, 1)));
 
         assertThatThrownBy(() -> service.reorder(SUBJECT_ID, request, USER_ID))
                 .isInstanceOf(NotFoundException.class);
-
-        verifyNoInteractions(audit);
-    }
-
-    @Test
-    void reorderTopics_withDuplicateSortOrders_throws() {
-        stubActivePgs();
-        Topic t1 = topic(1L, 1);
-        Topic t2 = topic(2L, 2);
-        when(topicRepository.findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(SUBJECT_ID))
-                .thenReturn(List.of(t1, t2));
-
-        ReorderRequest duplicateOrders = new ReorderRequest(List.of(
-                new ReorderItemRequest(1L, 1),
-                new ReorderItemRequest(2L, 1)
-        ));
-
-        assertThatThrownBy(() -> service.reorder(SUBJECT_ID, duplicateOrders, USER_ID))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("unique");
 
         verifyNoInteractions(audit);
     }

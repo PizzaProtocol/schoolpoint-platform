@@ -27,7 +27,6 @@ import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,8 +55,8 @@ public class ProgramStructureService {
     private final EducationLessonRepository lessonRepository;
     private final GradeLevelRepository gradeLevelRepository;
     private final SubjectRepository subjectRepository;
-    private final ProgramGradeSubjectService programGradeSubjectService;
-    private final ProgramStructureEditPolicy programStructureEditPolicy;
+    private final ProgramGradeSubjectCommandService programGradeSubjectCommandService;
+    private final EditableStructureService editableStructureService;
     private final Audit audit;
 
     public ProgramStructureResponse getStructure(Long programId) {
@@ -96,7 +95,7 @@ public class ProgramStructureService {
     @Transactional
     public ProgramStructureResponse addGrade(Long programId, Long gradeLevelId, Long userId) {
         Program program = getActiveProgramForUpdate(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
         GradeLevelEntity gradeLevel = requireGradeLevel(gradeLevelId);
 
         boolean alreadyAssigned = programGradeRepository
@@ -127,7 +126,7 @@ public class ProgramStructureService {
     @Transactional
     public ProgramStructureResponse deleteGrade(Long programId, Long programGradeId, Long userId) {
         Program program = getActiveProgram(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
         ProgramGrade grade = programGradeRepository.findById(programGradeId)
                 .orElseThrow(() -> new NotFoundException("ProgramGrade not found: " + programGradeId));
         if (!grade.getProgram().getId().equals(programId)) {
@@ -172,7 +171,7 @@ public class ProgramStructureService {
     @Transactional
     public ProgramStructureResponse addSubjectToGrade(Long programId, Long gradeLevelId, Long subjectId, Long userId) {
         Program program = getActiveProgram(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
         ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
         SubjectEntity subject = requireSubject(subjectId);
 
@@ -200,7 +199,7 @@ public class ProgramStructureService {
     @Transactional
     public ProgramStructureResponse removeSubjectFromGrade(Long programId, Long gradeLevelId, Long subjectId, Long userId) {
         Program program = getActiveProgram(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
         ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
         requireSubject(subjectId);
 
@@ -240,7 +239,7 @@ public class ProgramStructureService {
     @Transactional
     public GenerateStructureResponse generateStructure(Long programId, GenerateStructureRequest request, Long userId) {
         Program program = getActiveProgramForUpdate(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
 
         List<Long> gradeLevelIds = request.getGradeLevelIds().stream().distinct().toList();
         List<Long> subjectIds = request.getSubjectIds().stream().distinct().toList();
@@ -303,7 +302,7 @@ public class ProgramStructureService {
     @Transactional
     public void reorderSubjects(Long programId, Long gradeLevelId, ReorderRequest request, Long userId) {
         Program program = getActiveProgram(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
         ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
 
         List<ProgramGradeSubject> subjects = programGradeSubjectRepository
@@ -326,7 +325,7 @@ public class ProgramStructureService {
     @Transactional
     public ProgramStructureResponse reorderGrades(Long programId, ReorderRequest request, Long userId) {
         Program program = getActiveProgram(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
 
         List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalseOrderBySortOrderAsc(programId);
 
@@ -349,7 +348,7 @@ public class ProgramStructureService {
     @Transactional
     public CopySubjectsResponse copySubjectsToGrades(Long programId, CopySubjectsRequest request, Long userId) {
         Program program = getActiveProgram(programId);
-        programStructureEditPolicy.requireStructureEditable(program);
+        editableStructureService.resolveProgram(program, userId);
         ProgramGrade sourceGrade = requireProgramGrade(programId, request.getSourceGradeLevelId());
 
         List<ProgramGradeSubject> sourceSubjects = programGradeSubjectRepository
@@ -421,11 +420,11 @@ public class ProgramStructureService {
      * Создаёт {@link ProgramGradeSubject} — пользователь никогда не работает
      * с этой сущностью напрямую.
      * <p>
-     * Делегируется {@link ProgramGradeSubjectService} — единой точке создания
-     * назначения «класс × предмет».
+     * Делегируется {@link ProgramGradeSubjectCommandService} — единой точке
+     * создания назначения «класс × предмет».
      */
     private ProgramGradeSubject createProgramGradeSubject(ProgramGrade grade, SubjectEntity subject, Long userId) {
-        return programGradeSubjectService.createInternal(grade, subject, null, true, userId);
+        return programGradeSubjectCommandService.createInternal(grade, subject, null, true, userId);
     }
 
     private ProgramGradeSubjectResponse toSubjectResponse(ProgramGradeSubject pgs) {

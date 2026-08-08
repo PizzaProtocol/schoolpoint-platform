@@ -80,6 +80,15 @@ public class ProgramDraftFactory {
         return savedProgram;
     }
 
+    /**
+     * Копирует темы исходного предмета в черновик.
+     * <p>
+     * {@code code} темы <b>намеренно сохраняется</b> (не генерируется заново):
+     * черновая копия — это следующая версия той же логической темы (ADR-014
+     * Copy-on-Write), а не самостоятельная сущность. При публикации черновика
+     * предыдущая опубликованная версия программы архивируется, поэтому код
+     * остаётся стабильным идентификатором темы во всей цепочке версий.
+     */
     private void copyTopics(ProgramGradeSubject targetSubject, ProgramGradeSubject sourceSubject, Long userId) {
         List<Topic> sourceTopics = topicRepository
                 .findByProgramGradeSubjectIdAndIsDeletedFalseOrderBySortOrderAsc(sourceSubject.getId());

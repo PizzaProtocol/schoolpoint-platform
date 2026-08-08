@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { rolePermissionApi } from './rolePermissionApi';
 import { apiClient } from '../../../shared/api/client/ApiClient';
+import { PermissionCode } from '../../../shared/rbac';
 
 describe('rolePermissionApi', () => {
   beforeEach(() => {
@@ -52,11 +53,11 @@ describe('rolePermissionApi', () => {
         displayName: 'Student',
         description: 'Learning access',
         assignedPermissions: [
-          { id: 10, code: 'USER_VIEW', displayName: 'View Users', shortDescription: 'View user list', longDescription: '', category: 'USERS', domain: 'GENERAL', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
-          { id: 11, code: 'HOMEWORK_VIEW', displayName: 'View Homework', shortDescription: '', longDescription: '', category: 'CURRICULUM', domain: 'ACADEMIC', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
+          { id: 10, code: PermissionCode.USER_VIEW, displayName: 'View Users', shortDescription: 'View user list', longDescription: '', category: 'USERS', domain: 'GENERAL', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
+          { id: 11, code: PermissionCode.USER_VIEW, displayName: 'View Homework', shortDescription: '', longDescription: '', category: 'CONTENT', domain: 'ACADEMIC', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
         ],
         availablePermissions: [
-          { id: 20, code: 'USER_VIEW', displayName: 'View Users', shortDescription: '', longDescription: '', category: 'USERS', domain: 'GENERAL', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
+          { id: 20, code: PermissionCode.USER_VIEW, displayName: 'View Users', shortDescription: '', longDescription: '', category: 'USERS', domain: 'GENERAL', assignable: true, active: true, deprecated: false, replacementPermissionCode: null },
         ],
       });
 
@@ -64,7 +65,7 @@ describe('rolePermissionApi', () => {
       expect(result.assignedPermissions).toHaveLength(2);
       expect(result.availablePermissions).toHaveLength(1);
       expect(result.assignedPermissions[0].id).toBe(10);
-      expect(result.assignedPermissions[0].code).toBe('USER_VIEW');
+      expect(result.assignedPermissions[0].code).toBe(PermissionCode.USER_VIEW);
     });
   });
 

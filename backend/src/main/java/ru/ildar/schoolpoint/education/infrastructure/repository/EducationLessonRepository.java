@@ -72,4 +72,14 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
     @Modifying
     @Query("DELETE FROM Lesson l WHERE l.topic.id IN :topicIds")
     void deleteByTopicIdIn(@Param("topicIds") List<Long> topicIds);
+
+    /**
+     * Поиск урока по {@code code} в рамках Topic.
+     * Используется {@link ru.ildar.schoolpoint.education.application.service.EditableStructureResolver}
+     * для маппинга урока между опубликованной и черновой версиями программы (ADR-014).
+     */
+    @EntityGraph(attributePaths = {"topic"})
+    Optional<Lesson> findByTopicIdAndCodeAndIsDeletedFalse(
+            @Param("topicId") Long topicId,
+            @Param("code") String code);
 }

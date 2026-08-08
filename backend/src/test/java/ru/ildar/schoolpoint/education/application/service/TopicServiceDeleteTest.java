@@ -9,43 +9,27 @@ import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.dsl.AuditDsl;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
-import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
-import ru.ildar.schoolpoint.education.application.mapper.TopicMapper;
-import ru.ildar.schoolpoint.education.domain.model.Program;
-import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
-import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
-
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class TopicServiceDeleteTest {
 
     @Mock
-    private EducationTopicRepository topicRepository;
+    private EditableStructureService editableStructureService;
     @Mock
-    private ProgramGradeSubjectRepository programGradeSubjectRepository;
+    private TopicCommandService topicCommandService;
     @Mock
-    private EducationLessonRepository lessonRepository;
-    @Mock
-    private EducationActivityRepository activityRepository;
-    @Mock
-    private TopicMapper topicMapper;
+    private TopicQueryService topicQueryService;
     @Mock
     private Audit audit;
-    @Mock
-    private TopicSnapshotService topicSnapshotService;
 
     private TopicService service;
 
@@ -60,10 +44,8 @@ class TopicServiceDeleteTest {
     @BeforeEach
     void setUp() {
         service = new TopicService(
-                topicRepository, programGradeSubjectRepository, lessonRepository, activityRepository,
-                topicMapper, audit, topicSnapshotService,
-                new ProgramGradeSubjectGuard(programGradeSubjectRepository),
-                mock(ProgramStructureEditPolicy.class)
+                editableStructureService, topicCommandService, topicQueryService,
+                new TopicAuditService(audit)
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -74,35 +56,17 @@ class TopicServiceDeleteTest {
         topic = mock(Topic.class);
         lenient().when(topic.getId()).thenReturn(TOPIC_ID);
         lenient().when(topic.getTitle()).thenReturn("Test Topic");
-    }
-
-    private void stubActiveSubject() {
-        ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
-        ProgramGrade pg = mock(ProgramGrade.class);
-        Program program = mock(Program.class);
-        lenient().when(pgs.getId()).thenReturn(SUBJECT_ID);
-        lenient().when(pgs.getIsActive()).thenReturn(true);
-        lenient().when(pgs.isDeleted()).thenReturn(false);
-        lenient().when(pgs.getProgramGrade()).thenReturn(pg);
-        lenient().when(pg.isDeleted()).thenReturn(false);
-        lenient().when(pg.getProgram()).thenReturn(program);
-        lenient().when(program.isDeleted()).thenReturn(false);
-        lenient().when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
-                .thenReturn(Optional.of(pgs));
+        lenient().when(editableStructureService.resolveTopic(SUBJECT_ID, TOPIC_ID, USER_ID))
+                .thenReturn(topic);
     }
 
     @Test
-    void deleteTopicWithoutLessons() {
-        stubActiveSubject();
-        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
-                .thenReturn(Optional.of(topic));
-        when(lessonRepository.existsByTopicIdAndIsDeletedFalse(TOPIC_ID)).thenReturn(false);
-        when(topicRepository.save(topic)).thenReturn(topic);
+    void deleteTopicWithoutLessons_delegatesToCommandAndAudits() {
+        when(topicCommandService.delete(topic, USER_ID)).thenReturn(topic);
 
         service.delete(SUBJECT_ID, TOPIC_ID, USER_ID);
 
-        verify(topic).markDeleted(USER_ID);
-        verify(topicRepository).save(topic);
+        verify(topicCommandService).delete(topic, USER_ID);
         verify(auditDsl).custom(
                 eq(AuditEventType.TOPIC_DELETED),
                 eq("TOPIC"),
@@ -114,11 +78,11 @@ class TopicServiceDeleteTest {
     }
 
     @Test
-    void deleteTopicWithLessons_throws409() {
-        stubActiveSubject();
-        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
-                .thenReturn(Optional.of(topic));
-        when(lessonRepository.existsByTopicIdAndIsDeletedFalse(TOPIC_ID)).thenReturn(true);
+    void deleteTopicWithLessons_commandThrows_noAudit() {
+        when(topicCommandService.delete(topic, USER_ID))
+                .thenThrow(new ResourceHasActiveChildrenException(
+                        "Topic", "Lesson",
+                        "Cannot delete topic: it has active lessons. Delete them first."));
 
         assertThatThrownBy(() -> service.delete(SUBJECT_ID, TOPIC_ID, USER_ID))
                 .isInstanceOf(ResourceHasActiveChildrenException.class)
@@ -129,43 +93,13 @@ class TopicServiceDeleteTest {
                     assertThat(children.getChildResource()).isEqualTo("Lesson");
                 });
 
-        verify(topicRepository, never()).save(any());
         verifyNoInteractions(audit);
     }
 
     @Test
-    void deleteTopicWithInactiveSubject_throws409() {
-        ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
-        ProgramGrade pg = mock(ProgramGrade.class);
-        Program program = mock(Program.class);
-        lenient().when(pgs.getId()).thenReturn(SUBJECT_ID);
-        lenient().when(pgs.getIsActive()).thenReturn(false);
-        lenient().when(pgs.isDeleted()).thenReturn(false);
-        lenient().when(pgs.getProgramGrade()).thenReturn(pg);
-        lenient().when(pg.isDeleted()).thenReturn(false);
-        lenient().when(pg.getProgram()).thenReturn(program);
-        lenient().when(program.isDeleted()).thenReturn(false);
-        when(programGradeSubjectRepository.findByIdAndIsDeletedFalse(SUBJECT_ID))
-                .thenReturn(Optional.of(pgs));
-        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
-                .thenReturn(Optional.of(topic));
-
-        assertThatThrownBy(() -> service.delete(SUBJECT_ID, TOPIC_ID, USER_ID))
-                .isInstanceOf(ConflictException.class)
-                .satisfies(ex -> {
-                    ConflictException conflict = (ConflictException) ex;
-                    assertThat(conflict.getCode()).isEqualTo("PROGRAM_GRADE_SUBJECT_INACTIVE");
-                });
-
-        verify(topic, never()).markDeleted(any());
-        verifyNoInteractions(audit);
-    }
-
-    @Test
-    void deleteNonExistentTopic_throws404() {
-        stubActiveSubject();
-        when(topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(TOPIC_ID, SUBJECT_ID))
-                .thenReturn(Optional.empty());
+    void deleteNonExistentTopic_throws404_noAudit() {
+        when(editableStructureService.resolveTopic(SUBJECT_ID, TOPIC_ID, USER_ID))
+                .thenThrow(new NotFoundException("Topic not found: " + TOPIC_ID));
 
         assertThatThrownBy(() -> service.delete(SUBJECT_ID, TOPIC_ID, USER_ID))
                 .isInstanceOf(NotFoundException.class)

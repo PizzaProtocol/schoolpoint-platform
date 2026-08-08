@@ -21,6 +21,7 @@ import ru.ildar.schoolpoint.content.context.dto.GradeContextResponse;
 import ru.ildar.schoolpoint.content.context.dto.ProgramContextResponse;
 import ru.ildar.schoolpoint.content.context.dto.SubjectContextResponse;
 import ru.ildar.schoolpoint.content.context.service.AcademicContextQueryService;
+import ru.ildar.schoolpoint.education.domain.model.ProgramStatus;
 
 import java.util.List;
 
@@ -63,13 +64,14 @@ class AcademicContextControllerTest {
         @DisplayName("returns 200 with programs list")
         void returnsPrograms() throws Exception {
             given(contextQueryService.findPrograms())
-                    .willReturn(List.of(new ProgramContextResponse(1L, "Program 1", 1L)));
+                    .willReturn(List.of(new ProgramContextResponse(1L, "Program 1", 1L, false, ProgramStatus.DRAFT)));
 
             mockMvc.perform(get("/api/content/context/programs"))
                     .andExpect(status().isOk())
                     .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                     .andExpect(jsonPath("$[0].id").value(1))
-                    .andExpect(jsonPath("$[0].name").value("Program 1"));
+                    .andExpect(jsonPath("$[0].name").value("Program 1"))
+                    .andExpect(jsonPath("$[0].status").value("DRAFT"));
 
             verify(contextQueryService).findPrograms();
         }

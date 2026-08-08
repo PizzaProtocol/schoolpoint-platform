@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { auditAnalyticsApi } from '../../../audit/api/auditAnalytics.api';
 
-export function useAdminActions() {
+export function useAdminActions(from?: string, to?: string) {
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['adminActions'],
-    queryFn: () => auditAnalyticsApi.getDashboard(),
+    queryKey: ['adminActions', from, to],
+    queryFn: () => auditAnalyticsApi.getDashboard(from, to),
   });
 
   const stats = data?.statistics;

@@ -1,7 +1,21 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Box, Typography } from '@mui/material';
+import { useContentStudioCrumb } from '../../content-studio/layout/ContentStudioLayout';
 
-const TestsListPage: React.FC = () => {
+interface TestsListPageProps {
+  /** Режим создания (маршрут /content/tests/new): breadcrumb «… › Тесты › Новый тест». */
+  createMode?: boolean;
+}
+
+const TestsListPage: React.FC<TestsListPageProps> = ({ createMode = false }) => {
+  const setCrumb = useContentStudioCrumb();
+
+  useEffect(() => {
+    if (!createMode) return;
+    setCrumb('Новый тест');
+    return () => setCrumb(null);
+  }, [createMode, setCrumb]);
+
   return (
     <Box>
       <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}>Тесты</Typography>

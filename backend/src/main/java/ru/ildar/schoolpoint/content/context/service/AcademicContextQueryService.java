@@ -30,7 +30,7 @@ public class AcademicContextQueryService {
     private final ContextMapper contextMapper;
 
     public List<ProgramContextResponse> findPrograms() {
-        return programRepository.findByIsDeletedFalse()
+        return programRepository.findByIsDeletedFalseAndIsArchivedFalse()
                 .stream()
                 .map(contextMapper::toProgramResponse)
                 .toList();
@@ -71,8 +71,12 @@ public class AcademicContextQueryService {
     }
 
     private Program requireProgram(Long id) {
-        return programRepository.findByIdAndIsDeletedFalse(id)
+        Program program = programRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new NotFoundException("Program not found with id: " + id));
+        if (program.isArchived()) {
+            throw new NotFoundException("Program not found with id: " + id);
+        }
+        return program;
     }
 
     private SubjectEntity requireSubject(Long id) {

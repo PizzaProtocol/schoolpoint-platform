@@ -187,6 +187,8 @@ public enum AuditEventType {
     TOPIC_RESTORE_FAILED(AuditEventCategory.CONTENT),
     TOPIC_VISIBILITY_CHANGED(AuditEventCategory.CONTENT),
     TOPIC_VISIBILITY_CHANGE_FAILED(AuditEventCategory.CONTENT),
+    TOPIC_DUPLICATED(AuditEventCategory.CONTENT),
+    TOPIC_DUPLICATE_FAILED(AuditEventCategory.CONTENT),
 
     SECTION_CREATED(AuditEventCategory.CONTENT),
     SECTION_CREATE_FAILED(AuditEventCategory.CONTENT),
@@ -205,6 +207,13 @@ public enum AuditEventType {
     LESSON_ARCHIVE_FAILED(AuditEventCategory.CONTENT),
     LESSON_DELETED(AuditEventCategory.CONTENT),
     LESSON_DELETE_FAILED(AuditEventCategory.CONTENT),
+
+    ACTIVITY_CREATED(AuditEventCategory.CONTENT),
+    ACTIVITY_CREATE_FAILED(AuditEventCategory.CONTENT),
+    ACTIVITY_UPDATED(AuditEventCategory.CONTENT),
+    ACTIVITY_UPDATE_FAILED(AuditEventCategory.CONTENT),
+    ACTIVITY_DELETED(AuditEventCategory.CONTENT),
+    ACTIVITY_DELETE_FAILED(AuditEventCategory.CONTENT),
 
     QUESTION_CREATED(AuditEventCategory.ASSESSMENT),
     QUESTION_CREATE_FAILED(AuditEventCategory.ASSESSMENT),

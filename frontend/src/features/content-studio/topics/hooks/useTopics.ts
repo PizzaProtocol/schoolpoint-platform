@@ -1,90 +1,167 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAcademicContext } from '@/shared/context/academic/useAcademicContext';
+import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectId';
 import { topicsApi, type TopicListParams } from '../api/topics.api';
 import { topicKeys } from './topicKeys';
-import type { Topic, TopicContext, CreateTopicRequest, UpdateTopicRequest } from '../types/Topic';
-import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
+import type { Topic, TopicContext, CreateTopicRequest, UpdateTopicRequest, TopicVisibilityChangeRequest } from '../types/Topic';
+import type { ReorderRequest } from '@/shared/api/types/Reorder';
 
-export function useTopics(ctx: TopicContext | null, params?: TopicListParams) {
+/**
+ * Синхронный TopicContext из AcademicContext (zustand store). Возвращает null,
+ * пока в шапке не выбраны программа/класс/предмет — страницы показывают
+ * заглушку «Выберите контекст» и не монтируют hooks, требующие контекст.
+ */
+export function useTopicContext(): TopicContext | null {
+  const ctx = useAcademicContext();
+  if (ctx.programId == null || ctx.gradeId == null || ctx.subjectId == null) return null;
+  return { programId: ctx.programId, gradeId: ctx.gradeId, subjectId: ctx.subjectId };
+}
+
+/**
+ * programGradeSubjectId — async-результат структуры программы. Разрешается
+ * внутри hooks (useProgramGradeSubjectId), а НЕ участвует в queryKey.
+ * enabled гейтит реальный вызов API. queryKey при этом стабилен, поэтому
+ * `enabled` блокирует только queryFn, а не вычисление ключа.
+ */
+function useResolvedSubjectId(ctx: TopicContext): number | null {
+  const { data } = useProgramGradeSubjectId(ctx.programId, ctx.gradeId, ctx.subjectId);
+  return data ?? null;
+}
+
+/** Честный guard вместо non-null-assertion: срабатывает только при нарушении гейтов. */
+function requireResolvedSubjectId(subjectId: number | null): number {
+  if (subjectId == null) {
+    throw new Error('Рабочий контекст не разрешён: ProgramGradeSubject ещё не определён');
+  }
+  return subjectId;
+}
+
+export function useTopics(ctx: TopicContext, params?: TopicListParams) {
+  const subjectId = useResolvedSubjectId(ctx);
   return useQuery({
-    queryKey: topicKeys.list(ctx!, params),
-    queryFn: () => topicsApi.listBySubject(ctx!.programId, ctx!.programGradeId, ctx!.subjectId, params),
-    enabled: ctx !== null,
+    queryKey: topicKeys.list(ctx, params),
+    queryFn: () => topicsApi.listBySubject(requireResolvedSubjectId(subjectId), params),
+    enabled: subjectId != null,
+  });
+}
+
+/**
+ * Детальная тема для страницы Topic Details.
+ * Использует существующий API (getBySubject) — новых запросов не добавляет.
+ */
+export function useTopicDetail(ctx: TopicContext, topicId: number) {
+  const subjectId = useResolvedSubjectId(ctx);
+  return useQuery({
+    queryKey: topicKeys.detail(ctx, topicId),
+    queryFn: () => topicsApi.getBySubject(requireResolvedSubjectId(subjectId), topicId),
+    enabled: subjectId != null,
   });
 }
 
 export function useReorderTopics(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: (request: ReorderRequest) =>
-      topicsApi.reorderBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, request),
+      topicsApi.reorderBySubject(requireResolvedSubjectId(subjectId), request),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }
 
 export function useCreateTopic(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: (data: CreateTopicRequest) =>
-      topicsApi.createBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, data),
+      topicsApi.createBySubject(requireResolvedSubjectId(subjectId), data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }
 
 export function useUpdateTopic(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: UpdateTopicRequest }) =>
-      topicsApi.updateBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, id, data),
+      topicsApi.updateBySubject(requireResolvedSubjectId(subjectId), id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }
 
 export function useDeleteTopic(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: (id: number) =>
-      topicsApi.deleteBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, id),
+      topicsApi.deleteBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+    },
+  });
+}
+
+export function useDuplicateTopic(ctx: TopicContext) {
+  const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
+  return useMutation({
+    mutationFn: (id: number) =>
+      topicsApi.duplicateBySubject(requireResolvedSubjectId(subjectId), id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+    },
+  });
+}
+
+export function useChangeTopicVisibility(ctx: TopicContext) {
+  const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: TopicVisibilityChangeRequest }) =>
+      topicsApi.changeVisibilityBySubject(requireResolvedSubjectId(subjectId), id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }
 
 export function usePublishTopic(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: (id: number) =>
-      topicsApi.publishBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, id),
+      topicsApi.publishBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }
 
 export function useArchiveTopic(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: (id: number) =>
-      topicsApi.archiveBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, id),
+      topicsApi.archiveBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }
 
 export function useRestoreTopic(ctx: TopicContext) {
   const queryClient = useQueryClient();
+  const subjectId = useResolvedSubjectId(ctx);
   return useMutation({
     mutationFn: (id: number) =>
-      topicsApi.restoreBySubject(ctx.programId, ctx.programGradeId, ctx.subjectId, id),
+      topicsApi.restoreBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.list(ctx) });
+      queryClient.invalidateQueries({ queryKey: topicKeys.all });
     },
   });
 }

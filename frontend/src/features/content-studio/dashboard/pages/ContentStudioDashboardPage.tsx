@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Grid2, Card, CardActionArea, CardContent, Typography, Button } from '@mui/material';
+import { Box, Grid2, Card, CardActionArea, CardContent, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { MenuBook as TopicsIcon, School as LessonsIcon, FitnessCenter as ExercisesIcon, Quiz as TestsIcon } from '@mui/icons-material';
 import { KPIStrip } from '../components/KPIStrip';
@@ -10,13 +10,11 @@ import { RecentChangesTimeline } from '../components/RecentChangesTimeline';
 import { DraftsCard } from '../components/DraftsCard';
 import { MyTasksCard } from '../components/MyTasksCard';
 import { MyQueueCard } from '../components/MyQueueCard';
-import { CurrentContextCard } from '../../layout/CurrentContextCard';
 import {
-  useAcademicContext,
   useHasAcademicContext,
   ContextRequirement,
 } from '@/shared/context/academic/useAcademicContext';
-import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
+import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import {
   MOCK_RECENT,
   MOCK_EVENTS,
@@ -40,48 +38,17 @@ const attentionStats = {
 export const ContentStudioDashboardPage: React.FC<ContentStudioDashboardPageProps> = ({
   role = 'content_manager',
 }) => {
-  const ctx = useAcademicContext();
   const hasContext = useHasAcademicContext(ContextRequirement.PROGRAM_GRADE_SUBJECT);
-  const { openDrawer } = useAcademicContextUIStore();
 
   return (
     <Box component="main" sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      {/* Quick start / Current context block */}
-      {!hasContext ? (
-        <Card variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
-          <Typography variant="h6" gutterBottom>
-            Начните работу
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Выберите образовательную систему, программу, класс и предмет.
-          </Typography>
-          <Button variant="contained" onClick={() => openDrawer('dashboard')}>
-            Выбрать контекст
-          </Button>
-        </Card>
-      ) : (
-        <Card variant="outlined" sx={{ p: 2.5 }}>
-          <Typography variant="caption" color="text.disabled" sx={{ mb: 1, display: 'block', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-            Текущий рабочий контекст
-          </Typography>
-          <CurrentContextCard
-            context={ctx}
-            actions={
-              <Button size="small" variant="text" onClick={() => openDrawer('dashboard')}>
-                Изменить
-              </Button>
-            }
-          />
-        </Card>
-      )}
-
       {hasContext && (
         <Grid2 container spacing={2}>
           {[
-            { title: 'Темы', icon: <TopicsIcon />, path: '/content/topics', color: 'primary' as const },
-            { title: 'Уроки', icon: <LessonsIcon />, path: '/content/lessons', color: 'secondary' as const },
-            { title: 'Упражнения', icon: <ExercisesIcon />, path: '/content/exercises', color: 'success' as const },
-            { title: 'Тесты', icon: <TestsIcon />, path: '/content/tests', color: 'warning' as const },
+            { title: 'Темы', icon: <TopicsIcon />, path: CONTENT_ROUTES.topics, color: 'primary' as const },
+            { title: 'Уроки', icon: <LessonsIcon />, path: CONTENT_ROUTES.lessons, color: 'secondary' as const },
+            { title: 'Упражнения', icon: <ExercisesIcon />, path: CONTENT_ROUTES.exercises, color: 'success' as const },
+            { title: 'Тесты', icon: <TestsIcon />, path: CONTENT_ROUTES.tests, color: 'warning' as const },
           ].map((item) => (
             <Grid2 key={item.title} size={{ xs: 12, sm: 6, md: 3 }}>
               <Card variant="outlined" sx={{ height: '100%' }}>

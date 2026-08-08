@@ -225,7 +225,6 @@ describe('augmentEducationSection', () => {
         .map((c) => c.target);
 
       expect(targets).toContain('PROGRAMS');
-      expect(targets).not.toContain('REFERENCE_CURRICULUM');
 
       const programs = educationGroup.children.find(
         (c) => c.target === 'PROGRAMS',

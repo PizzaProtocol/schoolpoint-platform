@@ -1,74 +1,230 @@
-/**
- * =============================================================================
- * Permission code infrastructure constants
- * =============================================================================
- *
- * This file is NOT a permission catalog. The backend's `permissions` table
- * is the single source of truth.
- *
- * ── Why this exists at all ───────────────────────────────────────────────
- * A small set of permission codes are referenced from MULTIPLE infrastructure
- * components — router, navigation manifests, PermissionGuard, WorkspaceRouter.
- * Without constants, the same string literal would be repeated across many
- * files, and a typo in any one of them would silently grant the wrong access.
- *
- * ── Rules ────────────────────────────────────────────────────────────────
- * 1. Only include a constant if it is referenced from 2+ infrastructure files
- *    (router, navigation manifest, PermissionGuard, WorkspaceRouter).
- * 2. Domain-specific codes used in a single feature are NOT included — write
- *    the string literal at the call site instead. A new permission added on
- *    the backend never requires touching this file.
- * 3. Adding a constant here is an explicit signal: "this code is part of the
- *    navigation/routing skeleton, not a single feature flag."
- * 4. The values are intentionally equal to the keys. The whole point is
- *    grep-ability and IDE auto-completion — not a permission registry.
- * 5. No alias permissions. If backend defines SUBJECT_MANAGE, use
- *    SUBJECT_MANAGE, not SUBJECTS_CREATE.
- *
- * ── Immutability ─────────────────────────────────────────────────────────
- * PermissionCode is frozen at build time. Neither runtime code nor tests
- * may add, remove, or modify permission codes after import.
- *
- * Visual metadata for any category is NOT defined here; see
- * `shared/rbac/constants/permissionMetadata.ts`.
- */
-
-import { DASHBOARD } from './dashboard';
-import { USERS } from './users';
-import { SYSTEM } from './system';
-import { REFERENCE } from './reference';
-import { CONTENT } from './content';
-import { ANALYTICS } from './analytics';
-import { MEDIA } from './media';
-
-export const PermissionCode = Object.freeze({
-  ...DASHBOARD,
-  ...USERS,
-  ...SYSTEM,
-  ...REFERENCE,
-  ...CONTENT,
-  ...ANALYTICS,
-  ...MEDIA,
-});
-
-export type PermissionCodeValue =
-  (typeof PermissionCode)[keyof typeof PermissionCode];
+////////////////////////////////////////////////////////////
+//
+// AUTO-GENERATED
+//
+// DO NOT EDIT MANUALLY
+//
+// Generated from:
+//
+//   backend/src/main/java/ru/ildar/schoolpoint/authorization/security/model/PermissionCode.java
+//
+// Source Hash: e38cdf78a398ede4522caeb149c2a4992f0f2702f6b8309744ec215f15002343
+//
+// Regenerate with:
+//
+//   node scripts/extract-permissions.mjs
+//
+////////////////////////////////////////////////////////////
 
 /**
- * A `KnownPermissionCode` is one of the known, infrastructure-level constant
- * values defined above. Use this in route guards, navigation manifests,
- * and other infrastructure code where only known codes are accepted.
- */
-export type KnownPermissionCode = PermissionCodeValue;
-
-/**
- * A `PermissionCode` is any string the backend may return. The literal union
- * above is the set of *known* codes; `string & {}` allows the backend to
- * introduce new ones without forcing a frontend release.
+ * Public permission API entry point.
  *
- * Use this type in:
- *   - Backend DTO parsers (AuthMapper)
- *   - Permission value arrays (User.permissions)
- *   - Any context where forward compatibility matters
+ * The single source of truth is `../permission-catalog.ts` (auto-generated
+ * from the backend). Application code should import permission codes from
+ * this module or from the `@/shared/rbac` facade — never from the generated
+ * catalog directly.
  */
-export type PermissionCode = KnownPermissionCode | (string & {});
+
+import type { PermissionCode as PermissionCodeType } from '../permission-catalog';
+
+export {
+  PermissionCode,
+  ALL_PERMISSION_CODES,
+  type PermissionCodeValue,
+  type StrictPermissionCode,
+} from '../permission-catalog';
+
+// Re-export individual constants for tree-shaking and direct imports.
+export {
+  ACCESS_RECOVERY_RESET_PASSWORD,
+  ACCESS_RECOVERY_VIEW,
+  ACHIEVEMENT_MANAGE,
+  ACHIEVEMENT_VIEW,
+  ACTIVITY_ARCHIVE,
+  ACTIVITY_CREATE,
+  ACTIVITY_DELETE,
+  ACTIVITY_EDIT,
+  ACTIVITY_PUBLISH,
+  ACTIVITY_RESTORE,
+  ACTIVITY_VIEW,
+  ADMIN_WORKSPACE_ACCESS,
+  APPROVAL_REQUEST_APPROVE,
+  APPROVAL_REQUEST_CANCEL,
+  APPROVAL_REQUEST_CREATE,
+  APPROVAL_REQUEST_EXECUTE,
+  APPROVAL_REQUEST_REJECT,
+  APPROVAL_REQUEST_REVIEW,
+  APPROVAL_REQUEST_VIEW_ALL,
+  APPROVAL_REQUEST_VIEW_OWN,
+  AUDIT_EXPORT,
+  AUDIT_VIEW,
+  CHAPTER_ARCHIVE,
+  CHAPTER_CREATE,
+  CHAPTER_DELETE,
+  CHAPTER_EDIT,
+  CHAPTER_PUBLISH,
+  CHAPTER_RESTORE,
+  CHAPTER_VIEW,
+  CLASS_LETTER_MANAGE,
+  CLASS_LETTER_VIEW,
+  CLASS_TEMPLATE_MANAGE,
+  CLASS_TEMPLATE_VIEW,
+  CONTENT_WORKSPACE_ACCESS,
+  COURSE_CREATE,
+  COURSE_DELETE,
+  COURSE_EDIT,
+  COURSE_VIEW,
+  CURRICULUM_GRADE_SUBJECT_ACTIVATE,
+  CURRICULUM_GRADE_SUBJECT_CREATE,
+  CURRICULUM_GRADE_SUBJECT_DEACTIVATE,
+  CURRICULUM_GRADE_SUBJECT_DELETE,
+  CURRICULUM_GRADE_SUBJECT_EDIT,
+  CURRICULUM_GRADE_SUBJECT_VIEW,
+  DASHBOARD_CREATE,
+  DASHBOARD_DELETE,
+  DASHBOARD_EDIT,
+  DASHBOARD_SHARE,
+  DASHBOARD_VIEW,
+  DELEGATION_RULE_CREATE,
+  DELEGATION_RULE_DELETE,
+  DELEGATION_RULE_EDIT,
+  DELEGATION_RULE_VIEW,
+  EDUCATION_SYSTEM_VIEW,
+  GAMIFICATION_RULE_MANAGE,
+  GAMIFICATION_RULE_VIEW,
+  GRADE_LEVEL_ACTIVATE,
+  GRADE_LEVEL_CREATE,
+  GRADE_LEVEL_DEACTIVATE,
+  GRADE_LEVEL_EDIT,
+  GRADE_LEVEL_EXPORT,
+  GRADE_LEVEL_SOFT_DELETE,
+  GRADE_LEVEL_VIEW,
+  GRADE_RULE_MANAGE,
+  GRADE_RULE_VIEW,
+  GRADE_SCALE_MANAGE,
+  GRADE_SCALE_VIEW,
+  GRADE_VALUE_MANAGE,
+  GRADE_VALUE_VIEW,
+  INVITATION_CREATE,
+  INVITATION_REVOKE,
+  INVITATION_VIEW,
+  LEARNING_AREA_MANAGE,
+  LEARNING_AREA_VIEW,
+  LESSON_ARCHIVE,
+  LESSON_CREATE,
+  LESSON_DELETE,
+  LESSON_EDIT,
+  LESSON_PUBLISH,
+  LESSON_RESTORE,
+  LESSON_VIEW,
+  MEMBERSHIP_CREATE,
+  MEMBERSHIP_DELETE,
+  MEMBERSHIP_EDIT,
+  MEMBERSHIP_VIEW,
+  ONBOARDING_ANSWER,
+  ONBOARDING_VIEW,
+  ORGANIZATION_CREATE,
+  ORGANIZATION_DELETE,
+  ORGANIZATION_EDIT,
+  ORGANIZATION_VIEW,
+  PARENT_PROFILE_EDIT,
+  PARENT_PROFILE_VIEW,
+  PARENT_WORKSPACE_ACCESS,
+  PERMISSION_CREATE,
+  PERMISSION_DELETE,
+  PERMISSION_EDIT,
+  PERMISSION_GRANT,
+  PERMISSION_REVOKE,
+  PERMISSION_VIEW,
+  PROGRAM_ACTIVATE,
+  PROGRAM_CREATE,
+  PROGRAM_DEACTIVATE,
+  PROGRAM_DELETE,
+  PROGRAM_EDIT,
+  PROGRAM_RESTORE,
+  PROGRAM_VIEW,
+  QUESTION_ANSWER,
+  QUESTION_ARCHIVE,
+  QUESTION_CREATE,
+  QUESTION_DELETE,
+  QUESTION_EDIT,
+  QUESTION_PUBLISH,
+  QUESTION_RESTORE,
+  QUESTION_REVIEW,
+  QUESTION_VIEW,
+  QUIZ_ARCHIVE,
+  QUIZ_ASSIGN,
+  QUIZ_ATTEMPT,
+  QUIZ_CREATE,
+  QUIZ_DELETE,
+  QUIZ_EDIT,
+  QUIZ_PUBLISH,
+  QUIZ_RESTORE,
+  QUIZ_REVIEW,
+  QUIZ_VIEW,
+  REPORT_GENERATE,
+  REPORT_VIEW,
+  REWARD_MANAGE,
+  REWARD_VIEW,
+  ROLE_ASSIGN,
+  ROLE_ASSIGN_PERMISSION,
+  ROLE_CREATE,
+  ROLE_DELETE,
+  ROLE_EDIT,
+  ROLE_VIEW,
+  SCHOOL_CLASS_MANAGE,
+  SCHOOL_CLASS_VIEW,
+  SCHOOL_MANAGE,
+  SCHOOL_VIEW,
+  SETTINGS_EDIT,
+  SETTINGS_VIEW,
+  STUDENT_GRADE_APPROVE,
+  STUDENT_GRADE_CREATE,
+  STUDENT_GRADE_EDIT,
+  STUDENT_GRADE_REJECT,
+  STUDENT_GRADE_VIEW,
+  STUDENT_PROFILE_EDIT,
+  STUDENT_PROFILE_VIEW,
+  STUDENT_WORKSPACE_ACCESS,
+  SUBJECT_MANAGE,
+  SUBJECT_TYPE_MANAGE,
+  SUBJECT_TYPE_VIEW,
+  SUBJECT_VIEW,
+  SYSTEM_ADMIN_CREATE,
+  SYSTEM_ADMIN_DELETE,
+  SYSTEM_ADMIN_EDIT,
+  SYSTEM_ADMIN_RESEND_INVITATION,
+  SYSTEM_ADMIN_VIEW,
+  SYSTEM_HEALTH_VIEW,
+  SYSTEM_WORKSPACE_ACCESS,
+  TAG_MANAGE,
+  TAG_VIEW,
+  TEACHER_PROFILE_EDIT,
+  TEACHER_PROFILE_VIEW,
+  TEACHER_WORKSPACE_ACCESS,
+  TITLE_MANAGE,
+  TITLE_VIEW,
+  TOPIC_ARCHIVE,
+  TOPIC_CREATE,
+  TOPIC_DELETE,
+  TOPIC_EDIT,
+  TOPIC_PROPOSAL_CREATE,
+  TOPIC_PROPOSAL_MODERATE,
+  TOPIC_PROPOSAL_VIEW,
+  TOPIC_PUBLISH,
+  TOPIC_RESTORE,
+  TOPIC_UNPUBLISH,
+  TOPIC_VIEW,
+  USER_ACTIVATE,
+  USER_CREATE,
+  USER_DEACTIVATE,
+  USER_DELETE,
+  USER_EDIT,
+  USER_EMAIL_VERIFY,
+  USER_FORCE_LOGOUT,
+  USER_RESET_PASSWORD,
+  USER_VIEW
+} from '../permission-catalog';
+
+// Backwards-compatible type alias.
+export type KnownPermissionCode = PermissionCodeType;

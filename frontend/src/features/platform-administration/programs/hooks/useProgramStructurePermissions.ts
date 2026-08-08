@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import type { Program, ProgramStatus } from '../types/Program';
+import { getProgramEditState, type ProgramEditState } from '../../../../shared/context/academic/useProgramEditState';
+import type { Program } from '../types/Program';
 
 export interface ProgramStructurePermissions {
   isReadOnly: boolean;
@@ -23,40 +24,28 @@ const READ_ONLY_PERMISSIONS: ProgramStructurePermissions = {
   canCreateSubject: false,
 };
 
-const FULL_EDIT_PERMISSIONS: ProgramStructurePermissions = {
-  isReadOnly: false,
-  canEditStructure: true,
-  canPublish: true,
-  canCreateDraft: false,
-  canDelete: true,
-  canReorder: true,
-  canCreateGrade: true,
-  canCreateSubject: true,
-};
-
-function permissionsForStatus(status: ProgramStatus): ProgramStructurePermissions {
-  switch (status) {
-    case 'DRAFT':
-      return FULL_EDIT_PERMISSIONS;
-    case 'PUBLISHED':
-      return {
-        ...READ_ONLY_PERMISSIONS,
-        canCreateDraft: true,
-      };
-    case 'ARCHIVED':
-      return READ_ONLY_PERMISSIONS;
-  }
+function toStructurePermissions(state: ProgramEditState): ProgramStructurePermissions {
+  return {
+    isReadOnly: state.readOnly,
+    canEditStructure: state.canEditStructure,
+    canPublish: state.canPublish,
+    canCreateDraft: state.canCreateDraft,
+    canDelete: state.canDelete,
+    canReorder: state.canEditStructure,
+    canCreateGrade: state.canEditStructure,
+    canCreateSubject: state.canEditStructure,
+  };
 }
 
 /**
  * Единственный источник истины о допустимых структурных действиях над программой
- * (ADR-014, Copy-on-Write). Все значения вычисляются исключительно из Program.status:
- * DRAFT — полное редактирование, PUBLISHED — read-only + создание рабочего черновика,
- * ARCHIVED — только просмотр.
+ * (ADR-014, Copy-on-Write). Все значения вычисляются из Program.status через
+ * канонический getProgramEditState: DRAFT — полное редактирование,
+ * PUBLISHED — read-only + создание рабочего черновика, ARCHIVED — только просмотр.
  */
 export function useProgramStructurePermissions(program?: Program | null): ProgramStructurePermissions {
   return useMemo(
-    () => (program ? permissionsForStatus(program.status) : READ_ONLY_PERMISSIONS),
+    () => (program ? toStructurePermissions(getProgramEditState(program.status)) : READ_ONLY_PERMISSIONS),
     [program],
   );
 }

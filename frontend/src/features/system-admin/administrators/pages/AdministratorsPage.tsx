@@ -4,7 +4,7 @@ import { Add as AddIcon } from '@mui/icons-material';
 import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../../../shared/design-system';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../../shared/rbac';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 
 import { useAdministrators, useAdministratorStats } from '../hooks/useAdministrators';
 import { AdministratorStatsCards } from '../components/AdministratorStatsCards';
@@ -40,8 +40,8 @@ export const AdministratorsPage: React.FC = () => {
   const { data: listData, isLoading: listLoading, isError: listError, refetch: refetchList } = useAdministrators({ search, status: statusFilter, page: 0, size: 50 });
   const { data: stats, isLoading: statsLoading } = useAdministratorStats();
 
-  const canAssign = hasPermission('ADMINISTRATOR_ASSIGN');
-  const canManage = hasPermission('ADMINISTRATOR_MANAGE');
+  const canAssign = hasPermission(PermissionCode.SYSTEM_ADMIN_CREATE);
+  const canManage = hasPermission(PermissionCode.SYSTEM_ADMIN_EDIT);
 
   const handleAssignSuccess = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['administrators'] });

@@ -14,6 +14,7 @@ import {
 import { preferencesApi } from '../../../features/account/api/preferences-api';
 import type { ProfilePreferences } from '../../../features/account/types/preferences.types';
 import { AuthProvider } from '../../../app/providers/AuthProvider';
+import { STORAGE_KEYS } from '../../utils/storageKeys';
 
 const basePrefs: ProfilePreferences = {
   theme: 'LIGHT',
@@ -79,6 +80,16 @@ vi.mock('../../../app/providers/NotifierProvider', () => ({
     notify: vi.fn(),
     notifySuccess: vi.fn(),
     notifyError: vi.fn(),
+  }),
+}));
+
+vi.mock('./useActivePrograms', () => ({
+  useActivePrograms: () => ({
+    data: [
+      { id: 1, name: 'First Active Program', educationSystemId: 1, isArchived: false, status: 'DRAFT' },
+    ],
+    isLoading: false,
+    isError: false,
   }),
 }));
 
@@ -183,5 +194,67 @@ describe('AcademicContextProvider persistence', () => {
         selectedSubjectName: 'Test Subject',
       }),
     );
+  });
+
+  it('recovers from a stale archived program saved in localStorage silently', async () => {
+    const getSpy = preferencesApi.get as ReturnType<typeof vi.fn>;
+    getSpy.mockRejectedValueOnce(new Error('preferences unavailable'));
+
+    localStorage.setItem(
+      STORAGE_KEYS.ACADEMIC_CONTEXT,
+      JSON.stringify({
+        educationSystemId: 1,
+        educationSystemName: 'ES',
+        programId: 99,
+        programName: 'Archived Program',
+        gradeId: 5,
+        gradeName: '5',
+        subjectId: 7,
+        subjectName: 'Math',
+      }),
+    );
+
+    render(<TestHarness />, { wrapper: buildWrapper() });
+
+    await waitFor(() => {
+      const parsed = JSON.parse(screen.getByTestId('saved-context').textContent ?? '');
+      expect(parsed).toMatchObject({
+        programId: 1,
+        programName: 'First Active Program',
+        educationSystemId: 1,
+      });
+      expect(parsed.gradeId).toBeUndefined();
+      expect(parsed.subjectId).toBeUndefined();
+    });
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.ACADEMIC_CONTEXT) ?? '{}');
+    expect(stored).toMatchObject({
+      programId: 1,
+      programName: 'First Active Program',
+      educationSystemId: 1,
+    });
+  });
+
+  it('hydrates the program status into the saved context from the active programs list', async () => {
+    localStorage.setItem(
+      STORAGE_KEYS.ACADEMIC_CONTEXT,
+      JSON.stringify({
+        educationSystemId: 1,
+        educationSystemName: 'ES',
+        programId: 1,
+        programName: 'First Active Program',
+        gradeId: 5,
+        gradeName: '5',
+        subjectId: 7,
+        subjectName: 'Math',
+      }),
+    );
+
+    render(<TestHarness />, { wrapper: buildWrapper() });
+
+    await waitFor(() => {
+      const parsed = JSON.parse(screen.getByTestId('saved-context').textContent ?? '');
+      expect(parsed.programStatus).toBe('DRAFT');
+    });
   });
 });

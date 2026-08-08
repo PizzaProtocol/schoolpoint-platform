@@ -18,7 +18,6 @@ export const RESOURCE_CONFIG: Record<ResourceType, ResourceConfig> = {
   QUESTION: { icon: 'quiz', labelKey: 'audit.targetTypeQuestion' },
   QUIZ: { icon: 'quiz', labelKey: 'audit.targetTypeQuiz' },
   PROGRAM: { icon: 'program', labelKey: 'audit.targetTypeProgram' },
-  CURRICULUM: { icon: 'curriculum', labelKey: 'audit.targetTypeCurriculum' },
   GRADE: { icon: 'grade', labelKey: 'audit.targetTypeGrade' },
   GRADE_SUBJECT: { icon: 'menu_book', labelKey: 'audit.targetTypeGradeSubject' },
   ACHIEVEMENT: { icon: 'stars', labelKey: 'audit.targetTypeAchievement' },

@@ -1,9 +1,11 @@
+import type { ActivityType } from '../../activities/types/Activity';
+
 export interface LessonActivity {
   id: number;
   code: string;
   title: string;
   description?: string | null;
-  activityType: string;
+  activityType: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
   sortOrder: number;

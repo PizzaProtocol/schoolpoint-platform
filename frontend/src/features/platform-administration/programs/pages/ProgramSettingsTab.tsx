@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import {
-  Box, Paper, Typography, Button,
+  Box, Paper, Typography, Button, Alert,
 } from '@mui/material';
 import {
   Delete as DeleteIcon,
 } from '@mui/icons-material';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { useProgramEditState } from '../../../../shared/context/academic/useProgramEditState';
 import { useProgramWorkspaceContext } from '../context/programOutletContext';
 import { useDeleteProgram } from '../hooks/usePrograms';
 import { useNavigate } from 'react-router-dom';
@@ -14,8 +16,10 @@ import { ADMIN_ROUTES } from '../../../../app/router/routes';
 
 export const ProgramSettingsTab: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const { programId, program } = useProgramWorkspaceContext();
   const deleteProgram = useDeleteProgram();
+  const { canDelete } = useProgramEditState(program.status);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const handleDelete = () => {
@@ -69,16 +73,23 @@ export const ProgramSettingsTab: React.FC = () => {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           После удаления программу можно восстановить. Действие необратимо только после окончательного удаления администратором.
         </Typography>
-        <PermissionGuard permission={PermissionCode.PROGRAM_DELETE}>
-          <Button
-            variant="outlined"
-            color="error"
-            startIcon={<DeleteIcon />}
-            onClick={() => setDeleteConfirmOpen(true)}
-          >
-            Удалить программу
-          </Button>
-        </PermissionGuard>
+        {program.status === 'PUBLISHED' && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {t('programs.deletePublishedForbidden')}
+          </Alert>
+        )}
+        {canDelete && (
+          <PermissionGuard permission={PermissionCode.PROGRAM_DELETE}>
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<DeleteIcon />}
+              onClick={() => setDeleteConfirmOpen(true)}
+            >
+              Удалить программу
+            </Button>
+          </PermissionGuard>
+        )}
       </Paper>
 
       <ConfirmDialog

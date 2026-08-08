@@ -7,6 +7,7 @@ import { areAcademicContextsEqual } from './areAcademicContextsEqual';
 import { useAcademicContextStore } from './AcademicContextStore';
 import { useAcademicContextUIStore } from './AcademicContextUIStore';
 import { AcademicContextStorage } from './AcademicContextStorage';
+import { useActivePrograms } from './useActivePrograms';
 import { usePreferences, useUpdatePreferences } from '../../../features/account/hooks/usePreferences';
 import { useAuthState } from '../../../app/providers/AuthProvider';
 import { useNotifier } from '../../../app/providers/NotifierProvider';
@@ -21,16 +22,19 @@ export const AcademicContextProvider = ({ children }: AcademicContextProviderPro
   const { isAuthenticated } = useAuthState();
   const { data: prefs, isError } = usePreferences({ enabled: isAuthenticated });
   const updatePrefs = useUpdatePreferences();
+  const { data: programs } = useActivePrograms();
   const { notifySuccess, notifyError } = useNotifier();
   const initialLoadDone = useRef(false);
   const justInitialized = useRef(false);
   const lastPersistedRef = useRef<AcademicContext | null>(null);
+  const recoveryAppliedRef = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticated) {
       initialLoadDone.current = false;
       justInitialized.current = false;
       lastPersistedRef.current = null;
+      recoveryAppliedRef.current = false;
     }
   }, [isAuthenticated]);
 
@@ -58,6 +62,56 @@ export const AcademicContextProvider = ({ children }: AcademicContextProviderPro
     }
   }, [prefs, isError, seedContext]);
 
+  // Recovery: if the saved program is no longer present in the active program
+  // list (e.g. it was archived), silently switch to the first available program.
+  // If the program is present, hydrate its current status into the context.
+  useEffect(() => {
+    if (recoveryAppliedRef.current) return;
+    if (!initialLoadDone.current) return;
+    if (!programs || programs.length === 0) return;
+
+    const { savedContext } = useAcademicContextStore.getState();
+    if (savedContext.programId == null) {
+      recoveryAppliedRef.current = true;
+      return;
+    }
+
+    const activeProgram = programs.find((p) => p.id === savedContext.programId);
+    if (activeProgram) {
+      if (activeProgram.status != null && savedContext.programStatus !== activeProgram.status) {
+        const hydrated: AcademicContext = {
+          ...savedContext,
+          programStatus: activeProgram.status,
+        };
+        AcademicContextStorage.save(hydrated);
+        lastPersistedRef.current = hydrated;
+        setSavedContext(hydrated);
+      }
+      recoveryAppliedRef.current = true;
+      return;
+    }
+
+    const fallback = savedContext.educationSystemId != null
+      ? programs.find((p) => p.educationSystemId === savedContext.educationSystemId) ?? programs[0]
+      : programs[0];
+
+    const recovered: AcademicContext = {
+      ...savedContext,
+      educationSystemId: fallback.educationSystemId ?? savedContext.educationSystemId,
+      programId: fallback.id,
+      programName: fallback.name,
+      programStatus: fallback.status,
+      gradeId: undefined,
+      gradeName: undefined,
+      subjectId: undefined,
+      subjectName: undefined,
+      programGradeId: undefined,
+    };
+    AcademicContextStorage.save(recovered);
+    setSavedContext(recovered);
+    recoveryAppliedRef.current = true;
+  }, [programs, savedContext, setSavedContext]);
+
   // Persist savedContext changes to localStorage + Preferences API
   useEffect(() => {
     if (!initialLoadDone.current) return;
@@ -83,9 +137,13 @@ export const AcademicContextProvider = ({ children }: AcademicContextProviderPro
       {
         onSuccess: (result) => {
           const serverCtx = preferencesToAcademicContext(result);
-          setSavedContext(serverCtx);
-          lastPersistedRef.current = serverCtx;
-          AcademicContextStorage.save(serverCtx);
+          const merged: AcademicContext = {
+            ...serverCtx,
+            programStatus: savedContext.programStatus,
+          };
+          setSavedContext(merged);
+          lastPersistedRef.current = merged;
+          AcademicContextStorage.save(merged);
 
           useAcademicContextUIStore.getState().setSaveStatus('success');
           notifySuccess(

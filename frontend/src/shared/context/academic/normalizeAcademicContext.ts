@@ -12,6 +12,7 @@ export function normalizeAcademicContext(
     educationSystemName: state.educationSystemName,
     programId: hasProgram ? state.programId : undefined,
     programName: hasProgram ? state.programName : undefined,
+    programStatus: hasProgram ? state.programStatus : undefined,
     subjectId: hasSubject ? state.subjectId : undefined,
     subjectName: hasSubject ? state.subjectName : undefined,
     gradeId: hasGrade ? state.gradeId : undefined,

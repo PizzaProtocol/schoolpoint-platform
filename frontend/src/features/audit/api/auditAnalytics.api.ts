@@ -50,9 +50,30 @@ export const auditAnalyticsApi = {
     );
   },
 
-  getDashboard: async (): Promise<AuditDashboardDto> => {
+  getDashboard: async (from?: string, to?: string): Promise<AuditDashboardDto> => {
+    const params = new URLSearchParams();
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
     return await apiClient.get<AuditDashboardDto>(
-      '/api/v1/admin/audit/analytics/dashboard',
+      `/api/v1/admin/audit/analytics/dashboard?${params.toString()}`,
+    );
+  },
+
+  getFailedLogins: async (from?: string, to?: string): Promise<number> => {
+    const params = new URLSearchParams();
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
+    return await apiClient.get<number>(
+      `/api/v1/admin/audit/analytics/failed-logins?${params.toString()}`,
+    );
+  },
+
+  getRoleChanges: async (from?: string, to?: string): Promise<number> => {
+    const params = new URLSearchParams();
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
+    return await apiClient.get<number>(
+      `/api/v1/admin/audit/analytics/role-changes?${params.toString()}`,
     );
   },
 };

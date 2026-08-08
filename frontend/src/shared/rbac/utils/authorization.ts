@@ -3,23 +3,30 @@ import type { PermissionCode } from '../constants/permission-codes';
 
 export type AuthorizationMode = 'ANY' | 'ALL';
 
+/**
+ * Check if user has a specific permission.
+ *
+ * @param permissions - User's permission array (from backend, typed as string[]).
+ * @param permission - The permission to check. MUST be a known PermissionCode.
+ *                     TypeScript will reject any string not in the backend catalog.
+ */
 export const hasPermission = (
-  permissions: readonly PermissionCode[],
+  permissions: readonly string[],
   permission: PermissionCode,
 ): boolean => permissions.includes(permission);
 
 export const hasAnyPermission = (
-  permissions: readonly PermissionCode[],
+  permissions: readonly string[],
   required: readonly PermissionCode[],
 ): boolean => required.some((p) => permissions.includes(p));
 
 export const hasAllPermissions = (
-  permissions: readonly PermissionCode[],
+  permissions: readonly string[],
   required: readonly PermissionCode[],
 ): boolean => required.every((p) => permissions.includes(p));
 
 export const isAuthorized = (
-  permissions: readonly PermissionCode[],
+  permissions: readonly string[],
   required: PermissionCode | readonly PermissionCode[],
   mode: AuthorizationMode = 'ANY',
 ): boolean => {

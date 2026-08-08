@@ -9,7 +9,7 @@ import {
   isAuthorized as isAuthorizedFn,
 } from '../utils/authorization';
 
-const EMPTY_PERMISSIONS: readonly PermissionCode[] = [];
+const EMPTY_PERMISSIONS: readonly string[] = [];
 
 const SYSTEM_ADMIN_RESULT = {
   permissions: EMPTY_PERMISSIONS,

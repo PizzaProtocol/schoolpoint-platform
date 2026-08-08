@@ -11,7 +11,7 @@ import {
   Stack,
 } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { usePermissions } from '../../../shared/rbac';
+import { usePermissions, PermissionCode } from '../../../shared/rbac';
 import { getLocalizedPermissionDisplayName, getLocalizedPermissionDescription } from '../../../shared/rbac/utils/localizePermission';
 
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -75,7 +75,7 @@ export const UserPermissionPanel: React.FC<UserPermissionPanelProps> = ({ userId
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
   const [retryKey, setRetryKey] = useState(0);
 
-  const canManage = hasPermission('PERMISSION_ASSIGN');
+  const canManage = hasPermission(PermissionCode.PERMISSION_GRANT);
 
   const resetSelection = useCallback(() => {
     setSelectedDirectId(null);

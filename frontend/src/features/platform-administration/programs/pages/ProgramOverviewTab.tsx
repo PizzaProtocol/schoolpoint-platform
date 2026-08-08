@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import {
-  Box, Paper, Typography, Grid, Chip, TextField, Button,
+  Box, Paper, Typography, Grid, Chip, TextField, Button, Alert,
 } from '@mui/material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { useProgramEditState } from '../../../../shared/context/academic/useProgramEditState';
 import { useProgramWorkspaceContext } from '../context/programOutletContext';
 import { useUpdateProgram, useProgram } from '../hooks/usePrograms';
 import type { ProgramStatus } from '../types/Program';
@@ -18,6 +19,7 @@ export const ProgramOverviewTab: React.FC = () => {
   const { programId, program } = useProgramWorkspaceContext();
   const updateProgram = useUpdateProgram();
   const { refetch } = useProgram(programId);
+  const { canEditMetadata } = useProgramEditState(program.status);
 
   const [title, setTitle] = useState(program.title);
   const [code, setCode] = useState(program.code || '');
@@ -45,12 +47,18 @@ export const ProgramOverviewTab: React.FC = () => {
       <Paper sx={{ p: 3, borderRadius: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Typography variant="h6" sx={{ fontWeight: 600 }}>Общие сведения</Typography>
-          {!isEditing && (
+          {!isEditing && canEditMetadata && (
             <Button variant="outlined" size="small" onClick={() => setIsEditing(true)}>
               {t('common.edit')}
             </Button>
           )}
         </Box>
+
+        {program.status === 'ARCHIVED' && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {t('programs.archivedMetadataReadOnly')}
+          </Alert>
+        )}
 
         {isEditing ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

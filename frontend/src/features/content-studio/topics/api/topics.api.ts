@@ -1,7 +1,7 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import type { PageResponse } from '../../../../shared/api/types/api-response.types';
-import type { Topic, CreateTopicRequest, UpdateTopicRequest } from '../types/Topic';
+import type { Topic, CreateTopicRequest, UpdateTopicRequest, TopicVisibilityChangeRequest } from '../types/Topic';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
 export type TopicListParams = {
@@ -14,133 +14,141 @@ export type TopicListParams = {
 
 export const topicsApi = {
   /**
-   * List topics by ProgramGradeSubject (new model).
+   * List topics by ProgramGradeSubject.
    */
   listBySubject: async (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     params?: TopicListParams,
   ): Promise<Topic[]> => {
     const page = await apiClient.get<PageResponse<Topic>>(
-      API_ENDPOINTS.content.programGradeSubjectTopics(programId, programGradeId, subjectId),
+      API_ENDPOINTS.content.programGradeSubjectTopics(programGradeSubjectId),
       { params },
     );
     return page.content;
   },
 
   /**
-   * Get topic by ProgramGradeSubject context (new model).
+   * Get topic by ProgramGradeSubject context.
    */
   getBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     topicId: number,
   ): Promise<Topic> => {
     return apiClient.get<Topic>(
-      API_ENDPOINTS.content.programGradeSubjectTopic(programId, programGradeId, subjectId, topicId),
+      API_ENDPOINTS.content.programGradeSubjectTopic(programGradeSubjectId, topicId),
     );
   },
 
   /**
-   * Create topic in ProgramGradeSubject context (new model).
+   * Create topic in ProgramGradeSubject context.
    */
   createBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     data: CreateTopicRequest,
   ): Promise<Topic> => {
     return apiClient.post<Topic>(
-      API_ENDPOINTS.content.programGradeSubjectTopics(programId, programGradeId, subjectId),
+      API_ENDPOINTS.content.programGradeSubjectTopics(programGradeSubjectId),
       data,
     );
   },
 
   /**
-   * Update topic in ProgramGradeSubject context (new model).
+   * Update topic in ProgramGradeSubject context.
    */
   updateBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     topicId: number,
     data: UpdateTopicRequest,
   ): Promise<Topic> => {
     return apiClient.put<Topic>(
-      API_ENDPOINTS.content.programGradeSubjectTopic(programId, programGradeId, subjectId, topicId),
+      API_ENDPOINTS.content.programGradeSubjectTopic(programGradeSubjectId, topicId),
       data,
     );
   },
 
   /**
-   * Delete topic in ProgramGradeSubject context (new model).
+   * Delete topic in ProgramGradeSubject context.
    */
   deleteBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     topicId: number,
   ): Promise<void> => {
     return apiClient.delete(
-      API_ENDPOINTS.content.programGradeSubjectTopic(programId, programGradeId, subjectId, topicId),
+      API_ENDPOINTS.content.programGradeSubjectTopic(programGradeSubjectId, topicId),
     ).then(() => undefined);
   },
 
   /**
-   * Publish topic in ProgramGradeSubject context (new model).
+   * Duplicate topic in ProgramGradeSubject context.
+   */
+  duplicateBySubject: (
+    programGradeSubjectId: number,
+    topicId: number,
+  ): Promise<Topic> => {
+    return apiClient.post<Topic>(
+      API_ENDPOINTS.content.programGradeSubjectTopicDuplicate(programGradeSubjectId, topicId),
+    );
+  },
+
+  /**
+   * Change topic visibility in ProgramGradeSubject context.
+   */
+  changeVisibilityBySubject: (
+    programGradeSubjectId: number,
+    topicId: number,
+    data: TopicVisibilityChangeRequest,
+  ): Promise<Topic> => {
+    return apiClient.patch<Topic>(
+      API_ENDPOINTS.content.programGradeSubjectTopicVisibility(programGradeSubjectId, topicId),
+      data,
+    );
+  },
+
+  /**
+   * Publish topic in ProgramGradeSubject context.
    */
   publishBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     topicId: number,
   ): Promise<Topic> => {
     return apiClient.post<Topic>(
-      API_ENDPOINTS.content.programGradeSubjectTopicPublish(programId, programGradeId, subjectId, topicId),
+      API_ENDPOINTS.content.programGradeSubjectTopicPublish(programGradeSubjectId, topicId),
     );
   },
 
   /**
-   * Archive topic in ProgramGradeSubject context (new model).
+   * Archive topic in ProgramGradeSubject context.
    */
   archiveBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     topicId: number,
   ): Promise<Topic> => {
     return apiClient.post<Topic>(
-      API_ENDPOINTS.content.programGradeSubjectTopicArchive(programId, programGradeId, subjectId, topicId),
+      API_ENDPOINTS.content.programGradeSubjectTopicArchive(programGradeSubjectId, topicId),
     );
   },
 
   /**
-   * Restore topic in ProgramGradeSubject context (new model).
+   * Restore topic in ProgramGradeSubject context.
    */
   restoreBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     topicId: number,
   ): Promise<Topic> => {
     return apiClient.post<Topic>(
-      API_ENDPOINTS.content.programGradeSubjectTopicRestore(programId, programGradeId, subjectId, topicId),
+      API_ENDPOINTS.content.programGradeSubjectTopicRestore(programGradeSubjectId, topicId),
     );
   },
 
   /**
-   * Reorder topics in ProgramGradeSubject context (new model).
+   * Reorder topics in ProgramGradeSubject context.
    */
   reorderBySubject: (
-    programId: number,
-    programGradeId: number,
-    subjectId: number,
+    programGradeSubjectId: number,
     request: ReorderRequest,
   ): Promise<void> => {
     return apiClient.post(
-      API_ENDPOINTS.content.programGradeSubjectTopicsReorder(programId, programGradeId, subjectId),
+      API_ENDPOINTS.content.programGradeSubjectTopicsReorder(programGradeSubjectId),
       request,
     ).then(() => undefined);
   },

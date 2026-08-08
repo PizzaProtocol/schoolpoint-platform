@@ -1,8 +1,14 @@
 export type TopicStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
+export type VisibilityScope = 'PRIVATE' | 'CLASS' | 'SCHOOL' | 'PUBLIC' | 'RESTRICTED';
+
 export interface Topic {
   id: number;
-  curriculumId: number;
+  programGradeSubjectId?: number;
+  subjectName?: string;
+  /** @deprecated Use programGradeSubjectId instead */
+  curriculumId?: number | null;
+  /** @deprecated Use subjectName instead */
   curriculumTitle?: string | null;
   code: string;
   title: string;
@@ -10,7 +16,7 @@ export interface Topic {
   sortOrder: number;
   estimatedHours?: number | null;
   status: TopicStatus;
-  visibilityScope?: string;
+  visibilityScope?: VisibilityScope | null;
   currentVersion: number;
   publishedVersion?: number | null;
   snapshotId?: string | null;
@@ -22,22 +28,24 @@ export interface Topic {
 
 export interface TopicContext {
   programId: number;
-  programGradeId: number;
+  gradeId: number;
   subjectId: number;
 }
 
 export interface CreateTopicRequest {
-  code: string;
   title: string;
-  description?: string;
+  description?: string | null;
   sortOrder: number;
-  estimatedHours?: number;
-  visibilityScope: string;
+  estimatedHours?: number | null;
 }
 
 export interface UpdateTopicRequest {
-  title?: string;
-  description?: string;
-  sortOrder?: number;
-  estimatedHours?: number;
+  title: string;
+  description?: string | null;
+  sortOrder: number;
+  estimatedHours?: number | null;
+}
+
+export interface TopicVisibilityChangeRequest {
+  visibilityScope: VisibilityScope;
 }

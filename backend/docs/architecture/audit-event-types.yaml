@@ -932,6 +932,16 @@ categories:
         risk: MEDIUM
         description: "Topic visibility change failed"
 
+      - code: TOPIC_DUPLICATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Topic duplicated"
+
+      - code: TOPIC_DUPLICATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Topic duplication failed"
+
       - code: TOPIC_DELETED
         kind: SUCCESS
         risk: MEDIUM
@@ -1021,6 +1031,36 @@ categories:
         kind: FAILED
         risk: MEDIUM
         description: "Lesson deletion failed"
+
+      - code: ACTIVITY_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Activity created"
+
+      - code: ACTIVITY_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Activity creation failed"
+
+      - code: ACTIVITY_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Activity updated"
+
+      - code: ACTIVITY_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Activity update failed"
+
+      - code: ACTIVITY_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Activity deleted"
+
+      - code: ACTIVITY_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Activity deletion failed"
 
       - code: PROGRAM_CREATED
         kind: SUCCESS

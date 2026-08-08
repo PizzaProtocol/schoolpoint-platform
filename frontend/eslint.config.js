@@ -107,7 +107,6 @@ export default defineConfig([
   },
   {
     files: [
-      'src/shared/curriculum/**',
       'src/shared/context/academic/**',
       'src/shared/navigation/**',
       'src/shared/audit/**',
@@ -116,28 +115,6 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-imports': 'off',
-    },
-  },
-  {
-    files: ['src/features/platform-administration/programs/pages/CurriculumTopicsTab.tsx'],
-    rules: {
-      'no-restricted-imports': ['error', {
-        paths: [{
-          name: 'axios',
-          message: 'Use axiosClient from shared/api/axios-client instead of direct axios imports.',
-          allowTypeImports: true,
-        }],
-        patterns: [
-          {
-            regex: '(^|[\\\\/])content-studio[\\\\/](?!topics[\\\\/]components[\\\\/]TopicSection)',
-            message: 'platform-administration must not import content-studio (except public API: TopicSection).',
-          },
-          {
-            regex: '(^|[\\\\/])features[\\\\/]assessment[\\\\/]',
-            message: 'platform-administration must not import assessment.',
-          },
-        ],
-      }],
     },
   },
 ])

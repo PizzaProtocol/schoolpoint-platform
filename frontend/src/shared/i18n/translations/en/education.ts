@@ -50,7 +50,6 @@ export const education = {
     tabs: {
       overview: 'Overview',
       content: 'Content',
-      curriculum: 'Curriculum',
       approval: 'Approval',
     },
     overview: {

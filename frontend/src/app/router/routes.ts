@@ -192,6 +192,88 @@ export const CONTENT_ROUTES = {
 } as const;
 
 /**
+ * Абсолютный маршрут детальной страницы темы: /content/topics/:topicId.
+ * Единственный источник для навигации на карточку темы (Topics List → Details).
+ */
+export const contentTopicRoute = (topicId: number | string): string =>
+  `${ROUTES.content}/topics/${topicId}`;
+
+/**
+ * Абсолютный маршрут детальной страницы урока:
+ * /content/topics/:topicId/lessons/:lessonId.
+ * Урок живёт внутри темы (ADR-014), поэтому путь вложен в карточку темы —
+ * бэк-навигация «Тема → Урок» не требует отдельного справочника.
+ */
+export const contentLessonRoute = (topicId: number | string, lessonId: number | string): string =>
+  `${ROUTES.content}/topics/${topicId}/lessons/${lessonId}`;
+
+/**
+ * Абсолютный маршрут раздела Content Studio: /content/:section.
+ * Единый источник для навигации на список раздела (breadcrumb, дашборд).
+ */
+export const contentSectionRoute = (section: string): string =>
+  `${ROUTES.content}/${section}`;
+
+/**
+ * Абсолютный маршрут сущности Content Studio по типу (дашборд-виджеты).
+ * Тема ведёт на детальную карточку; урок и тест — на раздел + id
+ * (детальных страниц этих сущностей пока нет — прототип).
+ */
+export const contentEntityRoute = (type: 'topic' | 'lesson' | 'test', id: number | string): string => {
+  if (type === 'topic') return contentTopicRoute(id);
+  return `${ROUTES.content}/${type === 'test' ? 'tests' : 'lessons'}/${id}`;
+};
+
+/**
+ * Абсолютный маршрут структуры программы в админке:
+ * /admin/programs/:programId/structure.
+ */
+export const adminProgramStructureRoute = (programId: number | string): string =>
+  `${ROUTES.admin}/programs/${programId}/structure`;
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Маршруты создания сущностей Content Studio
+   ───────────────────────────────────────────────────────────────────────────
+   Единый источник для всех «Создать …» действий (Dashboard быстрые действия,
+   кнопки списков, sidebar). Никаких hardcoded строк вида
+   `${CONTENT_ROUTES.topics}/new` вне этого файла — только эти helper'ы.
+
+   Создание не спрашивает академический контекст повторно: маршруты попадают
+   на страницы, которые сами читают текущий AcademicContext (AcademicContextGuard
+   на маршрутах требует PROGRAM_GRADE_SUBJECT). «Отмена»/«Назад» возвращает на
+   список текущей секции, где пользователь начал создание.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+interface ContentCreateRouteOptions {
+  /** Режим AI-генерации: добавляет `?ai=true`. */
+  ai?: boolean;
+}
+
+function withAiQuery(route: string, options?: ContentCreateRouteOptions): string {
+  return options?.ai ? `${route}?ai=true` : route;
+}
+
+/** Создание темы: /content/topics/new */
+export const contentTopicCreateRoute = (options?: ContentCreateRouteOptions): string =>
+  withAiQuery(`${ROUTES.content}/topics/new`, options);
+
+/** Создание урока: /content/lessons/new */
+export const contentLessonCreateRoute = (options?: ContentCreateRouteOptions): string =>
+  withAiQuery(`${ROUTES.content}/lessons/new`, options);
+
+/** Создание упражнения: /content/exercises/new */
+export const contentExerciseCreateRoute = (options?: ContentCreateRouteOptions): string =>
+  withAiQuery(`${ROUTES.content}/exercises/new`, options);
+
+/** Создание теста: /content/tests/new */
+export const contentTestCreateRoute = (options?: ContentCreateRouteOptions): string =>
+  withAiQuery(`${ROUTES.content}/tests/new`, options);
+
+/** Создание сценария: /content/scenarios/new */
+export const contentScenarioCreateRoute = (options?: ContentCreateRouteOptions): string =>
+  withAiQuery(`${ROUTES.content}/scenarios/new`, options);
+
+/**
  * Relative route segments for declaring content-studio routes
  * inside nested `<Route>` components.
  *
@@ -201,16 +283,23 @@ export const CONTENT_ROUTE_SEGMENTS = {
   dashboard:       '',
   overview:          'overview',
   content:           'content',
-  curriculum:        'curriculum',
   approval:          'approval',
   subjects:        'subjects',
   sections:        'sections',
+  topics:          'topics',
+  topicsNew:       'topics/new',
+  topicsDetail:    'topics/:topicId',
+  lessonDetail:    'topics/:topicId/lessons/:lessonId',
+  lessons:         'lessons',
+  lessonsNew:      'lessons/new',
   exercises:       'exercises',
+  exercisesNew:    'exercises/new',
   questions:       'questions',
   tests:           'tests',
   testsNew:        'tests/new',
   exams:           'exams',
   scenarios:       'scenarios',
+  scenariosNew:    'scenarios/new',
   library:         'library',
   characters:      'characters',
   images:          'images',

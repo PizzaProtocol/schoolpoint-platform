@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Paper, Typography, Button } from '@mui/material';
 import { School as LessonIcon, Topic as TopicIcon, Quiz as TestIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import { CONTENT_ROUTES, contentEntityRoute } from '../../../../app/router/routes';
 
 interface DraftItem {
   id: number;
@@ -43,7 +43,7 @@ export const DraftsCard: React.FC<DraftsCardProps> = ({ items }) => {
                 cursor: 'pointer', transition: 'background-color 150ms ease',
                 '&:hover': { bgcolor: 'action.hover' },
               }}
-              onClick={() => navigate(`${CONTENT_ROUTES[item.type === 'test' ? 'tests' : item.type === 'lesson' ? 'lessons' : 'topics']}/${item.id}`)}
+              onClick={() => navigate(contentEntityRoute(item.type, item.id))}
             >
               <Box sx={{ color: 'warning.main', display: 'flex' }}>
                 <Icon fontSize="small" />

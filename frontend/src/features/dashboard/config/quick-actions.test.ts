@@ -5,7 +5,7 @@ import {
   QuickActionGroup,
   Capability,
 } from './quick-actions.types';
-import type { PermissionCodeValue } from '../../../shared/rbac';
+import { PermissionCode, type PermissionCodeValue } from '../../../shared/rbac';
 
 const mockHasPermission =
   (allowed: PermissionCodeValue[]) =>
@@ -65,7 +65,7 @@ describe('getVisibleActions', () => {
   });
 
   it('shows cards when required permission is present', () => {
-    const hasPermission = mockHasPermission(['SUBJECT_MANAGE']);
+    const hasPermission = mockHasPermission([PermissionCode.SUBJECT_MANAGE]);
     const result = getVisibleActions(hasPermission);
     expect(result.filter((a) => a.capability === Capability.ADD_SUBJECT).length).toBeGreaterThanOrEqual(1);
   });
@@ -100,22 +100,22 @@ describe('getVisibleActions', () => {
 describe('PermissionResolver', () => {
   it('resolves ADD_SUBJECT to SUBJECT_MANAGE', () => {
     const perms = resolveCapability(Capability.ADD_SUBJECT);
-    expect(perms).toContain('SUBJECT_MANAGE');
+    expect(perms).toContain(PermissionCode.SUBJECT_MANAGE);
   });
 
-  it('resolves ADD_SCHOOL to SCHOOLS_VIEW', () => {
+  it('resolves ADD_SCHOOL to SCHOOL_VIEW', () => {
     const perms = resolveCapability(Capability.ADD_SCHOOL);
-    expect(perms.length).toBeGreaterThan(0);
+    expect(perms).toContain(PermissionCode.SCHOOL_VIEW);
                                           });
 
   it('resolves CREATE_USER to USER_CREATE', () => {
     const perms = resolveCapability(Capability.CREATE_USER);
-    expect(perms).toContain('USER_CREATE');
+    expect(perms).toContain(PermissionCode.USER_CREATE);
   });
 
-  it('resolves ADD_ADMINISTRATOR to STAFF_CREATE', () => {
+  it('resolves ADD_ADMINISTRATOR to SYSTEM_ADMIN_CREATE', () => {
     const perms = resolveCapability(Capability.ADD_ADMINISTRATOR);
-    expect(perms).toContain('STAFF_CREATE');
+    expect(perms).toContain(PermissionCode.SYSTEM_ADMIN_CREATE);
   });
 
   it('returns empty array for unknown capability', () => {

@@ -1,6 +1,7 @@
 import type { Gender, User, UserStatus } from '../types';
 import { Role } from '../types/rbac';
 import { WorkspaceId } from '../navigation/workspaces/WorkspaceId';
+import type { PermissionCodeValue } from '../rbac/constants/permission-codes';
 import {
   isPlainObject,
   validateBoolean,
@@ -11,7 +12,6 @@ import {
   validateTrimmedString,
   validateNullableEmail,
   validateISODateString,
-  validateStringArray,
   validateArray,
   validateNoDuplicates,
   ValidationError,
@@ -65,6 +65,35 @@ function validateRolesArray(raw: unknown, field: string): Role[] {
 
 function validateWorkspace(raw: unknown, field: string): WorkspaceId {
   return validateEnum(raw, VALID_WORKSPACE_IDS, field);
+}
+
+/**
+ * Validates an array of permission codes.
+ *
+ * Structural validation only: elements must be non-empty strings and
+ * duplicates are rejected. Membership in the frontend permission catalog
+ * is intentionally NOT required — the backend can legitimately return
+ * legacy/deprecated codes (still active in the database but absent from
+ * `PermissionCode.java`, e.g. `ADMIN_WORKSPACE`, `SETTINGS_MANAGE`).
+ * Rejecting such payloads would break login for any user whose role
+ * carries a legacy permission.
+ */
+function validatePermissionsArray(raw: unknown, field: string): PermissionCodeValue[] {
+  const arr = validateArray(raw, field);
+  const result: string[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const elem = arr[i];
+    if (typeof elem !== 'string' || elem.length === 0) {
+      throw new ValidationError(
+        `Validation failed: "${field}[${i}]" must be a non-empty string, got ${
+          elem === null ? 'null' : elem === undefined ? 'undefined' : typeof elem === 'string' ? `"${elem}"` : String(elem)
+        }`,
+      );
+    }
+    result.push(elem);
+  }
+  validateNoDuplicates(result, field, 'PermissionCode');
+  return result as PermissionCodeValue[];
 }
 
 function validateOptionalWorkspace(raw: unknown, field: string): WorkspaceId | undefined {
@@ -124,7 +153,7 @@ export function validateUser(raw: unknown): User {
   const username  = validateField('username', o.username, validateTrimmedString);
   const displayName = validateField('displayName', o.displayName, validateNonEmptyString);
   const roles     = validateField('roles', o.roles, validateRolesArray);
-  const permissions = validateField('permissions', o.permissions, validateStringArray);
+  const permissions = validateField('permissions', o.permissions, validatePermissionsArray);
   const defaultWorkspace = validateField('defaultWorkspace', o.defaultWorkspace, validateWorkspace);
   const status    = validateField('status', o.status, validateStatusField);
   const mustChangePassword = validateField('mustChangePassword', o.mustChangePassword, validateBoolean);

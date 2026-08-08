@@ -9,4 +9,9 @@ export const context = {
   structureMissingDescription: 'Для выбранной образовательной программы ещё не добавлены классы. Сначала настройте структуру программы, после чего сможете выбрать класс и предмет.',
   openProgramStructure: 'Перейти к настройке структуры',
   selectProgramFirst: 'Выберите образовательную программу',
+  publishedProgramTitle: 'Опубликованная программа',
+  publishedProgramMessage: 'Эта версия доступна только для просмотра. Нажмите «Редактировать», чтобы вносить изменения.',
+  createWorkingDraft: 'Редактировать',
+  createWorkingDraftLoading: 'Подготовка…',
+  draftCreated: 'Готово. Теперь вы можете редактировать содержимое.',
 };

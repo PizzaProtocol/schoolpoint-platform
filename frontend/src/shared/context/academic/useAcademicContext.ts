@@ -1,6 +1,10 @@
+import { useMemo } from 'react';
 import { shallow } from 'zustand/shallow';
 import { useAcademicContextStore, selectIsDirty } from './AcademicContextStore';
+import { useActivePrograms } from './useActivePrograms';
+import { getProgramEditState, type ProgramEditState } from './useProgramEditState';
 import type { AcademicContext, AcademicContextStore, ContextSelection } from './academic-context.types';
+import type { ContextProgramStatus } from '../../api/types/content-context.types';
 
 export function useAcademicContext(): AcademicContext {
   return useAcademicContextStore((s) => s.savedContext, shallow);
@@ -65,6 +69,42 @@ export function useCancelEditing() {
 
 export function useResetEditingContext() {
   return useAcademicContextStore((s) => s.resetEditingContext);
+}
+
+/**
+ * Статус программы текущего рабочего контекста.
+ * Источник истины — список активных программ (сервер), при отсутствии данных
+ * используется статус, сохранённый в контексте (localStorage/preferences).
+ */
+export function useAcademicProgramStatus(): ContextProgramStatus | undefined {
+  const ctx = useAcademicContext();
+  const { data: programs } = useActivePrograms();
+  const fromList = programs?.find((p) => p.id === ctx.programId)?.status;
+  return fromList ?? ctx.programStatus;
+}
+
+/**
+ * Edit-state программы текущего рабочего контекста Content Studio.
+ * Источник статуса — список активных программ (сервер), при отсутствии данных
+ * используется статус, сохранённый в контексте (localStorage/preferences).
+ */
+export function useAcademicContextEditState(): ProgramEditState {
+  const ctx = useAcademicContext();
+  const { data: programs } = useActivePrograms();
+  const status = programs?.find((p) => p.id === ctx.programId)?.status ?? ctx.programStatus;
+  return useMemo(
+    () => getProgramEditState(status ?? 'DRAFT'),
+    [status],
+  );
+}
+
+/**
+ * Read Only режим Content Studio (ADR-014 Copy-on-Write):
+ * опубликованная программа доступна только для просмотра;
+ * изменения возможны только в рабочем черновике.
+ */
+export function useIsAcademicContextReadOnly(): boolean {
+  return useAcademicContextEditState().readOnly;
 }
 
 export enum ContextRequirement {

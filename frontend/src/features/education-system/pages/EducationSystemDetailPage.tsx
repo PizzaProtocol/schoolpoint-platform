@@ -37,13 +37,6 @@ const SECTIONS: SectionCardConfig[] = [
     path: 'subjects',
   },
   {
-    key: 'curriculum',
-    title: 'Учебные планы',
-    description: 'Управление учебными планами',
-    path: 'curriculum',
-    href: ADMIN_ROUTES.programs,
-  },
-  {
     key: 'programs',
     title: 'Образовательные программы',
     description: 'Управление образовательными программами',

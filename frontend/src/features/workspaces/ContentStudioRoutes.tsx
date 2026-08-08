@@ -11,7 +11,9 @@ const ScenariosListPage = React.lazy(() => import('../scenarios/pages/ScenariosL
 const SuggestionsPage = React.lazy(() => import('../suggestions/pages/SuggestionsPage'));
 const DraftsPage = React.lazy(() => import('../drafts/pages/DraftsPage'));
 const ContentAuditPage = React.lazy(() => import('../content-studio/audit/pages/ContentAuditPage'));
-const ContentStudioTopicsPage = React.lazy(() => import('../content-studio/pages/ContentStudioTopicsPage'));
+const TopicsListPage = React.lazy(() => import('../content-studio/topics/pages/TopicsListPage'));
+const TopicDetailPage = React.lazy(() => import('../content-studio/topics/pages/TopicDetailPage'));
+const LessonDetailPage = React.lazy(() => import('../content-studio/lessons/pages/LessonDetailPage'));
 const ContentStudioLessonsPage = React.lazy(() => import('../content-studio/pages/ContentStudioLessonsPage'));
 
 const contentRoutes = [
@@ -23,12 +25,36 @@ const contentRoutes = [
         path: 'topics',
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Темы недоступны" description="Для просмотра тем выберите рабочий контекст.">
-            <ContentStudioTopicsPage />
+            <TopicsListPage />
           </AcademicContextGuard>
         ),
       },
       {
-        path: 'lessons',
+        path: CONTENT_ROUTE_SEGMENTS.topicsNew,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Темы недоступны" description="Для создания темы выберите рабочий контекст.">
+            <TopicsListPage createMode />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.topicsDetail,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Тема недоступна" description="Для просмотра темы выберите рабочий контекст.">
+            <TopicDetailPage />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.lessonDetail,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Урок недоступен" description="Для просмотра урока выберите рабочий контекст.">
+            <LessonDetailPage />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.lessons,
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Уроки недоступны" description="Для просмотра уроков выберите рабочий контекст.">
             <ContentStudioLessonsPage />
@@ -36,10 +62,26 @@ const contentRoutes = [
         ),
       },
       {
-        path: 'exercises',
+        path: CONTENT_ROUTE_SEGMENTS.lessonsNew,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Уроки недоступны" description="Для создания урока выберите рабочий контекст.">
+            <ContentStudioLessonsPage createMode createLabel="Новый урок" />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.exercises,
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для просмотра упражнений выберите рабочий контекст.">
             <ContentStudioLessonsPage />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.exercisesNew,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для создания упражнения выберите рабочий контекст.">
+            <ContentStudioLessonsPage createMode createLabel="Новое упражнение" />
           </AcademicContextGuard>
         ),
       },
@@ -52,10 +94,26 @@ const contentRoutes = [
         ),
       },
       {
+        path: CONTENT_ROUTE_SEGMENTS.testsNew,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Тесты недоступны" description="Для создания теста выберите рабочий контекст.">
+            <TestsListPage createMode />
+          </AcademicContextGuard>
+        ),
+      },
+      {
         path: CONTENT_ROUTE_SEGMENTS.scenarios,
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Сценарии недоступны" description="Для просмотра сценариев выберите рабочий контекст.">
             <ScenariosListPage />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.scenariosNew,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Сценарии недоступны" description="Для создания сценария выберите рабочий контекст.">
+            <ScenariosListPage createMode />
           </AcademicContextGuard>
         ),
       },

@@ -7,7 +7,7 @@ import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { getRoleMetadata } from '../../../../shared/rbac/utils/getRoleMetadata';
 import { useNavigate } from 'react-router-dom';
 import { ADMIN_ROUTES } from '../../../../app/router/routes';
-import { usePermissions } from '../../../../shared/rbac';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 
 import { Role } from '../../../../shared/types/rbac';
 import { useStaffList, useStaffStats } from '../hooks/useStaff';
@@ -75,7 +75,7 @@ export const StaffPage: React.FC = () => {
   const { data: listData, isLoading: listLoading, isError: listError, refetch: refetchList } = useStaffList({ search, status: statusFilter, page: 0, size: 50 });
   const { data: stats, isLoading: statsLoading } = useStaffStats();
 
-  const canAssign = hasPermission('ADMINISTRATOR_ASSIGN');
+  const canAssign = hasPermission(PermissionCode.SYSTEM_ADMIN_CREATE);
 
   const showSnackbar = useCallback((message: string, severity: 'success' | 'error') => {
     setSnackbar({ open: true, message, severity });

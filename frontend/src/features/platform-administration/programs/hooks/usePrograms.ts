@@ -1,8 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { programKeys } from './programKeys';
+import { queryKeys } from '../../../../shared/api/query/queryKeys';
 import { LOOKUP_STALE_TIME } from '../../../../shared/api/queryTimes';
 import { programsApi } from '../api/programs.api';
 import type { CreateProgramRequest, UpdateProgramRequest } from '../types/Program';
+
+function invalidateWorkingContextPrograms(queryClient: ReturnType<typeof useQueryClient>): void {
+  queryClient.invalidateQueries({ queryKey: queryKeys.context.contextPrograms });
+}
 
 export function usePrograms() {
   return useQuery({
@@ -26,6 +31,7 @@ export function useCreateProgram() {
     mutationFn: (data: CreateProgramRequest) => programsApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: programKeys.all });
+      invalidateWorkingContextPrograms(queryClient);
     },
   });
 }
@@ -46,6 +52,7 @@ export function useDeleteProgram() {
     mutationFn: (id: number) => programsApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: programKeys.all });
+      invalidateWorkingContextPrograms(queryClient);
     },
   });
 }
@@ -80,6 +87,7 @@ export function useArchiveProgram() {
     onSuccess: (updatedProgram, id) => {
       queryClient.setQueryData(programKeys.detail(id), updatedProgram);
       queryClient.invalidateQueries({ queryKey: programKeys.all });
+      invalidateWorkingContextPrograms(queryClient);
     },
   });
 }
@@ -91,6 +99,7 @@ export function useRestoreProgram() {
     onSuccess: (updatedProgram, id) => {
       queryClient.setQueryData(programKeys.detail(id), updatedProgram);
       queryClient.invalidateQueries({ queryKey: programKeys.all });
+      invalidateWorkingContextPrograms(queryClient);
     },
   });
 }

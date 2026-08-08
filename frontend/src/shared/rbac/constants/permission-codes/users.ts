@@ -1,5 +1,0 @@
-export const USERS = {
-  USER_VIEW: 'USER_VIEW',
-  ROLE_VIEW: 'ROLE_VIEW',
-  PERMISSION_VIEW: 'PERMISSION_VIEW',
-} as const;

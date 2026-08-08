@@ -1,4 +1,6 @@
 export { PermissionCode, type PermissionCodeValue, type KnownPermissionCode, type PermissionCode as PermissionCodeType } from './constants/permission-codes';
+export { PermissionCatalog } from './constants/permissionCatalog';
+export type { PermissionCatalogEntry } from './constants/permissionCatalog';
 export { usePermissions } from './hooks/usePermissions';
 export { PermissionGuard, type PermissionGuardMode } from './components/PermissionGuard';
 export { GuardedRoute } from './components/GuardedRoute';

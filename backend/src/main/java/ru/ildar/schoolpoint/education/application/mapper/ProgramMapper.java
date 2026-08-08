@@ -21,8 +21,6 @@ public interface ProgramMapper {
 
     @Named("mapStatus")
     default String mapStatus(Program program) {
-        if (program.isArchived()) return "ARCHIVED";
-        if (program.isPublished()) return "PUBLISHED";
-        return "DRAFT";
+        return program.getStatus().name();
     }
 }

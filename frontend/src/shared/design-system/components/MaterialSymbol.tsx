@@ -128,8 +128,7 @@ export type MaterialSymbolName =
   | 'education'
   | 'section'
   | 'lesson'
-  | 'program'
-  | 'curriculum';
+  | 'program';
 
 interface MaterialSymbolProps {
   name: MaterialSymbolName;
