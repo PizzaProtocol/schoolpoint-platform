@@ -36,6 +36,7 @@ public class LessonService {
     private final LessonCommandService lessonCommandService;
     private final LessonQueryService lessonQueryService;
     private final LessonAuditService lessonAuditService;
+    private final LessonDocumentPublicationService lessonDocumentPublicationService;
 
     public Page<LessonResponse> findByTopic(Long topicId, String search, Pageable pageable) {
         return lessonQueryService.findByTopic(topicId, search, pageable);
@@ -82,5 +83,41 @@ public class LessonService {
         Topic topic = editableStructureService.resolveTopic(topicId, userId);
         int count = lessonCommandService.reorder(topic, request, userId);
         lessonAuditService.recordReordered(topic, count, userId);
+    }
+
+    // ─── Lifecycle (RFC: LESSON_DOCUMENT_RFC, шаги 7, 8) ──────────────
+
+    @Transactional
+    public LessonResponse publish(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        Lesson saved = lessonDocumentPublicationService.publish(lesson.getId(), userId);
+        lessonAuditService.recordPublished(saved, userId);
+        return lessonQueryService.toResponse(saved);
+    }
+
+    @Transactional
+    public LessonResponse unpublish(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        Lesson saved = lessonDocumentPublicationService.unpublish(lesson.getId(), userId);
+        lessonAuditService.recordUnpublished(saved, userId);
+        return lessonQueryService.toResponse(saved);
+    }
+
+    @Transactional
+    public LessonResponse archive(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        lesson.archive(userId);
+        Lesson saved = lessonCommandService.persist(lesson);
+        lessonAuditService.recordArchived(saved, userId);
+        return lessonQueryService.toResponse(saved);
+    }
+
+    @Transactional
+    public LessonResponse restore(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        lesson.restore(userId);
+        Lesson saved = lessonCommandService.persist(lesson);
+        lessonAuditService.recordRestored(saved, userId);
+        return lessonQueryService.toResponse(saved);
     }
 }

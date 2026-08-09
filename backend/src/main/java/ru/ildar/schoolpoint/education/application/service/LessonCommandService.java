@@ -76,4 +76,13 @@ public class LessonCommandService {
     public int reorder(Topic topic, ReorderRequest request, Long userId) {
         return lessonReorderService.reorder(topic, request, userId);
     }
+
+    /**
+     * Персистентность мутированного агрегата (lifecycle ops: archive/restore).
+     */
+    public Lesson persist(Lesson lesson) {
+        Lesson saved = lessonPersistenceService.save(lesson);
+        lessonOperationLogger.updated(saved);
+        return saved;
+    }
 }

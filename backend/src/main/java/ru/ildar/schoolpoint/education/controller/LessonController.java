@@ -106,4 +106,57 @@ public class LessonController {
     ) {
         lessonService.delete(topicId, id, currentUser.userId());
     }
+
+    @PostMapping("/{id}/publish")
+    @Operation(summary = "Publish lesson document",
+            description = "Publishes the active draft: creates an immutable PUBLISHED snapshot "
+                    + "and sets lesson.published_version. Requires ≥1 meaningful block; no-op "
+                    + "republish → 400.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_PUBLISH)")
+    public LessonResponse publish(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.publish(topicId, id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/unpublish")
+    @Operation(summary = "Unpublish lesson",
+            description = "Clears lesson.published_version; the PUBLISHED snapshot row is retained "
+                    + "as history. Lesson returns to DRAFT.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_PUBLISH)")
+    public LessonResponse unpublish(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.unpublish(topicId, id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/archive")
+    @Operation(summary = "Archive lesson",
+            description = "Archives a PUBLISHED lesson. published_version is retained "
+                    + "(archive invariant); ARCHIVED blocks rendering and edit/publish.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_ARCHIVE)")
+    public LessonResponse archive(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.archive(topicId, id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/restore")
+    @Operation(summary = "Restore lesson",
+            description = "Restores an ARCHIVED lesson: PUBLISHED if a published snapshot "
+                    + "exists, otherwise DRAFT.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_RESTORE)")
+    public LessonResponse restore(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.restore(topicId, id, currentUser.userId());
+    }
 }

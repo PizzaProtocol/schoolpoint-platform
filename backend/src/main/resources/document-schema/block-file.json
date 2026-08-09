@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "File Block",
+  "description": "Ссылка на media-файл (assetId). Хранение — media-модуль.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assetId"],
+  "properties": {
+    "assetId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "title": { "type": "string", "maxLength": 255 }
+  }
+}

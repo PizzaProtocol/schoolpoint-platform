@@ -30,6 +30,8 @@ class LessonServiceDeleteTest {
     private LessonQueryService lessonQueryService;
     @Mock
     private Audit audit;
+    @Mock
+    private LessonDocumentPublicationService lessonDocumentPublicationService;
 
     private LessonService service;
 
@@ -45,7 +47,7 @@ class LessonServiceDeleteTest {
     void setUp() {
         service = new LessonService(
                 editableStructureService, lessonCommandService, lessonQueryService,
-                new LessonAuditService(audit)
+                new LessonAuditService(audit), lessonDocumentPublicationService
         );
 
         auditDsl = mock(AuditDsl.class);

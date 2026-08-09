@@ -1,0 +1,231 @@
+package ru.ildar.schoolpoint.education.application.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.common.exception.OptimisticLockingConflictException;
+import ru.ildar.schoolpoint.education.application.dto.LessonDocumentUpdateRequest;
+import ru.ildar.schoolpoint.education.domain.model.Lesson;
+import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
+import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
+import ru.ildar.schoolpoint.media.application.service.MediaAssetOwnershipGuard;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("LessonDocumentCommandService: оптимистичная блокировка черновика")
+class LessonDocumentCommandServiceTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Long USER_ID = 1L;
+    private static final Long LESSON_ID = 200L;
+
+    @Mock
+    private EducationLessonRepository lessonRepository;
+    @Mock
+    private LessonDocumentPersistenceService persistence;
+    @Mock
+    private MediaAssetOwnershipGuard mediaAssetOwnershipGuard;
+
+    private LessonDocumentCommandService command;
+
+    @BeforeEach
+    void setUp() {
+        command = new LessonDocumentCommandService(
+                lessonRepository, persistence, new LessonDocumentValidationService(), mediaAssetOwnershipGuard);
+    }
+
+    @Test
+    @DisplayName("Первый save создаёт черновик v1 (expectedDocumentVersion = null)")
+    void createsFirstVersion() {
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.empty());
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        LessonDocument saved = command.saveDraft(LESSON_ID, updateRequest(null), USER_ID);
+
+        assertThat(saved.getDocumentVersion()).isEqualTo(1);
+        assertThat(saved.getSchemaVersion()).isEqualTo(1);
+        assertThat(saved.getStatus()).isEqualTo(LessonDocumentStatus.DRAFT);
+
+        ArgumentCaptor<LessonDocument> captor = ArgumentCaptor.forClass(LessonDocument.class);
+        verify(persistence).save(captor.capture());
+        assertThat(captor.getValue().getContent().path("blocks")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("YouTube-URL нормализуется в videoId при сохранении")
+    void youtubeNormalizedOnSave() {
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.empty());
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        LessonDocument saved = command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {
+                  "url": "https://youtu.be/dQw4w9WgXcQ"}}]}
+                """)), USER_ID);
+
+        JsonNode data = saved.getContent().path("blocks").get(0).path("data");
+        assertThat(data.path("videoId").asText()).isEqualTo("dQw4w9WgXcQ");
+        assertThat(data.path("url").asText()).isEqualTo("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    }
+
+    @Test
+    @DisplayName("Save с совпавшей expectedDocumentVersion инкрементирует версию")
+    void updatesDraftOnMatchingVersion() {
+        Lesson lesson = mock(Lesson.class);
+        LessonDocument existing = document(lesson, 2, USER_ID);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.of(existing));
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        LessonDocument saved = command.saveDraft(LESSON_ID, updateRequest(2), USER_ID);
+
+        assertThat(saved.getDocumentVersion()).isEqualTo(3);
+        assertThat(saved.getUpdatedBy()).isEqualTo(USER_ID);
+    }
+
+    @Test
+    @DisplayName("Расхождение expectedDocumentVersion → 409 OptimisticLockingConflict")
+    void versionMismatchThrowsConflict() {
+        Lesson lesson = mock(Lesson.class);
+        LessonDocument existing = document(lesson, 5, USER_ID);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> command.saveDraft(LESSON_ID, updateRequest(3), USER_ID))
+                .isInstanceOf(OptimisticLockingConflictException.class)
+                .hasMessageContaining("5");
+    }
+
+    @Test
+    @DisplayName("A/B: A сохраняет N→N+1, B с тем же expected N → 409 (нет silent overwrite)")
+    void concurrentClientsNoSilentOverwrite() {
+        Lesson lesson = mock(Lesson.class);
+        LessonDocument existing = document(lesson, 1, USER_ID);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+
+        // Client A: читает черновик v1, сохраняет с expected=1 → v2
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.of(existing));
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+        LessonDocument afterA = command.saveDraft(LESSON_ID, updateRequest(1), USER_ID);
+        assertThat(afterA.getDocumentVersion()).isEqualTo(2);
+
+        // Client B: всё ещё держит v1 (expected=1), черновик уже v2 → 409
+        assertThatThrownBy(() -> command.saveDraft(LESSON_ID, updateRequest(1), USER_ID))
+                .isInstanceOf(OptimisticLockingConflictException.class)
+                .hasMessageContaining("v2");
+        verify(persistence, org.mockito.Mockito.times(1)).save(any(LessonDocument.class));
+    }
+
+    @Test
+    @DisplayName("expectedDocumentVersion = null при существующем черновике → 409")
+    void nullExpectedWithExistingDraftThrowsConflict() {
+        Lesson lesson = mock(Lesson.class);
+        LessonDocument existing = document(lesson, 1, USER_ID);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> command.saveDraft(LESSON_ID, updateRequest(null), USER_ID))
+                .isInstanceOf(OptimisticLockingConflictException.class);
+    }
+
+    @Test
+    @DisplayName("ARCHIVED урок не редактируется")
+    void archivedLessonRejected() {
+        Lesson lesson = mock(Lesson.class);
+        doThrow(new BusinessException("Cannot modify archived lesson")).when(lesson).ensureEditable();
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+
+        assertThatThrownBy(() -> command.saveDraft(LESSON_ID, updateRequest(null), USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("archived");
+    }
+
+    @Test
+    @DisplayName("Несуществующий урок → NotFoundException")
+    void lessonNotFound() {
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> command.saveDraft(LESSON_ID, updateRequest(null), USER_ID))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("IMAGE-блок: assetId отправляется на проверку принадлежности уроку")
+    void imageAssetIdCheckedByOwnershipGuard() {
+        String assetUuid = "11111111-1111-1111-1111-111111111111";
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.empty());
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "22222222-2222-2222-2222-222222222222", "type": "IMAGE", "version": 1, "data": {
+                  "assetId": "%s", "alt": "pic", "caption": ""}}]}
+                """.formatted(assetUuid))), USER_ID);
+
+        org.mockito.Mockito.verify(mediaAssetOwnershipGuard)
+                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.argThat(keys -> keys.contains(assetUuid)));
+    }
+
+    @Test
+    @DisplayName("Ссылка на asset другого урока → BusinessException (cross-lesson rejected)")
+    void foreignAssetRejected() {
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        doThrow(new BusinessException("Document references assets not owned by lesson"))
+                .when(mediaAssetOwnershipGuard)
+                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.anyCollection());
+
+        assertThatThrownBy(() -> command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "33333333-3333-3333-3333-333333333333", "type": "IMAGE", "version": 1, "data": {
+                  "assetId": "99999999-9999-9999-9999-999999999999", "alt": "pic", "caption": ""}}]}
+                """)), USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("not owned");
+        verify(persistence, org.mockito.Mockito.never()).save(any(LessonDocument.class));
+    }
+
+    private static LessonDocumentUpdateRequest updateRequest(Integer expectedVersion) {
+        return new LessonDocumentUpdateRequest(expectedVersion, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1, "data": {
+                  "children": [{"type": "text", "text": "Контент"}]}}]}
+                """));
+    }
+
+    private static LessonDocument document(Lesson lesson, int documentVersion, Long userId) {
+        return new LessonDocument(lesson, documentVersion, 1, LessonDocumentStatus.DRAFT, json("""
+                {"schemaVersion": 1, "blocks": []}
+                """), userId);
+    }
+
+    private static JsonNode json(String raw) {
+        try {
+            return MAPPER.readTree(raw);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

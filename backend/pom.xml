@@ -207,6 +207,13 @@
             <version>2.7.0</version>
         </dependency>
 
+        <!-- JSON Schema validation (Lesson Document AST contract, RFC) -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <version>1.5.6</version>
+        </dependency>
+
         <!-- Logstash Logback Encoder (JSON logging for ELK) -->
         <dependency>
             <groupId>net.logstash.logback</groupId>

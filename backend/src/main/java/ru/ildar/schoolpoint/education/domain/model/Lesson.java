@@ -5,9 +5,11 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -16,6 +18,11 @@ import java.util.UUID;
  * Lesson знает ровно одного родителя: Topic.
  * <p>
  * Иерархия: {@code Curriculum → Topic → Lesson → Activity}
+ * <p>
+ * Lifecycle-статус агрегата ({@link LessonStatus}) отделён от состояния
+ * снапшотов документа ({@link LessonDocumentStatus}):
+ * {@code published_version != null} означает наличие опубликованного
+ * документа-снапшота и сохраняется при архивировании (archive invariant).
  */
 @Entity
 @Table(name = "lesson")
@@ -42,6 +49,10 @@ public class Lesson extends ContentBaseEntity {
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private LessonStatus status = LessonStatus.DRAFT;
+
     @Column(name = "current_version", nullable = false)
     private Integer currentVersion = 1;
 
@@ -62,6 +73,7 @@ public class Lesson extends ContentBaseEntity {
         this.description = description;
         this.estimatedMinutes = estimatedMinutes;
         this.sortOrder = sortOrder;
+        this.status = LessonStatus.DRAFT;
         this.currentVersion = 1;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
@@ -73,6 +85,7 @@ public class Lesson extends ContentBaseEntity {
      * Каждое сохранение увеличивает currentVersion.
      */
     public void update(String title, String description, Integer estimatedMinutes, Integer sortOrder, Long updatedBy) {
+        ensureEditable();
         this.title = title;
         this.description = description;
         this.estimatedMinutes = estimatedMinutes;
@@ -82,6 +95,7 @@ public class Lesson extends ContentBaseEntity {
     }
 
     public void moveToTopic(Topic newTopic, Long userId) {
+        ensureEditable();
         this.topic = newTopic;
         this.updatedBy = userId;
     }
@@ -89,7 +103,7 @@ public class Lesson extends ContentBaseEntity {
     /**
      * Применяет новый порядок сортировки без изменения версии контента.
      * <p>
-     * Используется при переупорядочивании списка уроков (drag & drop).
+     * Используется при переупорядочивании списка уроков (drag &amp; drop).
      */
     public void applySortOrder(Integer sortOrder, Long updatedBy) {
         this.sortOrder = sortOrder;
@@ -97,20 +111,77 @@ public class Lesson extends ContentBaseEntity {
     }
 
     /**
-     * Публикация урока.
+     * Публикация урока: фиксирует опубликованную версию документа.
      * <p>
-     * Публикация НЕ увеличивает версию: publishedVersion = currentVersion.
+     * {@code publishedDocumentVersion} — номер {@code document_version}
+     * опубликованной immutable-строки {@code lesson_document}.
+     * Статус агрегата становится {@link LessonStatus#PUBLISHED}.
      */
-    public void publish(UUID snapshotId, Long publishedBy) {
-        this.publishedVersion = this.currentVersion;
-        this.snapshotId = snapshotId;
-        this.updatedBy = publishedBy;
+    public void publish(Integer publishedDocumentVersion, UUID snapshotId, Long publishedBy) {
+        ensureEditable();
+        this.publishedVersion = Objects.requireNonNull(publishedDocumentVersion, "publishedDocumentVersion must not be null");
+        this.snapshotId = Objects.requireNonNull(snapshotId, "snapshotId must not be null");
+        this.status = LessonStatus.PUBLISHED;
+        this.updatedBy = Objects.requireNonNull(publishedBy, "publishedBy must not be null");
     }
 
+    /**
+     * Снятие с публикации. Опубликованная immutable-строка {@code lesson_document}
+     * НЕ удаляется — остаётся историческим снапшотом.
+     */
     public void unpublish(Long userId) {
+        ensureEditable();
         this.publishedVersion = null;
         this.snapshotId = null;
-        this.updatedBy = userId;
+        this.status = LessonStatus.DRAFT;
+        this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
+    }
+
+    /**
+     * Архивация урока (только из PUBLISHED).
+     * <p>
+     * Archive invariant: {@code published_version} и снапшот сохраняются —
+     * ARCHIVED блокирует student-facing rendering и edit/publish операции,
+     * но не уничтожает историю опубликованного контента.
+     */
+    public void archive(Long userId) {
+        if (this.status != LessonStatus.PUBLISHED) {
+            throw new BusinessException("Only published lesson can be archived, current status: " + this.status);
+        }
+        this.status = LessonStatus.ARCHIVED;
+        this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
+    }
+
+    /**
+     * Восстановление урока из ARCHIVED.
+     * <p>
+     * Если существует опубликованный снапшот — возвращаем PUBLISHED,
+     * иначе — DRAFT.
+     */
+    public void restore(Long userId) {
+        if (this.status != LessonStatus.ARCHIVED) {
+            throw new BusinessException("Only archived lesson can be restored, current status: " + this.status);
+        }
+        this.status = this.publishedVersion != null ? LessonStatus.PUBLISHED : LessonStatus.DRAFT;
+        this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
+    }
+
+    public void ensureEditable() {
+        if (this.status == LessonStatus.ARCHIVED) {
+            throw new BusinessException("Cannot modify archived lesson");
+        }
+    }
+
+    public boolean isDraft() {
+        return this.status == LessonStatus.DRAFT;
+    }
+
+    public boolean isPublished() {
+        return this.status == LessonStatus.PUBLISHED;
+    }
+
+    public boolean isArchived() {
+        return this.status == LessonStatus.ARCHIVED;
     }
 
     public Activity addActivity(String code, String title, String description, ActivityType activityType, Integer sortOrder, Long userId) {

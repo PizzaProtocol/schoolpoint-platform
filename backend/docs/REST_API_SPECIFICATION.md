@@ -1260,26 +1260,178 @@ public LessonResponse create(...)
 
 #### POST /api/v1/lessons/{id}/publish
 
-**Назначение:** Опубликовать урок
+**Назначение:** Опубликовать урок (structural + meaningful validation)
+
+**Request:** (пустое тело)
+
+**Response:** `200 OK`
+
+**Description:** Копирует DRAFT → immutable PUBLISHED-строку, устанавливает `lesson.published_version`. Требует ≥1 meaningful блок; повторный publish без изменений → 400.
+
+**Permissions:** `LESSON_PUBLISH`
+
+**Application Service:** `LessonService.publish()`
+
+**Aggregate Root:** Lesson
+
+**Transaction Boundary:** SELECT FOR UPDATE на lesson, копия draft → новая PUBLISHED-строка, обновление published_version/snapshot_id
+
+#### POST /api/v1/lessons/{id}/unpublish
+
+**Назначение:** Снять урок с публикации
+
+**Request:** (пустое тело)
+
+**Response:** `200 OK`
+
+**Description:** Очищает `lesson.published_version` (устанавливает NULL). PUBLISHED-строка lesson_document сохраняется (immutable historical snapshot).
+
+**Permissions:** `LESSON_PUBLISH`
+
+**Application Service:** `LessonService.unpublish()`
+
+**Aggregate Root:** Lesson
+
+**Transaction Boundary:** UPDATE lesson SET published_version = NULL
+
+#### POST /api/v1/lessons/{id}/archive
+
+**Назначение:** Архивировать урок
+
+**Request:** (пустое тело)
+
+**Response:** `200 OK`
+
+**Description:** Устанавливает `lesson.status = ARCHIVED`. published_version сохраняется (archive invariant). ARCHIVED блокирует student-facing rendering и edit/publish операции.
+
+**Permissions:** `LESSON_ARCHIVE`
+
+**Application Service:** `LessonService.archive()`
+
+**Aggregate Root:** Lesson
+
+**Transaction Boundary:** UPDATE lesson SET status = 'ARCHIVED'
+
+#### POST /api/v1/lessons/{id}/restore
+
+**Назначение:** Восстановить архивированный урок
+
+**Request:** (пустое тело)
+
+**Response:** `200 OK`
+
+**Description:** Восстанавливает ARCHIVED урок: если published snapshot существует → `PUBLISHED`, иначе → `DRAFT`.
+
+**Permissions:** `LESSON_RESTORE`
+
+**Application Service:** `LessonService.restore()`
+
+**Aggregate Root:** Lesson
+
+**Transaction Boundary:** UPDATE lesson SET status = (PUBLISHED или DRAFT)
+
+#### GET /api/v1/lessons/{lessonId}/document
+
+**Назначение:** Получить документ урока
+
+**Response:**
+```json
+{
+  "lessonId": 1,
+  "publishedVersion": 2,
+  "draft": {
+    "documentVersion": 3,
+    "lockVersion": 5,
+    "schemaVersion": 1,
+    "content": {
+      "schemaVersion": 1,
+      "blocks": [
+        {
+          "id": "uuid",
+          "type": "heading",
+          "version": 1,
+          "data": { "level": 2, "children": [{"type": "text", "text": "Заголовок"}] }
+        }
+      ]
+    }
+  }
+}
+```
+
+**Description:** Возвращает активный draft (nullable) и версию опубликованного снапшота. Draft отсутствует, если документ ещё не сохранялся.
+
+**Permissions:** `LESSON_VIEW`
+
+**Application Service:** `LessonDocumentService.getDocument()`
+
+#### PUT /api/v1/lessons/{lessonId}/document
+
+**Назначение:** Сохранить черновик документа урока
 
 **Request:**
 ```json
 {
-  "visibilityScope": "CLASS"
+  "expectedDocumentVersion": 2,
+  "content": {
+    "schemaVersion": 1,
+    "blocks": [
+      {
+        "id": "uuid",
+        "type": "text",
+        "version": 1,
+        "data": { "children": [{"type": "text", "text": "Текст урока"}] }
+      }
+    ]
+  }
 }
 ```
 
-**Response:** `200 OK`
+**Response:** `200 OK` (LessonDocumentResponse)
 
-**Permissions:** `LESSON_PUBLISH`
+**Description:** Создаёт draft v1 (expectedDocumentVersion = null) или обновляет текущий draft (expectedDocumentVersion = текущая версия). Расхождение версий → `409 CONFLICT`.
 
-**Domain Events:** `LessonPublishedEvent`, `DraftPublishedEvent`
+**Permissions:** `LESSON_EDIT`
 
-**Application Service:** `LessonCommandService.publish()`
+**Application Service:** `LessonDocumentService.saveDraft()`
 
-**Aggregate Root:** Lesson
+#### POST /api/v1/lessons/{lessonId}/assets
 
-**Transaction Boundary:** CMF Draft publish + Lesson update
+**Назначение:** Загрузить файл-актив урока
+
+**Request:** `multipart/form-data` с параметром `file`
+
+**Response:** `200 OK` (MediaAssetResponse)
+```json
+{
+  "id": 1,
+  "lessonId": 1,
+  "assetType": "IMAGE",
+  "originalName": "diagram.png",
+  "mimeType": "image/png",
+  "sizeBytes": 1024000,
+  "sha256": "abc123...",
+  "createdAt": "2026-08-09T10:00:00Z",
+  "assetUuid": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+**Description:** Multipart upload: image/file/video. Сервер валидирует размер, расширение и magic bytes; возвращает метаданные медиа-актива (READY).
+
+**Permissions:** `LESSON_EDIT`
+
+**Application Service:** `MediaUploadService.upload()`
+
+#### GET /api/v1/assets/{assetId}/download
+
+**Назначение:** Скачать файл-актив урока (приватный)
+
+**Response:** Binary stream с Content-Type и Content-Disposition
+
+**Description:** Стримит 저장ённый файл с определённым MIME-типом. Авторизация по LESSON_VIEW на owning lesson.
+
+**Permissions:** `LESSON_VIEW`
+
+**Application Service:** `MediaDownloadService.open()`
 
 #### POST /api/v1/lessons/{id}/move
 

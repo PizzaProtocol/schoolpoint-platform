@@ -28,6 +28,7 @@ spring:
       - classpath:config/outbox.yml
       - classpath:config/resilience.yml
       - classpath:config/password.yml
+      - classpath:config/media.yml
 
 schoolpoint:
   authorization:

@@ -66,4 +66,45 @@ public class LessonAuditService {
             .by(userId, null, null, null)
             .commit();
     }
+
+    public void recordDraftSaved(Lesson lesson, Integer documentVersion, Long userId) {
+        audit.record()
+            .custom(AuditEventType.LESSON_DRAFT_SAVED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+                            java.util.List.of(new ContentDetails.FieldChange("documentVersion", null, documentVersion))))
+            .by(userId, null, null, null)
+            .commit();
+    }
+
+    public void recordPublished(Lesson lesson, Long userId) {
+        audit.record()
+            .custom(AuditEventType.LESSON_PUBLISHED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+    }
+
+    public void recordUnpublished(Lesson lesson, Long userId) {
+        audit.record()
+            .custom(AuditEventType.LESSON_UNPUBLISHED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+    }
+
+    public void recordArchived(Lesson lesson, Long userId) {
+        audit.record()
+            .custom(AuditEventType.LESSON_ARCHIVED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+    }
+
+    public void recordRestored(Lesson lesson, Long userId) {
+        audit.record()
+            .custom(AuditEventType.LESSON_RESTORED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .by(userId, null, null, null)
+            .commit();
+    }
 }
