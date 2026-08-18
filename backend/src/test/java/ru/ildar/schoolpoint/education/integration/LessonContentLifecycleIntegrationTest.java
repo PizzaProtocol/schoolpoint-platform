@@ -14,6 +14,7 @@ import ru.ildar.schoolpoint.support.BaseIntegrationTest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -71,6 +72,53 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /topics/{topicId}/lessons returns 200 with empty list when no lessons exist")
+    void listLessons_emptyTopic_returnsEmptyPage() throws Exception {
+        Long emptyTopic = insertTopic(
+                ((Number) em.createNativeQuery(
+                        "SELECT program_grade_subject_id FROM topic WHERE id = :id")
+                        .setParameter("id", topicA).getSingleResult()).longValue(),
+                insertUser()
+        );
+
+        mockMvc.perform(get("/api/v1/topics/{topicId}/lessons", emptyTopic)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    @DisplayName("GET /topics/{topicId}/lessons with null search returns all lessons")
+    void listLessons_nullSearch_returnsAll() throws Exception {
+        mockMvc.perform(get("/api/v1/topics/{topicId}/lessons", topicA)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(lessonA));
+    }
+
+    @Test
+    @DisplayName("GET /topics/{topicId}/lessons with search filter works")
+    void listLessons_withSearch_returnsMatching() throws Exception {
+        mockMvc.perform(get("/api/v1/topics/{topicId}/lessons", topicA)
+                        .param("search", "LC")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1));
+
+        mockMvc.perform(get("/api/v1/topics/{topicId}/lessons", topicA)
+                        .param("search", "nonexistent")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty());
+    }
 
     @Test
     @DisplayName("Lifecycle: draft → publish v1 → no-op → v2 → unpublish → republish → archive → restore")
@@ -169,6 +217,122 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    // ── Activity search regression ──────────────────────────────────
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities with null search returns all")
+    void listActivities_nullSearch_returnsAll() throws Exception {
+        insertActivity(lessonA, "ACT-01", "Сложение чисел");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].code").value("ACT-01"));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities with empty string search returns all")
+    void listActivities_emptySearch_returnsAll() throws Exception {
+        insertActivity(lessonA, "ACT-02", "Вычитание чисел");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .param("search", "")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities with blank-only search returns all")
+    void listActivities_blankSearch_returnsAll() throws Exception {
+        insertActivity(lessonA, "ACT-03", "Умножение чисел");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .param("search", "   ")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities search by title")
+    void listActivities_searchByTitle_returnsMatching() throws Exception {
+        insertActivity(lessonA, "ACT-T1", "Сложение чисел");
+        insertActivity(lessonA, "ACT-T2", "Вычитание чисел");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .param("search", "Сложение")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].code").value("ACT-T1"));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities search by code")
+    void listActivities_searchByCode_returnsMatching() throws Exception {
+        insertActivity(lessonA, "MATH-01", "Арифметика");
+        insertActivity(lessonA, "GEO-01", "Геометрия");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .param("search", "MATH")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].code").value("MATH-01"));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities search is case-insensitive")
+    void listActivities_caseInsensitive_returnsMatching() throws Exception {
+        insertActivity(lessonA, "CASE-01", "Тест активность");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .param("search", "тест")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].code").value("CASE-01"));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities no matches returns empty")
+    void listActivities_noMatches_returnsEmpty() throws Exception {
+        insertActivity(lessonA, "ACT-NM", "Арифметика");
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonA)
+                        .param("search", "неуществует")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{lessonId}/activities on empty lesson returns empty")
+    void listActivities_emptyLesson_returnsEmpty() throws Exception {
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonB)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
+
+        mockMvc.perform(get("/api/v1/lessons/{lessonId}/activities", lessonB)
+                        .param("search", "anything")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty());
+    }
+
     // ── Security ──────────────────────────────────────────────────
 
     @Test
@@ -187,7 +351,7 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    @Test
+@Test
     @DisplayName("ARCHIVED урок: upload отклоняется")
     void archivedLessonBlocksUpload() throws Exception {
         saveDraft(lessonA, null, CONTENT_TEXT);
@@ -195,13 +359,123 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(post(archiveUrl(topicA, lessonA)).header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk());
-        mockMvc.perform(multipart(uploadUrl(lessonA)).file(
-                        new MockMultipartFile("file", "photo.png", "image/png", tinyPng()))
+        MockMultipartFile png = new MockMultipartFile("file", "photo.png", "image/png", tinyPng());
+        mockMvc.perform(multipart(uploadUrl(lessonA)).file(png)
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isBadRequest());
     }
 
-    // ── HTTP helpers ──────────────────────────────────────────────
+    // ── Draft-first create (POST) ─────────────────────────────────
+
+    @Test
+    @DisplayName("POST /topics/{topicId}/lessons: минимальный DRAFT без body (code/sortOrder генерируются, title=null)")
+    void createLesson_minimalDraft_returnsDraftWithoutMetadata() throws Exception {
+        String response = mockMvc.perform(post("/api/v1/topics/{topicId}/lessons", topicA)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.title").doesNotExist())
+                .andExpect(jsonPath("$.description").doesNotExist())
+                .andExpect(jsonPath("$.estimatedMinutes").doesNotExist())
+                .andExpect(jsonPath("$.code").isNotEmpty())
+                .andExpect(jsonPath("$.sortOrder").isNumber())
+                .andReturn().getResponse().getContentAsString();
+        Long newLessonId = objectMapper.readTree(response).get("id").asLong();
+        assertLessonDb(newLessonId, "DRAFT", null);
+        assertEquals(0L, lessonDocumentCount(newLessonId), "draft-first create must not create a document row");
+    }
+
+    @Test
+    @DisplayName("POST затем GET /topics/{topicId}/lessons: созданный урок появляется в списке")
+    void createLesson_thenList_containsCreatedLesson() throws Exception {
+        String response = mockMvc.perform(post("/api/v1/topics/{topicId}/lessons", topicA)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        long newLessonId = objectMapper.readTree(response).get("id").asLong();
+
+        mockMvc.perform(get("/api/v1/topics/{topicId}/lessons", topicA)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[?(@.id == " + newLessonId + ")]").exists())
+                .andExpect(jsonPath("$.content[?(@.id == " + newLessonId + ")].status").value("DRAFT"));
+    }
+
+    // ── PATCH семантика ───────────────────────────────────────────
+
+    @Test
+    @DisplayName("PATCH: частичное обновление не трогает отсутствующие поля")
+    void patchLesson_partialUpdate_keepsAbsentFields() throws Exception {
+        String patchUrl = "/api/v1/topics/{topicId}/lessons/{id}";
+        mockMvc.perform(patch(patchUrl, topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"Новый заголовок\", \"description\": \"Описание\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Новый заголовок"))
+                .andExpect(jsonPath("$.description").value("Описание"));
+
+        mockMvc.perform(patch(patchUrl, topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"estimatedMinutes\": 45}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Новый заголовок"))
+                .andExpect(jsonPath("$.description").value("Описание"))
+                .andExpect(jsonPath("$.estimatedMinutes").value(45));
+    }
+
+    @Test
+    @DisplayName("PATCH: явный null очищает поле")
+    void patchLesson_explicitNull_clearsField() throws Exception {
+        String patchUrl = "/api/v1/topics/{topicId}/lessons/{id}";
+        mockMvc.perform(patch(patchUrl, topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"T\", \"description\": \"D\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch(patchUrl, topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"T2\", \"description\": null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("T2"))
+                .andExpect(jsonPath("$.description").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("PATCH: неизвестное поле → 400")
+    void patchLesson_unknownField_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/topics/{topicId}/lessons/{id}", topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unknownField\": 1}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("PATCH: blank title → 400")
+    void patchLesson_blankTitle_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/topics/{topicId}/lessons/{id}", topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"  \"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ── PUT document: no-mutation ─────────────────────────────────
+
+    @Test
+    @DisplayName("PUT document: последовательные save создают ревизии v1 → v2 (инкремент на каждый PUT)")
+    void putDocument_sequentialSaves_incrementDocumentVersion() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+        expectDocumentVersion(lessonA, 1);
+        saveDraft(lessonA, 1, CONTENT_TEXT);
+        expectDocumentVersion(lessonA, 2);
+        assertEquals(1L, lessonDocumentCount(lessonA), "одна DRAFT-строка на все ревизии (мутация, не копирование)");
+    }
 
     private void saveDraft(Long lessonId, Integer expectedVersion, String content) throws Exception {
         mockMvc.perform(put(docUrl(lessonId)).header("Authorization", bearer(adminToken))
@@ -275,6 +549,13 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
     private long publishedSnapshotCount(Long lessonId) {
         return ((Number) em.createNativeQuery(
                 "SELECT COUNT(*) FROM lesson_document WHERE lesson_id = :id AND status = 'PUBLISHED'")
+                .setParameter("id", lessonId)
+                .getSingleResult()).longValue();
+    }
+
+    private long lessonDocumentCount(Long lessonId) {
+        return ((Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM lesson_document WHERE lesson_id = :id")
                 .setParameter("id", lessonId)
                 .getSingleResult()).longValue();
     }
@@ -407,6 +688,20 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
                 .setParameter("code", code).getSingleResult()).longValue();
     }
 
+    private void insertActivity(Long lessonId, String code, String title) {
+        Long userId = ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
+                .setParameter("email", ADMIN_EMAIL).getSingleResult()).longValue();
+        em.createNativeQuery("""
+                INSERT INTO activity (lesson_id, code, title, description, activity_type, sort_order, is_deleted, version, created_by, updated_by, created_at, updated_at)
+                VALUES (:lessonId, :code, :title, 'desc', 'TASK', 1, false, 0, :userId, :userId, NOW(), NOW())
+                """)
+                .setParameter("lessonId", lessonId)
+                .setParameter("code", code)
+                .setParameter("title", title)
+                .setParameter("userId", userId)
+                .executeUpdate();
+    }
+
     private static byte[] tinyPng() {
         byte[] png = new byte[24];
         byte[] signature = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
@@ -431,5 +726,250 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
                 {"schemaVersion": 1, "blocks": [{"id": "33333333-3333-3333-3333-333333333333", "type": "IMAGE", "version": 1, "data": {
                   "assetId": "%s", "alt": "pic", "caption": ""}}]}
                 """.formatted(assetUuid);
+    }
+
+    // ── Dashboard drafts API ────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /lessons/drafts: возвращает DRAFT уроки, отсортированные по updatedAt DESC")
+    void draftsEndpoint_returnsDraftLessonsSortedByUpdatedAtDesc() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+        saveDraft(lessonB, null, CONTENT_TEXT_2);
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].status").value("DRAFT"))
+                .andExpect(jsonPath("$.content[0].topicId").isNumber())
+                .andExpect(jsonPath("$.content[0].topicTitle").isNotEmpty())
+                .andExpect(jsonPath("$.content[0].code").isNotEmpty())
+                .andExpect(jsonPath("$.content[0].updatedAt").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: не возвращает PUBLISHED уроки")
+    void draftsEndpoint_doesNotReturnPublishedLessons() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+        mockMvc.perform(post(publishUrl(topicA, lessonA)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+        saveDraft(lessonB, null, CONTENT_TEXT_2);
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(lessonB));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: не возвращает ARCHIVED уроки")
+    void draftsEndpoint_doesNotReturnArchivedLessons() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+        mockMvc.perform(post(publishUrl(topicA, lessonA)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(archiveUrl(topicA, lessonA)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+        saveDraft(lessonB, null, CONTENT_TEXT_2);
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(lessonB));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: пустой результат → пустая страница")
+    void draftsEndpoint_emptyResult_returnsEmptyPage() throws Exception {
+        em.createNativeQuery("UPDATE lesson SET is_deleted = true, deleted_at = NOW() WHERE is_deleted = false")
+                .executeUpdate();
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: первый элемент — последний по updatedAt")
+    void draftsEndpoint_firstElementIsMostRecentlyUpdated() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+
+        mockMvc.perform(patch("/api/v1/topics/{topicId}/lessons/{id}", topicA, lessonA)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"Updated Lesson A\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(lessonA))
+                .andExpect(jsonPath("$.content[1].id").value(lessonB));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: студент без прав → 403")
+    void draftsEndpoint_studentForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(studentToken)))
+                .andExpect(status().isForbidden());
+    }
+
+    // ── Draft isolation: Teacher A vs Teacher B ────────────────────
+
+    @Test
+    @DisplayName("GET /lessons/drafts: Admin A видит только свои draft'ы, не видит draft'ы Admin B")
+    void draftsEndpoint_adminSeesOnlyOwnDrafts() throws Exception {
+        String adminAEmail = "draft-iso-admin-a@test.com";
+        String adminAPassword = "adminA123";
+        String adminBEmail = "draft-iso-admin-b@test.com";
+        String adminBPassword = "adminB123";
+
+        testUserFactory.createSystemAdmin(adminAEmail, adminAPassword);
+        testUserFactory.createSystemAdmin(adminBEmail, adminBPassword);
+
+        String adminAToken = identityTestHelper.loginAndGetToken(adminAEmail, adminAPassword);
+        String adminBToken = identityTestHelper.loginAndGetToken(adminBEmail, adminBPassword);
+
+        Long adminAUserId = getUser_id(adminAEmail);
+        Long adminBUserId = getUser_id(adminBEmail);
+
+        Long topicForA = insertTopic(
+                ((Number) em.createNativeQuery(
+                        "SELECT program_grade_subject_id FROM topic WHERE id = :id")
+                        .setParameter("id", topicA).getSingleResult()).longValue(),
+                adminAUserId
+        );
+        Long topicForB = insertTopic(
+                ((Number) em.createNativeQuery(
+                        "SELECT program_grade_subject_id FROM topic WHERE id = :id")
+                        .setParameter("id", topicA).getSingleResult()).longValue(),
+                adminBUserId
+        );
+
+        Long draftA = insertLesson(topicForA, adminAUserId);
+        Long draftB = insertLesson(topicForB, adminBUserId);
+
+        saveDraftAs(adminAToken, draftA, null, CONTENT_TEXT);
+        saveDraftAs(adminBToken, draftB, null, CONTENT_TEXT_2);
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminAToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(draftA));
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminBToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(draftB));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: anonymous → 401/403")
+    void draftsEndpoint_anonymousForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/lessons/drafts"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private Long getUser_id(String email) {
+        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
+                .setParameter("email", email).getSingleResult()).longValue();
+    }
+
+    private void saveDraftAs(String token, Long lessonId, Integer expectedVersion, String content) throws Exception {
+        mockMvc.perform(put(docUrl(lessonId)).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(expectedVersion, content)))
+                .andExpect(status().isOk());
+    }
+
+    // ── Document GET/PUT authorization ─────────────────────────────
+
+    @Test
+    @DisplayName("GET /lessons/{id}/document: Owner → 200 OK")
+    void documentGet_ownerCanAccess() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+
+        mockMvc.perform(get(docUrl(lessonA)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.content").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("PUT /lessons/{id}/document: Owner → 200 OK")
+    void documentPut_ownerCanSave() throws Exception {
+        mockMvc.perform(put(docUrl(lessonA)).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(null, CONTENT_TEXT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.documentVersion").value(1));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{id}/document: Non-owner → 403 FORBIDDEN")
+    void documentGet_nonOwnerForbidden() throws Exception {
+        String adminBEmail = "doc-auth-admin-b@test.com";
+        String adminBPassword = "adminB123";
+        testUserFactory.createSystemAdmin(adminBEmail, adminBPassword);
+        String adminBToken = identityTestHelper.loginAndGetToken(adminBEmail, adminBPassword);
+
+        saveDraft(lessonA, null, CONTENT_TEXT);
+
+        mockMvc.perform(get(docUrl(lessonA)).header("Authorization", bearer(adminBToken)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("PUT /lessons/{id}/document: Non-owner → 403 FORBIDDEN")
+    void documentPut_nonOwnerForbidden() throws Exception {
+        String adminBEmail = "doc-auth-put-admin-b@test.com";
+        String adminBPassword = "adminB123";
+        testUserFactory.createSystemAdmin(adminBEmail, adminBPassword);
+        String adminBToken = identityTestHelper.loginAndGetToken(adminBEmail, adminBPassword);
+
+        saveDraft(lessonA, null, CONTENT_TEXT);
+
+        mockMvc.perform(put(docUrl(lessonA)).header("Authorization", bearer(adminBToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(1, CONTENT_TEXT_2)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{id}/document: Student without LESSON_VIEW → 403")
+    void documentGet_studentForbidden() throws Exception {
+        mockMvc.perform(get(docUrl(lessonA)).header("Authorization", bearer(studentToken)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("PUT /lessons/{id}/document: Student without LESSON_EDIT → 403")
+    void documentPut_studentForbidden() throws Exception {
+        mockMvc.perform(put(docUrl(lessonA)).header("Authorization", bearer(studentToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(null, CONTENT_TEXT)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /lessons/{id}/document: Non-existent lesson → 404")
+    void documentGet_nonExistentLesson() throws Exception {
+        mockMvc.perform(get(docUrl(999999L)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Full round-trip: Teacher A creates draft, saves content, reloads — content matches")
+    void documentRoundTrip_ownerCanSaveAndReload() throws Exception {
+        saveDraft(lessonA, null, CONTENT_TEXT);
+
+        mockMvc.perform(get(docUrl(lessonA)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.documentVersion").value(1))
+                .andExpect(jsonPath("$.draft.content.blocks[0].type").value("TEXT"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].text").value("Первая версия"));
+
+        saveDraft(lessonA, 1, CONTENT_TEXT_2);
+
+        mockMvc.perform(get(docUrl(lessonA)).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.documentVersion").value(2))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].text").value("Вторая версия"));
     }
 }

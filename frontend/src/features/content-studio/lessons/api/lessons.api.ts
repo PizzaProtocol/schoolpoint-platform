@@ -1,7 +1,8 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import type { PageResponse } from '../../../../shared/api/types/api-response.types';
-import type { Lesson, CreateLessonRequest, UpdateLessonRequest } from '../types/Lesson';
+import type { Lesson, LessonPatchRequest } from '../types/Lesson';
+import type { LessonDraftResponse } from '../types/LessonDraftResponse';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
 export const lessonsApi = {
@@ -17,12 +18,14 @@ export const lessonsApi = {
     return apiClient.get<Lesson>(API_ENDPOINTS.content.topicLesson(topicId, id));
   },
 
-  create: (topicId: number, data: CreateLessonRequest): Promise<Lesson> => {
-    return apiClient.post<Lesson>(API_ENDPOINTS.content.topicLessons(topicId), data);
+  /** POST /topics/{topicId}/lessons — тело запроса отсутствует (draft-first). */
+  create: (topicId: number): Promise<Lesson> => {
+    return apiClient.post<Lesson>(API_ENDPOINTS.content.topicLessons(topicId));
   },
 
-  update: (topicId: number, id: number, data: UpdateLessonRequest): Promise<Lesson> => {
-    return apiClient.put<Lesson>(API_ENDPOINTS.content.topicLesson(topicId, id), data);
+  /** PATCH /topics/{topicId}/lessons/{id} — частичное обновление метаданных. */
+  patch: (topicId: number, id: number, data: LessonPatchRequest): Promise<Lesson> => {
+    return apiClient.patch<Lesson>(API_ENDPOINTS.content.topicLesson(topicId, id), data);
   },
 
   move: (topicId: number, id: number, newTopicId: number): Promise<Lesson> => {
@@ -40,5 +43,13 @@ export const lessonsApi = {
       API_ENDPOINTS.content.topicLessonsReorder(topicId),
       request,
     ).then(() => undefined);
+  },
+
+  /** GET /api/v1/lessons/drafts — current user's draft lessons, sorted by updatedAt DESC. */
+  drafts: (params?: { page?: number; size?: number }): Promise<PageResponse<LessonDraftResponse>> => {
+    return apiClient.get<PageResponse<LessonDraftResponse>>(
+      API_ENDPOINTS.content.lessonDrafts,
+      { params: { page: params?.page ?? 0, size: params?.size ?? 5, sort: 'updatedAt,desc' } },
+    );
   },
 };

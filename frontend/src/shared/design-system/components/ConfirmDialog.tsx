@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 
 interface ConfirmDialogProps {
@@ -9,12 +9,13 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   confirmColor?: 'primary' | 'error';
   isPending?: boolean;
+  error?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
-  open, title, message, confirmLabel, confirmColor = 'primary', isPending = false, onConfirm, onCancel,
+  open, title, message, confirmLabel, confirmColor = 'primary', isPending = false, error, onConfirm, onCancel,
 }) => {
   const { t } = useTranslation();
   return (
@@ -22,6 +23,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       <DialogTitle sx={{ fontWeight: 600 }}>{title}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary">{message}</Typography>
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
+        )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onCancel} disabled={isPending}>{t('common.cancel')}</Button>

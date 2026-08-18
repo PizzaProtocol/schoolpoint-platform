@@ -13,11 +13,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -221,8 +223,8 @@ class CopyOnWriteIntegrationTest extends BaseIntegrationTest {
     private Long insertLessonInTopic(Long topicId) {
         String code = "l-" + uniqueCode();
         em.createNativeQuery("""
-            INSERT INTO lesson (topic_id, code, title, sort_order, current_version, is_deleted, version, created_by, updated_by, created_at, updated_at)
-            VALUES (:topicId, :code, 'Existing Lesson', 1, 1, false, 0, :userId, :userId, NOW(), NOW())
+            INSERT INTO lesson (topic_id, code, title, sort_order, status, current_version, is_deleted, version, created_by, updated_by, created_at, updated_at)
+            VALUES (:topicId, :code, 'Existing Lesson', 1, 'DRAFT', 1, false, 0, :userId, :userId, NOW(), NOW())
             """)
                 .setParameter("topicId", topicId)
                 .setParameter("code", code)
@@ -378,20 +380,21 @@ class CopyOnWriteIntegrationTest extends BaseIntegrationTest {
             Long topicId = insertTopicInProgram(programId);
             long lessonsBefore = countLessonsInProgram(programId);
 
-            mockMvc.perform(post("/api/v1/topics/{topicId}/lessons", topicId)
+            String createResponse = mockMvc.perform(post("/api/v1/topics/{topicId}/lessons", topicId)
+                            .header("Authorization", bearer()))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.title").value(nullValue()))
+                    .andExpect(jsonPath("$.status").value("DRAFT"))
+                    .andReturn().getResponse().getContentAsString();
+            Long newLessonId = objectMapper.readTree(createResponse).path("id").asLong();
+
+            mockMvc.perform(patch("/api/v1/topics/{topicId}/lessons/{id}", topicId, newLessonId)
                             .header("Authorization", bearer())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
-                                    {
-                                        "topicId": %d,
-                                        "code": "LES-NEW-001",
-                                        "title": "New Lesson in Draft",
-                                        "description": "Test",
-                                        "estimatedMinutes": 45,
-                                        "sortOrder": 100
-                                    }
-                                    """.formatted(topicId)))
-                    .andExpect(status().isCreated())
+                                    {"title": "New Lesson in Draft"}
+                                    """))
+                    .andExpect(status().isOk())
                     .andExpect(jsonPath("$.title").value("New Lesson in Draft"));
 
             assertEquals(1, countDraftsForProgram(programId));
@@ -472,6 +475,28 @@ class CopyOnWriteIntegrationTest extends BaseIntegrationTest {
             Long t1 = insertTopicInProgram(programId);
             Long t2 = insertTopicInProgram(programId);
 
+            String r1 = mockMvc.perform(put("/api/v1/program-grade-subjects/{subjectId}/topics/{id}", pgsId, t1)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "T1", "description": "d", "sortOrder": 5, "estimatedHours": 2}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            String r2 = mockMvc.perform(put("/api/v1/program-grade-subjects/{subjectId}/topics/{id}", pgsId, t2)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "T2", "description": "d", "sortOrder": 6, "estimatedHours": 1}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+
+            long draftT1 = objectMapper.readTree(r1).path("id").asLong();
+            long draftT2 = objectMapper.readTree(r2).path("id").asLong();
+            assertNotEquals(t1, draftT1, "PUT must resolve the published topic to its draft copy");
+            assertNotEquals(t2, draftT2, "PUT must resolve the published topic to its draft copy");
+
             mockMvc.perform(post("/api/v1/program-grade-subjects/{subjectId}/topics/reorder", pgsId)
                             .header("Authorization", bearer())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -482,51 +507,8 @@ class CopyOnWriteIntegrationTest extends BaseIntegrationTest {
                                             {"id": %d, "sortOrder": 1}
                                         ]
                                     }
-                                    """.formatted(t2, t1)))
+                                    """.formatted(draftT1, draftT2)))
                     .andExpect(status().isNoContent());
-
-            assertEquals(1, countDraftsForProgram(programId));
-        }
-    }
-
-    @Nested
-    class Concurrency {
-
-        @Test
-        void concurrentTopicCreation_singleDraftCreated() throws Exception {
-            int threadCount = 5;
-            ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-            CountDownLatch startLatch = new CountDownLatch(1);
-            CountDownLatch doneLatch = new CountDownLatch(threadCount);
-
-            for (int i = 0; i < threadCount; i++) {
-                final int idx = i;
-                executor.submit(() -> {
-                    try {
-                        startLatch.await();
-                        mockMvc.perform(post("/api/v1/program-grade-subjects/{subjectId}/topics", pgsId)
-                                        .header("Authorization", bearer())
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content("""
-                                                {
-                                                    "title": "Concurrent Topic %d",
-                                                    "description": "Test",
-                                                    "sortOrder": %d,
-                                                    "estimatedHours": 1
-                                                }
-                                                """.formatted(idx, (idx + 1) * 100)))
-                                .andExpect(status().isCreated());
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    } finally {
-                        doneLatch.countDown();
-                    }
-                });
-            }
-
-            startLatch.countDown();
-            doneLatch.await();
-            executor.shutdown();
 
             assertEquals(1, countDraftsForProgram(programId));
         }

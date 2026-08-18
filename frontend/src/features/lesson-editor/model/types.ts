@@ -1,0 +1,303 @@
+/**
+ * Frontend lesson document model.
+ *
+ * Editor-independent representation of the SchoolPoint Lesson Document
+ * (backend contract: LESSON_DOCUMENT_RFC v3 + resources/document-schema/*.json).
+ *
+ * The editor NEVER stores raw backend DTOs — `model/adapters.ts` converts
+ * between backend payloads and this model. The model is a flat block list
+ * (no nesting), each block has a stable UUID `id`.
+ */
+
+export const DOCUMENT_SCHEMA_VERSION = 1 as const;
+
+export const BLOCK_VERSION = 1 as const;
+
+/* ── Block types ─────────────────────────────────────────────────────────── */
+
+/**
+ * CLOSED LessonBlockType contract. Mirrors the backend `BlockType` enum
+ * (LESSON_DOCUMENT_RFC v3), including the V1-disabled types: EXCALIDRAW and
+ * CALCULATOR are registered in the type system (and may exist in the registry),
+ * but are `enabled = false` / `publishable = false` until their own
+ * implementation (validator + editor) lands.
+ */
+export const LESSON_BLOCK_TYPES = [
+  'TEXT',
+  'HEADING',
+  'QUOTE',
+  'CALLOUT',
+  'DIVIDER',
+  'MATH',
+  'YOUTUBE',
+  'IMAGE',
+  'FILE',
+  'DRAWING',
+  'EXCALIDRAW',
+  'CALCULATOR',
+] as const;
+
+export type LessonBlockType = (typeof LESSON_BLOCK_TYPES)[number];
+
+/* ── Inline text AST (SchoolPoint Text AST) ─────────────────────────────── */
+
+export const INLINE_MARKS = [
+  'bold',
+  'italic',
+  'underline',
+  'strikethrough',
+  'inlineCode',
+] as const;
+
+/** Legacy string marks (backend: string enum in the marks oneOf). */
+export type InlineMark = (typeof INLINE_MARKS)[number];
+
+/**
+ * textColor mark — canonical HEX `#RRGGBB`, stored verbatim (case preserved,
+ * no normalization). Mirrors backend schema: additionalProperties false,
+ * `color` pattern `^#[0-9A-Fa-f]{6}$`.
+ */
+export interface TextColorMark {
+  type: 'textColor';
+  color: string;
+}
+
+/**
+ * fontSize mark — integer only, 8..96 (backend: integer minimum 8 maximum 96,
+ * additionalProperties false). Never `'24px'` / 24.5.
+ */
+export interface FontSizeMark {
+  type: 'fontSize';
+  value: number;
+}
+
+/** Closed TextMark contract — the only accepted marks shape (no any/Record). */
+export type TextMark = InlineMark | TextColorMark | FontSizeMark;
+
+export interface InlineTextNode {
+  type: 'text';
+  text: string;
+  marks?: TextMark[];
+}
+
+export interface InlineLinkNode {
+  type: 'link';
+  url: string;
+  /** min 1, max 64 */
+  children: InlineTextNode[];
+}
+
+export type InlineNode = InlineTextNode | InlineLinkNode;
+
+export interface ParagraphNode {
+  type: 'paragraph';
+  /** max 256 */
+  children: InlineNode[];
+}
+
+/**
+ * Valid child of TEXT / QUOTE / CALLOUT blocks.
+ */
+export type BlockChildNode = ParagraphNode | InlineNode;
+
+/* ── Block data payloads (mirror backend document-schema) ───────────────── */
+
+export interface TextBlockData {
+  children: BlockChildNode[];
+}
+
+export interface HeadingBlockData {
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  /** inline only (no paragraph), min 1 (serializer inserts a blank marker) */
+  children: InlineNode[];
+}
+
+export interface QuoteBlockData {
+  children: BlockChildNode[];
+}
+
+export interface CalloutBlockData {
+  children: BlockChildNode[];
+}
+
+/** No data fields (backend: additionalProperties false, no required) */
+export type DividerBlockData = Record<string, never>;
+
+export interface MathBlockData {
+  latex: string;
+}
+
+export interface YoutubeBlockData {
+  /** required by backend schema; server normalizes videoId from url */
+  url: string;
+  videoId?: string;
+  startAt?: number;
+}
+
+export interface ImageBlockData {
+  assetId: string;
+  alt?: string;
+  caption?: string;
+}
+
+export interface FileBlockData {
+  assetId: string;
+  title?: string;
+}
+
+/**
+ * Freehand drawing data (Pencil tool). Mirrors the backend
+ * `block-drawing.json` schema: `strokes` is an array of stroke objects, each
+ * with a UUID `id`, a HEX `color` (`^#[0-9A-Fa-f]{6}$`), a `width` in
+ * (0, 100] and a `points` array (1..2000) of `{x, y}` flow-coordinate
+ * numbers. The editor enforces its own defensive caps when drawing.
+ */
+export interface DrawingPoint {
+  x: number;
+  y: number;
+}
+
+export interface DrawingStroke {
+  id: string;
+  points: DrawingPoint[];
+  color: string;
+  width: number;
+}
+
+export interface DrawingBlockData {
+  strokes: DrawingStroke[];
+}
+
+/**
+ * EXCALIDRAW — disabled in V1 (backend registers the type, validator lands
+ * with the feature). No payload fields are invented ahead of the backend
+ * JSON schema; the no-data payload mirrors DIVIDER until the feature lands.
+ */
+export type ExcalidrawBlockData = Record<string, never>;
+
+/** CALCULATOR — disabled in V1 (see EXCALIDRAW note). */
+export type CalculatorBlockData = Record<string, never>;
+
+export type EditorBlockData =
+  | TextBlockData
+  | HeadingBlockData
+  | QuoteBlockData
+  | CalloutBlockData
+  | DividerBlockData
+  | MathBlockData
+  | YoutubeBlockData
+  | ImageBlockData
+  | FileBlockData
+  | DrawingBlockData
+  | ExcalidrawBlockData
+  | CalculatorBlockData;
+
+/* ── Blocks (discriminated union) ───────────────────────────────────────── */
+
+interface BaseBlock {
+  id: string;
+  version: typeof BLOCK_VERSION;
+}
+
+export interface TextBlock extends BaseBlock {
+  type: 'TEXT';
+  data: TextBlockData;
+}
+
+export interface HeadingBlock extends BaseBlock {
+  type: 'HEADING';
+  data: HeadingBlockData;
+}
+
+export interface QuoteBlock extends BaseBlock {
+  type: 'QUOTE';
+  data: QuoteBlockData;
+}
+
+export interface CalloutBlock extends BaseBlock {
+  type: 'CALLOUT';
+  data: CalloutBlockData;
+}
+
+export interface DividerBlock extends BaseBlock {
+  type: 'DIVIDER';
+  data: DividerBlockData;
+}
+
+export interface MathBlock extends BaseBlock {
+  type: 'MATH';
+  data: MathBlockData;
+}
+
+export interface YoutubeBlock extends BaseBlock {
+  type: 'YOUTUBE';
+  data: YoutubeBlockData;
+}
+
+export interface ImageBlock extends BaseBlock {
+  type: 'IMAGE';
+  data: ImageBlockData;
+}
+
+export interface FileBlock extends BaseBlock {
+  type: 'FILE';
+  data: FileBlockData;
+}
+
+export interface DrawingBlock extends BaseBlock {
+  type: 'DRAWING';
+  data: DrawingBlockData;
+}
+
+export interface ExcalidrawBlock extends BaseBlock {
+  type: 'EXCALIDRAW';
+  data: ExcalidrawBlockData;
+}
+
+export interface CalculatorBlock extends BaseBlock {
+  type: 'CALCULATOR';
+  data: CalculatorBlockData;
+}
+
+export type LessonBlock =
+  | TextBlock
+  | HeadingBlock
+  | QuoteBlock
+  | CalloutBlock
+  | DividerBlock
+  | MathBlock
+  | YoutubeBlock
+  | ImageBlock
+  | FileBlock
+  | DrawingBlock
+  | ExcalidrawBlock
+  | CalculatorBlock;
+
+/**
+ * Links each LessonBlockType literal to its concrete block shape.
+ * The block registry uses this mapping to keep every definition's
+ * `createDefault` / `render` / `editor` paired with the right block.
+ */
+export type LessonBlockByType = {
+  TEXT: TextBlock;
+  HEADING: HeadingBlock;
+  QUOTE: QuoteBlock;
+  CALLOUT: CalloutBlock;
+  DIVIDER: DividerBlock;
+  MATH: MathBlock;
+  YOUTUBE: YoutubeBlock;
+  IMAGE: ImageBlock;
+  FILE: FileBlock;
+  DRAWING: DrawingBlock;
+  EXCALIDRAW: ExcalidrawBlock;
+  CALCULATOR: CalculatorBlock;
+};
+
+/** Editor document state (single source of truth inside the editor). */
+export interface EditorDocument {
+  schemaVersion: typeof DOCUMENT_SCHEMA_VERSION;
+  blocks: LessonBlock[];
+}
+
+/** Payload sent to the backend (same shape, sanitized by adapter). */
+export type LessonDocumentPayload = EditorDocument;

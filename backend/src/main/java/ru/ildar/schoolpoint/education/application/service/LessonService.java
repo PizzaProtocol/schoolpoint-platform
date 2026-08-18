@@ -5,7 +5,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.LessonDraftResponse;
+import ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
@@ -42,14 +43,23 @@ public class LessonService {
         return lessonQueryService.findByTopic(topicId, search, pageable);
     }
 
+    public Page<LessonDraftResponse> findDraftLessons(Long userId, Pageable pageable) {
+        return lessonQueryService.findDraftLessons(userId, pageable);
+    }
+
     public LessonResponse findById(Long topicId, Long id) {
         return lessonQueryService.findById(topicId, id);
     }
 
+    /**
+     * Draft-first создание: {@code POST /topics/{topicId}/lessons} без тела —
+     * backend генерирует {@code code}/{@code sortOrder}, создаёт DRAFT
+     * ({@code title/description/duration = null}).
+     */
     @Transactional
-    public LessonResponse create(Long topicId, LessonCreateRequest request, Long userId) {
+    public LessonResponse create(Long topicId, Long userId) {
         Topic topic = editableStructureService.resolveTopic(topicId, userId);
-        Lesson saved = lessonCommandService.create(topic, request, userId);
+        Lesson saved = lessonCommandService.createDraft(topic, userId);
         lessonAuditService.recordCreated(saved, userId);
         return lessonQueryService.toResponse(saved);
     }
@@ -58,6 +68,17 @@ public class LessonService {
     public LessonResponse update(Long topicId, Long id, LessonUpdateRequest request, Long userId) {
         Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
         Lesson saved = lessonCommandService.update(lesson, request, userId);
+        lessonAuditService.recordUpdated(saved, userId);
+        return lessonQueryService.toResponse(saved);
+    }
+
+    /**
+     * Частичное сохранение metadata Draft (PATCH) — presence-семантика.
+     */
+    @Transactional
+    public LessonResponse patch(Long topicId, Long id, LessonPatchRequest request, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        Lesson saved = lessonCommandService.patch(lesson, request, userId);
         lessonAuditService.recordUpdated(saved, userId);
         return lessonQueryService.toResponse(saved);
     }

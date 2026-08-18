@@ -27,7 +27,7 @@ export const ContentStudioLessonsPage: React.FC<ContentStudioLessonsPageProps> =
   // Breadcrumb «… › Уроки › Новый урок» в режиме создания.
   useEffect(() => {
     if (!createMode) return;
-    setCrumb(createLabel ?? null);
+    setCrumb(createLabel ? { label: createLabel } : null);
     return () => setCrumb(null);
   }, [createMode, createLabel, setCrumb]);
 

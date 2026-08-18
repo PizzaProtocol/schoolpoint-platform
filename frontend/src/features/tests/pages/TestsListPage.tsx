@@ -12,7 +12,7 @@ const TestsListPage: React.FC<TestsListPageProps> = ({ createMode = false }) => 
 
   useEffect(() => {
     if (!createMode) return;
-    setCrumb('Новый тест');
+    setCrumb({ label: 'Новый тест' });
     return () => setCrumb(null);
   }, [createMode, setCrumb]);
 

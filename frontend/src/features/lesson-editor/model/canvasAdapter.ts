@@ -1,0 +1,214 @@
+import type { Node } from '@xyflow/react';
+import type { DrawingBlock, LessonBlock } from './types';
+import type { BlockLayout } from './blockLayout';
+import { DEFAULT_BLOCK_POSITION } from './blockLayout';
+import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
+
+/**
+ * Document → canvas adapter (explicit mapping).
+ *
+ * The lesson document is the canonical model; React Flow nodes are a
+ * projection of it. This adapter is the ONLY place that translates document
+ * blocks into canvas nodes — the canvas never mutates the document through
+ * React Flow internals, and the document never carries canvas state
+ * (selection, hover, zoom, pan, position, size).
+ *
+ * Node lifecycle:
+ *  - every document block maps to exactly one node (same stable UUID `id`);
+ *  - TEXT blocks render through the editable `text` node type;
+ *  - MATH blocks render through the editable `math` node type (own card look
+ *    and LaTeX editor — MATH never shares the TEXT/rich-text pipeline);
+ *  - DRAWING blocks (Pencil tool) render through the `drawing` node type;
+ *  - blocks without a canvas implementation yet render as a static
+ *    `block` node through their registered renderer (no editor);
+ *  - a node disappears automatically when its block is removed from the
+ *    document (nodes are re-derived on every document change).
+ *
+ * Sizing (Task "Text node resize"): a layout entry may carry a user-resized
+ * `width`/`height`; the adapter projects them onto the node so React Flow
+ * pins the node's DOM size exactly to the stored dimensions (the TextNode
+ * then fills the full box instead of sizing itself to its content). A node
+ * WITHOUT stored dimensions keeps its natural content-driven size — the
+ * overlay never forces a size on a block the user never resized.
+ *
+ * Selection is deliberately NOT projected onto nodes: React Flow drags every
+ * node it considers selected (`getDragItems` collects `node.selected` nodes),
+ * which would make dragging one block drag another whenever the editor
+ * selection points at a different block. Nodes stay selection-neutral so a
+ * drag always moves exactly the grabbed node; the editor selection is
+ * rendered by the node components themselves (see TextNode/StaticBlockNode).
+ *
+ * Every node gets its OWN position object — never the shared
+ * DEFAULT_BLOCK_POSITION reference — so no two blocks can ever share a
+ * mutable position.
+ */
+
+export interface ConversionResult {
+  mathId: string;
+  sourceId: string;
+  position: { x: number; y: number };
+  /**
+   * True when the source TEXT block was fully replaced (removed from document).
+   * False when the source TEXT block remains (partial/selection conversion).
+   * Used by CanvasViewport to decide whether to delete the source layout entry.
+   */
+  sourceRemoved: boolean;
+  /**
+   * Browser viewport coordinates of the selection Range at capture time.
+   * Present for selection-mode conversion; absent for paragraph-mode.
+   * Used by CanvasViewport.screenToFlowPosition() to compute the MATH node's
+   * flow position from the exact screen location of the selected text.
+   */
+  selectionRect?: { left: number; top: number; width: number; height: number };
+}
+
+export interface CanvasNodeData extends Record<string, unknown> {
+  kind: 'text' | 'math' | 'heading' | 'block' | 'drawing';
+  blockId?: string;
+  block?: LessonBlock;
+  onConversionComplete?: (result: ConversionResult) => void;
+  /**
+   * Persistent MATH insertions INTO this TEXT node (layout-only, derived from
+   * the MATH blocks' layout entries). Each entry reserves a permanent spacer
+   * before `paragraphIndex`. The array identity is stable for unchanged
+   * content (memoized) so deriveStableNodes can keep the node object.
+   */
+  insertions?: readonly PersistentInsertion[];
+  /**
+   * MATH-side view of its own persistent insertion relation (projected from
+   * this MATH block's layout entry): which TEXT block it lives in and before
+   * which paragraph. Lets the MATH node visually track its reservation band
+   * while that TEXT block is being edited (the idle spacer does not exist in
+   * edit mode — the space is reserved by CSS margins on the paragraphs).
+   */
+  insertion?: { textBlockId: string; paragraphIndex: number };
+  /**
+   * Stable DRAWING origin (layout position at first stroke commit). Used by
+   * DrawingView to normalize stroke coordinates relative to a fixed anchor
+   * so that adding new strokes never visually shifts existing ink.
+   */
+  origin?: { x: number; y: number };
+}
+
+export interface PersistentInsertion {
+  mathBlockId: string;
+  paragraphIndex: number;
+  /**
+   * Reserved spacer height persisted at drop (MATH height + padding) so the
+   * TEXT spacer is correct from the first post-drop frame and after reload.
+   */
+  gapHeight?: number;
+}
+
+/**
+ * Memoization for the derived `insertions` arrays: a fresh array per call
+ * would make every re-derivation rebuild the TEXT node object (the data
+ * reference is part of the node stability contract). Only an actual change
+ * of the insertion set produces a new array reference.
+ */
+const insertionMemo = new Map<string, { key: string; value: readonly PersistentInsertion[] }>();
+
+function collectInsertions(blockId: string, layouts: ReadonlyMap<string, BlockLayout>): readonly PersistentInsertion[] | undefined {
+  const found: PersistentInsertion[] = [];
+  for (const [mathBlockId, layout] of layouts) {
+    if (layout.insertion != null && layout.insertion.textBlockId === blockId) {
+      found.push({
+        mathBlockId,
+        paragraphIndex: layout.insertion.paragraphIndex,
+        ...(layout.insertion.gapHeight !== undefined && { gapHeight: layout.insertion.gapHeight }),
+      });
+    }
+  }
+  if (found.length === 0) return undefined;
+  found.sort((a, b) => a.paragraphIndex - b.paragraphIndex || a.mathBlockId.localeCompare(b.mathBlockId));
+  const key = JSON.stringify(found);
+  const cached = insertionMemo.get(blockId);
+  if (cached != null && cached.key === key) return cached.value;
+  const value = found;
+  insertionMemo.set(blockId, { key, value });
+  return value;
+}
+
+/**
+ * Stacking level of an INSERTED MATH node. React Flow elevates selected
+ * nodes to z-index 1000; an inserted MATH lives INSIDE its owning TEXT rect,
+ * and a TEXT block that stays selected after an editing session (z 1000)
+ * would otherwise cover the MATH card and swallow its pointer events — the
+ * card could never be grabbed for a new drag. One level above the selection
+ * elevation keeps the inserted MATH card on top of its owning TEXT while the
+ * paragraphs never overlap it (the spacer reserves the band), so the card
+ * stays selectable and draggable.
+ */
+const INSERTED_MATH_Z_INDEX = 1001;
+
+export function documentBlocksToCanvasNodes(
+  blocks: readonly LessonBlock[],
+  layouts: ReadonlyMap<string, BlockLayout>,
+  onConversionComplete?: (result: ConversionResult) => void,
+): Node<CanvasNodeData>[] {
+  const nodes = blocks.map((block) => {
+    const layout = layouts.get(block.id);
+    const canvasKind =
+      block.type === 'TEXT'
+        ? 'text'
+        : block.type === 'MATH'
+          ? 'math'
+          : block.type === 'HEADING'
+            ? 'heading'
+            : block.type === 'DRAWING'
+              ? 'drawing'
+              : 'block';
+    const node: Node<CanvasNodeData> = {
+      id: block.id,
+      type: canvasKind,
+      position: layout ? { x: layout.x, y: layout.y } : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y },
+      data:
+        canvasKind === 'block' || canvasKind === 'drawing'
+          ? { kind: canvasKind, block }
+          : canvasKind === 'text'
+            ? {
+                kind: canvasKind,
+                blockId: block.id,
+                onConversionComplete,
+                ...(collectInsertions(block.id, layouts) !== undefined && {
+                  insertions: collectInsertions(block.id, layouts),
+                }),
+              }
+            : canvasKind === 'math'
+              ? {
+                  kind: canvasKind,
+                  blockId: block.id,
+                  ...(layout?.insertion != null && {
+                    insertion: {
+                      textBlockId: layout.insertion.textBlockId,
+                      paragraphIndex: layout.insertion.paragraphIndex,
+                    },
+                  }),
+                }
+              : { kind: canvasKind, blockId: block.id },
+      draggable: true,
+    };
+    // An inserted MATH must stay grabbable even when its owning TEXT block is
+    // selected (selection elevates the TEXT to z 1000 — see above).
+    if (canvasKind === 'math' && layout?.insertion != null) node.zIndex = INSERTED_MATH_Z_INDEX;
+    // DRAWING nodes always size themselves to their content (the stroke
+    // bounds); the layout overlay never forces a size on ink.
+    if (canvasKind !== 'drawing' && layout?.width !== undefined) node.width = layout.width;
+    if (canvasKind !== 'drawing' && layout?.height !== undefined) node.height = layout.height;
+    if (canvasKind === 'drawing') {
+      const drawing = block as DrawingBlock;
+      const bounds = drawingBounds(drawing.data.strokes);
+      node.width = drawingWidth(bounds);
+      node.height = drawingHeight(bounds);
+      // Stable origin: the layout position (set at first stroke commit) is the
+      // fixed anchor for stroke normalization. Subsequent strokes may expand
+      // bounds but must not shift existing ink.
+      node.data = {
+        ...node.data,
+        origin: layout ? { x: layout.x, y: layout.y } : { x: bounds.minX, y: bounds.minY },
+      };
+    }
+    return node;
+  });
+  return nodes;
+}

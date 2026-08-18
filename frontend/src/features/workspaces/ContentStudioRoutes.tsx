@@ -14,6 +14,8 @@ const ContentAuditPage = React.lazy(() => import('../content-studio/audit/pages/
 const TopicsListPage = React.lazy(() => import('../content-studio/topics/pages/TopicsListPage'));
 const TopicDetailPage = React.lazy(() => import('../content-studio/topics/pages/TopicDetailPage'));
 const LessonDetailPage = React.lazy(() => import('../content-studio/lessons/pages/LessonDetailPage'));
+const TopicLessonsPage = React.lazy(() => import('../content-studio/lessons/pages/TopicLessonsPage'));
+const LessonEditorPage = React.lazy(() => import('../lesson-editor/pages/LessonEditorPage'));
 const ContentStudioLessonsPage = React.lazy(() => import('../content-studio/pages/ContentStudioLessonsPage'));
 
 const contentRoutes = [
@@ -50,6 +52,14 @@ const contentRoutes = [
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Урок недоступен" description="Для просмотра урока выберите рабочий контекст.">
             <LessonDetailPage />
+          </AcademicContextGuard>
+        ),
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.lessonsByTopic,
+        element: (
+          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Уроки недоступны" description="Для просмотра уроков выберите рабочий контекст.">
+            <TopicLessonsPage />
           </AcademicContextGuard>
         ),
       },
@@ -121,6 +131,16 @@ const contentRoutes = [
       { path: CONTENT_ROUTE_SEGMENTS.drafts, element: <DraftsPage /> },
       { path: CONTENT_ROUTE_SEGMENTS.history, element: <ContentAuditPage /> },
     ],
+  },
+  {
+    // Editor opens outside ContentStudioLayout: no breadcrumb/context chrome,
+    // the page renders its own compact editor toolbar below the global header.
+    path: CONTENT_ROUTE_SEGMENTS.lessonEdit,
+    element: (
+      <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования урока выберите рабочий контекст.">
+        <LessonEditorPage />
+      </AcademicContextGuard>
+    ),
   },
 ] satisfies RouteObject[];
 

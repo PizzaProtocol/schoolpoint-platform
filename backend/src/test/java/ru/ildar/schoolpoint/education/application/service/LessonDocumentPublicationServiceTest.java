@@ -62,7 +62,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("Пустой черновик → publish отклонён")
     void emptyDraftCannotBePublished() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         LessonDocument draft = document(lesson, 1, content("{\"schemaVersion\":1,\"blocks\":[]}"));
         mockDraft(lesson, draft);
 
@@ -75,7 +75,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("Содержательный черновик → publish создаёт immutable PUBLISHED снапшот")
     void meaningfulDraftPublishesSnapshot() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         JsonNode content = content("""
                 {"schemaVersion":1,"blocks":[{"id":"a1b2c3d4-1111-2222-3333-444455556666",
                   "type":"TEXT","version":1,"data":{"children":[{"type":"text","text":"Привет"}]}}]}""");
@@ -100,7 +100,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("Повторный publish без изменений → отклонён (no-op guard)")
     void republishWithoutChangesRejected() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         LessonDocument draft = document(lesson, 1, content("""
                 {"schemaVersion":1,"blocks":[{"id":"a1b2c3d4-1111-2222-3333-444455556666",
                   "type":"TEXT","version":1,"data":{"children":[{"type":"text","text":"Привет"}]}}]}"""));
@@ -116,7 +116,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("Новая версия черновика → второй снапшот v2")
     void newDraftVersionCreatesNextSnapshot() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         lesson.publish(1, java.util.UUID.randomUUID(), USER_ID);
         LessonDocument draftV2 = document(lesson, 2, content("""
                 {"schemaVersion":1,"blocks":[{"id":"a1b2c3d4-1111-2222-3333-444455556666",
@@ -134,7 +134,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("Публикация со ссылкой на чужой asset → BusinessException")
     void foreignAssetBlockedOnPublish() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         LessonDocument draft = document(lesson, 1, content("""
                 {"schemaVersion":1,"blocks":[{"id":"33333333-3333-3333-3333-333333333333","type":"IMAGE","version":1,"data":{
                   "assetId":"99999999-9999-9999-9999-999999999999","alt":"pic","caption":""}}]}"""));
@@ -153,7 +153,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("ARCHIVED урок → publish отклонён")
     void archivedLessonCannotBePublished() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         lesson.publish(1, java.util.UUID.randomUUID(), USER_ID);
         lesson.archive(USER_ID);
         when(lessonRepository.findByIdForUpdate(LESSON_ID)).thenReturn(Optional.of(lesson));
@@ -166,7 +166,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("Отсутствующий черновик → NotFoundException")
     void missingDraftRejected() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         when(lessonRepository.findByIdForUpdate(LESSON_ID)).thenReturn(Optional.of(lesson));
         when(persistence.requireActiveDraft(LESSON_ID)).thenThrow(new NotFoundException("draft"));
 
@@ -177,7 +177,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("unpublish: очищает только указатели урока, снапшот не трогает")
     void unpublishClearsPointersOnly() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         lesson.publish(3, java.util.UUID.randomUUID(), USER_ID);
         when(lessonRepository.findByIdForUpdate(LESSON_ID)).thenReturn(Optional.of(lesson));
         when(lessonRepository.save(any(Lesson.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -194,7 +194,7 @@ class LessonDocumentPublicationServiceTest {
     @Test
     @DisplayName("LessonDocument: PUBLISHED immutable, replaceContent запрещён")
     void publishedSnapshotIsImmutable() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         LessonDocument snapshot = new LessonDocument(lesson, 1, 1, LessonDocumentStatus.PUBLISHED,
                 content("{\"schemaVersion\":1,\"blocks\":[]}"), USER_ID);
 

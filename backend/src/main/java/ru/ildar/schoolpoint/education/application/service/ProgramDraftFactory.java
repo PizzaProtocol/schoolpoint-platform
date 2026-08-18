@@ -104,9 +104,7 @@ public class ProgramDraftFactory {
         List<Lesson> sourceLessons = lessonRepository
                 .findByTopicIdAndIsDeletedFalseOrderBySortOrderAsc(sourceTopic.getId());
         for (Lesson lesson : sourceLessons) {
-            Lesson savedLesson = lessonRepository.save(new Lesson(
-                    targetTopic, lesson.getCode(), lesson.getTitle(), lesson.getDescription(),
-                    lesson.getEstimatedMinutes(), lesson.getSortOrder(), userId));
+            Lesson savedLesson = lessonRepository.save(lesson.copyTo(targetTopic, userId));
             copyActivities(savedLesson, lesson, userId);
         }
     }

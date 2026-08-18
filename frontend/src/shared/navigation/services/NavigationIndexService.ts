@@ -34,11 +34,50 @@ export class NavigationIndexService {
   private byId = new Map<number, IndexedNode>();
   private byCode = new Map<string, IndexedNode>();
   private byRoute = new Map<string, IndexedNode>();
+  private byPattern = new Map<string, IndexedNode>();
   private byFeature = new Map<string, IndexedNode>();
   private parentOf = new Map<number, number | null>();
   private childrenOf = new Map<number, IndexedNode[]>();
   private allNodes: IndexedNode[] = [];
   private built = false;
+
+  /**
+   * Derived route patterns for detail routes that live under a section list.
+   * The manifest only declares section targets (e.g. TOPICS → /content/topics,
+   * LESSONS → /content/lessons), so a route like /content/topics/5/lessons/7
+   * would resolve to «Темы» by prefix. This derives, for every «Уроки» node
+   * whose workspace also has a «Темы» node, the pattern
+   * /content/topics/:topicId/lessons — the topic-scoped lessons list. Kept in
+   * a separate map: a pattern key must never win over an exact route.
+   */
+  private buildDerivedPatterns(): void {
+    for (const node of this.allNodes) {
+      const route = node.resolvedRoute;
+      if (route == null || !route.endsWith('/lessons')) continue;
+      const workspacePrefix = route.slice(0, -'/lessons'.length);
+      const topicsRoute = `${workspacePrefix}/topics`;
+      if (!this.byRoute.has(topicsRoute)) continue;
+      this.byPattern.set(`${topicsRoute}/:topicId/lessons`, node);
+    }
+  }
+
+  private matchPattern(path: string): IndexedNode | undefined {
+    for (const [pattern, node] of this.byPattern) {
+      const p = pattern.split('/');
+      const s = path.split('/');
+      if (s.length < p.length) continue;
+      let ok = true;
+      for (let i = 0; i < p.length; i += 1) {
+        if (p[i].startsWith(':')) continue;
+        if (p[i] !== s[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return node;
+    }
+    return undefined;
+  }
 
   build(tree: NavigationNode[], workspaceId?: string): void {
     this.clear();
@@ -105,6 +144,7 @@ export class NavigationIndexService {
     };
 
     walk(tree, null);
+    this.buildDerivedPatterns();
     this.built = true;
   }
 
@@ -119,6 +159,9 @@ export class NavigationIndexService {
   getByRoute(route: string): IndexedNode | undefined {
     const exact = this.byRoute.get(route);
     if (exact) return exact;
+
+    const patterned = this.matchPattern(route);
+    if (patterned) return patterned;
 
     let best: IndexedNode | undefined;
     let bestLen = 0;
@@ -201,6 +244,7 @@ export class NavigationIndexService {
     this.byId.clear();
     this.byCode.clear();
     this.byRoute.clear();
+    this.byPattern.clear();
     this.byFeature.clear();
     this.parentOf.clear();
     this.childrenOf.clear();

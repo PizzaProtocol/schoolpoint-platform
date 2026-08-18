@@ -10,7 +10,7 @@ import ru.ildar.schoolpoint.audit.dsl.AuditDsl;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
-import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderItemRequest;
@@ -76,36 +76,32 @@ class LessonServiceCreateTest {
         return topic;
     }
 
-    private LessonCreateRequest createRequest() {
-        return new LessonCreateRequest(TOPIC_ID, "L-000001", "Сложение", "Описание", 45, 1);
+    private Lesson savedLesson(String title) {
+        Lesson saved = mock(Lesson.class);
+        lenient().when(saved.getId()).thenReturn(LESSON_ID);
+        lenient().when(saved.getTitle()).thenReturn(title);
+        lenient().when(saved.getCode()).thenReturn("LES-000042");
+        return saved;
     }
 
     private LessonUpdateRequest updateRequest() {
-        return new LessonUpdateRequest("L-000002", "Новое название", "Новое описание", 30, 2);
-    }
-
-    private Lesson savedLesson() {
-        Lesson saved = mock(Lesson.class);
-        when(saved.getId()).thenReturn(LESSON_ID);
-        when(saved.getTitle()).thenReturn("Сложение");
-        return saved;
+        return new LessonUpdateRequest("Новое название", "Новое описание", 30);
     }
 
     @Test
     void create_resolvesTopic_delegatesToCommand_auditsAndReturnsResponse() {
         Topic topic = stubActiveTopic();
-        LessonCreateRequest request = createRequest();
 
-        Lesson saved = savedLesson();
-        when(lessonCommandService.create(topic, request, USER_ID)).thenReturn(saved);
+        Lesson saved = savedLesson("Сложение");
+        when(lessonCommandService.createDraft(topic, USER_ID)).thenReturn(saved);
 
         LessonResponse response = new LessonResponse();
         when(lessonQueryService.toResponse(saved)).thenReturn(response);
 
-        LessonResponse result = service.create(TOPIC_ID, request, USER_ID);
+        LessonResponse result = service.create(TOPIC_ID, USER_ID);
 
         assertThat(result).isSameAs(response);
-        verify(lessonCommandService).create(topic, request, USER_ID);
+        verify(lessonCommandService).createDraft(topic, USER_ID);
         verify(auditDsl).custom(
                 eq(AuditEventType.LESSON_CREATED),
                 eq("LESSON"),
@@ -118,14 +114,32 @@ class LessonServiceCreateTest {
     }
 
     @Test
+    void create_draftWithoutTitle_auditFallsBackToCode() {
+        Topic topic = stubActiveTopic();
+
+        Lesson saved = savedLesson(null);
+        when(lessonCommandService.createDraft(topic, USER_ID)).thenReturn(saved);
+
+        service.create(TOPIC_ID, USER_ID);
+
+        verify(auditDsl).custom(
+                eq(AuditEventType.LESSON_CREATED),
+                eq("LESSON"),
+                eq(String.valueOf(LESSON_ID)),
+                eq("LES-000042"),
+                any(ContentDetails.class)
+        );
+        verify(auditDsl).commit();
+    }
+
+    @Test
     void create_whenCommandFails_noAudit() {
         stubActiveTopic();
-        when(lessonCommandService.create(any(), any(), any()))
-                .thenThrow(new BusinessException("Lesson with code already exists in topic: L-000001"));
+        when(lessonCommandService.createDraft(any(), any()))
+                .thenThrow(new BusinessException("Something failed"));
 
-        assertThatThrownBy(() -> service.create(TOPIC_ID, createRequest(), USER_ID))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("already exists in topic");
+        assertThatThrownBy(() -> service.create(TOPIC_ID, USER_ID))
+                .isInstanceOf(BusinessException.class);
 
         verifyNoInteractions(audit);
     }
@@ -139,9 +153,7 @@ class LessonServiceCreateTest {
 
         LessonUpdateRequest request = updateRequest();
 
-        Lesson saved = mock(Lesson.class);
-        when(saved.getId()).thenReturn(LESSON_ID);
-        when(saved.getTitle()).thenReturn("Новое название");
+        Lesson saved = savedLesson("Новое название");
         when(lessonCommandService.update(lesson, request, USER_ID)).thenReturn(saved);
 
         LessonResponse response = new LessonResponse();
@@ -162,6 +174,36 @@ class LessonServiceCreateTest {
     }
 
     @Test
+    void patch_resolvesLesson_delegatesToCommand_auditsAndReturnsResponse() {
+        Lesson lesson = mock(Lesson.class);
+        lenient().when(lesson.getId()).thenReturn(LESSON_ID);
+        lenient().when(editableStructureService.resolveLesson(TOPIC_ID, LESSON_ID, USER_ID))
+                .thenReturn(lesson);
+
+        LessonPatchRequest request = new LessonPatchRequest();
+        request.setTitle("Сложение");
+
+        Lesson saved = savedLesson("Сложение");
+        when(lessonCommandService.patch(lesson, request, USER_ID)).thenReturn(saved);
+
+        LessonResponse response = new LessonResponse();
+        when(lessonQueryService.toResponse(saved)).thenReturn(response);
+
+        LessonResponse result = service.patch(TOPIC_ID, LESSON_ID, request, USER_ID);
+
+        assertThat(result).isSameAs(response);
+        verify(lessonCommandService).patch(lesson, request, USER_ID);
+        verify(auditDsl).custom(
+                eq(AuditEventType.LESSON_UPDATED),
+                eq("LESSON"),
+                eq(String.valueOf(LESSON_ID)),
+                eq("Сложение"),
+                any(ContentDetails.class)
+        );
+        verify(auditDsl).commit();
+    }
+
+    @Test
     void moveToTopic_resolvesLessonAndNewTopic_delegatesToCommand_auditsAndReturnsResponse() {
         Lesson lesson = mock(Lesson.class);
         lenient().when(lesson.getId()).thenReturn(LESSON_ID);
@@ -172,9 +214,7 @@ class LessonServiceCreateTest {
         lenient().when(editableStructureService.resolveTopic(NEW_TOPIC_ID, USER_ID))
                 .thenReturn(newTopic);
 
-        Lesson saved = mock(Lesson.class);
-        when(saved.getId()).thenReturn(LESSON_ID);
-        when(saved.getTitle()).thenReturn("Сложение");
+        Lesson saved = savedLesson("Сложение");
         when(lessonCommandService.moveToTopic(lesson, newTopic, USER_ID)).thenReturn(saved);
 
         LessonResponse response = new LessonResponse();

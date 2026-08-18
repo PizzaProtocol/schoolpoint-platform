@@ -61,7 +61,7 @@ function createTypedError(error: unknown): ApiError {
     if (status === 401) return new UnauthorizedError(parsed.message);
     if (status === 403) return new ForbiddenError(parsed);
     if (status === 404) return new NotFoundError(parsed.message);
-    if (status === 409) return new ConflictError(parsed.message);
+    if (status === 409) return new ConflictError(parsed.message, parsed.code);
     if (status === 422) {
       const validationData = parsed as ValidationErrorResponse;
       return new ValidationError(parsed.message, validationData.fieldErrors ?? []);

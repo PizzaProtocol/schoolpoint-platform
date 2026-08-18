@@ -1,0 +1,142 @@
+import type { ReactNode } from 'react';
+import { Box, Typography, Divider, Paper, Stack } from '@mui/material';
+import { Image as ImageIcon } from '@mui/icons-material';
+import { useEditorBlocks } from '../model/editorStore';
+import type { LessonBlock, InlineNode } from '../model/types';
+import { InlineNodesView, ParagraphNodesView } from './InlineNodesView';
+import { useAssetObjectUrl } from '../hooks/useLessonAsset';
+import katex from 'katex';
+import type { KatexOptions } from 'katex';
+
+const KATEX_OPTIONS: KatexOptions = { throwOnError: false, displayMode: true };
+
+function MathView({ latex }: { latex: string }): ReactNode {
+  const html = katex.renderToString(latex, KATEX_OPTIONS);
+  return (
+    <Box
+      sx={{ my: 1, overflowX: 'auto' }}
+      dangerouslySetInnerHTML={{ __html: html }}
+      aria-label={`Формула: ${latex}`}
+    />
+  );
+}
+
+function YoutubeView({ url }: { url: string }): ReactNode {
+  let embedUrl: string | null = null;
+  try {
+    const parsed = new URL(url);
+    const id = parsed.searchParams.get('v');
+    if (parsed.hostname === 'www.youtube.com' && id != null && id.length > 0) {
+      embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(id)}`;
+    } else if (parsed.hostname === 'youtu.be' && parsed.pathname.length > 1) {
+      embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(parsed.pathname.slice(1))}`;
+    }
+  } catch {
+    embedUrl = null;
+  }
+  return (
+    <Box sx={{ my: 1 }}>
+      {embedUrl != null ? (
+        <Box
+          component="iframe"
+          src={embedUrl}
+          title="Видео урока"
+          loading="lazy"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
+          sx={{ width: '100%', aspectRatio: '16/9', borderRadius: 1.5, border: 'none' }}
+        />
+      ) : (
+        <Typography variant="body2" color="text.secondary">
+          Ссылка на видео недоступна для встраивания
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function ImageView({ assetId, alt, caption }: { assetId: string; alt: string; caption?: string }): ReactNode {
+  const url = useAssetObjectUrl(assetId) ?? undefined;
+  return (
+    <Box sx={{ my: 1 }}>
+      {url != null ? (
+        <Box component="img" src={url} alt={alt} loading="lazy" sx={{ maxWidth: '100%', borderRadius: 1.5, display: 'block' }} />
+      ) : (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'text.disabled' }}>
+          <ImageIcon fontSize="small" />
+          <Typography variant="caption">{alt !== '' ? alt : 'Изображение ещё загружается…'}</Typography>
+        </Box>
+      )}
+      {caption != null && caption.length > 0 && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          {caption}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+function FileView({ title }: { title?: string }): ReactNode {
+  return (
+    <Paper variant="outlined" sx={{ p: 1.5, my: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+        {title}
+      </Typography>
+    </Paper>
+  );
+}
+
+const HEADING_TYPE_LEVELS: Record<number, 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'> = {
+  1: 'h1', 2: 'h2', 3: 'h3', 4: 'h4', 5: 'h5', 6: 'h6',
+};
+
+function HeadingView({ level, nodes }: { level: number; nodes: readonly InlineNode[] }): ReactNode {
+  const clamped = Math.min(6, Math.max(1, level));
+  return (
+    <Typography variant={HEADING_TYPE_LEVELS[clamped]} sx={{ mt: 1, mb: 0.5 }}>
+      <InlineNodesView nodes={nodes} />
+    </Typography>
+  );
+}
+
+/**
+ * Read-only renderer for a single block — independent from the editor
+ * components (used by the preview dialog and the lesson page).
+ */
+export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
+  switch (block.type) {
+    case 'TEXT':
+    case 'QUOTE':
+    case 'CALLOUT':
+      return <ParagraphNodesView children={block.data.children} />;
+    case 'HEADING':
+      return <HeadingView level={block.data.level} nodes={block.data.children} />;
+    case 'DIVIDER':
+      return <Divider sx={{ my: 2 }} />;
+    case 'MATH':
+      return <MathView latex={block.data.latex} />;
+    case 'YOUTUBE':
+      return <YoutubeView url={block.data.url} />;
+    case 'IMAGE':
+      return <ImageView assetId={block.data.assetId} alt={block.data.alt ?? ''} caption={block.data.caption} />;
+    case 'FILE':
+      return <FileView title={block.data.title} />;
+    default:
+      return null;
+  }
+}
+
+/** Renders the whole document — the preview surface. */
+export function LessonDocumentRenderer(): ReactNode {
+  const blocks = useEditorBlocks();
+  return (
+    <Stack spacing={0.5}>
+      {blocks.map((block) => (
+        <Box key={block.id} sx={{ minWidth: 0 }}>
+          <BlockRenderer block={block} />
+        </Box>
+      ))}
+    </Stack>
+  );
+}

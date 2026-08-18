@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ru.ildar.schoolpoint.education.domain.model.LessonStatus;
 
 import java.time.Instant;
 import java.util.List;
@@ -23,6 +24,7 @@ public class LessonResponse {
     private String description;
     private Integer estimatedMinutes;
     private Integer sortOrder;
+    private LessonStatus status;
     private Integer currentVersion;
     private Integer publishedVersion;
     private UUID snapshotId;

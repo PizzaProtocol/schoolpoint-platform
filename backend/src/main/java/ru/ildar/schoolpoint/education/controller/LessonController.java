@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
-import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
@@ -61,18 +61,22 @@ public class LessonController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create lesson", description = "Create a new lesson within a topic")
+    @Operation(summary = "Create lesson (draft-first)",
+            description = "Creates a minimal DRAFT lesson within a topic: backend generates "
+                    + "code and sortOrder, title/description/duration are null. "
+                    + "Request body is not accepted.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_CREATE)")
     public LessonResponse create(
             @PathVariable Long topicId,
-            @Valid @RequestBody LessonCreateRequest request,
             CurrentUser currentUser
     ) {
-        return lessonService.create(topicId, request, currentUser.userId());
+        return lessonService.create(topicId, currentUser.userId());
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update lesson", description = "Update an existing lesson within topic context")
+    @Operation(summary = "Update lesson metadata",
+            description = "Full replacement of editable metadata (title, description, estimatedMinutes). "
+                    + "code/sortOrder/status are immutable and not editable via this endpoint.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
     public LessonResponse update(
             @PathVariable Long topicId,
@@ -81,6 +85,21 @@ public class LessonController {
             CurrentUser currentUser
     ) {
         return lessonService.update(topicId, id, request, currentUser.userId());
+    }
+
+    @PatchMapping("/{id}")
+    @Operation(summary = "Partially update lesson metadata (PATCH)",
+            description = "Presence-based partial save of the DRAFT: present fields are set "
+                    + "(explicit null clears), absent fields are untouched. "
+                    + "Unknown fields are rejected with 400.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public LessonResponse patch(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            @RequestBody LessonPatchRequest request,
+            CurrentUser currentUser
+    ) {
+        return lessonService.patch(topicId, id, request, currentUser.userId());
     }
 
     @PostMapping("/{id}/move")

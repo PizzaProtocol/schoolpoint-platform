@@ -2,6 +2,7 @@ package ru.ildar.schoolpoint.education.domain.document;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
 
@@ -20,8 +21,12 @@ public final class TextAstValidator implements BlockValidator {
     /** Максимальное количество дочерних элементов на уровень. */
     private static final int MAX_SIBLINGS = 256;
 
+    /** Legacy string-марки (без значения). */
     private static final Set<String> ALLOWED_MARKS =
             Set.of("bold", "italic", "underline", "strikethrough", "inlineCode");
+
+    private static final String MARK_TEXT_COLOR = "textColor";
+    private static final String MARK_FONT_SIZE = "fontSize";
 
     private final boolean allowParagraphs;
 
@@ -76,11 +81,60 @@ public final class TextAstValidator implements BlockValidator {
             if (!marks.isArray()) {
                 throw new BlockValidationException("marks must be an array");
             }
+            if (marks.size() > DocumentLimits.MAX_VALUE_MARKS_PER_NODE) {
+                throw new BlockValidationException("Too many marks: " + marks.size()
+                        + " > " + DocumentLimits.MAX_VALUE_MARKS_PER_NODE);
+            }
+            Set<String> seenLegacyMarks = new HashSet<>();
+            boolean hasTextColor = false;
+            boolean hasFontSize = false;
             for (JsonNode mark : marks) {
-                if (!mark.isTextual() || !ALLOWED_MARKS.contains(mark.asText())) {
+                if (mark.isTextual()) {
+                    if (!ALLOWED_MARKS.contains(mark.asText())) {
+                        throw new BlockValidationException("Unknown or invalid mark: " + mark);
+                    }
+                    if (!seenLegacyMarks.add(mark.asText())) {
+                        throw new BlockValidationException("Duplicate mark: " + mark);
+                    }
+                } else if (mark.isObject()) {
+                    String markType = textOrNull(mark, "type");
+                    switch (markType == null ? "" : markType) {
+                        case MARK_TEXT_COLOR -> validateTextColorMark(mark, hasTextColor);
+                        case MARK_FONT_SIZE -> validateFontSizeMark(mark, hasFontSize);
+                        default -> throw new BlockValidationException("Unknown or invalid mark: " + mark);
+                    }
+                    if (MARK_TEXT_COLOR.equals(markType)) {
+                        hasTextColor = true;
+                    } else if (MARK_FONT_SIZE.equals(markType)) {
+                        hasFontSize = true;
+                    }
+                } else {
                     throw new BlockValidationException("Unknown or invalid mark: " + mark);
                 }
             }
+        }
+    }
+
+    private void validateTextColorMark(JsonNode mark, boolean alreadyPresent) {
+        if (alreadyPresent) {
+            throw new BlockValidationException("Duplicate textColor mark on one text node");
+        }
+        JsonNode color = mark.get("color");
+        if (color == null || !color.isTextual()
+                || !DocumentLimits.TEXT_COLOR_PATTERN.matcher(color.asText()).matches()) {
+            throw new BlockValidationException("Invalid textColor mark: " + mark);
+        }
+    }
+
+    private void validateFontSizeMark(JsonNode mark, boolean alreadyPresent) {
+        if (alreadyPresent) {
+            throw new BlockValidationException("Duplicate fontSize mark on one text node");
+        }
+        JsonNode value = mark.get("value");
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToInt()
+                || value.asInt() < DocumentLimits.FONT_SIZE_MIN
+                || value.asInt() > DocumentLimits.FONT_SIZE_MAX) {
+            throw new BlockValidationException("Invalid fontSize mark: " + mark);
         }
     }
 

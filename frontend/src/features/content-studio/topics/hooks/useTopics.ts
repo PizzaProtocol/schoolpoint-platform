@@ -48,13 +48,15 @@ export function useTopics(ctx: TopicContext, params?: TopicListParams) {
 /**
  * Детальная тема для страницы Topic Details.
  * Использует существующий API (getBySubject) — новых запросов не добавляет.
+ * options.enabled позволяет «отложить» запрос до появления валидного id
+ * (например, пока не выбран topicId из URL).
  */
-export function useTopicDetail(ctx: TopicContext, topicId: number) {
+export function useTopicDetail(ctx: TopicContext, topicId: number, options?: { enabled?: boolean }) {
   const subjectId = useResolvedSubjectId(ctx);
   return useQuery({
     queryKey: topicKeys.detail(ctx, topicId),
     queryFn: () => topicsApi.getBySubject(requireResolvedSubjectId(subjectId), topicId),
-    enabled: subjectId != null,
+    enabled: subjectId != null && (options?.enabled ?? true),
   });
 }
 

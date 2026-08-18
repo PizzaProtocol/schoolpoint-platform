@@ -49,7 +49,29 @@
           "type": "array",
           "maxItems": 8,
           "uniqueItems": true,
-          "items": { "enum": ["bold", "italic", "underline", "strikethrough", "inlineCode"] }
+          "items": {
+            "oneOf": [
+              { "type": "string", "enum": ["bold", "italic", "underline", "strikethrough", "inlineCode"] },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "color"],
+                "properties": {
+                  "type": { "const": "textColor" },
+                  "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "const": "fontSize" },
+                  "value": { "type": "integer", "minimum": 8, "maximum": 96 }
+                }
+              }
+            ]
+          }
         }
       }
     },

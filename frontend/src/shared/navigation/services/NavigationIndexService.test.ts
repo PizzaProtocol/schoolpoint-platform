@@ -457,3 +457,49 @@ describe('NavigationIndexService', () => {
     });
   });
 });
+
+describe('active navigation for topic-scoped lesson routes', () => {
+  let service: NavigationIndexService;
+
+  beforeEach(() => {
+    resetNavigationIndex();
+    service = getNavigationIndex();
+  });
+
+  function contentTree(): NavigationNode[] {
+    return [
+      createNode({ code: 'content.topics', nodeType: 'menu', target: 'TOPICS' }),
+      createNode({ code: 'content.lessons', nodeType: 'menu', target: 'LESSONS' }),
+    ];
+  }
+
+  it('resolves lesson editor route to the LESSONS section', () => {
+    service.build(contentTree(), 'content');
+    expect(service.getByRoute('/content/topics/5/lessons/7/edit')?.code).toBe('content.lessons');
+    expect(service.getByRoute('/content/topics/5/lessons/7')?.code).toBe('content.lessons');
+    expect(service.getByRoute('/content/topics/5/lessons')?.code).toBe('content.lessons');
+  });
+
+  it('keeps topic pages on the TOPICS section', () => {
+    service.build(contentTree(), 'content');
+    expect(service.getByRoute('/content/topics')?.code).toBe('content.topics');
+    expect(service.getByRoute('/content/topics/5')?.code).toBe('content.topics');
+    expect(service.getByRoute('/content/topics/new')?.code).toBe('content.topics');
+  });
+
+  it('leaves the global lessons section untouched', () => {
+    service.build(contentTree(), 'content');
+    expect(service.getByRoute('/content/lessons')?.code).toBe('content.lessons');
+    expect(service.getByRoute('/content/lessons/new')?.code).toBe('content.lessons');
+  });
+
+  it('does not derive patterns without a TOPICS sibling in the same workspace', () => {
+    service.build([createNode({ code: 'content.lessons', nodeType: 'menu', target: 'LESSONS' })], 'content');
+    expect(service.getByRoute('/content/topics/5/lessons/7')).toBeUndefined();
+  });
+
+  it('exact section routes win over derived patterns', () => {
+    service.build(contentTree(), 'content');
+    expect(service.getByRoute('/content/lessons')?.code).toBe('content.lessons');
+  });
+});

@@ -13,7 +13,7 @@ import { ConfirmDialog } from '../../../../shared/design-system/components/Confi
 import { LessonSection } from '../../lessons/components/LessonSection';
 import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { topicHasContent } from '../components/topicMeta';
-import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import { CONTENT_ROUTES, contentTopicRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 import { buildTopicContentViewModel } from '../lifecycle';
 import type { Topic, TopicContext } from '../types/Topic';
@@ -89,9 +89,10 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   const model = topic ? buildTopicContentViewModel(topic, { readOnly }) : null;
 
   useEffect(() => {
-    setCrumb(topic?.title ?? null);
+    if (!topic) return;
+    setCrumb({ label: topic.title, href: contentTopicRoute(topic.id) });
     return () => setCrumb(null);
-  }, [topic?.title, setCrumb]);
+  }, [topic, setCrumb]);
 
   const updateTopic = useUpdateTopic(context);
   const deleteTopic = useDeleteTopic(context);
@@ -223,6 +224,7 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
               defaultTopicId={topic.id}
               locked
               estimatedHours={topicHasContent(topic) ? topic.estimatedHours : undefined}
+              topic={topic}
             />
           )}
 

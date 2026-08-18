@@ -37,7 +37,7 @@ public class Lesson extends ContentBaseEntity {
     @Column(name = "code", nullable = false, length = 50)
     private String code;
 
-    @Column(name = "title", nullable = false, length = 255)
+    @Column(name = "title", length = 255)
     private String title;
 
     @Column(name = "description", columnDefinition = "TEXT")
@@ -66,12 +66,17 @@ public class Lesson extends ContentBaseEntity {
     @OrderBy("sortOrder ASC")
     private List<Activity> activities = new ArrayList<>();
 
-    public Lesson(Topic topic, String code, String title, String description, Integer estimatedMinutes, Integer sortOrder, Long createdBy) {
+    /**
+     * Draft-first создание: урок создаётся минимально заполненным
+     * ({@code title/description/estimatedMinutes = null}),
+     * {@code code} и {@code sortOrder} генерирует backend.
+     */
+    public Lesson(Topic topic, String code, Integer sortOrder, Long createdBy) {
         this.topic = topic;
         this.code = code;
-        this.title = title;
-        this.description = description;
-        this.estimatedMinutes = estimatedMinutes;
+        this.title = null;
+        this.description = null;
+        this.estimatedMinutes = null;
         this.sortOrder = sortOrder;
         this.status = LessonStatus.DRAFT;
         this.currentVersion = 1;
@@ -79,17 +84,44 @@ public class Lesson extends ContentBaseEntity {
         this.updatedBy = createdBy;
     }
 
+/**
+     * Копия урока для черновой версии программы (ADR-014): сохраняет
+     * metadata и порядок, code остаётся стабильным идентификатором.
+     */
+    public Lesson copyTo(Topic targetTopic, Long userId) {
+        Lesson copy = new Lesson(targetTopic, this.code, this.sortOrder, userId);
+        copy.title = this.title;
+        copy.description = this.description;
+        copy.estimatedMinutes = this.estimatedMinutes;
+        return copy;
+    }
+
     /**
      * Обновление содержания урока.
      * <p>
      * Каждое сохранение увеличивает currentVersion.
      */
-    public void update(String title, String description, Integer estimatedMinutes, Integer sortOrder, Long updatedBy) {
+    public void update(String title, String description, Integer estimatedMinutes, Long updatedBy) {
         ensureEditable();
         this.title = title;
         this.description = description;
         this.estimatedMinutes = estimatedMinutes;
-        this.sortOrder = sortOrder;
+        this.updatedBy = updatedBy;
+        this.currentVersion++;
+    }
+
+    /**
+     * Частичное обновление metadata Draft (PATCH): {@code null}-значения
+     * интерпретируются вызывающим как «не трогать» (presence-семантика
+     * обеспечивается {@link ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest}).
+     * <p>
+     * Каждое сохранение увеличивает currentVersion.
+     */
+    public void updatePartial(String title, String description, Integer estimatedMinutes, Long updatedBy) {
+        ensureEditable();
+        this.title = title;
+        this.description = description;
+        this.estimatedMinutes = estimatedMinutes;
         this.updatedBy = updatedBy;
         this.currentVersion++;
     }

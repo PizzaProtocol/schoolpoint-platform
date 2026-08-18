@@ -1,5 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- compatible with both typed and untyped translation functions
-export type TFunction = (key: any) => string;
+export type TFunction = (key: string) => string;
 
 function getTranslation(key: string | null | undefined, t: TFunction): string | null {
   if (!key) return null;

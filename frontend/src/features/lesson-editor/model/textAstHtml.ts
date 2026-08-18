@@ -1,0 +1,316 @@
+import type { InlineNode, InlineTextNode, BlockChildNode, ParagraphNode, TextMark } from './types';
+import {
+  getFontSize,
+  getTextColor,
+  normalizeMarks,
+  LEGACY_TAG_TO_MARK,
+  LEGACY_MARK_TO_TAG,
+  parseColorToHex,
+  parseFontSizePx,
+  INLINE_MARKS_ORDER,
+} from './textMarks';
+
+/**
+ * SchoolPoint Text AST ↔ DOM/HTML conversion.
+ *
+ * HTML is used ONLY as an editing-surface implementation detail — the
+ * persisted format is the AST (editor-independent). All `<` characters are
+ * escaped at render time (RFC R3), never stored.
+ *
+ * Marks in the HTML surface:
+ *  - legacy marks (bold/italic/underline/strikethrough/inlineCode) → semantic
+ *    tags (strong/em/u/s/code) with their canonical { open, close } tags;
+ *  - textColor → `<span style="color: {color}">` (canonical #RRGGBB, verbatim);
+ *  - fontSize → `<span style="font-size: {value}px">` (integer 8..96).
+ * One combined span carries both object marks (no nesting), placed outermost.
+ * Parsing accepts ONLY `color` / `font-size` from the style attribute, with a
+ * deterministic browser-normalized `rgb()/rgba()` → `#rrggbb` fallback.
+ */
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const MARK_TAGS: ReadonlyArray<[string, string, string]> = INLINE_MARKS_ORDER.map(
+  (mark) => [mark, LEGACY_MARK_TO_TAG.get(mark) ?? mark, LEGACY_MARK_TO_TAG.get(mark) ?? mark],
+);
+
+/** Marks sorted by the canonical order for stable output. */
+function sortedMarks(node: InlineTextNode): TextMark[] {
+  return normalizeMarks(node.marks) ?? [];
+}
+
+function inlineNodeToHtml(node: InlineNode): string {
+  if (node.type === 'text') {
+    let html = escapeHtml(node.text);
+    const marks = sortedMarks(node);
+    const color = getTextColor(marks);
+    const fontSize = getFontSize(marks);
+    for (const mark of marks) {
+      if (typeof mark !== 'string') continue;
+      const tag = MARK_TAGS.find(([name]) => name === mark)?.[1];
+      if (tag) html = `<${tag}>${html}</${tag}>`;
+    }
+    // Single combined span (outermost) carries the object marks.
+    if (color != null || fontSize != null) {
+      const styles: string[] = [];
+      if (color != null) styles.push(`color: ${color}`);
+      if (fontSize != null) styles.push(`font-size: ${fontSize}px`);
+      html = `<span style="${styles.join('; ')}">${html}</span>`;
+    }
+    return html;
+  }
+  const inner = node.children.map(inlineNodeToHtml).join('');
+  return `<a href="${escapeHtml(node.url)}">${inner}</a>`;
+}
+
+/** Blocks-level HTML for contentEditable surface. */
+export function blockChildrenToHtml(children: readonly BlockChildNode[]): string {
+  const parts: string[] = [];
+  for (const child of children) {
+    if (child.type === 'paragraph') {
+      // An empty paragraph serializes with a <br>: the browser paints the
+      // blank line with its full line height (the caret placeholder), exactly
+      // like the static view renders it. Without the <br> an empty <p> has no
+      // line box, so blank lines created with Enter would collapse.
+      parts.push(`<p>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
+    } else if (child.type === 'link' || child.type === 'text') {
+      parts.push(`<p>${inlineNodeToHtml(child)}</p>`);
+    }
+  }
+  return parts.join('');
+}
+
+/** Inline-only HTML (HEADING). */
+export function inlineNodesToHtml(nodes: readonly InlineNode[]): string {
+  return nodes.map(inlineNodeToHtml).join('');
+}
+
+/* ── DOM → AST ──────────────────────────────────────────────────────────── */
+
+/**
+ * Marks accumulator during the DOM walk. Legacy marks are keyed by the mark
+ * string; object marks by their type, so re-adding the same type REPLACES the
+ * value — the innermost (closest to the text run) declaration wins.
+ */
+type MarkAccumulator = Map<string, TextMark>;
+
+function addMark(marks: MarkAccumulator, mark: TextMark): void {
+  marks.set(typeof mark === 'string' ? mark : mark.type, mark);
+}
+
+/** Canonical semantic key of a marks list (stable after normalizeMarks). */
+function marksKey(marks: readonly TextMark[] | undefined): string {
+  return JSON.stringify(normalizeMarks(marks) ?? []);
+}
+
+/** Push a text node, merging it into the previous one when marks are canonically equal. */
+function mergeTextNode(list: InlineNode[], textNode: InlineTextNode): void {
+  const last = list[list.length - 1];
+  if (last && last.type === 'text' && marksKey(last.marks) === marksKey(textNode.marks)) {
+    last.text += textNode.text;
+    return;
+  }
+  list.push(textNode);
+}
+
+/** Parse a raw `style` attribute — extract ONLY color and font-size. */
+function parseStyleDeclaration(styleAttr: string | null): { color?: string; fontSize?: string } {
+  if (!styleAttr) return {};
+  let color: string | undefined;
+  let fontSize: string | undefined;
+  for (const declaration of styleAttr.split(';')) {
+    const colon = declaration.indexOf(':');
+    if (colon < 0) continue;
+    const key = declaration.slice(0, colon).trim().toLowerCase();
+    const value = declaration.slice(colon + 1).trim();
+    if (key === 'color') color = value;
+    else if (key === 'font-size') fontSize = value;
+  }
+  return { color, fontSize };
+}
+
+/** Extract canonical object marks from an element's style attribute (if any). */
+function addStyleMarks(marks: MarkAccumulator, el: Element): void {
+  const { color, fontSize } = parseStyleDeclaration(el.getAttribute('style'));
+  if (color != null) {
+    const hex = parseColorToHex(color);
+    if (hex != null) addMark(marks, { type: 'textColor', color: hex });
+  }
+  if (fontSize != null) {
+    const size = parseFontSizePx(fontSize);
+    if (size != null) addMark(marks, { type: 'fontSize', value: size });
+  }
+}
+
+/**
+ * Single recursive DOM walker (used for both plain text and link content —
+ * there is no second parser for links).
+ *
+ * Marks are inherited by cloning the parent accumulator per element
+ * (`childMarks = clone(parentMarks)`), then augmented with the element's own
+ * style marks (textColor/fontSize) and legacy tag mark. Object marks of the
+ * same type REPLACE the inherited value (innermost wins); legacy marks dedup
+ * by key. Link content is redirected into an open-link stack, so marks that
+ * live on ancestors AROUND the link (e.g. `<strong><a>…</a></strong>`) are
+ * preserved on the text nodes inside `link.children`. The link node itself
+ * never carries marks.
+ */
+function collectInlineFromElement(el: Element): InlineNode[] {
+  const nodes: InlineNode[] = [];
+  // Open link contexts — text runs land in the innermost link's children.
+  const openLinks: Array<{ url: string; children: InlineTextNode[] }> = [];
+
+  const pushTextNode = (raw: string, marks: MarkAccumulator): void => {
+    const text = normalizeTextRun(raw);
+    if (text.length === 0) return;
+    const textNode: InlineTextNode = {
+      type: 'text',
+      text,
+      marks: normalizeMarks([...marks.values()]),
+    };
+    if (openLinks.length > 0) {
+      mergeTextNode(openLinks[openLinks.length - 1].children, textNode);
+    } else {
+      mergeTextNode(nodes, textNode);
+    }
+  };
+
+  const walkChildren = (parent: Node, marks: MarkAccumulator): void => {
+    for (const child of Array.from(parent.childNodes)) {
+      if (child.nodeType === Node.ELEMENT_NODE && (child as Element).tagName.toLowerCase() === 'br') {
+        continue;
+      }
+      walk(child, marks);
+    }
+  };
+
+  const walk = (node: Node, marks: MarkAccumulator): void => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      pushTextNode(node.textContent ?? '', marks);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const elNode = node as Element;
+    const tag = elNode.tagName.toLowerCase();
+    const childMarks = new Map(marks);
+    addStyleMarks(childMarks, elNode);
+
+    if (tag === 'a') {
+      const href = elNode.getAttribute('href');
+      const url = href != null && /^https?:\/\//i.test(href.trim()) ? href.trim() : null;
+      if (url == null) {
+        // link without a valid url is a pass-through element (no link node)
+        walkChildren(elNode, childMarks);
+        return;
+      }
+      openLinks.push({ url, children: [] });
+      walkChildren(elNode, childMarks);
+      const link = openLinks.pop()!;
+      if (link.children.length > 0) nodes.push({ type: 'link', url: link.url, children: link.children });
+      return;
+    }
+
+    const mark = LEGACY_TAG_TO_MARK.get(tag);
+    if (mark) addMark(childMarks, mark);
+    // unknown/structural elements (span, div, br handling below)
+    walkChildren(elNode, childMarks);
+  };
+
+  walk(el, new Map());
+  return nodes;
+}
+
+/** Shared with the DOM selection engine for reading effective marks (re-exported for contract compat). */
+export { LEGACY_MARK_TO_TAG, LEGACY_TAG_TO_MARK, parseColorToHex, parseFontSizePx } from './textMarks';
+
+function normalizeTextRun(raw: string): string {
+  return raw.replace(/\u00a0/g, ' ');
+}
+
+function isParagraphElement(el: Element): boolean {
+  return el.tagName.toLowerCase() === 'p';
+}
+
+/**
+ * Parse block-level HTML (produced by blockChildrenToHtml) back into AST.
+ * Always returns a well-formed list: paragraphs are preserved; stray inline
+ * nodes are wrapped into paragraphs.
+ */
+export function htmlToBlockChildren(html: string): BlockChildNode[] {
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+  const root = doc.body.firstElementChild ?? doc.body;
+  const children: BlockChildNode[] = [];
+
+  const pushInline = (nodes: InlineNode[]): void => {
+    if (nodes.length === 0) return;
+    children.push({ type: 'paragraph', children: nodes });
+  };
+
+  const visit = (container: Element): void => {
+    let buffer: InlineNode[] = [];
+    const flush = (): void => {
+      if (buffer.length > 0) {
+        pushInline(buffer);
+        buffer = [];
+      }
+    };
+    for (const node of Array.from(container.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const raw = normalizeTextRun(node.textContent ?? '');
+        if (raw.length > 0) {
+          buffer.push(...collectInlineFromElement(wrapText(raw)));
+        }
+        continue;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const el = node as Element;
+      if (isParagraphElement(el)) {
+        flush();
+        const inline = collectInlineFromElement(el);
+        if (inline.length > 0) {
+          children.push({ type: 'paragraph', children: inline });
+        } else {
+          children.push(emptyParagraph());
+        }
+        continue;
+      }
+      buffer.push(...collectInlineFromElement(el));
+    }
+    flush();
+  };
+
+  visit(root);
+  return children;
+}
+
+function wrapText(text: string): Element {
+  const doc = new DOMParser().parseFromString(`<p>${escapeHtml(text)}</p>`, 'text/html');
+  return doc.body.firstElementChild as Element;
+}
+
+export function emptyParagraph(): ParagraphNode {
+  return { type: 'paragraph', children: [] };
+}
+
+/** Parse inline-only content (HEADING surface). */
+export function htmlToInlineNodes(html: string): InlineNode[] {
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+  const root = doc.body.firstElementChild ?? doc.body;
+  const nodes = collectInlineFromElement(root);
+  // strip paragraph wrappers produced by the browser
+  const flattened: InlineNode[] = [];
+  for (const node of nodes) {
+    if (node.type === 'text' || node.type === 'link') {
+      flattened.push(node);
+    }
+  }
+  return flattened;
+}
+
+/** Serialize an inline node back to HTML (renderer). */
+export { inlineNodeToHtml };

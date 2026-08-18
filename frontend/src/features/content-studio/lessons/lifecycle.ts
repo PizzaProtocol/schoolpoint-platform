@@ -24,7 +24,7 @@ const BLOCKER_BY_KEY: Record<string, PublishBlocker> = {
  */
 export function buildLessonContentViewModel(
   lesson: {
-    title: string;
+    title: string | null;
     description?: string | null;
     activities?: ReadonlyArray<unknown> | null;
     currentVersion: number;

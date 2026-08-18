@@ -10,7 +10,7 @@ import {
   ContextRequirement,
 } from '@/shared/context/academic/useAcademicContext';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
-import { AcademicContextBreadcrumbs } from './AcademicContextBreadcrumbs';
+import { AcademicContextBreadcrumbs, type ContextBreadcrumbLevel } from './AcademicContextBreadcrumbs';
 import { ContextDrawer } from './ContextDrawer';
 
 export const AcademicContextBar: React.FC = () => {
@@ -22,6 +22,8 @@ export const AcademicContextBar: React.FC = () => {
   const grade = useAcademicGrade();
 
   const hasContext = useHasAcademicContext(ContextRequirement.PROGRAM_GRADE_SUBJECT);
+
+  const handleNavigateLevel = (level: ContextBreadcrumbLevel) => openDrawer(level);
 
   return (
     <>
@@ -37,7 +39,14 @@ export const AcademicContextBar: React.FC = () => {
         }}
       >
         {hasContext ? (
-          <AcademicContextBreadcrumbs esys={esys} prog={prog} grade={grade} subj={subj} onEdit={() => openDrawer('bar')} />
+          <AcademicContextBreadcrumbs
+            esys={esys}
+            prog={prog}
+            grade={grade}
+            subj={subj}
+            onEdit={() => openDrawer('bar')}
+            onNavigate={handleNavigateLevel}
+          />
         ) : (
           <Typography variant="body2" color="text.secondary">
             Рабочий контекст не выбран

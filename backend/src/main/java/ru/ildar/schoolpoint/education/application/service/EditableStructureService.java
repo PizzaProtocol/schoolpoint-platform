@@ -113,8 +113,10 @@ public class EditableStructureService {
         Program draft = editableStructureResolver.resolveProgram(
                 pgs.getProgramGrade().getProgram(), userId);
         ProgramGradeSubject resolvedPgs = findPgsInDraft(pgs, draft);
-        Topic topic = topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(topicId, subjectId)
-                .orElseThrow(() -> new NotFoundException("Topic not found: " + topicId));
+        Topic topic = topicRepository.findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(topicId, resolvedPgs.getId())
+                .orElseGet(() -> topicRepository
+                        .findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(topicId, subjectId)
+                        .orElseThrow(() -> new NotFoundException("Topic not found: " + topicId)));
         return findTopicInDraft(topic, resolvedPgs, draft);
     }
 
@@ -181,8 +183,10 @@ public class EditableStructureService {
                 pgs.getProgramGrade().getProgram(), userId);
         ProgramGradeSubject resolvedPgs = findPgsInDraft(pgs, draft);
         Topic resolvedTopic = findTopicInDraft(topic, resolvedPgs, draft);
-        Lesson lesson = lessonRepository.findByIdAndTopicIdAndIsDeletedFalse(lessonId, topicId)
-                .orElseThrow(() -> new NotFoundException("Lesson not found: " + lessonId));
+        Lesson lesson = lessonRepository.findByIdAndTopicIdAndIsDeletedFalse(lessonId, resolvedTopic.getId())
+                .orElseGet(() -> lessonRepository
+                        .findByIdAndTopicIdAndIsDeletedFalse(lessonId, topicId)
+                        .orElseThrow(() -> new NotFoundException("Lesson not found: " + lessonId)));
         return findLessonInDraft(lesson, resolvedTopic, draft);
     }
 
@@ -219,8 +223,10 @@ public class EditableStructureService {
         ProgramGradeSubject resolvedPgs = findPgsInDraft(pgs, draft);
         Topic resolvedTopic = findTopicInDraft(topic, resolvedPgs, draft);
         Lesson resolvedLesson = findLessonInDraft(lesson, resolvedTopic, draft);
-        Activity activity = activityRepository.findByIdAndLessonIdAndIsDeletedFalse(activityId, lessonId)
-                .orElseThrow(() -> new NotFoundException("Activity not found: " + activityId));
+        Activity activity = activityRepository.findByIdAndLessonIdAndIsDeletedFalse(activityId, resolvedLesson.getId())
+                .orElseGet(() -> activityRepository
+                        .findByIdAndLessonIdAndIsDeletedFalse(activityId, lessonId)
+                        .orElseThrow(() -> new NotFoundException("Activity not found: " + activityId)));
         return findActivityInDraft(activity, resolvedLesson, draft);
     }
 

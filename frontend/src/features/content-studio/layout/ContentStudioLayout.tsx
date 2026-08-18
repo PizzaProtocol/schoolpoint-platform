@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Box, Breadcrumbs, Typography, Link as MuiLink, useTheme, useMediaQuery } from '@mui/material';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -25,11 +25,21 @@ function getContentSection(pathname: string): string | null {
 }
 
 /**
- * Позволяет дочерней странице (например, Topic Details) добавить собственный
- * финальный уровень breadcrumb («Content Studio › Темы › Название темы»).
- * Чисто навигационная механика — бизнес-логики не содержит.
+ * Один уровень хлебной крошки, добавляемой дочерней страницей.
+ * href задаёт переход — иначе уровень отображается как текущее место.
  */
-type SetCrumbLabel = (label: string | null) => void;
+export interface ContentCrumb {
+  label: string;
+  href?: string;
+}
+
+/**
+ * Позволяет дочерней странице добавить собственные уровни breadcrumb
+ * («Content Studio › Темы › Тема › Урок»). Каждый уровень с href — ссылка,
+ * уровень без href — текущее местоположение. Чисто навигационная механика —
+ * бизнес-логики не содержит.
+ */
+type SetCrumbLabel = (crumb: ContentCrumb | ContentCrumb[] | null) => void;
 const ContentStudioCrumbContext = createContext<SetCrumbLabel>(() => {});
 
 export const useContentStudioCrumb = (): SetCrumbLabel => useContext(ContentStudioCrumbContext);
@@ -39,18 +49,28 @@ export const ContentStudioLayout: React.FC = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
-  const [crumb, setCrumb] = useState<string | null>(null);
+  const [crumb, setCrumb] = useState<ContentCrumb[] | null>(null);
 
   // Сброс crumb при смене маршрута (сброшенные эффекты дочерних страниц).
   useEffect(() => {
     setCrumb(null);
   }, [location.pathname]);
 
+  const normalizeCrumb = useCallback((value: ContentCrumb | ContentCrumb[] | null): ContentCrumb[] | null => {
+    if (value == null) return null;
+    return Array.isArray(value) ? value : [value];
+  }, []);
+
+  const setCrumbLabel = useCallback(
+    (value: ContentCrumb | ContentCrumb[] | null) => setCrumb(normalizeCrumb(value)),
+    [normalizeCrumb],
+  );
+
   const section = getContentSection(location.pathname);
   const sectionLabel = section ? SECTION_LABELS[section] ?? null : null;
   // На детальной странице секция становится ссылкой на список раздела.
   const sectionHref = section ? contentSectionRoute(section) : null;
-  const showSectionLink = crumb != null && sectionHref != null;
+  const showSectionLink = crumb != null && crumb.length > 0 && sectionHref != null;
 
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
@@ -133,20 +153,42 @@ export const ContentStudioLayout: React.FC = () => {
                 {sectionLabel}
               </Typography>
             ))}
-            {crumb && (
-              <Typography
-                color="text.primary"
-                sx={{ fontSize: '0.85rem', fontWeight: 600, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              >
-                {crumb}
-              </Typography>
-            )}
+            {crumb?.map((item) => (
+              item.href ? (
+                <MuiLink
+                  key={item.label}
+                  component={Link}
+                  to={item.href}
+                  underline="hover"
+                  color="text.secondary"
+                  sx={{
+                    fontSize: '0.85rem',
+                    fontWeight: 500,
+                    maxWidth: 280,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    '&:hover': { color: 'primary.main' },
+                  }}
+                >
+                  {item.label}
+                </MuiLink>
+              ) : (
+                <Typography
+                  key={item.label}
+                  color="text.primary"
+                  sx={{ fontSize: '0.85rem', fontWeight: 600, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {item.label}
+                </Typography>
+              )
+            ))}
           </Breadcrumbs>
         )}
       </Box>
       <AcademicContextBar />
       <Box sx={{ flex: 1, overflow: 'auto' }}>
-        <ContentStudioCrumbContext.Provider value={setCrumb}>
+        <ContentStudioCrumbContext.Provider value={setCrumbLabel}>
           <motion.div
             key={location.pathname}
             {...PAGE_TRANSITION}

@@ -1,0 +1,71 @@
+/**
+ * Block Registry bootstrap: registers every built-in block definition.
+ * Importing this module is a side effect of the editor module graph.
+ */
+
+import { defineBlock } from './blockRegistry';
+import { textBlockDefinition } from '../blocks/text/TextBlock';
+import { headingBlockDefinition } from '../blocks/heading/HeadingBlock';
+import { quoteBlockDefinition } from '../blocks/quote/QuoteBlock';
+import { calloutBlockDefinition } from '../blocks/callout/CalloutBlock';
+import { dividerBlockDefinition } from '../blocks/divider/DividerBlock';
+import { mathBlockDefinition } from '../blocks/math/MathBlock';
+import { youtubeBlockDefinition } from '../blocks/youtube/YoutubeBlock';
+import { imageBlockDefinition } from '../blocks/image/ImageBlock';
+import { fileBlockDefinition } from '../blocks/file/FileBlock';
+import { drawingBlockDefinition } from '../blocks/drawing/DrawingBlock';
+
+export const REGISTERED_DEFINITIONS = [
+  textBlockDefinition,
+  headingBlockDefinition,
+  quoteBlockDefinition,
+  calloutBlockDefinition,
+  dividerBlockDefinition,
+  mathBlockDefinition,
+  youtubeBlockDefinition,
+  imageBlockDefinition,
+  fileBlockDefinition,
+  drawingBlockDefinition,
+] as const;
+
+export {
+  textBlockDefinition,
+  headingBlockDefinition,
+  quoteBlockDefinition,
+  calloutBlockDefinition,
+  dividerBlockDefinition,
+  mathBlockDefinition,
+  youtubeBlockDefinition,
+  imageBlockDefinition,
+  fileBlockDefinition,
+  drawingBlockDefinition,
+};
+
+/**
+ * Single explicit registration point for all built-in block definitions.
+ * Called once at module load (the editor module graph imports this module)
+ * and available for tests to re-register after `resetRegistry`. Registration
+ * order equals `REGISTERED_DEFINITIONS` order, which is the palette order.
+ *
+ * The calls are written out explicitly (no loop) so that each `defineBlock`
+ * call infers its own concrete `TType` from the definition literal — a loop
+ * variable would collapse to the union and lose the type correlation.
+ *
+ * Adding a block type = add its definition to `REGISTERED_DEFINITIONS` and
+ * the matching call here; creation, rendering, editor and palette follow
+ * automatically.
+ */
+export function registerAllBlocks(): void {
+  defineBlock(textBlockDefinition);
+  defineBlock(headingBlockDefinition);
+  defineBlock(quoteBlockDefinition);
+  defineBlock(calloutBlockDefinition);
+  defineBlock(dividerBlockDefinition);
+  defineBlock(mathBlockDefinition);
+  defineBlock(youtubeBlockDefinition);
+  defineBlock(imageBlockDefinition);
+  defineBlock(fileBlockDefinition);
+  defineBlock(drawingBlockDefinition);
+}
+
+registerAllBlocks();

@@ -78,7 +78,7 @@ class MediaDownloadServiceTest {
     }
 
     private static MediaAsset asset() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, 1L);
+        Lesson lesson = new Lesson(null, "L1", 1, 1L);
         return new MediaAsset(lesson, AssetType.FILE, "doc.pdf", UUID.randomUUID().toString(),
                 "application/pdf", 10L, "abc", 1L);
     }

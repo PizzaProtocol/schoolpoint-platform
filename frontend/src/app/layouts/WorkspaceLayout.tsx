@@ -99,7 +99,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
           flexDirection: 'column',
           overflowX: 'hidden',
           pt: { xs: '72px', md: '76px' },
-          pb: tokens.spacing.s5,
+          pb: `${tokens.spacing.s5}px`,
           px: { xs: 2, md: 3 },
         }}
       >

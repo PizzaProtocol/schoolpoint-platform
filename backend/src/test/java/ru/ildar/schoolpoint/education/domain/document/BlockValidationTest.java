@@ -36,6 +36,27 @@ class BlockValidationTest {
     }
 
     @Test
+    @DisplayName("Валидный документ с legacy и object marks (textColor/fontSize) проходит")
+    void validDocumentWithMarksPasses() {
+        JsonNode document = json("""
+                {
+                  "schemaVersion": 1,
+                  "blocks": [
+                    {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1, "data": {
+                      "children": [{"type": "text", "text": "Привет", "marks": [
+                        "bold", "italic", {"type": "textColor", "color": "#ff5733"}, {"type": "fontSize", "value": 24}]}]}},
+                    {"id": "a1b2c3d4-1111-2222-3333-444455556667", "type": "HEADING", "version": 1, "data": {
+                      "level": 2, "children": [{"type": "text", "text": "Заголовок", "marks": [
+                        {"type": "textColor", "color": "#123ABC"}, {"type": "fontSize", "value": 20}]}]}}
+                  ]
+                }
+                """);
+
+        assertThatCode(() -> new LessonDocumentValidationService().validateContent(document))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     @DisplayName("Неизвестный тип блока отклоняется")
     void unknownBlockTypeRejected() {
         JsonNode document = json("""
@@ -98,8 +119,8 @@ class BlockValidationTest {
     }
 
     @Test
-    @DisplayName("YOUTUBE: короткая/недопустимая ссылка отклоняется валидатором")
-    void youtubeRejectsWrongUrl() {
+    @DisplayName("YOUTUBE: поддерживаемые и опасные URL корректно валидируются")
+    void youtubeValidatesSupportedAndDangerousUrls() {
         BlockRegistry.validateBlock(json("""
                 {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {
                   "url": "https://youtu.be/dQw4w9WgXcQ", "startAt": 0}}
@@ -130,7 +151,160 @@ class BlockValidationTest {
     void urlPolicyRejectsDangerousSchemes() {
         assertThat(UrlPolicy.tryParseYoutubeVideoId("https://www.youtube.com/watch?v=abc123XYZ_")).isPresent();
 
-        assertThat(BlockRegistry.definitions()).isNotEmpty();
+        assertThatThrownBy(() -> validateYoutubeUrl("javascript:alert(1)"))
+                .isInstanceOf(BlockValidationException.class);
+        assertThatThrownBy(() -> validateYoutubeUrl("data:text/html,<script>alert(1)</script>"))
+                .isInstanceOf(BlockValidationException.class);
+        assertThatThrownBy(() -> validateYoutubeUrl("vbscript:alert(1)"))
+                .isInstanceOf(BlockValidationException.class);
+
+        assertThatCode(() -> validateYoutubeUrl("https://www.youtube.com/watch?v=abc123XYZ_"))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> validateYoutubeUrl("https://youtu.be/dQw4w9WgXcQ"))
+                .doesNotThrowAnyException();
+    }
+
+    // ── BlockRegistry как строгая validation boundary ─────────────────────
+
+    @Test
+    @DisplayName("Registry: корректный TEXT-блок (строковый id, integral version=1) проходит")
+    void registryValidTextBlockPasses() {
+        assertThatCode(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1, "data": {
+                  "children": [{"type": "text", "text": "Привет"}]}}
+                """))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("Registry: корректный DRAWING-блок проходит")
+    void registryValidDrawingBlockPasses() {
+        assertThatCode(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "DRAWING", "version": 1, "data": {
+                  "strokes": [{"id": "b2c3d4e5-1111-2222-3333-444455556666", "color": "#5c6bc0", "width": 3,
+                    "points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}]}]}}
+                """))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("Registry: version=1 как integral JSON number проходит")
+    void registryIntegerVersionPasses() {
+        assertThatCode(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "DIVIDER", "version": 1, "data": {}}
+                """))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("Registry: null-блок и не-object блоки отклоняются без NPE")
+    void registryNullAndNonObjectBlocksRejected() {
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(null))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("JSON object");
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(json("null")))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("JSON object");
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(json("[1, 2]")))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("JSON object");
+    }
+
+    @Test
+    @DisplayName("Registry: id отсутствует или не строка — отклоняется")
+    void registryInvalidIdRejected() {
+        assertRegistryRejects("""
+                {"type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": null, "type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": 123, "type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": true, "type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": {"a": 1}, "type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": [1], "type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": "", "type": "TEXT", "version": 1, "data": {}}""", "id");
+        assertRegistryRejects("""
+                {"id": "   ", "type": "TEXT", "version": 1, "data": {}}""", "id");
+    }
+
+    @Test
+    @DisplayName("Registry: version отсутствует или не integral number — отклоняется")
+    void registryInvalidVersionRejected() {
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "data": {}}""", "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": null, "data": {}}""",
+                "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1.0, "data": {}}""",
+                "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1.5, "data": {}}""",
+                "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": "1", "data": {}}""",
+                "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": true, "data": {}}""",
+                "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": {}, "data": {}}""",
+                "integer version");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": [], "data": {}}""",
+                "integer version");
+    }
+
+    @Test
+    @DisplayName("Registry: version вне int range отклоняется")
+    void registryVersionOutOfIntRangeRejected() {
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 2147483648, "data": {}}""",
+                "out of int range");
+    }
+
+    @Test
+    @DisplayName("Registry: неизвестный тип и disabled-блоки отклоняются")
+    void registryUnknownAndDisabledTypesRejected() {
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "WIZARD", "version": 1, "data": {}}""",
+                "Unknown block type");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "EXCALIDRAW", "version": 1, "data": {}}""",
+                "not supported yet");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "CALCULATOR", "version": 1, "data": {}}""",
+                "not supported yet");
+    }
+
+    @Test
+    @DisplayName("Registry: data отсутствует или не object — отклоняется")
+    void registryInvalidDataRejected() {
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1}""",
+                "object data payload");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1, "data": null}""",
+                "object data payload");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1, "data": [1]}""",
+                "object data payload");
+        assertRegistryRejects("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1, "data": "x"}""",
+                "object data payload");
+    }
+
+    private static void assertRegistryRejects(String rawBlock, String messagePart) {
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(json(rawBlock)))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining(messagePart);
+    }
+
+    private static void validateYoutubeUrl(String url) {
+        BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {"url": "%s"}}
+                """.formatted(url)));
     }
 
     private static void validate(JsonNode document) {

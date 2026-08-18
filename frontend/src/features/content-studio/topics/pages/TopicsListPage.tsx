@@ -13,6 +13,7 @@ import { useContentEditorService } from '../../services/content-editor.service';
 import { TopicListRow } from '../components/TopicListRow';
 import { TopicDialog } from '../components/TopicDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { ConflictError } from '../../../../shared/api/errors/ConflictError';
 import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 import { CONTENT_ROUTES } from '../../../../app/router/routes';
@@ -79,6 +80,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Topic | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<Topic | null>(null);
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
@@ -88,7 +90,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   // Breadcrumb «… › Темы › Новая тема» в режиме создания (Content StudioLayout).
   useEffect(() => {
     if (!createMode) return;
-    setCrumb('Новая тема');
+    setCrumb({ label: 'Новая тема' });
     return () => setCrumb(null);
   }, [createMode, setCrumb]);
 
@@ -265,7 +267,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
               topic={topic}
               readOnly={readOnly}
               onEdit={handleEdit}
-              onDelete={(t) => setDeleteTarget(t)}
+              onDelete={(t) => { setDeleteError(null); setDeleteTarget(t); }}
               onArchive={(id) => archiveTopic.mutate(id)}
             />
           ))}
@@ -295,8 +297,22 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
         confirmLabel="Удалить"
         confirmColor="error"
         isPending={deleteTopic.isPending}
-        onConfirm={() => deleteTarget && deleteTopic.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) })}
-        onCancel={() => setDeleteTarget(null)}
+        error={deleteError ?? undefined}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          setDeleteError(null);
+          deleteTopic.mutate(deleteTarget.id, {
+            onSuccess: () => setDeleteTarget(null),
+            onError: (err) => {
+              if (err instanceof ConflictError && err.code === 'RESOURCE_HAS_ACTIVE_CHILDREN') {
+                setDeleteError('Нельзя удалить тему: у неё есть активные уроки. Сначала удалите уроки.');
+              } else {
+                setDeleteError(err instanceof Error ? err.message : 'Не удалось удалить тему');
+              }
+            },
+          });
+        }}
+        onCancel={() => { setDeleteTarget(null); setDeleteError(null); }}
       />
     </Box>
   );

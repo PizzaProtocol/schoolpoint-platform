@@ -11,6 +11,8 @@ import ru.ildar.schoolpoint.education.application.mapper.ActivityMapper;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 
+import java.util.Locale;
+
 /**
  * Единственное место построения {@link ActivityResponse} (CQRS: read side).
  * <p>
@@ -26,8 +28,25 @@ public class ActivityQueryService {
     private final ActivityMapper activityMapper;
 
     public Page<ActivityResponse> findByLesson(Long lessonId, String search, Pageable pageable) {
-        return activityRepository.searchByLessonId(lessonId, search, pageable)
-                .map(activityMapper::toResponse);
+        Page<Activity> activities;
+
+        if (search == null || search.isBlank()) {
+            activities = activityRepository.findByLessonIdAndIsDeletedFalse(
+                    lessonId,
+                    pageable
+            );
+        } else {
+            String searchPattern =
+                    "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+
+            activities = activityRepository.searchByLessonId(
+                    lessonId,
+                    searchPattern,
+                    pageable
+            );
+        }
+
+        return activities.map(activityMapper::toResponse);
     }
 
     public ActivityResponse findById(Long lessonId, Long id) {

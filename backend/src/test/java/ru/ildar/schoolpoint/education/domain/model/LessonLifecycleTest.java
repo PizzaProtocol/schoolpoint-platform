@@ -16,7 +16,7 @@ class LessonLifecycleTest {
     private static final Long USER_ID = 7L;
 
     private Lesson lesson() {
-        return new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        return new Lesson(null, "LES-000001", 1, USER_ID);
     }
 
     @Test
@@ -119,7 +119,7 @@ class LessonLifecycleTest {
         assertThatThrownBy(lesson::ensureEditable)
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Cannot modify archived lesson");
-        assertThatThrownBy(() -> lesson.update("t", "d", 10, 1, USER_ID))
+        assertThatThrownBy(() -> lesson.update("t", "d", 10, USER_ID))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> lesson.publish(2, UUID.randomUUID(), USER_ID))
                 .isInstanceOf(BusinessException.class);

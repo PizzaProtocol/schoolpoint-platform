@@ -106,6 +106,19 @@ export const API_ENDPOINTS = {
     lessonActivities: (lessonId: number) => `/api/v1/lessons/${lessonId}/activities`,
     lessonActivitiesReorder: (lessonId: number) => `/api/v1/lessons/${lessonId}/activities/reorder`,
     lessonActivity: (lessonId: number, id: number) => `/api/v1/lessons/${lessonId}/activities/${id}`,
+    /** Lesson document workspace (RFC: LESSON_DOCUMENT_RFC v3) */
+    lessonDrafts: '/api/v1/lessons/drafts',
+    lessonDocument: (lessonId: number) => `/api/v1/lessons/${lessonId}/document`,
+    lessonAssets: (lessonId: number) => `/api/v1/lessons/${lessonId}/assets`,
+    assetDownload: (assetUuid: string) => `/api/v1/assets/${assetUuid}/download`,
+    lessonPublish: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/publish`,
+    lessonUnpublish: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/unpublish`,
+    lessonArchive: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/archive`,
+    lessonRestore: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/restore`,
   },
 
   /** User management */

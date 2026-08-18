@@ -1,20 +1,23 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Typography, Button, IconButton, Chip, Skeleton, Card,
-  Dialog, DialogTitle, DialogContent, DialogActions, TextField,
+  Alert, CircularProgress,
 } from '@mui/material';
 import {
-  Add as AddIcon, Delete as DeleteIcon, MenuBook as MenuBookIcon,
+  Add as AddIcon, Delete as DeleteIcon, EditNote as EditNoteIcon, MenuBook as MenuBookIcon,
   OpenInNew as OpenInNewIcon,
 } from '@mui/icons-material';
-import { useTopics } from '../../topics/hooks/useTopics';
+import { useAcademicContext } from '@/shared/context/academic/useAcademicContext';
+import { useTopicDetail } from '../../topics/hooks/useTopics';
+import { TopicPicker } from '../../topics/components/TopicPicker';
 import { formatAcademicHours } from '../../../../shared/utils/formatters';
 import { useLessons, useCreateLesson, useDeleteLesson } from '../../lessons/hooks/useLessons';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
-import { contentLessonRoute } from '../../../../app/router/routes';
-import type { TopicContext } from '../../topics/types/Topic';
-import type { Lesson } from '../../lessons/types/Lesson';
+import { contentLessonEditRoute, contentLessonRoute } from '../../../../app/router/routes';
+import { PermissionCode, usePermissions } from '@/shared/rbac';
+import type { Topic, TopicContext } from '../../topics/types/Topic';
+import type { Lesson, LessonStatus } from '../../lessons/types/Lesson';
 
 interface LessonSectionProps {
   context: TopicContext;
@@ -26,15 +29,32 @@ interface LessonSectionProps {
   locked?: boolean;
   /** Оценка времени показывается только при реальном наполнении (см. страницу). */
   estimatedHours?: number | null;
+  /** Объект темы из детальной страницы (locked): не требуется отдельная выборка списка. */
+  topic?: Topic | null;
 }
+
+/** Человекочитаемые подписи статуса урока (backend LessonStatus). */
+const STATUS_LABELS: Record<LessonStatus, string> = {
+  DRAFT: 'Черновик',
+  PUBLISHED: 'Опубликован',
+  ARCHIVED: 'Архив',
+};
+
+/** Fallback для нулевого названия (null title — валидное состояние Draft). */
+const UNTITLED_LESSON_LABEL = 'Без названия';
 
 /**
  * Раздел «Уроки» рабочего пространства темы (Workspace): список уроков темы
- * с созданием и удалением. Содержимое конкретного урока (активности) открывается
- * на его детальной странице, поэтому строки списка ведут на неё.
+ * и Draft-first создание. Кнопка «Создать урок» выполняет POST /topics/{id}/lessons
+ * без тела, получает LessonResponse (201) и сразу открывает редактор урока —
+ * без промежуточной формы. id/title/description/estimatedMinutes/sortOrder/code
+ * при создании не отправляются (backend — источник truth).
  * <p>
- * Контейнер списка (bordered box) рендерится всегда — пустое состояние живёт
- * внутри него, поэтому при появлении первого урока layout не меняется.
+ * В незакреплённом режиме (страница «Уроки» Content Studio) тема выбирается
+ * через {@link TopicPicker}: серверный поиск, выбор и быстрый переход между
+ * темами. Выбранная тема синхронизируется с URL (?topicId=) — refresh,
+ * share и back/forward сохраняют контекст. Смена темы меняет queryKey уроков,
+ * поэтому старый список не отображается под новой темой.
  */
 export const LessonSection: React.FC<LessonSectionProps> = ({
   context,
@@ -42,58 +62,70 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
   defaultTopicId,
   locked = false,
   estimatedHours,
+  topic,
 }) => {
-  const { data: topics } = useTopics(context);
-  const [selectedTopicId, setSelectedTopicId] = useState<number | null>(defaultTopicId ?? null);
+  const navigate = useNavigate();
+  const ctx = useAcademicContext();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [pickedTopic, setPickedTopic] = useState<Topic | null>(null);
+  const [urlTopicId] = useState<number | null>(() => {
+    if (locked) return null;
+    const raw = searchParams.get('topicId');
+    const parsed = raw != null ? Number(raw) : Number.NaN;
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  });
+
+  // Тема из URL (?topicId=): подгружается детально до первого вмешательства
+  // пользователя. Событийный выбор через picker и так приносит полный объект.
+  const { data: urlTopic } = useTopicDetail(context, urlTopicId ?? 0, { enabled: urlTopicId != null });
+
+  const selectedTopic = locked ? (topic ?? null) : (pickedTopic ?? urlTopic ?? null);
+  const selectedTopicId = locked
+    ? (topic?.id ?? defaultTopicId ?? null)
+    : selectedTopic?.id ?? null;
+
   const { data: lessons, isLoading } = useLessons(selectedTopicId);
+  const { hasPermission } = usePermissions();
 
   const createLesson = useCreateLesson(selectedTopicId ?? 0);
   const deleteLesson = useDeleteLesson(selectedTopicId ?? 0);
 
-  const [lessonDialogOpen, setLessonDialogOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [deleteLessonTarget, setDeleteLessonTarget] = useState<Lesson | null>(null);
-  const [lessonTitle, setLessonTitle] = useState('');
-  const [lessonCode, setLessonCode] = useState('');
-  const [lessonDescription, setLessonDescription] = useState('');
-  const [lessonMinutes, setLessonMinutes] = useState('');
-  const [lessonSortOrder, setLessonSortOrder] = useState(1);
 
-  const selectedTopic = topics?.find((t) => t.id === selectedTopicId);
   const lessonList = lessons ?? [];
   const hasLessons = lessonList.length > 0;
+  const canCreate = !readOnly && selectedTopicId != null && hasPermission(PermissionCode.LESSON_CREATE);
 
-  const openAddLesson = () => {
-    setLessonTitle('');
-    setLessonCode('');
-    setLessonDescription('');
-    setLessonMinutes('');
-    setLessonSortOrder(1);
-    setLessonDialogOpen(true);
+  /** Изменение темы: выбор и clear. URL — единый источник для текущей темы. */
+  const handleTopicChange = (next: Topic | null) => {
+    setPickedTopic(next);
+    setCreateError(null);
+    const params = new URLSearchParams(searchParams);
+    if (next) {
+      params.set('topicId', String(next.id));
+    } else {
+      params.delete('topicId');
+    }
+    setSearchParams(params, { replace: true });
   };
 
-  const handleLessonCreate = () => {
-    if (!selectedTopicId) return;
-    createLesson.mutate(
-      {
-        topicId: selectedTopicId,
-        code: lessonCode,
-        title: lessonTitle,
-        description: lessonDescription || undefined,
-        estimatedMinutes: lessonMinutes ? Number(lessonMinutes) : undefined,
-        sortOrder: lessonSortOrder,
+  const handleCreateLesson = () => {
+    if (selectedTopicId == null || createLesson.isPending) return;
+    setCreateError(null);
+    createLesson.mutate(undefined, {
+      onSuccess: (lesson) => {
+        // POST response — источник truth: lessonId берётся только из response.id.
+        navigate(contentLessonEditRoute(lesson.topicId, lesson.id));
       },
-      {
-        onSuccess: () => {
-          setLessonDialogOpen(false);
-          setLessonTitle('');
-          setLessonCode('');
-          setLessonDescription('');
-          setLessonMinutes('');
-          setLessonSortOrder(1);
-        },
+      onError: (error) => {
+        setCreateError(error instanceof Error ? error.message : 'Не удалось создать урок. Попробуйте ещё раз.');
       },
-    );
+    });
   };
+
+  const contextTrail = [ctx.subjectName, ctx.gradeName].filter((name): name is string => Boolean(name)).join(' · ');
 
   return (
     <Card variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
@@ -114,54 +146,41 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
             sx={{ bgcolor: 'transparent', color: 'text.secondary', fontWeight: 500, border: '1px dashed', borderColor: 'divider' }}
           />
         )}
-        {selectedTopic && !locked && (
-          <Chip
-            size="small"
-            color="secondary"
-            variant="outlined"
-            label={selectedTopic.title}
-            onDelete={() => setSelectedTopicId(null)}
-          />
-        )}
         <Box sx={{ flex: 1 }} />
-        {!readOnly && selectedTopicId != null && (
+        {canCreate && (
           <Button
             size="small"
             variant="contained"
-            startIcon={<AddIcon />}
-            onClick={openAddLesson}
+            startIcon={createLesson.isPending ? <CircularProgress size={14} color="inherit" /> : <AddIcon />}
+            onClick={handleCreateLesson}
+            disabled={createLesson.isPending}
             sx={{ flexShrink: 0, minHeight: 28, px: 1.75 }}
           >
-            {hasLessons ? 'Добавить урок' : 'Создать урок'}
+            Создать урок
           </Button>
         )}
       </Box>
 
+      {createError && (
+        <Box sx={{ px: 2, pb: 1.5 }}>
+          <Alert severity="error" onClose={() => setCreateError(null)} sx={{ '& .MuiAlert-message': { width: '100%' } }}>
+            {createError}
+          </Alert>
+        </Box>
+      )}
+
       {!locked && (
         <Box sx={{ px: 2, pb: 2 }}>
-          <Box sx={{ p: 1.25, borderRadius: 1, border: '1px dashed', borderColor: 'divider' }}>
-            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: 'block', mb: 0.75 }}>
-              Выберите тему
+          <TopicPicker
+            context={context}
+            value={selectedTopic}
+            onChange={handleTopicChange}
+          />
+          {selectedTopic && contextTrail && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+              {contextTrail}
             </Typography>
-            {!topics || topics.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                В этом учебном плане пока нет тем
-              </Typography>
-            ) : (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {topics.map((topic) => (
-                  <Chip
-                    key={topic.id}
-                    label={topic.title}
-                    color={topic.id === selectedTopicId ? 'secondary' : 'default'}
-                    variant={topic.id === selectedTopicId ? 'filled' : 'outlined'}
-                    onClick={() => setSelectedTopicId(topic.id)}
-                    sx={{ cursor: 'pointer', fontWeight: 500 }}
-                  />
-                ))}
-              </Box>
-            )}
-          </Box>
+          )}
         </Box>
       )}
 
@@ -186,7 +205,7 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
                     Пока нет уроков
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.4, mt: 0.25 }}>
-                    Создайте первый урок — он появится в этом списке.
+                    Создайте первый урок для этой темы.
                   </Typography>
                 </Box>
               </Box>
@@ -206,29 +225,10 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
         )}
       </Box>
 
-      <Dialog open={lessonDialogOpen} onClose={() => setLessonDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 600 }}>Создать урок</DialogTitle>
-        <DialogContent>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-            <TextField label="Название" value={lessonTitle} onChange={(e) => setLessonTitle(e.target.value)} fullWidth required />
-            <TextField label="Код" value={lessonCode} onChange={(e) => setLessonCode(e.target.value)} fullWidth required helperText="Уникальный код урока" />
-            <TextField label="Описание" value={lessonDescription} onChange={(e) => setLessonDescription(e.target.value)} fullWidth multiline rows={3} />
-            <TextField label="Длительность (минуты)" type="number" value={lessonMinutes} onChange={(e) => setLessonMinutes(e.target.value)} fullWidth />
-            <TextField label="Порядок сортировки" type="number" value={lessonSortOrder} onChange={(e) => setLessonSortOrder(Number(e.target.value))} fullWidth />
-          </Box>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setLessonDialogOpen(false)}>Отмена</Button>
-          <Button variant="contained" onClick={handleLessonCreate} disabled={!lessonTitle || !lessonCode}>
-            Сохранить
-          </Button>
-        </DialogActions>
-      </Dialog>
-
       <ConfirmDialog
         open={!!deleteLessonTarget}
         title="Удаление урока"
-        message={`Вы уверены, что хотите удалить урок "${deleteLessonTarget?.title}"?`}
+        message={`Вы уверены, что хотите удалить урок "${deleteLessonTarget?.title ?? UNTITLED_LESSON_LABEL}"?`}
         confirmLabel="Удалить"
         confirmColor="error"
         isPending={deleteLesson.isPending}
@@ -246,12 +246,17 @@ interface LessonRowProps {
 }
 
 /**
- * Строка урока в списке. Клик открывает детальную страницу урока (Workspace
- * с активностями). Управление активностями здесь не дублируется — оно живёт
- * на странице урока (LessonActivitiesWorkspace).
+ * Строка урока в списке. Клик по основной области открывает рабочее
+ * пространство урока (детальную страницу). Действия справа («Редактировать»,
+ * «Удалить») останавливают всплытие — они не инициируют переход строки.
+ * title=null отображается как «Без названия» (валидное состояние Draft),
+ * статус — чипом из backend LessonStatus.
  */
 const LessonRow: React.FC<LessonRowProps> = ({ lesson, readOnly, onDelete }) => {
   const navigate = useNavigate();
+  const title = lesson.title ?? UNTITLED_LESSON_LABEL;
+  const openLesson = () => navigate(contentLessonRoute(lesson.topicId, lesson.id));
+  const openEditor = () => navigate(contentLessonEditRoute(lesson.topicId, lesson.id));
 
   return (
     <Box
@@ -261,26 +266,55 @@ const LessonRow: React.FC<LessonRowProps> = ({ lesson, readOnly, onDelete }) => 
         '&:hover': { bgcolor: 'action.hover' },
         cursor: 'pointer',
       }}
-      onClick={() => navigate(contentLessonRoute(lesson.topicId, lesson.id))}
+      onClick={openLesson}
     >
       <Typography variant="body2" color="text.secondary" sx={{ minWidth: 24, fontWeight: 600 }}>
         {lesson.sortOrder}
       </Typography>
-      <Box sx={{ flex: 1 }}>
-        <Typography variant="body1" sx={{ fontWeight: 500 }}>{lesson.title}</Typography>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography
+          variant="body1"
+          sx={{ fontWeight: 500, ...(lesson.title == null ? { color: 'text.disabled', fontStyle: 'italic' } : {}) }}
+          noWrap
+        >
+          {title}
+        </Typography>
         {lesson.description && (
-          <Typography variant="caption" color="text.secondary">{lesson.description}</Typography>
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+            {lesson.description}
+          </Typography>
         )}
       </Box>
+      <Chip
+        label={STATUS_LABELS[lesson.status]}
+        size="small"
+        variant={lesson.status === 'PUBLISHED' ? 'filled' : 'outlined'}
+        color={lesson.status === 'PUBLISHED' ? 'success' : lesson.status === 'ARCHIVED' ? 'default' : 'default'}
+      />
       <Chip label={`v${lesson.currentVersion}`} size="small" variant="outlined" />
       {lesson.estimatedMinutes != null && (
         <Chip label={`${lesson.estimatedMinutes} мин`} size="small" variant="outlined" />
       )}
       <OpenInNewIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
       {!readOnly && (
-        <IconButton size="small" color="error" onClick={(e) => { e.stopPropagation(); onDelete(); }}>
-          <DeleteIcon fontSize="small" />
-        </IconButton>
+        <>
+          <IconButton
+            size="small"
+            color="default"
+            aria-label={`Редактировать урок ${title}`}
+            onClick={(e) => { e.stopPropagation(); openEditor(); }}
+          >
+            <EditNoteIcon fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            color="error"
+            aria-label={`Удалить урок ${title}`}
+            onClick={(e) => { e.stopPropagation(); onDelete(); }}
+          >
+            <DeleteIcon fontSize="small" />
+          </IconButton>
+        </>
       )}
     </Box>
   );

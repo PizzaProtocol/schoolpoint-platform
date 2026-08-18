@@ -26,9 +26,8 @@ public interface EducationActivityRepository extends JpaRepository<Activity, Lon
     Page<Activity> findByLessonIdAndIsDeletedFalse(Long lessonId, Pageable pageable);
 
     @EntityGraph(attributePaths = {"lesson"})
-    @Query("SELECT a FROM Activity a WHERE a.isDeleted = false AND a.lesson.id = :lessonId AND " +
-           "(:search IS NULL OR LOWER(a.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "OR LOWER(a.code) LIKE LOWER(CONCAT('%', :search, '%')))")
+    @Query("SELECT a FROM Activity a WHERE a.isDeleted = false AND a.lesson.id = :lessonId " +
+           "AND (LOWER(a.title) LIKE :search OR LOWER(a.code) LIKE :search)")
     Page<Activity> searchByLessonId(@Param("lessonId") Long lessonId,
                                     @Param("search") String search,
                                     Pageable pageable);

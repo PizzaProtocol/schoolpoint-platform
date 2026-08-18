@@ -33,13 +33,12 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
 
     @EntityGraph(attributePaths = {"topic"})
     @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND " +
-           "(:search IS NULL OR LOWER(l.title) LIKE LOWER(CONCAT('%', :search, '%')))")
+           "(:search IS NULL OR LOWER(l.title) LIKE :search OR LOWER(l.code) LIKE :search)")
     Page<Lesson> search(@Param("search") String search, Pageable pageable);
 
     @EntityGraph(attributePaths = {"topic"})
     @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND l.topic.id = :topicId AND " +
-           "(:search IS NULL OR LOWER(l.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
-           "OR LOWER(l.code) LIKE LOWER(CONCAT('%', :search, '%')))")
+           "(:search IS NULL OR LOWER(l.title) LIKE :search OR LOWER(l.code) LIKE :search)")
     Page<Lesson> searchByTopicId(@Param("topicId") Long topicId,
                                  @Param("search") String search,
                                  Pageable pageable);
@@ -56,6 +55,10 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
     List<Lesson> findActiveByTopicIdAndIds(@Param("topicId") Long topicId, @Param("ids") List<Long> ids);
 
     long countByTopicIdAndIsDeletedFalse(Long topicId);
+
+    @Query("SELECT COALESCE(MAX(l.sortOrder), 0) FROM Lesson l " +
+           "WHERE l.topic.id = :topicId AND l.isDeleted = false")
+    int maxSortOrderByTopicId(@Param("topicId") Long topicId);
 
     @Query("SELECT l.topic.id, COUNT(l) FROM Lesson l " +
            "WHERE l.isDeleted = false AND l.topic.id IN :topicIds GROUP BY l.topic.id")
@@ -78,6 +81,10 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
     @Modifying
     @Query("DELETE FROM Lesson l WHERE l.topic.id IN :topicIds")
     void deleteByTopicIdIn(@Param("topicIds") List<Long> topicIds);
+
+    @EntityGraph(attributePaths = {"topic"})
+    @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND l.status = 'DRAFT' AND l.createdBy = :userId ORDER BY l.updatedAt DESC")
+    Page<Lesson> findDraftLessonsByUserId(@Param("userId") Long userId, Pageable pageable);
 
     /**
      * Поиск урока по {@code code} в рамках Topic.

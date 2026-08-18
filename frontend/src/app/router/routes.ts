@@ -208,6 +208,23 @@ export const contentLessonRoute = (topicId: number | string, lessonId: number | 
   `${ROUTES.content}/topics/${topicId}/lessons/${lessonId}`;
 
 /**
+ * Абсолютный маршрут списка уроков темы:
+ * /content/topics/:topicId/lessons.
+ * Бэк-навигация Lesson Editor: «←» возвращает в уроки текущей темы,
+ * а не на карточку темы и не в глобальный раздел «Уроки».
+ */
+export const contentTopicLessonsRoute = (topicId: number | string): string =>
+  `${ROUTES.content}/topics/${topicId}/lessons`;
+
+/**
+ * Абсолютный маршрут редактора документа урока:
+ * /content/topics/:topicId/lessons/:lessonId/edit
+ * (Lesson Editor — авторинг-воркспейс, ADR-…, LessonDocument RFC).
+ */
+export const contentLessonEditRoute = (topicId: number | string, lessonId: number | string): string =>
+  `${ROUTES.content}/topics/${topicId}/lessons/${lessonId}/edit`;
+
+/**
  * Абсолютный маршрут раздела Content Studio: /content/:section.
  * Единый источник для навигации на список раздела (breadcrumb, дашборд).
  */
@@ -290,6 +307,8 @@ export const CONTENT_ROUTE_SEGMENTS = {
   topicsNew:       'topics/new',
   topicsDetail:    'topics/:topicId',
   lessonDetail:    'topics/:topicId/lessons/:lessonId',
+  lessonEdit:      'topics/:topicId/lessons/:lessonId/edit',
+  lessonsByTopic:  'topics/:topicId/lessons',
   lessons:         'lessons',
   lessonsNew:      'lessons/new',
   exercises:       'exercises',

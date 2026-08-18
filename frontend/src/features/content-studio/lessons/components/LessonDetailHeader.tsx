@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
-import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
-import { contentTopicRoute } from '../../../../app/router/routes';
+import { ArrowBack as ArrowBackIcon, EditNote as EditNoteIcon } from '@mui/icons-material';
+import { contentTopicRoute, contentLessonEditRoute } from '../../../../app/router/routes';
 import { ContentLifecycleStatus } from '../../lifecycle/ContentLifecycleStatus';
 import { ContentLifecycleActions } from '../../lifecycle/ContentLifecycleActions';
 import { formatDate } from '../../../../shared/utils/date-utils';
@@ -70,6 +70,14 @@ export const LessonDetailHeader: React.FC<LessonDetailHeaderProps> = ({
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
+        <Button
+          component={Link}
+          to={contentLessonEditRoute(lesson.topicId, lesson.id)}
+          startIcon={<EditNoteIcon sx={{ fontSize: 17 }} />}
+          sx={{ textTransform: 'none', color: 'text.secondary', px: 1, minHeight: 28 }}
+        >
+          Редактор урока
+        </Button>
         {!readOnly && <ContentLifecycleActions model={model} onEdit={onEdit} onDelete={onDelete} />}
       </Box>
 
@@ -79,7 +87,7 @@ export const LessonDetailHeader: React.FC<LessonDetailHeaderProps> = ({
           component="h1"
           sx={{ fontWeight: 700, lineHeight: 1.15, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-          {lesson.title}
+          {lesson.title ?? 'Без названия'}
         </Typography>
         <ContentLifecycleStatus model={model} />
         {updated && (

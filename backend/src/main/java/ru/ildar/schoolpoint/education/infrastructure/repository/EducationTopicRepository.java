@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.domain.model.TopicStatus;
 
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +21,18 @@ public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
 
     @EntityGraph(attributePaths = {"programGradeSubject"})
     Optional<Topic> findByIdAndIsDeletedFalse(Long id);
+
+    /**
+     * Блокирующее чтение Topic (PESSIMISTIC_WRITE).
+     * <p>
+     * Используется для сериализации аллокации {@code sort_order} новых уроков:
+     * параллельные {@code POST .../lessons} сериализуются на строке Topic,
+     * исключая race condition {@code MAX(sort_order) + 1}.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t WHERE t.id = :id AND t.isDeleted = false")
+    Optional<Topic> findByIdForUpdate(@Param("id") Long id);
 
     @EntityGraph(attributePaths = {"programGradeSubject"})
     Optional<Topic> findByIdAndProgramGradeSubjectIdAndIsDeletedFalse(Long id, Long programGradeSubjectId);

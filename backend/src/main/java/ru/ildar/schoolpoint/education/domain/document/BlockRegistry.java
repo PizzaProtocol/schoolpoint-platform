@@ -2,6 +2,7 @@ package ru.ildar.schoolpoint.education.domain.document;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -35,6 +36,8 @@ public final class BlockRegistry {
                     SimpleBlockValidators.IMAGE)),
             Map.entry(BlockType.FILE, new BlockDefinition(BlockType.FILE, 1, true, true, true,
                     SimpleBlockValidators.FILE)),
+            Map.entry(BlockType.DRAWING, new BlockDefinition(BlockType.DRAWING, 1, true, true, true,
+                    new DrawingBlockValidator())),
             Map.entry(BlockType.EXCALIDRAW, new BlockDefinition(BlockType.EXCALIDRAW, 1, false, false, true, null)),
             Map.entry(BlockType.CALCULATOR, new BlockDefinition(BlockType.CALCULATOR, 1, false, false, true, null)));
 
@@ -46,7 +49,7 @@ public final class BlockRegistry {
             return null;
         }
         try {
-            return BlockType.valueOf(typeName.trim().toUpperCase());
+            return BlockType.valueOf(typeName.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return null;
         }
@@ -67,11 +70,18 @@ public final class BlockRegistry {
     /**
      * Полная структурная валидация одного блока (безопасность: неизвестный
      * тип/версия/отключённый блок → reject).
+     * <p>
+     * Строгая validation boundary: block обязан быть JSON object, id — строкой
+     * (не приводится из других JSON-типов), version — integral JSON number
+     * (floating-point значения, даже равные целому, отклоняются).
      */
     public static void validateBlock(JsonNode block) {
-        String id = block.path("id").asText();
-        if (id == null || id.isBlank()) {
-            throw new BlockValidationException("Block must have an id");
+        if (block == null || !block.isObject()) {
+            throw new BlockValidationException("Block must be a JSON object");
+        }
+        JsonNode idNode = block.get("id");
+        if (idNode == null || !idNode.isTextual() || idNode.asText().isBlank()) {
+            throw new BlockValidationException("Block must have a non-blank string id");
         }
         String typeName = block.path("type").asText();
         BlockType type = lookupType(typeName);
@@ -80,12 +90,17 @@ public final class BlockRegistry {
         }
         BlockDefinition definition = definition(type);
         JsonNode versionNode = block.get("version");
-        if (versionNode == null || !versionNode.canConvertToInt()) {
+        if (versionNode == null || !versionNode.isIntegralNumber()) {
             throw new BlockValidationException("Block must have an integer version");
         }
-        if (versionNode.asInt() != definition.schemaVersion()) {
+        if (!versionNode.canConvertToInt()) {
             throw new BlockValidationException(
-                    "Unsupported schema version for block " + type + ": " + versionNode.asInt()
+                    "Block version is out of int range: " + versionNode.asText());
+        }
+        int version = versionNode.asInt();
+        if (version != definition.schemaVersion()) {
+            throw new BlockValidationException(
+                    "Unsupported schema version for block " + type + ": " + version
                             + " (expected " + definition.schemaVersion() + ")");
         }
         if (!definition.isSupported()) {

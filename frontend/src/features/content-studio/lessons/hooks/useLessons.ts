@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { lessonsApi } from '../api/lessons.api';
 import { lessonKeys } from './lessonKeys';
-import type { CreateLessonRequest, UpdateLessonRequest } from '../types/Lesson';
+import type { Lesson, LessonPatchRequest } from '../types/Lesson';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
 export function useLessons(topicId: number | null, params?: { search?: string }) {
@@ -20,22 +20,27 @@ export function useLesson(topicId: number | null, id: number | null) {
   });
 }
 
+/**
+ * POST /topics/{topicId}/lessons без тела — backend создаёт Draft
+ * (генерирует code/sortOrder). Ответ 201 — источник truth для навигации.
+ */
 export function useCreateLesson(topicId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: CreateLessonRequest) => lessonsApi.create(topicId, data),
+    mutationFn: (): Promise<Lesson> => lessonsApi.create(topicId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
     },
   });
 }
 
-export function useUpdateLesson(topicId: number) {
+/** PATCH метаданных (title/description/estimatedMinutes) — частичный payload. */
+export function usePatchLesson(topicId: number, lessonId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: number; data: UpdateLessonRequest }) =>
-      lessonsApi.update(topicId, id, data),
-    onSuccess: () => {
+    mutationFn: (data: LessonPatchRequest) => lessonsApi.patch(topicId, lessonId, data),
+    onSuccess: (lesson) => {
+      queryClient.setQueryData<Lesson>(lessonKeys.detail(topicId, lessonId), lesson);
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
     },
   });
@@ -69,5 +74,13 @@ export function useReorderLessons(topicId: number) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
     },
+  });
+}
+
+/** GET /api/v1/lessons/drafts — current user's draft lessons for Dashboard. */
+export function useLessonDrafts() {
+  return useQuery({
+    queryKey: lessonKeys.drafts,
+    queryFn: () => lessonsApi.drafts({ size: 5 }),
   });
 }

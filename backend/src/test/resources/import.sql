@@ -142,3 +142,7 @@ insert into role_permissions (role_id, permission_id, created_at) values (3, 39,
 insert into role_permissions (role_id, permission_id, created_at) values (3, 40, now());
 insert into role_permissions (role_id, permission_id, created_at) values (3, 41, now());
 insert into role_permissions (role_id, permission_id, created_at) values (3, 42, now());
+
+-- Sequences owned by Flyway in production; bootstrap for H2 (Flyway is disabled in tests)
+CREATE SEQUENCE IF NOT EXISTS topic_code_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE IF NOT EXISTS lesson_code_seq START WITH 1 INCREMENT BY 1;

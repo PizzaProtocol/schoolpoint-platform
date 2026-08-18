@@ -5,9 +5,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 /**
  * Политика «содержательности» контента (R4 RFC).
  * <p>
- * Draft может быть пустым. Published обязан содержать как минимум один
- * meaningful блок: DIVIDER и блоки с пустым текстом/полями содержательными
- * не считаются.
+ * Draft может быть пустым. Published обязан содержать хотя бы один meaningful
+ * блок. Meaningful определяется только явными semantic rules; необработанные
+ * типы считаются не содержательными (fail-closed), даже если зарегистрированы
+ * с {@code meaningful=true}. Новая семантика блока добавляется только явным case.
+ * <p>
+ * Policy отвечает только за semantic вопрос «есть ли содержательное
+ * содержимое» и не выполняет structural validation (структуру проверяют
+ * JSON Schema и Java-валидаторы блоков до вызова этой политики); при прямом
+ * вызове с malformed JSON она обязана вернуть {@code false}, а не бросать
+ * исключение.
  */
 public final class MeaningfulContentPolicy {
 
@@ -20,7 +27,14 @@ public final class MeaningfulContentPolicy {
      * @param block блок документа (объект с полями type/data)
      */
     public static boolean isMeaningful(JsonNode block) {
-        String typeName = block.path("type").asText();
+        if (block == null || !block.isObject()) {
+            return false;
+        }
+        JsonNode typeNode = block.get("type");
+        if (typeNode == null || !typeNode.isTextual()) {
+            return false;
+        }
+        String typeName = typeNode.asText();
         BlockType type = BlockRegistry.lookupType(typeName);
         if (type == null) {
             return false;
@@ -38,8 +52,35 @@ public final class MeaningfulContentPolicy {
             case MATH -> nonBlank(data.get("latex"));
             case YOUTUBE -> nonBlank(data.get("url")) || nonBlank(data.get("videoId"));
             case IMAGE, FILE -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
-            default -> true;
+            case DRAWING -> hasMeaningfulDrawing(data);
+            default -> false;
         };
+    }
+
+    /**
+     * DRAWING содержателен, только если есть штрих минимум с двумя точками:
+     * пустой рисунок, пустой штрих и штрих из одной точки не считаются.
+     * <p>
+     * Malformed штрихи (null/не object) пропускаются: при прямом вызове
+     * политики они не должны приводить к unexpected runtime exception,
+     * а в production-pipeline structural validation (DrawingBlockValidator)
+     * выполняется до этой политики.
+     */
+    private static boolean hasMeaningfulDrawing(JsonNode data) {
+        JsonNode strokes = data.get("strokes");
+        if (strokes == null || !strokes.isArray()) {
+            return false;
+        }
+        for (JsonNode stroke : strokes) {
+            if (stroke == null || !stroke.isObject()) {
+                continue;
+            }
+            JsonNode points = stroke.get("points");
+            if (points != null && points.isArray() && points.size() >= 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean nonBlank(JsonNode value) {

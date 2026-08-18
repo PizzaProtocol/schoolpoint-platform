@@ -5,15 +5,15 @@ import { useAcademicContext, useIsAcademicContextReadOnly } from '@/shared/conte
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
 import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectId';
 import { useTopicDetail, useTopicContext } from '../../topics/hooks/useTopics';
-import { useLesson, useUpdateLesson, useDeleteLesson } from '../hooks/useLessons';
+import { useLesson, usePatchLesson, useDeleteLesson } from '../hooks/useLessons';
 import { LessonDetailHeader } from '../components/LessonDetailHeader';
 import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspace';
 import { LessonPublishFooter } from '../components/LessonPublishFooter';
 import { LessonDialog } from '../components/LessonDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
-import { contentTopicRoute } from '../../../../app/router/routes';
-import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
+import { contentTopicRoute, contentTopicLessonsRoute } from '../../../../app/router/routes';
+import { useContentStudioCrumb, type ContentCrumb } from '../../layout/ContentStudioLayout';
 import { buildLessonContentViewModel } from '../lifecycle';
 import { buildTopicContentViewModel } from '../../topics/lifecycle';
 import type { TopicContext } from '../../topics/types/Topic';
@@ -88,11 +88,18 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
   const { data: topic, isLoading: topicLoading } = useTopicDetail(context, topicId);
 
   useEffect(() => {
-    setCrumb(lesson?.title ?? null);
+    const crumbs: ContentCrumb[] = [];
+    if (topic && lesson) {
+      crumbs.push({ label: topic.title, href: contentTopicRoute(topic.id) });
+    }
+    if (lesson) {
+      crumbs.push({ label: lesson.title ?? 'Без названия' });
+    }
+    setCrumb(crumbs.length > 0 ? crumbs : null);
     return () => setCrumb(null);
-  }, [lesson?.title, setCrumb]);
+  }, [topic, lesson, setCrumb]);
 
-  const updateLesson = useUpdateLesson(topicId);
+  const patchLesson = usePatchLesson(topicId, lid ?? -1);
   const deleteLesson = useDeleteLesson(topicId);
 
   const topicModel = topic ? buildTopicContentViewModel(topic, { readOnly }) : null;
@@ -105,38 +112,34 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('Активности');
   const [formTitle, setFormTitle] = useState('');
-  const [formCode, setFormCode] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formMinutes, setFormMinutes] = useState('');
-  const [formSortOrder, setFormSortOrder] = useState(1);
 
   const openEdit = () => {
     if (!lesson) return;
-    setFormTitle(lesson.title);
-    setFormCode(lesson.code);
+    setFormTitle(lesson.title ?? '');
     setFormDescription(lesson.description ?? '');
     setFormMinutes(lesson.estimatedMinutes?.toString() ?? '');
-    setFormSortOrder(lesson.sortOrder);
     setDialogOpen(true);
   };
 
   const handleSave = () => {
     if (!lesson) return;
-    updateLesson.mutate(
-      { id: lesson.id, data: {
-        title: formTitle,
-        code: formCode,
-        description: formDescription || undefined,
-        estimatedMinutes: formMinutes ? Number(formMinutes) : undefined,
-        sortOrder: formSortOrder,
-      } },
+    patchLesson.mutate(
+      {
+        title: formTitle.trim(),
+        description: formDescription.trim() ? formDescription.trim() : null,
+        estimatedMinutes: formMinutes ? Number(formMinutes) : null,
+      },
       { onSuccess: () => { setDialogOpen(false); } },
     );
   };
 
   const handleDeleteConfirm = () => {
     if (!lesson) return;
-    deleteLesson.mutate(lesson.id, { onSuccess: () => navigate(contentTopicRoute(lesson.topicId)) });
+    deleteLesson.mutate(lesson.id, {
+      onSuccess: () => navigate(contentTopicLessonsRoute(lesson.topicId)),
+    });
   };
 
   if (pgsLoading) {
@@ -213,17 +216,13 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
       <LessonDialog
         open={dialogOpen}
         title="Редактировать урок"
-        codeValue={formCode}
         titleValue={formTitle}
         descriptionValue={formDescription}
         minutesValue={formMinutes}
-        sortOrderValue={formSortOrder}
-        isPending={updateLesson.isPending}
+        isPending={patchLesson.isPending}
         onTitleChange={setFormTitle}
-        onCodeChange={setFormCode}
         onDescriptionChange={setFormDescription}
         onMinutesChange={setFormMinutes}
-        onSortOrderChange={setFormSortOrder}
         onSave={handleSave}
         onClose={() => setDialogOpen(false)}
       />

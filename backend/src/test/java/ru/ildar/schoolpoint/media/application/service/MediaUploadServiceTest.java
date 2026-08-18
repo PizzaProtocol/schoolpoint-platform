@@ -254,7 +254,7 @@ class MediaUploadServiceTest {
     // ── helpers ──────────────────────────────────────────────────────────
 
     private static Lesson lesson() {
-        Lesson lesson = new Lesson(null, "L1", "Lesson", null, 30, 1, USER_ID);
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
         org.springframework.test.util.ReflectionTestUtils.setField(lesson, "id", LESSON_ID);
         return lesson;
     }

@@ -1,0 +1,750 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { CanvasViewport } from './CanvasViewport';
+import { LessonEditorContext } from './LessonEditorContext';
+import type { LessonEditorContextValue } from './LessonEditorContext';
+import { useEditorStore } from '../model/editorStore';
+import { documentToPayload, payloadToDocument } from '../model/adapters';
+import { loadBlockLayouts, saveBlockLayout } from '../model/blockLayout';
+import { resetRegistry } from '../registry/blockRegistry';
+import { registerAllBlocks } from '../registry';
+
+const rfState = vi.hoisted(() => ({
+  nodes: [] as unknown[],
+  nodeTypes: {} as Record<string, (props: { id: string; data?: unknown }) => ReactNode>,
+  onNodeDragStop: null as ((_event: unknown, node: { id: string; position: { x: number; y: number } }) => void) | null,
+  onNodesChange: null as ((changes: unknown[]) => void) | null,
+  onInit: null as ((instance: { fitView: () => void }) => void) | null,
+  flow: {
+    screenToFlowPosition: (point: { x: number; y: number }) => ({ x: point.x + 10, y: point.y + 20 }),
+    fitView: vi.fn().mockResolvedValue(true),
+    getViewport: vi.fn().mockReturnValue({ x: 0, y: 0, zoom: 1 }),
+    getNodesBounds: vi.fn().mockReturnValue({ x: 0, y: 0, width: 100, height: 50 }),
+    getInternalNode: vi.fn().mockReturnValue({ internals: { positionAbsolute: { x: 0, y: 0 } } }),
+  },
+}));
+
+vi.mock('@xyflow/react', () => ({
+  ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+  useReactFlow: () => rfState.flow,
+  useNodesInitialized: () => true,
+  ReactFlow: (props: {
+    nodes: { id: string; type: string; data?: unknown }[];
+    nodeTypes?: Record<string, (props: { id: string; data?: unknown }) => ReactNode>;
+    onNodeDragStop?: (_event: unknown, node: { id: string; position: { x: number; y: number } }) => void;
+    onNodesChange?: (changes: unknown[]) => void;
+    onInit?: (instance: unknown) => void;
+    children?: ReactNode;
+  }) => {
+    rfState.nodes = props.nodes;
+    rfState.nodeTypes = props.nodeTypes ?? {};
+    rfState.onNodeDragStop = props.onNodeDragStop ?? null;
+    rfState.onNodesChange = props.onNodesChange ?? null;
+    if (props.onInit) props.onInit(rfState.flow);
+    return (
+      <div data-testid="rf">
+        {props.nodes.map((node) => {
+          const NodeComponent = rfState.nodeTypes[node.type];
+          return NodeComponent ? <NodeComponent {...node} data={node.data} /> : null;
+        })}
+        {props.children}
+      </div>
+    );
+  },
+  Background: () => null,
+  BackgroundVariant: { Dots: 'dots' },
+  Controls: () => null,
+  // XYFlow resize controls (the TextNode renders them conditionally); the
+  // real gesture math is simulated through the captured onNodesChange.
+  NodeResizeControl: () => null,
+  // The nodes under test import this enum for the resize control variant
+  // prop — the mock must export it or every rendered resize control crashes.
+  ResizeControlVariant: { Handle: 'handle', Line: 'line' },
+}));
+
+const CONTEXT_VALUE: LessonEditorContextValue = {
+  topicId: 1,
+  lessonId: 5,
+  lessonTitle: 'Урок',
+  readOnly: false,
+  disabled: false,
+  canEdit: true,
+  canPublish: true,
+  canArchive: true,
+  canRestore: true,
+  canUnpublish: true,
+};
+
+function renderCanvas(): ReturnType<typeof render> {
+  return render(
+    <LessonEditorContext.Provider value={CONTEXT_VALUE}>
+      <CanvasViewport />
+    </LessonEditorContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  resetRegistry();
+  registerAllBlocks();
+  localStorage.clear();
+  useEditorStore.getState().reset();
+  useEditorStore.getState().setReadOnly(false);
+  rfState.nodes = [];
+  rfState.onNodeDragStop = null;
+  rfState.onNodesChange = null;
+});
+
+afterEach(() => {
+  localStorage.clear();
+});
+
+describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
+  it('starts empty: no nodes, hint visible, add toolbar present', () => {
+    renderCanvas();
+    expect(rfState.nodes).toHaveLength(0);
+    expect(screen.getByText('Начните создавать урок')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Добавить блок' })).toBeInTheDocument();
+  });
+
+  it('Add → Текст creates a block at the viewport center and persists the layout', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe('TEXT');
+
+    const nodes = rfState.nodes as { id: string; type: string; position: { x: number; y: number } }[];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].type).toBe('text');
+    // viewport center in flow coordinates (container rect is 0×0 in jsdom)
+    expect(nodes[0].position).toEqual({ x: 10, y: 20 });
+    expect(loadBlockLayouts(5).get(blocks[0].id)).toEqual({ x: 10, y: 20 });
+    expect(screen.queryByText('Начните создавать урок')).not.toBeInTheDocument();
+  });
+
+  it('typing updates the canonical document; drag stop persists the new position', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const blockId = useEditorStore.getState().document.blocks[0].id;
+
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    editable.focus();
+    fireEvent.input(editable, { target: { innerHTML: '<p>Первая версия текста</p>' } });
+
+    const doc = useEditorStore.getState().document;
+    const textBlock = doc.blocks[0];
+    expect((textBlock.data as { children: { children: { text: string }[] }[] }).children[0].children[0].text).toBe(
+      'Первая версия текста',
+    );
+
+    const dragNode = { id: blockId, position: { x: 240, y: -60 } };
+    act(() => {
+      rfState.onNodeDragStop?.({}, dragNode);
+    });
+    expect(loadBlockLayouts(5).get(blockId)).toEqual({ x: 240, y: -60 });
+    const nodes = rfState.nodes as { position: { x: number; y: number } }[];
+    expect(nodes[0].position).toEqual({ x: 240, y: -60 });
+  });
+
+  it('reload restores the block with its text and position', () => {
+    // simulate a persisted session: document saved via adapter + layout stored
+    const { unmount } = renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const blockId = useEditorStore.getState().document.blocks[0].id;
+
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    editable.focus();
+    fireEvent.input(editable, { target: { innerHTML: '<p>Переживает reload</p>' } });
+
+    const payload = documentToPayload(useEditorStore.getState().document);
+    act(() => {
+      rfState.onNodeDragStop?.({}, { id: blockId, position: { x: 500, y: 300 } });
+    });
+
+    // "refresh": server round-trip (payload → server → payload) + fresh layout read
+    const serverPayload = JSON.parse(JSON.stringify(payload));
+    const restored = payloadToDocument(serverPayload);
+    expect(restored).not.toBeNull();
+
+    unmount();
+    useEditorStore.getState().setDocument(restored!);
+
+    renderCanvas();
+    const nodes = rfState.nodes as { id: string; type: string; position: { x: number; y: number } }[];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].id).toBe(blockId);
+    expect(nodes[0].type).toBe('text');
+    expect(nodes[0].position).toEqual({ x: 500, y: 300 });
+
+    const afterText = (useEditorStore.getState().document.blocks[0].data as {
+      children: { children: { text: string }[] }[];
+    }).children[0].children[0].text;
+    expect(afterText).toBe('Переживает reload');
+  });
+
+  it('maps HEADING to its own canvas node type and renders it interactively', () => {
+    useEditorStore.getState().insertBlockAt('HEADING', 0);
+    renderCanvas();
+    const nodes = rfState.nodes as { type: string }[];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].type).toBe('heading');
+    expect(document.querySelector('[data-canvas-block="heading"]')).not.toBeNull();
+    expect(screen.queryByText('Начните создавать урок')).not.toBeInTheDocument();
+  });
+
+  it('maps non-TEXT/MATH/HEADING blocks to static read-only nodes', () => {
+    useEditorStore.getState().insertBlockAt('QUOTE', 0);
+    renderCanvas();
+    const nodes = rfState.nodes as { type: string }[];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].type).toBe('block');
+    expect(screen.queryByText('Начните создавать урок')).not.toBeInTheDocument();
+  });
+});
+
+describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
+  function addTextBlock(): string {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    return useEditorStore.getState().document.blocks[0].id;
+  }
+
+  it('Add → Текст enters editing mode immediately (focused + editor autofocused)', () => {
+    const id = addTextBlock();
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
+    expect(editable).not.toBeNull();
+    expect(document.activeElement).toBe(editable);
+  });
+
+  it('Add → Заголовок enters editing immediately; Escape exits and keeps the node', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Заголовок/ }));
+    const id = useEditorStore.getState().document.blocks[0].id;
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    expect(document.querySelector('[contenteditable="true"]')).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('Escape exits editing: node kept, selection kept, editor closed, canvas focused', () => {
+    const id = addTextBlock();
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Добавить блок' })).toBeInTheDocument();
+  });
+
+  it('Escape does not close the lesson editor surface', () => {
+    addTextBlock();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Добавить блок' })).toBeInTheDocument();
+    expect(rfState.nodes).toHaveLength(1);
+  });
+
+  it('Enter on the selected node re-enters editing after Escape', () => {
+    const id = addTextBlock();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    expect(document.querySelector('[contenteditable="true"]')).not.toBeNull();
+  });
+
+  it('Enter on a focused external control (e.g. the Add button) does not enter editing', () => {
+    addTextBlock();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+
+    const addButton = screen.getByRole('button', { name: 'Добавить блок' }) as HTMLElement;
+    addButton.focus();
+    expect(document.activeElement).toBe(addButton);
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('Enter inside the contenteditable is not intercepted (new paragraph behavior)', () => {
+    addTextBlock();
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    editable.focus();
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    const prevented = !editable.dispatchEvent(event);
+    expect(prevented).toBe(false);
+    expect(useEditorStore.getState().focusedBlockId).not.toBeNull();
+  });
+
+  it('Cmd/Ctrl+A inside the editor is not intercepted', () => {
+    addTextBlock();
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    editable.focus();
+    const event = new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true, cancelable: true });
+    const prevented = !editable.dispatchEvent(event);
+    expect(prevented).toBe(false);
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+
+  it('Delete inside the editor never deletes the node', () => {
+    addTextBlock();
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    fireEvent.keyDown(editable, { key: 'Delete' });
+    fireEvent.keyDown(editable, { key: 'Backspace' });
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+
+  it('dragging a node does not enter editing mode; Escape keeps drag layout', () => {
+    const id = addTextBlock();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+
+    act(() => {
+      rfState.onNodeDragStop?.({}, { id, position: { x: 240, y: -60 } });
+    });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 240, y: -60 });
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('readOnly: no editing mode from Enter or double click', () => {
+    useEditorStore.getState().setReadOnly(false);
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    renderCanvas();
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+
+    act(() => {
+      useEditorStore.getState().setReadOnly(true);
+    });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.doubleClick(document.querySelector(`[data-block-id="${id}"]`) as HTMLElement);
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+});
+
+describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
+  function addTextBlock(): string {
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const blocks = useEditorStore.getState().document.blocks;
+    return blocks[blocks.length - 1].id;
+  }
+
+  /** Add → Текст → Escape: one block selected, editing released. */
+  function addTextBlockSelected(): string {
+    const id = addTextBlock();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    return id;
+  }
+
+  it('Delete removes the selected TEXT node (document, canvas, layout, revision)', () => {
+    renderCanvas();
+    addTextBlockSelected();
+    const revisionBefore = useEditorStore.getState().revision;
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Delete' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(0);
+    expect(useEditorStore.getState().selectedBlockId).toBeNull();
+    expect(useEditorStore.getState().revision).toBe(revisionBefore + 1);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(rfState.nodes).toHaveLength(0);
+    expect(loadBlockLayouts(5).size).toBe(0);
+    expect(screen.queryByText('Начните создавать урок')).toBeInTheDocument();
+  });
+
+  it('Backspace removes the selected TEXT node', () => {
+    renderCanvas();
+    const a = addTextBlockSelected();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Backspace' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(0);
+    expect(useEditorStore.getState().selectedBlockId).toBeNull();
+    expect(useEditorStore.getState().document.blocks.some((b) => b.id === a)).toBe(false);
+    expect(rfState.nodes).toHaveLength(0);
+  });
+
+  it('Delete/Backspace inside the contenteditable never deletes the node', () => {
+    renderCanvas();
+    const a = addTextBlock();
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    expect(editable).not.toBeNull();
+    editable.focus();
+
+    act(() => {
+      fireEvent.keyDown(editable, { key: 'Delete' });
+      fireEvent.keyDown(editable, { key: 'Backspace' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(useEditorStore.getState().focusedBlockId).toBe(a);
+    expect(useEditorStore.getState().selectedBlockId).toBe(a);
+  });
+
+  it('Delete with focus on an interactive control (Add button) does not delete', () => {
+    renderCanvas();
+    addTextBlockSelected();
+    const addButton = screen.getByRole('button', { name: 'Добавить блок' }) as HTMLElement;
+    addButton.focus();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Delete' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+
+  it('Delete without a selected block is a no-op', () => {
+    renderCanvas();
+    addTextBlockSelected();
+    act(() => {
+      useEditorStore.getState().clearSelection();
+    });
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Delete' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(rfState.nodes).toHaveLength(1);
+  });
+
+  it('deleting A keeps B in the document, canvas and layout (no orphan layout for A)', () => {
+    renderCanvas();
+    const a = addTextBlockSelected();
+    const b = addTextBlockSelected();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(2);
+
+    act(() => {
+      useEditorStore.getState().selectBlock(a);
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Delete' });
+    });
+
+    const doc = useEditorStore.getState().document;
+    expect(doc.blocks).toHaveLength(1);
+    expect(doc.blocks[0].id).toBe(b);
+    const nodes = rfState.nodes as { id: string }[];
+    expect(nodes.map((node) => node.id)).toEqual([b]);
+    const layouts = loadBlockLayouts(5);
+    expect(layouts.has(a)).toBe(false);
+    // b is the second block: findFreeBlockPlacement cascades it by
+    // PLACEMENT_STEP (40) from the viewport center (10, 20).
+    expect(layouts.get(b)).toEqual({ x: 50, y: 60 });
+  });
+
+  it('hover delete button removes only the hovered node', () => {
+    renderCanvas();
+    const a = addTextBlockSelected();
+    const b = addTextBlockSelected();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(2);
+
+    const buttonA = document.querySelector(`[data-block-id="${a}"] button[aria-label="Удалить"]`);
+    const buttonB = document.querySelector(`[data-block-id="${b}"] button[aria-label="Удалить"]`);
+    expect(buttonA).not.toBeNull();
+    expect(buttonB).not.toBeNull();
+
+    act(() => {
+      fireEvent.click(buttonA as HTMLElement);
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(useEditorStore.getState().document.blocks[0].id).toBe(b);
+    const nodes = rfState.nodes as { id: string }[];
+    expect(nodes.map((node) => node.id)).toEqual([b]);
+    expect(loadBlockLayouts(5).has(a)).toBe(false);
+  });
+
+  it('pointerdown on the delete button never starts editing or drag (selection untouched)', () => {
+    renderCanvas();
+    addTextBlockSelected();
+    const a = useEditorStore.getState().selectedBlockId!;
+    const button = document.querySelector(`[data-block-id="${a}"] button[aria-label="Удалить"]`) as HTMLElement;
+
+    act(() => {
+      fireEvent.pointerDown(button, { pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(button, { pointerId: 1, clientX: 90, clientY: 60 });
+    });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+});
+
+describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () => {
+  function addTextBlockSelected(): string {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const id = useEditorStore.getState().document.blocks[0].id;
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    return id;
+  }
+
+  function resizeCorner(id: string, width: number, height: number): void {
+    act(() => {
+      rfState.onNodesChange?.([
+        { id, type: 'dimensions', resizing: true, setAttributes: true, dimensions: { width, height } },
+      ]);
+    });
+  }
+
+  it('a corner resize writes width/height into the layout overlay, the node projection and localStorage', () => {
+    const id = addTextBlockSelected();
+
+    resizeCorner(id, 640, 300);
+
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 640, height: 300 });
+    const nodes = rfState.nodes as { width?: number; height?: number }[];
+    expect(nodes[0].width).toBe(640);
+    expect(nodes[0].height).toBe(300);
+    // the document (canonical model) is untouched by the resize
+    expect(useEditorStore.getState().document.blocks[0].id).toBe(id);
+  });
+
+  it('resize works in both directions: wider + narrower, taller + shorter (no overflow state stuck)', () => {
+    const id = addTextBlockSelected();
+
+    resizeCorner(id, 800, 400);
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 800, height: 400 });
+
+    resizeCorner(id, 500, 260);
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 500, height: 260 });
+  });
+
+  it('a corner resize can exceed the old artificial 1200 max (no clamp anywhere in the store/overlay path)', () => {
+    const id = addTextBlockSelected();
+
+    resizeCorner(id, 1600, 1300);
+
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 1600, height: 1300 });
+    const nodes = rfState.nodes as { width?: number; height?: number }[];
+    expect(nodes[0].width).toBe(1600);
+    expect(nodes[0].height).toBe(1300);
+  });
+
+  it('resize does not clamp to an old width: a follow-up resize grows further', () => {
+    const id = addTextBlockSelected();
+
+    resizeCorner(id, 640, 300);
+    expect(loadBlockLayouts(5).get(id)?.width).toBe(640);
+
+    resizeCorner(id, 1600, 900);
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 1600, height: 900 });
+
+    resizeCorner(id, 2100, 950);
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 2100, height: 950 });
+  });
+
+  it('a right-edge line resize moves only the width (the stored height survives)', () => {
+    const id = addTextBlockSelected();
+    resizeCorner(id, 500, 200);
+    act(() => {
+      rfState.onNodesChange?.([{ id, type: 'dimensions', resizing: false, dimensions: { width: 500, height: 200 } }]);
+    });
+
+    act(() => {
+      rfState.onNodesChange?.([
+        { id, type: 'dimensions', resizing: true, setAttributes: 'width', dimensions: { width: 800, height: 200 } },
+      ]);
+    });
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 800, height: 200 });
+
+    // the terminating frame (no setAttributes) changes nothing
+    act(() => {
+      rfState.onNodesChange?.([{ id, type: 'dimensions', resizing: false, dimensions: { width: 800, height: 200 } }]);
+    });
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 800, height: 200 });
+  });
+
+  it('measurement round-trips (resizing unset) never freeze the content-driven size', () => {
+    const id = addTextBlockSelected();
+    act(() => {
+      // ResizeObserver-measured size of the node wrapper must NOT be written
+      // into the overlay when the user never resized the node.
+      rfState.onNodesChange?.([
+        { id, type: 'dimensions', dimensions: { width: 123, height: 45 } },
+      ]);
+    });
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20 });
+    const nodes = rfState.nodes as { width?: number }[];
+    expect(nodes[0].width).toBeUndefined();
+  });
+
+  it('reload restores the stored node size onto the canvas', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().selectBlock(id);
+    saveBlockLayout(5, id, { x: 120, y: 90, width: 700, height: 250 });
+
+    renderCanvas();
+
+    const nodes = rfState.nodes as { position: { x: number; y: number }; width?: number; height?: number }[];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].position).toEqual({ x: 120, y: 90 });
+    expect(nodes[0].width).toBe(700);
+    expect(nodes[0].height).toBe(250);
+  });
+
+  it('reload restores a stored size beyond the old artificial 1200 max', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().selectBlock(id);
+    saveBlockLayout(5, id, { x: 120, y: 90, width: 1800, height: 1100 });
+
+    renderCanvas();
+
+    const nodes = rfState.nodes as { width?: number; height?: number }[];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].width).toBe(1800);
+    expect(nodes[0].height).toBe(1100);
+  });
+
+  it('dragging a resized node keeps its stored size', () => {
+    const id = addTextBlockSelected();
+    resizeCorner(id, 640, 300);
+
+    act(() => {
+      rfState.onNodeDragStop?.({}, { id, position: { x: 400, y: 200 } });
+    });
+
+    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 400, y: 200, width: 640, height: 300 });
+    const nodes = rfState.nodes as { position: { x: number; y: number }; width?: number; height?: number }[];
+    expect(nodes[0].position).toEqual({ x: 400, y: 200 });
+    expect(nodes[0].width).toBe(640);
+    expect(nodes[0].height).toBe(300);
+  });
+
+  it('multiple selected nodes keep independent sizes after a group drag', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const a = useEditorStore.getState().document.blocks[0].id;
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const b = useEditorStore.getState().document.blocks[1].id;
+    fireEvent.keyDown(window, { key: 'Escape' });
+    resizeCorner(a, 640, 300);
+    resizeCorner(b, 420, 180);
+
+    act(() => {
+      rfState.onNodeDragStop?.({}, { id: b, position: { x: 500, y: 500 } });
+    });
+
+    expect(loadBlockLayouts(5).get(a)).toEqual({ x: 10, y: 20, width: 640, height: 300 });
+    expect(loadBlockLayouts(5).get(b)).toEqual({ x: 500, y: 500, width: 420, height: 180 });
+  });
+});
+
+describe('CanvasViewport — MATH position independence (TEXT edits never move MATH)', () => {
+  it('editing TEXT (input + blur) never changes the MATH node position', () => {
+    const textId = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const mathId = useEditorStore.getState().insertBlockAt('MATH', 1)!;
+    // The stack: TEXT on top, MATH below it (as the user placed it).
+    saveBlockLayout(5, textId, { x: 100, y: 100 });
+    saveBlockLayout(5, mathId, { x: 100, y: 260 });
+    // Enter TEXT editing before the canvas mounts (the user opened it).
+    useEditorStore.getState().focusBlock(textId);
+    renderCanvas();
+
+    const nodes = rfState.nodes as { id: string; type: string; position: { x: number; y: number } }[];
+    const mathBefore = nodes.find((node) => node.id === mathId)!;
+    expect(mathBefore.type).toBe('math');
+    expect(mathBefore.position).toEqual({ x: 100, y: 260 });
+
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    expect(editable).not.toBeNull();
+    // Pressing Enter twice inflates the TEXT block with blank lines.
+    editable.innerHTML = '<p>Первая</p><p><br></p><p><br></p>';
+    fireEvent.input(editable);
+    fireEvent.blur(editable);
+
+    const nodesAfter = rfState.nodes as { id: string; position: { x: number; y: number } }[];
+    expect(nodesAfter.find((node) => node.id === mathId)?.position).toEqual({ x: 100, y: 260 });
+    // The canonical overlay keeps the MATH coordinates untouched.
+    expect(loadBlockLayouts(5).get(mathId)).toEqual({ x: 100, y: 260 });
+  });
+
+  it('TEXT → MATH → TEXT → MATH → TEXT stack survives reload with every position', () => {
+    const a = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const m1 = useEditorStore.getState().insertBlockAt('MATH', 1)!;
+    const b = useEditorStore.getState().insertBlockAt('TEXT', 2)!;
+    const m2 = useEditorStore.getState().insertBlockAt('MATH', 3)!;
+    const c = useEditorStore.getState().insertBlockAt('TEXT', 4)!;
+    saveBlockLayout(5, a, { x: 100, y: 80 });
+    saveBlockLayout(5, m1, { x: 100, y: 220 });
+    saveBlockLayout(5, b, { x: 100, y: 400 });
+    saveBlockLayout(5, m2, { x: 100, y: 540 });
+    saveBlockLayout(5, c, { x: 100, y: 720 });
+
+    const { unmount } = renderCanvas();
+    const payload = documentToPayload(useEditorStore.getState().document);
+    const restored = payloadToDocument(JSON.parse(JSON.stringify(payload)));
+    expect(restored).not.toBeNull();
+
+    unmount();
+    useEditorStore.getState().setDocument(restored!);
+    renderCanvas();
+
+    const nodes = rfState.nodes as { id: string; type: string; position: { x: number; y: number } }[];
+    expect(nodes).toHaveLength(5);
+    expect(nodes.map((node) => node.type)).toEqual(['text', 'math', 'text', 'math', 'text']);
+    expect(nodes.find((node) => node.id === a)?.position).toEqual({ x: 100, y: 80 });
+    expect(nodes.find((node) => node.id === m1)?.position).toEqual({ x: 100, y: 220 });
+    expect(nodes.find((node) => node.id === b)?.position).toEqual({ x: 100, y: 400 });
+    expect(nodes.find((node) => node.id === m2)?.position).toEqual({ x: 100, y: 540 });
+    expect(nodes.find((node) => node.id === c)?.position).toEqual({ x: 100, y: 720 });
+  });
+
+  it('dragging MATH after a TEXT edit persists the new position (drag is independent of content)', () => {
+    const textId = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const mathId = useEditorStore.getState().insertBlockAt('MATH', 1)!;
+    saveBlockLayout(5, textId, { x: 100, y: 100 });
+    saveBlockLayout(5, mathId, { x: 100, y: 260 });
+    useEditorStore.getState().focusBlock(textId);
+    renderCanvas();
+
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    editable.innerHTML = '<p>Первая</p><p><br></p>';
+    fireEvent.input(editable);
+    fireEvent.blur(editable);
+
+    act(() => {
+      rfState.onNodeDragStop?.({}, { id: mathId, position: { x: 420, y: 380 } });
+    });
+
+    expect(loadBlockLayouts(5).get(mathId)).toEqual({ x: 420, y: 380 });
+    const nodes = rfState.nodes as { id: string; position: { x: number; y: number } }[];
+    expect(nodes.find((node) => node.id === mathId)?.position).toEqual({ x: 420, y: 380 });
+  });
+});

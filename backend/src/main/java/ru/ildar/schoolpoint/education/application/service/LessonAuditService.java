@@ -24,34 +24,43 @@ public class LessonAuditService {
 
     private final Audit audit;
 
+    /**
+     * Читаемое имя для аудита: title, либо сгенерированный code
+     * (у Draft-first урока title может отсутствовать).
+     */
+    private static String entityName(Lesson lesson) {
+        String title = lesson.getTitle();
+        return title != null && !title.isBlank() ? title : lesson.getCode();
+    }
+
     public void recordCreated(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_CREATED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.created(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_CREATED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.created(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
 
     public void recordUpdated(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_UPDATED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_UPDATED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
 
     public void recordMoved(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_UPDATED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_UPDATED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
 
     public void recordDeleted(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_DELETED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.deleted(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_DELETED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.deleted(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
@@ -69,8 +78,8 @@ public class LessonAuditService {
 
     public void recordDraftSaved(Lesson lesson, Integer documentVersion, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_DRAFT_SAVED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
+            .custom(AuditEventType.LESSON_DRAFT_SAVED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
                             java.util.List.of(new ContentDetails.FieldChange("documentVersion", null, documentVersion))))
             .by(userId, null, null, null)
             .commit();
@@ -78,32 +87,32 @@ public class LessonAuditService {
 
     public void recordPublished(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_PUBLISHED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_PUBLISHED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
 
     public void recordUnpublished(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_UNPUBLISHED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_UNPUBLISHED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
 
     public void recordArchived(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_ARCHIVED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_ARCHIVED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }
 
     public void recordRestored(Lesson lesson, Long userId) {
         audit.record()
-            .custom(AuditEventType.LESSON_RESTORED, RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), lesson.getTitle()))
+            .custom(AuditEventType.LESSON_RESTORED, RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson),
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(lesson.getId()), entityName(lesson)))
             .by(userId, null, null, null)
             .commit();
     }

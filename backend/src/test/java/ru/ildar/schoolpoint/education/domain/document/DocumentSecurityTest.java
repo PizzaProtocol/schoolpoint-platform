@@ -92,6 +92,16 @@ class DocumentSecurityTest {
     }
 
     @Test
+    @DisplayName("Некорректный object-mark (textColor: named color) → rejected")
+    void invalidObjectMarkRejected() {
+        assertThatThrownBy(() -> validate(json("""
+                {"schemaVersion":1,"blocks":[{"id":"%s","type":"TEXT","version":1,"data":{"children":[
+                  {"type":"text","text":"x","marks":[{"type":"textColor","color":"red"}]}]}}]}
+                """.formatted(UUID1))))
+                .isInstanceOf(BlockValidationException.class);
+    }
+
+    @Test
     @DisplayName("Превышен размер документа (>512KB) → reject")
     void oversizedDocumentRejected() {
         // 600k символов (Юникод) уже дают > 512KB в сериализованном виде

@@ -2,29 +2,29 @@ import React from 'react';
 import { Box, Typography, alpha } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import type { DashboardCounts } from '../viewModel';
 
 interface KPIItem {
   label: string;
   value: number;
   color: string;
-  route: string;
 }
 
 interface KPIStripProps {
-  drafts: number;
-  pendingReview: number;
-  published: number;
-  archived: number;
+  counts: DashboardCounts;
 }
 
-export const KPIStrip: React.FC<KPIStripProps> = ({ drafts, pendingReview, published, archived }) => {
+/**
+ * Реальные счётчики тем текущего контекста по статусам.
+ * Метрика «На проверке» отсутствует намеренно: backend не имеет состояния
+ * REVIEW, искусственные значения на Dashboard не выводятся.
+ */
+export const KPIStrip: React.FC<KPIStripProps> = ({ counts }) => {
   const navigate = useNavigate();
 
   const items: KPIItem[] = [
-    { label: 'Черновики', value: drafts, color: 'warning.main', route: CONTENT_ROUTES.drafts },
-    { label: 'На проверке', value: pendingReview, color: 'info.main', route: CONTENT_ROUTES.review },
-    { label: 'Опубликовано', value: published, color: 'success.main', route: CONTENT_ROUTES.published },
-    { label: 'В архиве', value: archived, color: 'text.disabled', route: CONTENT_ROUTES.archive ?? '#' },
+    { label: 'Опубликовано', value: counts.published, color: 'success.main' },
+    { label: 'В архиве', value: counts.archived, color: 'text.disabled' },
   ];
 
   return (
@@ -37,10 +37,10 @@ export const KPIStrip: React.FC<KPIStripProps> = ({ drafts, pendingReview, publi
       {items.map((item, index) => (
         <Box
           key={item.label}
-          onClick={() => navigate(item.route)}
+          onClick={() => navigate(CONTENT_ROUTES.topics)}
           role="button"
           tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') navigate(item.route); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') navigate(CONTENT_ROUTES.topics); }}
           sx={{
             flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25,
             py: 1.5, px: 1,

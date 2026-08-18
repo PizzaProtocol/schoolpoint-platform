@@ -16,6 +16,8 @@ public enum BlockType {
     YOUTUBE,
     IMAGE,
     FILE,
+    /** Векторный рисунок (Pencil tool): штрихи из точек в CANVAS/FLOW-координатах. */
+    DRAWING,
     /** Зарегистрирован, но disabled в V1 (валидатор появится позже). */
     EXCALIDRAW,
     /** Зарегистрирован, но disabled в V1 (валидатор появится позже). */

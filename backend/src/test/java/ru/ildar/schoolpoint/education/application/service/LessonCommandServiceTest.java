@@ -13,7 +13,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
-import ru.ildar.schoolpoint.education.application.dto.LessonCreateRequest;
+import ru.ildar.schoolpoint.education.application.code.LessonCodeGenerator;
+import ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderItemRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
@@ -22,8 +23,10 @@ import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.logging.LessonOperationLogger;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,6 +41,10 @@ class LessonCommandServiceTest {
     private EducationLessonRepository lessonRepository;
     @Mock
     private EducationActivityRepository activityRepository;
+    @Mock
+    private EducationTopicRepository topicRepository;
+    @Mock
+    private LessonCodeGenerator lessonCodeGenerator;
 
     private LessonCommandService command;
 
@@ -53,7 +60,8 @@ class LessonCommandServiceTest {
         LessonOperationLogger logger = new LessonOperationLogger();
         command = new LessonCommandService(
                 validation, new LessonFactory(), persistence,
-                new LessonReorderService(persistence, logger), logger);
+                new LessonReorderService(persistence, logger), logger,
+                topicRepository, lessonRepository, lessonCodeGenerator);
     }
 
     @AfterEach
@@ -76,82 +84,149 @@ class LessonCommandServiceTest {
         return lesson;
     }
 
-    private LessonCreateRequest createRequest() {
-        return new LessonCreateRequest(TOPIC_ID, "L-000001", "Сложение", "Описание", 45, 1);
-    }
-
     private LessonUpdateRequest updateRequest() {
-        return new LessonUpdateRequest("L-000002", "Новое название", "Новое описание", 30, 2);
+        return new LessonUpdateRequest("Новое название", "Новое описание", 30);
     }
 
-    // ─── create ─────────────────────────────────────────────────────
+    // ─── createDraft ─────────────────────────────────────────────────
 
     @Test
-    void create_validatesCodeBuildsAndSaves() {
+    void createDraft_locksTopic_generatesCodeAndSortOrder_createsEmptyDraft() {
         Topic topic = topic(TOPIC_ID);
-        when(lessonRepository.existsByTopicIdAndCodeAndIsDeletedFalse(TOPIC_ID, "L-000001"))
-                .thenReturn(false);
+        when(topicRepository.findByIdForUpdate(TOPIC_ID)).thenReturn(Optional.of(topic));
+        when(lessonCodeGenerator.generate()).thenReturn("LES-000042");
+        when(lessonRepository.maxSortOrderByTopicId(TOPIC_ID)).thenReturn(3);
 
         Lesson saved = mock(Lesson.class);
         when(lessonRepository.save(any(Lesson.class))).thenReturn(saved);
 
-        Lesson result = command.create(topic, createRequest(), USER_ID);
+        Lesson result = command.createDraft(topic, USER_ID);
+
+        verify(topicRepository).findByIdForUpdate(TOPIC_ID);
+        verify(lessonCodeGenerator).generate();
+        verify(lessonRepository).maxSortOrderByTopicId(TOPIC_ID);
 
         ArgumentCaptor<Lesson> captor = ArgumentCaptor.forClass(Lesson.class);
         verify(lessonRepository).save(captor.capture());
+        Lesson created = captor.getValue();
+        assertThat(created.getCode()).isEqualTo("LES-000042");
+        assertThat(created.getSortOrder()).isEqualTo(4);
+        assertThat(created.getTitle()).isNull();
+        assertThat(created.getDescription()).isNull();
+        assertThat(created.getEstimatedMinutes()).isNull();
         assertThat(result).isSameAs(saved);
-        assertThat(captor.getValue().getCode()).isEqualTo("L-000001");
-        assertThat(captor.getValue().getTitle()).isEqualTo("Сложение");
-        assertThat(captor.getValue().getDescription()).isEqualTo("Описание");
-        assertThat(captor.getValue().getEstimatedMinutes()).isEqualTo(45);
-        assertThat(captor.getValue().getSortOrder()).isEqualTo(1);
     }
 
     @Test
-    void create_duplicateCode_throwsAndDoesNotSave() {
+    void createDraft_emptyTopic_assignsSortOrderOne() {
         Topic topic = topic(TOPIC_ID);
-        when(lessonRepository.existsByTopicIdAndCodeAndIsDeletedFalse(TOPIC_ID, "L-000001"))
-                .thenReturn(true);
+        when(topicRepository.findByIdForUpdate(TOPIC_ID)).thenReturn(Optional.of(topic));
+        when(lessonCodeGenerator.generate()).thenReturn("LES-000001");
+        when(lessonRepository.maxSortOrderByTopicId(TOPIC_ID)).thenReturn(0);
+        when(lessonRepository.save(any(Lesson.class))).thenReturn(mock(Lesson.class));
 
-        assertThatThrownBy(() -> command.create(topic, createRequest(), USER_ID))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("already exists in topic");
+        command.createDraft(topic, USER_ID);
+
+        ArgumentCaptor<Lesson> captor = ArgumentCaptor.forClass(Lesson.class);
+        verify(lessonRepository).save(captor.capture());
+        assertThat(captor.getValue().getSortOrder()).isEqualTo(1);
+        assertThat(captor.getValue().getCode()).isEqualTo("LES-000001");
+    }
+
+    @Test
+    void createDraft_topicNotFound_throwsAndDoesNotSave() {
+        Topic topic = topic(TOPIC_ID);
+        when(topicRepository.findByIdForUpdate(TOPIC_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> command.createDraft(topic, USER_ID))
+                .isInstanceOf(ru.ildar.schoolpoint.common.exception.NotFoundException.class);
 
         verify(lessonRepository, never()).save(any());
     }
 
-    // ─── update ─────────────────────────────────────────────────────
+    // ─── update (PUT full replacement) ───────────────────────────────
 
     @Test
-    void update_validatesCodeExcludingItselfAndSaves() {
+    void update_replacesMetadataAndSaves() {
         Topic topic = topic(TOPIC_ID);
-        Lesson lesson = lessonWithTopic(LESSON_ID, "L-000001", topic);
-        when(lessonRepository.existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(TOPIC_ID, "L-000002", LESSON_ID))
-                .thenReturn(false);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
 
         Lesson saved = mock(Lesson.class);
         when(lessonRepository.save(lesson)).thenReturn(saved);
 
         Lesson result = command.update(lesson, updateRequest(), USER_ID);
 
-        verify(lessonRepository).existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(TOPIC_ID, "L-000002", LESSON_ID);
-        verify(lesson).update("Новое название", "Новое описание", 30, 2, USER_ID);
+        verify(lesson).update("Новое название", "Новое описание", 30, USER_ID);
+        verify(lessonRepository).save(lesson);
+        assertThat(result).isSameAs(saved);
+    }
+
+    // ─── patch (PATCH partial save) ──────────────────────────────────
+
+    @Test
+    void patch_presentTitleOnly_keepsOtherFieldsUntouched() {
+        Topic topic = topic(TOPIC_ID);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
+        lenient().when(lesson.getDescription()).thenReturn("Описание");
+        lenient().when(lesson.getEstimatedMinutes()).thenReturn(45);
+
+        LessonPatchRequest request = new LessonPatchRequest();
+        request.setTitle("Сложение");
+
+        Lesson saved = mock(Lesson.class);
+        when(lessonRepository.save(lesson)).thenReturn(saved);
+
+        Lesson result = command.patch(lesson, request, USER_ID);
+
+        verify(lesson).updatePartial("Сложение", "Описание", 45, USER_ID);
         verify(lessonRepository).save(lesson);
         assertThat(result).isSameAs(saved);
     }
 
     @Test
-    void update_duplicateCode_throwsBeforeMutation() {
+    void patch_explicitNull_clearsField() {
         Topic topic = topic(TOPIC_ID);
-        Lesson lesson = lessonWithTopic(LESSON_ID, "L-000001", topic);
-        when(lessonRepository.existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(TOPIC_ID, "L-000002", LESSON_ID))
-                .thenReturn(true);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
 
-        assertThatThrownBy(() -> command.update(lesson, updateRequest(), USER_ID))
+        LessonPatchRequest request = new LessonPatchRequest();
+        request.setDescription(null);
+        request.setEstimatedMinutes(null);
+
+        when(lessonRepository.save(lesson)).thenReturn(mock(Lesson.class));
+
+        command.patch(lesson, request, USER_ID);
+
+        verify(lesson).updatePartial(null, null, null, USER_ID);
+    }
+
+    @Test
+    void patch_blankTitle_throws() {
+        Topic topic = topic(TOPIC_ID);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
+
+        LessonPatchRequest request = new LessonPatchRequest();
+        request.setTitle("   ");
+
+        assertThatThrownBy(() -> command.patch(lesson, request, USER_ID))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("already exists in topic");
+                .hasMessageContaining("must not be blank");
 
-        verify(lesson, never()).update(any(), any(), any(), any(), any());
+        verify(lesson, never()).updatePartial(any(), any(), any(), any());
+        verify(lessonRepository, never()).save(any());
+    }
+
+    @Test
+    void patch_negativeEstimatedMinutes_throws() {
+        Topic topic = topic(TOPIC_ID);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
+
+        LessonPatchRequest request = new LessonPatchRequest();
+        request.setEstimatedMinutes(-5);
+
+        assertThatThrownBy(() -> command.patch(lesson, request, USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("must be positive");
+
         verify(lessonRepository, never()).save(any());
     }
 
@@ -161,8 +236,8 @@ class LessonCommandServiceTest {
     void moveToTopic_validatesCodeInNewTopicAndSaves() {
         Topic topic = topic(TOPIC_ID);
         Topic newTopic = topic(NEW_TOPIC_ID);
-        Lesson lesson = lessonWithTopic(LESSON_ID, "L-000001", topic);
-        when(lessonRepository.existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(NEW_TOPIC_ID, "L-000001", LESSON_ID))
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
+        when(lessonRepository.existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(NEW_TOPIC_ID, "LES-000001", LESSON_ID))
                 .thenReturn(false);
 
         Lesson saved = mock(Lesson.class);
@@ -170,7 +245,7 @@ class LessonCommandServiceTest {
 
         Lesson result = command.moveToTopic(lesson, newTopic, USER_ID);
 
-        verify(lessonRepository).existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(NEW_TOPIC_ID, "L-000001", LESSON_ID);
+        verify(lessonRepository).existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(NEW_TOPIC_ID, "LES-000001", LESSON_ID);
         verify(lesson).moveToTopic(newTopic, USER_ID);
         verify(lessonRepository).save(lesson);
         assertThat(result).isSameAs(saved);
@@ -180,8 +255,8 @@ class LessonCommandServiceTest {
     void moveToTopic_duplicateCodeInNewTopic_throwsBeforeMutation() {
         Topic topic = topic(TOPIC_ID);
         Topic newTopic = topic(NEW_TOPIC_ID);
-        Lesson lesson = lessonWithTopic(LESSON_ID, "L-000001", topic);
-        when(lessonRepository.existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(NEW_TOPIC_ID, "L-000001", LESSON_ID))
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
+        when(lessonRepository.existsByTopicIdAndCodeAndIdNotAndIsDeletedFalse(NEW_TOPIC_ID, "LES-000001", LESSON_ID))
                 .thenReturn(true);
 
         assertThatThrownBy(() -> command.moveToTopic(lesson, newTopic, USER_ID))
@@ -197,7 +272,7 @@ class LessonCommandServiceTest {
     @Test
     void delete_withoutActivities_marksDeletedAndSaves() {
         Topic topic = topic(TOPIC_ID);
-        Lesson lesson = lessonWithTopic(LESSON_ID, "L-000001", topic);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
         when(activityRepository.existsByLessonIdAndIsDeletedFalse(LESSON_ID)).thenReturn(false);
         when(lessonRepository.save(lesson)).thenReturn(lesson);
 
@@ -211,7 +286,7 @@ class LessonCommandServiceTest {
     @Test
     void delete_withActiveActivities_throws409() {
         Topic topic = topic(TOPIC_ID);
-        Lesson lesson = lessonWithTopic(LESSON_ID, "L-000001", topic);
+        Lesson lesson = lessonWithTopic(LESSON_ID, "LES-000001", topic);
         when(activityRepository.existsByLessonIdAndIsDeletedFalse(LESSON_ID)).thenReturn(true);
 
         assertThatThrownBy(() -> command.delete(lesson, USER_ID))
@@ -278,15 +353,16 @@ class LessonCommandServiceTest {
     // ─── logging ────────────────────────────────────────────────────
 
     @Test
-    void create_writesLog() {
+    void createDraft_writesLog() {
         Topic topic = topic(TOPIC_ID);
-        when(lessonRepository.existsByTopicIdAndCodeAndIsDeletedFalse(TOPIC_ID, "L-000001"))
-                .thenReturn(false);
+        when(topicRepository.findByIdForUpdate(TOPIC_ID)).thenReturn(Optional.of(topic));
+        when(lessonCodeGenerator.generate()).thenReturn("LES-000001");
+        when(lessonRepository.maxSortOrderByTopicId(TOPIC_ID)).thenReturn(0);
 
         Lesson saved = mock(Lesson.class);
         when(saved.getId()).thenReturn(10L);
-        when(saved.getCode()).thenReturn("L-000001");
-        when(saved.getTitle()).thenReturn("Сложение");
+        when(saved.getCode()).thenReturn("LES-000001");
+        when(saved.getTitle()).thenReturn(null);
         when(lessonRepository.save(any(Lesson.class))).thenReturn(saved);
 
         Logger logger = (Logger) LoggerFactory.getLogger(LessonOperationLogger.class);
@@ -294,7 +370,7 @@ class LessonCommandServiceTest {
         appender.start();
         logger.addAppender(appender);
 
-        command.create(topic, createRequest(), USER_ID);
+        command.createDraft(topic, USER_ID);
 
         List<String> messages = appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
@@ -302,7 +378,6 @@ class LessonCommandServiceTest {
         assertThat(messages)
                 .anyMatch(m -> m.contains("Lesson created successfully"))
                 .anyMatch(m -> m.contains("id=10"))
-                .anyMatch(m -> m.contains("code=L-000001"))
-                .anyMatch(m -> m.contains("title=\"Сложение\""));
+                .anyMatch(m -> m.contains("code=LES-000001"));
     }
 }

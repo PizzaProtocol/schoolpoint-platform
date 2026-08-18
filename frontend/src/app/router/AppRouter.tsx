@@ -1,6 +1,12 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter, Navigate, useLocation } from 'react-router-dom';
-import { useRoutes, type RouteObject } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  RouterProvider,
+  Navigate,
+  Outlet,
+  useLocation,
+  type RouteObject,
+} from 'react-router-dom';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import { AppProviders } from '../providers/AppProviders';
@@ -58,102 +64,104 @@ const PageLoader: React.FC = () => (
   </Box>
 );
 
+const RootLayout: React.FC = () => (
+  <>
+    <LocationTracker />
+    <Outlet />
+  </>
+);
+
 const appRoutes: RouteObject[] = [
-  { path: ROUTES.login.slice(1), element: <LoginPage /> },
   {
-    path: ROUTES.forgotPassword.slice(1),
-    element: <AuthLayout><ForgotPasswordPage /></AuthLayout>,
-  },
-  {
-    path: ROUTES.emailConfirmation.slice(1),
-    element: <AuthLayout><EmailConfirmationPage /></AuthLayout>,
-  },
-  {
-    path: ROUTES.verifyEmail.slice(1),
-    element: <AuthLayout><VerifyEmailPage /></AuthLayout>,
-  },
-  {
-    path: ROUTES.changePassword.slice(1),
-    element: <AuthLayout><ChangePasswordPage /></AuthLayout>,
-  },
-  {
-    path: ROUTES.resetPassword.slice(1),
-    element: <AuthLayout><ResetPasswordPage /></AuthLayout>,
-  },
-
-  {
-    element: <ProtectedRoute />,
+    element: <RootLayout />,
     children: [
+      { path: ROUTES.login.slice(1), element: <LoginPage /> },
       {
-        path: ROUTES.changePasswordRequired.slice(1),
-        element: <AuthLayout><ChangePasswordRequiredPage /></AuthLayout>,
+        path: ROUTES.forgotPassword.slice(1),
+        element: <AuthLayout><ForgotPasswordPage /></AuthLayout>,
+      },
+      {
+        path: ROUTES.emailConfirmation.slice(1),
+        element: <AuthLayout><EmailConfirmationPage /></AuthLayout>,
+      },
+      {
+        path: ROUTES.verifyEmail.slice(1),
+        element: <AuthLayout><VerifyEmailPage /></AuthLayout>,
+      },
+      {
+        path: ROUTES.changePassword.slice(1),
+        element: <AuthLayout><ChangePasswordPage /></AuthLayout>,
+      },
+      {
+        path: ROUTES.resetPassword.slice(1),
+        element: <AuthLayout><ResetPasswordPage /></AuthLayout>,
       },
 
       {
-        element: <WorkspaceAccessGuard />,
+        element: <ProtectedRoute />,
         children: [
           {
-            element: <Suspense fallback={<PageLoader />}><WorkspaceRouter /></Suspense>,
+            path: ROUTES.changePasswordRequired.slice(1),
+            element: <AuthLayout><ChangePasswordRequiredPage /></AuthLayout>,
+          },
+
+          {
+            element: <WorkspaceAccessGuard />,
             children: [
-              { path: 'system/*', element: <SystemAdminRoutes /> },
-              { path: 'admin/*', element: <PlatformAdminRoutes /> },
-              { path: 'content/*', element: <ContentStudioRoutes /> },
-              { path: 'teacher/*', element: <TeacherRoutes /> },
-              { path: 'student/*', element: <StudentRoutes /> },
-              { path: 'parent/*', element: <ParentRoutes /> },
+              {
+                element: <Suspense fallback={<PageLoader />}><WorkspaceRouter /></Suspense>,
+                children: [
+                  { path: 'system/*', element: <SystemAdminRoutes /> },
+                  { path: 'admin/*', element: <PlatformAdminRoutes /> },
+                  { path: 'content/*', element: <ContentStudioRoutes /> },
+                  { path: 'teacher/*', element: <TeacherRoutes /> },
+                  { path: 'student/*', element: <StudentRoutes /> },
+                  { path: 'parent/*', element: <ParentRoutes /> },
+                ],
+              },
             ],
           },
+
+          { path: 'assessment/*', element: <AssessmentRouter /> },
+
+          {
+            element: <MainLayout />,
+            children: [
+              { path: RELATIVE_ROUTES.onboarding, element: <OnboardingQuizPage /> },
+              {
+                path: 'profile',
+                element: <ProfilePage />,
+                children: [
+                  { index: true, element: <ProfileGeneralSection /> },
+                  { path: 'contacts', element: <ProfileContactsSection /> },
+                  { path: 'security', element: <ProfileSecuritySection /> },
+                  { path: 'preferences', element: <ProfilePreferencesSection /> },
+                  { path: 'notifications', element: <ProfileNotificationsSection /> },
+                ],
+              },
+              { path: 'account', element: <LegacyAccountRedirect /> },
+              { path: 'account/*', element: <LegacyAccountRedirect /> },
+            ],
+          },
+
+          { path: 'settings/email', element: <Navigate to={ROUTES.profileContacts} replace /> },
+          { path: 'settings/security', element: <Navigate to={ROUTES.profileSecurity} replace /> },
+          { path: 'settings/change-password', element: <Navigate to={ROUTES.profileSecurity} replace /> },
         ],
       },
 
-      { path: 'assessment/*', element: <AssessmentRouter /> },
-
-      {
-        element: <MainLayout />,
-        children: [
-          { path: RELATIVE_ROUTES.onboarding, element: <OnboardingQuizPage /> },
-          {
-            path: 'profile',
-            element: <ProfilePage />,
-            children: [
-              { index: true, element: <ProfileGeneralSection /> },
-              { path: 'contacts', element: <ProfileContactsSection /> },
-              { path: 'security', element: <ProfileSecuritySection /> },
-              { path: 'preferences', element: <ProfilePreferencesSection /> },
-              { path: 'notifications', element: <ProfileNotificationsSection /> },
-            ],
-          },
-          { path: 'account', element: <LegacyAccountRedirect /> },
-          { path: 'account/*', element: <LegacyAccountRedirect /> },
-        ],
-      },
-
-      { path: 'settings/email', element: <Navigate to={ROUTES.profileContacts} replace /> },
-      { path: 'settings/security', element: <Navigate to={ROUTES.profileSecurity} replace /> },
-      { path: 'settings/change-password', element: <Navigate to={ROUTES.profileSecurity} replace /> },
+      { path: RELATIVE_ROUTES.accessDenied, element: <AccessDeniedPage /> },
+      { path: '*', element: <CatchAllRedirect /> },
     ],
   },
-
-  { path: RELATIVE_ROUTES.accessDenied, element: <AccessDeniedPage /> },
-  { path: '*', element: <CatchAllRedirect /> },
 ];
 
-const AppRoutes: React.FC = () => {
-  const element = useRoutes(appRoutes);
-  return (
-    <>
-      <LocationTracker />
-      {element}
-    </>
-  );
-};
+const router = createBrowserRouter(appRoutes);
 
 export const AppRouter: React.FC = () => {
   return (
     <AppProviders>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </AppProviders>
   );
 };

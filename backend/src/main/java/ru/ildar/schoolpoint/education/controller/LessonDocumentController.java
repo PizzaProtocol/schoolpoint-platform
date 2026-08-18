@@ -7,9 +7,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
-import ru.ildar.schoolpoint.authorization.security.model.PermissionCode;
 import ru.ildar.schoolpoint.education.application.dto.LessonDocumentResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonDocumentUpdateRequest;
+import ru.ildar.schoolpoint.education.application.service.LessonAccessGuard;
 import ru.ildar.schoolpoint.education.application.service.LessonDocumentService;
 
 @RestController
@@ -19,12 +19,17 @@ import ru.ildar.schoolpoint.education.application.service.LessonDocumentService;
 public class LessonDocumentController {
 
     private final LessonDocumentService lessonDocumentService;
+    private final LessonAccessGuard lessonAccessGuard;
 
     @GetMapping
     @Operation(summary = "Get lesson document",
             description = "Returns the active draft (nullable) and the published document version")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
-    public LessonDocumentResponse getDocument(@PathVariable Long lessonId) {
+    public LessonDocumentResponse getDocument(
+            @PathVariable Long lessonId,
+            CurrentUser currentUser
+    ) {
+        lessonAccessGuard.requireOwnership(lessonId, currentUser.userId());
         return lessonDocumentService.getDocument(lessonId);
     }
 
@@ -38,6 +43,7 @@ public class LessonDocumentController {
             @Valid @RequestBody LessonDocumentUpdateRequest request,
             CurrentUser currentUser
     ) {
+        lessonAccessGuard.requireOwnership(lessonId, currentUser.userId());
         return lessonDocumentService.saveDraft(lessonId, request, currentUser.userId());
     }
 }

@@ -9,6 +9,7 @@ import com.networknt.schema.ValidationMessage;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Set;
@@ -37,12 +38,15 @@ public final class DocumentSchemaValidator {
      */
     public static void validateDocument(JsonNode document) {
         assertSchema(DOCUMENT_SCHEMA, document, "document");
-        if (document.size() > 0 && document.get("blocks") != null) {
-            int bytes = document.toString().length();
-            if (bytes > DocumentLimits.MAX_DOCUMENT_BYTES) {
-                throw new BlockValidationException(
-                        "Document exceeds max size: " + bytes + " > " + DocumentLimits.MAX_DOCUMENT_BYTES);
-            }
+        JsonNode blocks = document.get("blocks");
+        if (blocks.size() > DocumentLimits.MAX_BLOCKS) {
+            throw new BlockValidationException(
+                    "Document exceeds max blocks: " + blocks.size() + " > " + DocumentLimits.MAX_BLOCKS);
+        }
+        int bytes = document.toString().getBytes(StandardCharsets.UTF_8).length;
+        if (bytes > DocumentLimits.MAX_DOCUMENT_BYTES) {
+            throw new BlockValidationException(
+                    "Document exceeds max size: " + bytes + " > " + DocumentLimits.MAX_DOCUMENT_BYTES);
         }
     }
 

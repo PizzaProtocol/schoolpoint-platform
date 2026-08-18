@@ -12,7 +12,7 @@ const ScenariosListPage: React.FC<ScenariosListPageProps> = ({ createMode = fals
 
   useEffect(() => {
     if (!createMode) return;
-    setCrumb('Новый сценарий');
+    setCrumb({ label: 'Новый сценарий' });
     return () => setCrumb(null);
   }, [createMode, setCrumb]);
 

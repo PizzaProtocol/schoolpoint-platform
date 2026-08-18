@@ -18,6 +18,7 @@ public class ErrorCodeHttpStatusResolver {
         map.put("UNAUTHORIZED", HttpStatus.UNAUTHORIZED);
         map.put("BUSINESS_ERROR", HttpStatus.BAD_REQUEST);
         map.put("BUSINESS_CONFLICT", HttpStatus.CONFLICT);
+        map.put("DOCUMENT_INVALID", HttpStatus.BAD_REQUEST);
         map.put("EDUCATION_SYSTEM_NOT_FOUND", HttpStatus.BAD_REQUEST);
         map.put("RESOURCE_HAS_ACTIVE_CHILDREN", HttpStatus.CONFLICT);
         map.put("PROGRAM_EDUCATION_SYSTEM_REQUIRED", HttpStatus.CONFLICT);

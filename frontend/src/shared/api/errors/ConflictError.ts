@@ -1,10 +1,10 @@
 import { ApiError } from './ApiError';
 
 export class ConflictError extends ApiError {
-  constructor(message = 'Resource conflict') {
+  constructor(message = 'Resource conflict', code = 'CONFLICT') {
     super({
       status: 409,
-      code: 'CONFLICT',
+      code,
       message,
       timestamp: new Date().toISOString(),
     });

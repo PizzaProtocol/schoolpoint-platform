@@ -1,44 +1,35 @@
 import React from 'react';
-import { Box, Paper, Typography, Button, alpha, Chip, LinearProgress } from '@mui/material';
-import type { SvgIconComponent } from '@mui/icons-material';
-import { School as LessonIcon, Topic as TopicIcon, Quiz as TestIcon, AutoAwesome as AiIcon } from '@mui/icons-material';
+import { Box, Paper, Typography, alpha, Chip, LinearProgress } from '@mui/material';
+import { Topic as TopicIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { contentEntityRoute } from '../../../../app/router/routes';
-
-interface ContinueWorkingItem {
-  id: number;
-  title: string;
-  type: 'lesson' | 'topic' | 'test';
-  updatedAt: string;
-  progress: number;
-  status: 'draft' | 'review' | 'approved' | 'published';
-  exercisesCount: number;
-  exercisesTotal: number;
-  testCount: number;
-}
+import { contentTopicRoute } from '../../../../app/router/routes';
+import { formatDateTime } from '../../../../shared/utils/date-utils';
+import { buildTopicContentViewModel } from '../../topics/lifecycle';
+import type { Topic } from '../../topics/types/Topic';
 
 interface ContinueWorkingCardProps {
-  items: ContinueWorkingItem[];
+  items: Topic[];
 }
 
-const TYPE_CONFIG: Record<ContinueWorkingItem['type'], {
-  icon: SvgIconComponent;
-  label: string;
-}> = {
-  lesson: { icon: LessonIcon, label: 'Урок' },
-  topic: { icon: TopicIcon, label: 'Тема' },
-  test: { icon: TestIcon, label: 'Тест' },
+const BADGE_COLOR: Record<string, string> = {
+  warning: '#ED6C02',
+  success: '#2E7D32',
+  default: '#757575',
 };
 
-const STATUS_COLORS = { warning: '#ED6C02', info: '#0288D1', success: '#2E7D32' } as const;
+function plural(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
 
-const STATUS_CONFIG: Record<ContinueWorkingItem['status'], { label: string; color: string }> = {
-  draft: { label: 'Черновик', color: STATUS_COLORS.warning },
-  review: { label: 'На проверке', color: STATUS_COLORS.info },
-  approved: { label: 'Одобрен', color: STATUS_COLORS.success },
-  published: { label: 'Опубликован', color: STATUS_COLORS.success },
-};
-
+/**
+ * «Продолжить работу»: реальные темы текущего контекста (не архив), отсортированные
+ * по updatedAt с backend. Прогресс — готовность к публикации из доменного чеклиста
+ * жизненного цикла; счётчики уроков/активностей агрегирует backend.
+ */
 export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items }) => {
   const navigate = useNavigate();
 
@@ -46,7 +37,7 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
     return (
       <Paper variant="outlined" sx={{ p: 3, borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Продолжить работу</Typography>
-        <Typography variant="body2" color="text.secondary">Нет недавних материалов</Typography>
+        <Typography variant="body2" color="text.secondary">Пока нет контента для продолжения.</Typography>
       </Paper>
     );
   }
@@ -55,16 +46,14 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
     <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2 }}>Продолжить работу</Typography>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {items.map((item) => {
-          const config = TYPE_CONFIG[item.type];
-          const status = STATUS_CONFIG[item.status];
-          const itemPath = contentEntityRoute(item.type, item.id);
-          const Icon = config.icon;
-          const progressPercent = Math.round(item.progress * 100);
+        {items.map((topic) => {
+          const lifecycle = buildTopicContentViewModel(topic);
+          const badgeColor = BADGE_COLOR[lifecycle.badge.color];
+          const readiness = lifecycle.readiness;
 
           return (
             <Box
-              key={`${item.type}-${item.id}`}
+              key={topic.id}
               sx={{
                 display: 'flex', flexDirection: 'column', gap: 1,
                 p: 1.5, borderRadius: 1.5,
@@ -76,69 +65,55 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
                   bgcolor: (theme) => alpha(theme.palette.primary.main, 0.04),
                 },
               }}
-              onClick={() => navigate(itemPath)}
+              onClick={() => navigate(contentTopicRoute(topic.id))}
             >
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 <Box sx={{ color: 'primary.main', display: 'flex' }}>
-                  <Icon fontSize="small" />
+                  <TopicIcon fontSize="small" />
                 </Box>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.title}
+                    {topic.title}
                   </Typography>
                 </Box>
-                <Chip label={status.label} size="small" sx={{ height: 20, fontSize: '0.65rem', color: status.color, borderColor: status.color, bgcolor: alpha(status.color, 0.08), fontWeight: 600 }} variant="outlined" />
-                <Button
+                <Chip
+                  label={lifecycle.badge.label}
                   size="small"
+                  sx={{ height: 20, fontSize: '0.65rem', color: badgeColor, borderColor: badgeColor, bgcolor: alpha(badgeColor, 0.08), fontWeight: 600 }}
                   variant="outlined"
-                  sx={{ minWidth: 70, flexShrink: 0, height: 28 }}
-                  onClick={(e) => { e.stopPropagation(); navigate(itemPath); }}
-                >
-                  Открыть
-                </Button>
+                />
               </Box>
 
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-                <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: '0.65rem' }}>
-                  Готовность контента
-                </Typography>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <LinearProgress
-                    variant="determinate"
-                    value={progressPercent}
-                    sx={{
-                      flex: 1, height: 4, borderRadius: 2,
-                      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
-                      '& .MuiLinearProgress-bar': { borderRadius: 2 },
-                    }}
-                  />
-                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, minWidth: 32, textAlign: 'right' }}>
-                    {progressPercent}%
+              {readiness.total > 0 && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: '0.65rem' }}>
+                    Готовность к публикации
                   </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <LinearProgress
+                      variant="determinate"
+                      value={readiness.percent ?? 0}
+                      sx={{
+                        flex: 1, height: 4, borderRadius: 2,
+                        bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+                        '& .MuiLinearProgress-bar': { borderRadius: 2 },
+                      }}
+                    />
+                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, minWidth: 32, textAlign: 'right' }}>
+                      {readiness.percent != null ? `${readiness.percent}%` : `${readiness.done} из ${readiness.total}`}
+                    </Typography>
+                  </Box>
                 </Box>
-              </Box>
+              )}
 
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="caption" color="text.secondary">
-                  {item.exercisesCount}/{item.exercisesTotal} упражнений · {item.testCount} тест{item.testCount !== 1 ? 'ов' : ''}
+                  {topic.lessonCount != null ? `${topic.lessonCount} ${plural(topic.lessonCount, 'урок', 'урока', 'уроков')} · ` : ''}
+                  {topic.activityCount != null ? `${topic.activityCount} ${plural(topic.activityCount, 'активность', 'активности', 'активностей')}` : ''}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {item.updatedAt}
+                  {formatDateTime(topic.updatedAt)}
                 </Typography>
-              </Box>
-
-              <Box
-                sx={{ display: 'flex', gap: 0.5 }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <Button
-                  size="small"
-                  variant="text"
-                  sx={{ minWidth: 0, px: 1, fontSize: '0.7rem', color: 'primary.main', gap: 0.25 }}
-                  onClick={() => navigate(`${itemPath}?ai=generate_exercises`)}
-                >
-                  <AiIcon sx={{ fontSize: 14 }} /> Дополнить AI
-                </Button>
               </Box>
             </Box>
           );
