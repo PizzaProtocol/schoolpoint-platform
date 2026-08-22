@@ -20,6 +20,7 @@ const rfState = vi.hoisted(() => ({
     screenToFlowPosition: (point: { x: number; y: number }) => ({ x: point.x + 10, y: point.y + 20 }),
     fitView: vi.fn().mockResolvedValue(true),
     getViewport: vi.fn().mockReturnValue({ x: 0, y: 0, zoom: 1 }),
+    getNodes: vi.fn().mockReturnValue([]),
     getNodesBounds: vi.fn().mockReturnValue({ x: 0, y: 0, width: 100, height: 50 }),
     getInternalNode: vi.fn().mockReturnValue({ internals: { positionAbsolute: { x: 0, y: 0 } } }),
   },
@@ -28,7 +29,11 @@ const rfState = vi.hoisted(() => ({
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
   useReactFlow: () => rfState.flow,
-  useNodesInitialized: () => true,
+  // CanvasViewport (initial-fit gate) reads React Flow's internal store via
+  // useStore; serve selectors against an empty fake store (no nodes, nothing
+  // measured) — the initial fit is intentionally not exercised here.
+  useStore: (selector: (s: { nodes: unknown[]; nodeLookup: Map<string, unknown> }) => unknown) =>
+    selector({ nodes: [], nodeLookup: new Map() }),
   ReactFlow: (props: {
     nodes: { id: string; type: string; data?: unknown }[];
     nodeTypes?: Record<string, (props: { id: string; data?: unknown }) => ReactNode>;

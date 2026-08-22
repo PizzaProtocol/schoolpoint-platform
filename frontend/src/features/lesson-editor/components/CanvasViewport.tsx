@@ -7,8 +7,8 @@ import {
   Controls,
   ReactFlow,
   ReactFlowProvider,
-  useNodesInitialized,
   useReactFlow,
+  useStore,
 } from '@xyflow/react';
 import type {
   Node,
@@ -17,6 +17,7 @@ import type {
   OnNodeDrag,
   OnNodesChange,
   OnSelectionChangeFunc,
+  ReactFlowState,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { AddBlockToolbar } from './AddBlockToolbar';
@@ -439,26 +440,120 @@ function CanvasContent(): ReactNode {
     });
   }, [blocks, lessonId]);
 
+  // Reset per-lesson lifecycle refs when lessonId changes (SPA navigation
+  // lesson A → B without unmount) so that:
+  //  - fitView runs again for the new lesson (initialFitDone)
+  //  - the orphan pruning guard protects the NEW lesson's layouts (sawDocument)
+  const prevLessonIdRef = useRef(lessonId);
+  // Armed on lessonId change; cleared when allBlocksMeasured drops to false
+  // (i.e. the previous lesson's nodes have left the store / been re-adopted
+  // unmeasured). Two reasons this gate exists:
+  //  1. The parent resets editorStore in an effect that runs AFTER this
+  //     component's effects, so in the switch commit the OLD lesson's nodes
+  //     are still measured inside React Flow — without the gate the one-shot
+  //     fit would fire on the PREVIOUS lesson's geometry.
+  //  2. The store may never render an empty block list (React Query can apply
+  //     a cached document in the same flush as the reset), so emptiness is
+  //     not a usable signal — but freshly adopted nodes ALWAYS start with
+  //     measured undefined (adoptUserNodes rebuilds internals from user
+  //     objects), so the measured-dip is guaranteed in every path.
+  const awaitingFreshMeasurement = useRef(false);
+
   /**
    * Initial viewport fit: when the lesson loads (or reloads), blocks may be
-   * positioned far from the default viewport origin (0,0). This effect waits
-   * for React Flow to measure all nodes, then calls fitView() once to show
-   * the entire document content with padding. After the first fit, the
-   * viewport is entirely user-controlled — no automatic adjustments happen.
+   * positioned far from the default viewport origin (0,0). This effect calls
+   * fitView() exactly once per lesson, after React Flow has measured all
+   * nodes. After the first fit, the viewport is entirely user-controlled —
+   * no automatic adjustments happen.
+   *
+   * Readiness signal (@xyflow/react 12, controlled mode): measurement lives
+   * ONLY on React Flow's internal nodeLookup entries; the user-facing node
+   * objects returned by reactFlow.getNodes() never carry `measured` (setNodes
+   * stores our array verbatim), and useNodesInitialized() is only recomputed
+   * on nodes-prop identity changes, so neither can gate the fit.
+   * `useStore` subscribes to the internal store instead: updateNodeInternals
+   * writes measured into nodeLookup and ends with set({}), which re-runs this
+   * selector — an event-driven one-shot trigger, no polling.
    */
-  const nodesInitialized = useNodesInitialized();
+
+  // Canvas container readiness: flex/layout timing can leave the container
+  // with zero width/height on early lifecycle frames ("parent container needs
+  // a width and a height"); a fitView() computed over a zero-sized area is
+  // invalid, so wait until ResizeObserver reports non-zero dimensions.
+  const [containerReady, setContainerReady] = useState(() => {
+    const el = containerRef.current;
+    if (el == null) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
   useEffect(() => {
-    if (initialFitDone.current) return;
-    if (!nodesInitialized) return;
-    if (blocks.length === 0) return;
-    // One frame delay to ensure React Flow has settled measurements after
-    // the nodesInitialized flag flips.
-    requestAnimationFrame(() => {
-      if (initialFitDone.current) return;
-      initialFitDone.current = true;
-      void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5 });
+    const el = containerRef.current;
+    if (el == null) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (width > 0 && height > 0) {
+          setContainerReady(true);
+        }
+      }
     });
-  }, [nodesInitialized, blocks.length, reactFlow]);
+    ro.observe(el);
+    // Also check immediately in case it's already sized.
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) setContainerReady(true);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (prevLessonIdRef.current === lessonId) return;
+    prevLessonIdRef.current = lessonId;
+    sawDocument.current = false;
+    initialFitDone.current = false;
+    awaitingFreshMeasurement.current = true;
+    const el = containerRef.current;
+    if (el != null) {
+      const r = el.getBoundingClientRect();
+      setContainerReady(r.width > 0 && r.height > 0);
+    }
+  }, [lessonId]);
+
+  const allBlocksMeasured = useStore(
+    useCallback(
+      (s: ReactFlowState) =>
+        s.nodes.length > 0 &&
+        Array.from(s.nodeLookup.values()).every(
+          (n) =>
+            n.hidden ||
+            ((n.measured?.width ?? 0) > 0 && (n.measured?.height ?? 0) > 0),
+        ),
+      [],
+    ),
+  );
+  // Disarms the per-lesson fit gate on the measured-dip: freshly adopted
+  // nodes for the new lesson always start unmeasured, so this transition
+  // proves the previous lesson's measurements are out of the store and the
+  // next all-measured edge belongs to the CURRENT lesson's nodes.
+  useEffect(() => {
+    if (awaitingFreshMeasurement.current && !allBlocksMeasured) {
+      awaitingFreshMeasurement.current = false;
+    }
+  }, [allBlocksMeasured]);
+
+  // One-shot initial fit per lesson: exactly one reactFlow.fitView() once the
+  // container has non-zero size and every node is measured (per-lesson gate,
+  // see awaitingFreshMeasurement above).
+  useEffect(() => {
+    if (
+      !containerReady ||
+      !allBlocksMeasured ||
+      awaitingFreshMeasurement.current ||
+      initialFitDone.current
+    ) {
+      return;
+    }
+    initialFitDone.current = true;
+    void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5 });
+  }, [containerReady, allBlocksMeasured, reactFlow, lessonId]);
 
   const [nodes, setNodes] = useState<Node[]>(() =>
     deriveStableNodes(blocks, layouts, focusedBlockId, selectedBlockIds, [], nonDraggable),
