@@ -20,7 +20,7 @@ import { ParagraphNodesView } from './InlineNodesView';
 import { focusBlockEditor } from './focusBlockEditor';
 import { useDoublePressToEdit } from './useDoublePressToEdit';
 import type { CanvasNodeData, ConversionResult } from '../model/canvasAdapter';
-import { DEFAULT_BLOCK_POSITION, INSERTION_PADDING, loadBlockLayouts, removeBlockLayout, saveBlockLayout } from '../model/blockLayout';
+import { DEFAULT_BLOCK_POSITION, INSERTION_PADDING, removeBlockLayout, saveBlockLayout } from '../model/blockLayout';
 import { LessonEditorContext } from './LessonEditorContext';
 import type { ConvertToMathPayload } from '../model/textSplit';
 import { useMathInsertionPreview, useMathDraggingId } from '../model/mathInsertion';
@@ -195,33 +195,38 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
   const handleConvertToMath = useCallback(
     (payload: ConvertToMathPayload): ConversionResult | null => {
       if (blockId == null) return null;
+      // Capture the source's CANONICAL position BEFORE the store mutation:
+      // for a full conversion the source TEXT block is replaced and `block`
+      // becomes undefined afterwards. The localStorage overlay must not be
+      // consulted here — its entries may be stale and would otherwise seed
+      // the converted MATH with coordinates that disagree with the document.
+      const sourcePosition = block?.position ?? null;
       const mathId = useEditorStore
         .getState()
-        .convertTextToMath(blockId, payload.before, payload.after, payload.latex, payload.mode);
+        .convertTextToMath(blockId, payload.before, payload.after, payload.latex, payload.mode, payload.mergeBefore, payload.mergeAfter);
       if (mathId == null) return null;
       if (lessonEditorContext == null) return null;
       const { lessonId } = lessonEditorContext;
-      const layouts = loadBlockLayouts(lessonId);
-      const base = layouts.get(blockId);
 
       const isFullConversion =
         !blockChildrenHaveContent(payload.before) && !blockChildrenHaveContent(payload.after);
       const sourceRemoved = isFullConversion;
 
       // Position strategy:
-      //  - Full conversion (source TEXT fully replaced): use source TEXT block position.
-      //  - Partial conversion (selection fragment): use selection screen coordinates
-      //    converted to React Flow canvas coordinates via screenToFlowPosition.
-      let position: { x: number; y: number };
-      if (isFullConversion) {
-        position = base != null ? { x: base.x, y: base.y } : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
-      } else {
-        // Partial conversion: position from selection Range screen coordinates.
-        // The actual screen→flow conversion happens in CanvasViewport where
-        // reactFlow instance is available. For now we pass selectionRect through
-        // the result so CanvasViewport can compute the correct flow position.
-        position = base != null ? { x: base.x, y: base.y } : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
-      }
+      //  - Full conversion (source TEXT fully replaced): use source TEXT block
+      //    canonical position.
+      //  - Partial conversion (selection fragment): the real flow position is
+      //    computed from the selection screen coordinates (selectionRect) in
+      //    CanvasViewport.handleConversionComplete; this is a placeholder.
+      const position: { x: number; y: number } =
+        sourcePosition != null
+          ? { x: sourcePosition.x, y: sourcePosition.y }
+          : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
+
+      // Commit the correct position to canonical block state so the adapter
+      // renders the MATH block at the right coordinates (mirrors the Add flow
+      // in CanvasViewport).
+      useEditorStore.getState().setBlockPositions([{ id: mathId, x: position.x, y: position.y }]);
 
       if (isFullConversion) {
         saveBlockLayout(lessonId, mathId, position);
@@ -279,7 +284,11 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
           ? (event) => {
               // Keep React Flow away from the text while editing: a drag that
               // starts on the contenteditable must never move the node.
-              if ((event.target as HTMLElement).isContentEditable) event.stopPropagation();
+              // Toolbar buttons also need protection — their pointerdown must
+              // not reach React Flow's node drag/selection machinery.
+              if ((event.target as HTMLElement).closest('.react-flow__resize-control') == null) {
+                event.stopPropagation();
+              }
             }
           : (event) => {
               // Manual double-click detection (see useDoublePressToEdit):
@@ -289,6 +298,28 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
               // resolves as a drag (movement) is left to React Flow.
               handleNodePointerDown(event);
             }
+      }
+      onMouseDownCapture={
+        isEditing
+          ? (event) => {
+              // The second press of the double-click that opened the editor
+              // lands on the card around the surface. The browser's default
+              // mousedown action would blur the contenteditable and, through
+              // its onBlur, commit the session — while the editor stays
+              // mounted, no store exit happens on blur, so this guard simply
+              // keeps the caret from jumping on the extra press. Prevent the
+              // focus steal for presses that are not on an interactive
+              // control — the surface keeps focus and the session survives.
+              const target = event.target as HTMLElement;
+              if (
+                target.closest(
+                  'input, textarea, button, a, label, [contenteditable="true"], .react-flow__resize-control',
+                ) == null
+              ) {
+                event.preventDefault();
+              }
+            }
+          : undefined
       }
       onClick={() => {
         // Task 4.4: clicking another block while one is being edited first
@@ -310,10 +341,10 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
         // During a MATH drag, disable pointer events on TEXT so the MATH node
         // (rendered on top) can receive drag events. The gap is visual-only.
         pointerEvents: isMathDragging ? 'none' : undefined,
-        // Content-driven sizing (Task 4.3): compact for short text, natural
-        // wrap at the cap for long text; nothing can overflow the node.
         // After a user resize the node is an exact box: the editor fills it.
-        width: fixedWidth ? '100%' : 'max-content',
+        // Without one the node fills the React Flow measured width (same as
+        // Task Editor — no `width` / no `max-content`).
+        width: fixedWidth ? '100%' : undefined,
         minWidth: fixedWidth ? undefined : TEXT_NODE_MIN_WIDTH,
         maxWidth: fixedWidth ? 'none' : TEXT_NODE_MAX_WIDTH,
         height: fixedHeight ? '100%' : undefined,

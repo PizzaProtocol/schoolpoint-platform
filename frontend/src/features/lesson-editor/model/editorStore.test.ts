@@ -1497,4 +1497,104 @@ describe('editorStore — convertTextToMath merge semantics', () => {
     const text = useEditorStore.getState().document.blocks.find((block) => block.id === source.id);
     expect((text?.data as TextBlockData).children).toEqual([p([t('Реши: '), t(' Ответ:')])]);
   });
+
+  it('partial selection: before-fragment merges inline, after empty → single TEXT + MATH', () => {
+    const source = createTextBlock([p([t('Реши: 10+x=15')])]);
+    useEditorStore.getState().setDocument(docWith([source]));
+    const mathId = useEditorStore.getState().convertTextToMath(
+      source.id,
+      [p([t('Реши: ')])],
+      [],
+      '10+x=15',
+      'selection',
+      true,
+      false,
+    );
+    expect(mathId).not.toBeNull();
+    const blocks = useEditorStore.getState().document.blocks;
+    const text = blocks.find((block) => block.id === source.id);
+    expect(text?.type).toBe('TEXT');
+    expect((text?.data as TextBlockData).children).toEqual([p([t('Реши: ')])]);
+    const math = blocks.find((block) => block.id === mathId);
+    expect(math?.type).toBe('MATH');
+    expect((math?.data as { latex: string }).latex).toBe('10+x=15');
+    expect(blocks).toHaveLength(2);
+  });
+
+  it('partial selection: before+after fragments merge into single TEXT paragraph + MATH', () => {
+    const source = createTextBlock([p([t('Реши: 10+x=15 Ответ.')])]);
+    useEditorStore.getState().setDocument(docWith([source]));
+    const mathId = useEditorStore.getState().convertTextToMath(
+      source.id,
+      [p([t('Реши: ')])],
+      [p([t(' Ответ.')])],
+      '10+x=15',
+      'selection',
+      true,
+      true,
+    );
+    expect(mathId).not.toBeNull();
+    const blocks = useEditorStore.getState().document.blocks;
+    const text = blocks.find((block) => block.id === source.id);
+    expect(text?.type).toBe('TEXT');
+    expect((text?.data as TextBlockData).children).toEqual([p([t('Реши: '), t(' Ответ.')])]);
+    expect(blocks).toHaveLength(2);
+  });
+
+  it('without merge flags: before/after are kept as separate paragraphs (regression guard)', () => {
+    const source = createTextBlock([p([t('Реши: 10+14')])]);
+    useEditorStore.getState().setDocument(docWith([source]));
+    const mathId = useEditorStore.getState().convertTextToMath(
+      source.id,
+      [p([t('Реши: ')])],
+      [],
+      '10+14',
+      'selection',
+      false,
+      false,
+    );
+    expect(mathId).not.toBeNull();
+    const blocks = useEditorStore.getState().document.blocks;
+    const text = blocks.find((block) => block.id === source.id);
+    expect(text?.type).toBe('TEXT');
+    expect((text?.data as TextBlockData).children).toEqual([p([t('Реши: ')])]);
+    expect(blocks).toHaveLength(2);
+  });
+});
+
+describe('editorStore — convertTextToMath: editing state', () => {
+  const p = (children: unknown[]) => ({ type: 'paragraph', children }) as BlockChildNode;
+  const t = (text: string) => ({ type: 'text', text }) as const;
+
+  it('full conversion: focusedBlockId is null (no editing mode)', () => {
+    const source = createTextBlock([p([t('10+15')])]);
+    useEditorStore.getState().setDocument(docWith([source]));
+    const mathId = useEditorStore.getState().convertTextToMath(source.id, [], [], '10+15', 'wholeBlock');
+    expect(mathId).not.toBeNull();
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().selectedBlockId).toBe(mathId);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([mathId]);
+  });
+
+  it('partial conversion: focusedBlockId is null (MATH not in editing mode)', () => {
+    const source = createTextBlock([p([t('Сегодня 10+15 это пример')])]);
+    useEditorStore.getState().setDocument(docWith([source]));
+    const mathId = useEditorStore.getState().convertTextToMath(
+      source.id,
+      [p([t('Сегодня ')])],
+      [p([t(' это пример')])],
+      '10+15',
+      'selection',
+      true,
+      true,
+    );
+    expect(mathId).not.toBeNull();
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().selectedBlockId).toBe(mathId);
+    const blocks = useEditorStore.getState().document.blocks;
+    const text = blocks.find((b) => b.id === source.id);
+    expect(text?.type).toBe('TEXT');
+    const math = blocks.find((b) => b.id === mathId);
+    expect(math?.type).toBe('MATH');
+  });
 });

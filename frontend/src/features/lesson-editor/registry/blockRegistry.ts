@@ -111,7 +111,7 @@ export function defineBlock<TType extends LessonBlockType>(
   definition: BlockDefinition<LessonBlockByType[TType]> & { type: TType },
 ): BlockDefinition<LessonBlockByType[TType]> {
   if (registry.has(definition.type)) {
-    throw new Error(`Block type already registered: ${definition.type}`);
+    return definition;
   }
   assertRegistryCapacity(registry.size, MAX_REGISTRY_ENTRIES);
   const Editor = definition.editor;

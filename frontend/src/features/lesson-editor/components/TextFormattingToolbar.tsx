@@ -106,7 +106,8 @@ function ToolbarDivider(): React.JSX.Element {
  *  onMouseDown mirrors what the Toolbar Box does for every other button.
  *  Without it the browser's default mousedown action moves focus to the
  *  IconButton, the contentEditable blurs, the toolbar unmounts and the click
- *  is lost. */
+ *  is lost. `stopPropagation` prevents ReactFlow drag. `.nodrag/.nopan`
+ *  additionally excludes from XYDrag filter. */
 function MathControl({
   isMath,
   onConvertToMath,
@@ -114,11 +115,12 @@ function MathControl({
   isMath: boolean;
   onConvertToMath(): void;
 }): React.JSX.Element {
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   return (
     <Tooltip title={isMath ? 'Похоже на математическое выражение' : 'Преобразовать в формулу'} disableInteractive>
       <span
+        className="nodrag nopan"
         onMouseDown={(event) => {
           event.stopPropagation();
           event.preventDefault();
@@ -130,6 +132,7 @@ function MathControl({
       >
         <IconButton
           ref={buttonRef}
+          className="nodrag nopan"
           size="small"
           aria-label={isMath ? 'Преобразовать математическое выражение' : 'Преобразовать в формулу'}
           tabIndex={-1}
@@ -180,6 +183,7 @@ export function TextFormattingToolbar({
   return (
     <Box
       data-formatting-toolbar
+      className="nodrag nopan"
       sx={{
         // One horizontal row inside the shared editor shell — never its own
         // card: no background/border/radius/shadow here, only the divider
@@ -203,8 +207,6 @@ export function TextFormattingToolbar({
         '&::-webkit-scrollbar': { display: 'none' },
       }}
       onMouseDown={(event) => {
-        // Keep the editable focused and protect the DOM selection: the parent
-        // snapshots the live Range before any toolbar interplay happens.
         event.preventDefault();
         onMouseDown?.(event);
       }}

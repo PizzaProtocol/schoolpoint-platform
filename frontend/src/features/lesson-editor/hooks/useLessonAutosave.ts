@@ -239,9 +239,10 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
       // Lifecycle check before PUT.
       if (!isCurrentLifecycle(capturedLifecycle)) return false;
       try {
+        const payload = documentToPayload(document);
         const response = await lessonDocumentApi.saveDraft(capturedLifecycle.lessonId, {
           expectedDocumentVersion: expectedVersionRef.current,
-          content: documentToPayload(document),
+          content: payload,
         });
         // Lifecycle identity guard: if the user navigated away while the PUT
         // was in flight, discard the result — the new lesson's autosave

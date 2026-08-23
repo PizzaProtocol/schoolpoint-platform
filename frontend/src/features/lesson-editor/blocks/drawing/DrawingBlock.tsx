@@ -120,6 +120,7 @@ export const drawingBlockDefinition: BlockDefinition<DrawingBlock> = {
     id: createBlockId(),
     type: 'DRAWING',
     version: BLOCK_VERSION,
+    position: { x: 160, y: 120 },
     data: { strokes: [] },
   }),
   render: (block) => <DrawingBlockRenderer block={block} />,

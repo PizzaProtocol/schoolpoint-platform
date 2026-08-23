@@ -29,9 +29,10 @@ const rfState = vi.hoisted(() => ({
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
   useReactFlow: () => rfState.flow,
-  // CanvasViewport (initial-fit gate) reads React Flow's internal store via
-  // useStore; serve selectors against an empty fake store (no nodes, nothing
-  // measured) — the initial fit is intentionally not exercised here.
+  useNodesInitialized: () => true,
+  // CanvasViewport (initial-fit gate) and TextNode (MATH spacer heights) read
+  // React Flow's internal store via useStore; serve selectors against an
+  // empty fake store (no nodes, nothing measured).
   useStore: (selector: (s: { nodes: unknown[]; nodeLookup: Map<string, unknown> }) => unknown) =>
     selector({ nodes: [], nodeLookup: new Map() }),
   ReactFlow: (props: {

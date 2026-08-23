@@ -259,6 +259,8 @@ export function LessonEditorPage() {
     // no draft" — that would wipe the editor store with emptyDocument().
     if (document === undefined) return;
 
+    const draft = document?.draft ?? null;
+
     // Capture the CURRENT lifecycle generation.  If the lesson changes before
     // this effect's async results arrive, the lifecycle check will reject the
     // stale call.
@@ -269,7 +271,6 @@ export function LessonEditorPage() {
     // A stale lifecycle must NEVER write to editorStore.
     if (!isCurrentLifecycle(capturedLifecycle)) return;
 
-    const draft = document?.draft ?? null;
     if (draft != null && (appliedRef.current == null || appliedRef.current.lessonId !== lessonId || appliedRef.current.documentVersion !== draft.documentVersion)) {
       applyServerDraft(draft.documentVersion, draft.content, capturedLifecycle.generation);
     } else if (draft == null) {

@@ -194,9 +194,21 @@ export type EditorBlockData =
 
 /* ── Blocks (discriminated union) ───────────────────────────────────────── */
 
+/**
+ * Spatial position of a block on the canvas (React Flow flow coordinates,
+ * NOT browser screen coordinates — survives zoom/pan). Part of the canonical
+ * document (persisted in lesson_document.content JSONB) so a block restores
+ * at exactly the same spot after reload, on any device.
+ */
+export interface BlockPosition {
+  x: number;
+  y: number;
+}
+
 interface BaseBlock {
   id: string;
   version: typeof BLOCK_VERSION;
+  position: BlockPosition;
 }
 
 export interface TextBlock extends BaseBlock {

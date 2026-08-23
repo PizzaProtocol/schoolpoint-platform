@@ -13,7 +13,7 @@ import type {
 } from './types';
 import { createBlock } from '../registry/blockRegistry';
 import '../registry/index';
-import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId } from './adapters';
+import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition } from './adapters';
 import { inlineNodesHaveContent } from './textAst';
 import type { DrawingBlockContent } from './drawing';
 import { splitStrokesByEraser } from './drawing';
@@ -123,6 +123,16 @@ interface EditorActions {
   insertBlockAt: (type: LessonBlockType, index: number) => string | null;
   updateBlock: (id: string, patch: (data: LessonBlock['data']) => LessonBlock['data']) => void;
   updateBlockData: (id: string, data: LessonBlock['data']) => void;
+  /**
+   * Commit spatial positions of one or more blocks (drag stop, MATH insertion
+   * drop, conversion placement, stroke origin). `position` is part of the
+   * canonical document, so this is a real document mutation: ONE revision
+   * bump for the whole batch (one autosave). Unknown ids are dropped; a batch
+   * where no position actually changed is a full no-op (no revision bump).
+   * Callers commit the FINAL position of a gesture — never per animation
+   * frame (live drag frames stay in the canvas layout overlay).
+   */
+  setBlockPositions: (entries: ReadonlyArray<{ id: string; x: number; y: number }>) => void;
   deleteBlock: (id: string) => void;
   duplicateBlock: (id: string) => void;
   /**
@@ -352,11 +362,9 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     },
 
     insertBlockAt: (type, index) => {
-      console.info('[MathConversion][INSERT BLOCK]', { type, index, stack: new Error().stack });
       const state = get();
       if (state.readOnly || state.document.blocks.length >= MAX_BLOCKS) return null;
       const block = createBlock(type);
-      console.info('[MathConversion][INSERT BLOCK CREATED]', { blockId: block.id, blockType: block.type, data: block.data });
       const blocks = [...state.document.blocks];
       const at = Math.max(0, Math.min(index, blocks.length));
       blocks.splice(at, 0, block);
@@ -388,6 +396,23 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       if (!target) return; // unknown id → no-op
       if (data === target.data) return; // same data reference → full no-op
       const blocks = state.document.blocks.map((block) => (block.id === id ? replaceBlockData(block, data) : block));
+      set({ document: { ...state.document, blocks }, isDirty: true, revision: state.revision + 1 });
+    },
+
+    setBlockPositions: (entries) => {
+      const state = get();
+      if (state.readOnly) return;
+      if (entries.length === 0) return;
+      const positionById = new Map(entries.map((entry) => [entry.id, { x: entry.x, y: entry.y }]));
+      let changed = false;
+      const blocks = state.document.blocks.map((block) => {
+        const next = positionById.get(block.id);
+        if (next == null) return block;
+        if (block.position.x === next.x && block.position.y === next.y) return block;
+        changed = true;
+        return { ...block, position: { x: next.x, y: next.y } };
+      });
+      if (!changed) return; // every position already equals the requested one
       set({ document: { ...state.document, blocks }, isDirty: true, revision: state.revision + 1 });
     },
 
@@ -450,23 +475,16 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     },
 
     convertTextToMath: (sourceId, before, after, latex, mode = 'selection', mergeBefore = false, mergeAfter = false) => {
-      console.info('[MathConversion][STORE ENTER]', { sourceId, latex, mode });
       const state = get();
       if (state.readOnly) return null;
       const index = state.document.blocks.findIndex((block) => block.id === sourceId);
-      if (index < 0) { console.info('[MathConversion][STORE ENTER] source not found', { sourceId }); return null; }
       const source = state.document.blocks[index];
-      console.info('[MathConversion][STORE SOURCE]', { sourceId, sourceExists: true, sourceType: source.type, sourceChildren: source.data, sourceIndex: index });
-      if (source.type !== 'TEXT') { console.info('[MathConversion][STORE ENTER] source not TEXT', { sourceType: source.type }); return null; }
       const beforeEmpty = !blockChildrenHaveContent(before);
       const afterEmpty = !blockChildrenHaveContent(after);
       const wholeBlock = beforeEmpty && afterEmpty;
       const removeSource = wholeBlock;
-      console.info('[MathConversion][STORE DECISION]', { wholeBlock, removeSource, beforeEmpty, afterEmpty });
       if (!removeSource && state.document.blocks.length >= MAX_BLOCKS) return null;
       const math = { ...createBlock('MATH'), data: { latex } };
-      console.info('[MathConversion][MATH DATA]', { mathId: math.id, latex, data: math.data });
-      console.info('[MathConversion][CREATE MATH TRACE]', { mathId: math.id, sourceId, latex, action: 'convertTextToMath', stack: new Error().stack });
       const blocks = [...state.document.blocks];
       if (removeSource) {
         blocks.splice(index, 1);
@@ -517,20 +535,11 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         document: { ...state.document, blocks },
         selectedBlockId: math.id,
         selectedBlockIds: [math.id],
-        focusedBlockId: math.id,
+        focusedBlockId: null,
         isDirty: true,
         revision: state.revision + 1,
       });
       const sourceStillExists = blocks.some(b => b.id === sourceId);
-      console.info('[MathConversion][STORE RESULT]', {
-        sourceStillExists,
-        sourceType: sourceStillExists ? blocks.find(b => b.id === sourceId)?.type : 'REMOVED',
-        mathId: math.id,
-        mathLatex: math.data.latex,
-        blocksCount: blocks.length,
-        blockTypes: blocks.map(b => b.type),
-        blockIds: blocks.map(b => b.id),
-      });
       return math.id;
     },
 
@@ -676,6 +685,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
               id: legacy.id,
               type: 'DRAWING',
               version: BLOCK_VERSION,
+              position: defaultBlockPosition(),
               data: { strokes: [...legacy.strokes] },
             };
             blocks.push(block);
@@ -705,6 +715,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           id: createBlockId(),
           type: 'DRAWING',
           version: BLOCK_VERSION,
+          position: defaultBlockPosition(),
           data: { strokes: [{ ...stroke, id: createBlockId() }] },
         };
         const blocks = [...state.document.blocks, drawing];

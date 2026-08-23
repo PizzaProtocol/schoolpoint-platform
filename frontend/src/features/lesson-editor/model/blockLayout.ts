@@ -1,19 +1,23 @@
 /**
- * Block layout overlay (client-side only).
+ * Block layout overlay (client-side).
  *
- * The lesson document contract (LESSON_DOCUMENT_RFC v3, backend JSON Schema)
- * defines a block as {id, type, version, data} with `additionalProperties:
- * false` — spatial position (x/y) and user-set size (width/height) are NOT
- * part of the canonical document and must never be persisted there. The
- * document stays the single source of truth for lesson content; this module
- * holds the editor-only spatial layout of blocks (React Flow node positions
- * and, since Task "Text node resize", user-resized node dimensions) as a thin
- * per-lesson overlay in localStorage.
- *
- * Rationale for localStorage: the backend has no layout endpoint and its
- * schema forbids position fields, so a cross-device layout store would
- * require a backend contract change (out of scope). The overlay survives a
- * refresh in the same browser, which is the editor requirement.
+ * Spatial position (x/y) is CANONICAL document state: every block in the
+ * lesson document carries `position` and it is persisted in
+ * lesson_document.content JSONB (see model/types.ts + model/adapters.ts), so
+ * coordinates survive reload on any device. The x/y this module stores is a
+ * TRANSIENT mirror ONLY: the canvas adapter positions a node from
+ * block.position and consults the overlay position exclusively while a block
+ * is inside an ACTIVE drag gesture (live frames, see model/canvasAdapter +
+ * CanvasViewport.liveDragIdsRef) — a stale/legacy entry is never applied
+ * over the document at rest. This module holds:
+ *  - user-set size (width/height) — optional, only after the user resizes;
+ *  - the persistent MATH insertion relation (spatial-only, derived from where
+ *    a MATH block was dropped inside a TEXT block);
+ *  - live drag frames (React Flow position changes arrive per frame) so a
+ *    gesture tracks the pointer; drag-stop commits the final position into
+ *    the document and the overlay x/y becomes irrelevant until the next
+ *    gesture. Entries left by older builds (before position became document
+ *    state) are inert legacy data.
  *
  * `width`/`height` are optional: a block without them keeps its natural
  * content-driven size on the canvas; only after the user resizes a node do

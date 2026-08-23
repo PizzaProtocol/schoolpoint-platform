@@ -125,7 +125,7 @@ describe('blockRegistry', () => {
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(false);
     // dispatch is cleared as well: renderer lookup falls back to null and
     // editor lookup resolves to undefined for every previously-known type.
-    const orphan: ExcalidrawBlock = { id: 'x', type: 'EXCALIDRAW', version: 1, data: {} };
+    const orphan: ExcalidrawBlock = { id: 'x', type: 'EXCALIDRAW', version: 1, position: { x: 0, y: 0 }, data: {} };
     expect(renderBlock(orphan)).toBeNull();
     expect(getEditorAny('TEXT')).toBeUndefined();
   });
@@ -152,15 +152,14 @@ describe('blockRegistry', () => {
     ]);
   });
 
-  it('registerAllBlocks is a single-shot bootstrap: second call throws duplicate', () => {
+  it('registerAllBlocks is idempotent: second call is a safe no-op', () => {
     registerAllBlocks();
 
-    // Any later/duplicate bootstrap must fail loudly instead of silently
-    // replacing entries.
-    expect(() => registerAllBlocks()).toThrow(/already registered/);
+    // Duplicate registration must be silently skipped (needed for Vite HMR).
+    expect(() => registerAllBlocks()).not.toThrow();
     // Registry remains consistent: palette order untouched.
     expect(getPaletteDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING',
     ]);
   });
 
@@ -420,7 +419,7 @@ describe('blockRegistry', () => {
     expect(() => createBlock('EXCALIDRAW')).toThrow(/Unknown block type/);
     expect(() => createBlock('CALCULATOR')).toThrow(/Unknown block type/);
 
-    const disabledBlock: ExcalidrawBlock = { id: 'x', type: 'EXCALIDRAW', version: 1, data: {} };
+    const disabledBlock: ExcalidrawBlock = { id: 'x', type: 'EXCALIDRAW', version: 1, position: { x: 0, y: 0 }, data: {} };
     expect(renderBlock(disabledBlock)).toBeNull();
   });
 
@@ -447,8 +446,8 @@ describe('blockRegistry', () => {
   });
 
   it('renderBlock returns null for blocks whose type has no definition', () => {
-    const unknownBlock: ExcalidrawBlock = { id: 'x', type: 'EXCALIDRAW', version: 1, data: {} };
-    const alsoUnknownBlock: MathBlock = { id: 'y', type: 'MATH', version: 1, data: { latex: '' } };
+    const unknownBlock: ExcalidrawBlock = { id: 'x', type: 'EXCALIDRAW', version: 1, position: { x: 0, y: 0 }, data: {} };
+    const alsoUnknownBlock: MathBlock = { id: 'y', type: 'MATH', version: 1, position: { x: 0, y: 0 }, data: { latex: '' } };
 
     expect(renderBlock(unknownBlock)).toBeNull();
     expect(renderBlock(alsoUnknownBlock)).toBeNull();
@@ -458,7 +457,7 @@ describe('blockRegistry', () => {
     // Invariant regression: a definition without its render adapter (or vice
     // versa) must never be observable. The orphan proves the absence of an
     // adapter for an unregistered key.
-    const orphan: MathBlock = { id: 'x', type: 'MATH', version: 1, data: { latex: '' } };
+    const orphan: MathBlock = { id: 'x', type: 'MATH', version: 1, position: { x: 0, y: 0 }, data: { latex: '' } };
     expect(hasBlockDefinition('MATH')).toBe(false);
     expect(renderBlock(orphan)).toBeNull();
 

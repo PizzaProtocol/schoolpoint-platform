@@ -1,7 +1,6 @@
 import type { Node } from '@xyflow/react';
 import type { DrawingBlock, LessonBlock } from './types';
 import type { BlockLayout } from './blockLayout';
-import { DEFAULT_BLOCK_POSITION } from './blockLayout';
 import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
 
 /**
@@ -10,8 +9,14 @@ import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
  * The lesson document is the canonical model; React Flow nodes are a
  * projection of it. This adapter is the ONLY place that translates document
  * blocks into canvas nodes — the canvas never mutates the document through
- * React Flow internals, and the document never carries canvas state
- * (selection, hover, zoom, pan, position, size).
+ * React Flow internals, and the document never carries transient canvas
+ * state (selection, hover, zoom, pan, size). A block's spatial POSITION is
+ * canonical document state (persisted in lesson_document.content JSONB) and
+ * the adapter NEVER lets a layout entry override it at rest: the layout
+ * overlay position wins ONLY while the block is inside an ACTIVE drag gesture
+ * (the `livePositions` id set, fed by CanvasViewport's per-frame position
+ * changes). After the gesture ends the canonical position is the single
+ * source of truth — stale/legacy localStorage entries are ignored.
  *
  * Node lifecycle:
  *  - every document block maps to exactly one node (same stable UUID `id`);
@@ -38,9 +43,9 @@ import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
  * drag always moves exactly the grabbed node; the editor selection is
  * rendered by the node components themselves (see TextNode/StaticBlockNode).
  *
- * Every node gets its OWN position object — never the shared
- * DEFAULT_BLOCK_POSITION reference — so no two blocks can ever share a
- * mutable position.
+ * Every node gets its OWN position object (layout or document position) —
+ * never a shared reference — so no two blocks can ever share a mutable
+ * position.
  */
 
 export interface ConversionResult {
@@ -145,9 +150,17 @@ export function documentBlocksToCanvasNodes(
   blocks: readonly LessonBlock[],
   layouts: ReadonlyMap<string, BlockLayout>,
   onConversionComplete?: (result: ConversionResult) => void,
+  livePositions: ReadonlySet<string> = new Set(),
 ): Node<CanvasNodeData>[] {
   const nodes = blocks.map((block) => {
     const layout = layouts.get(block.id);
+    // A layout entry may override the canonical position ONLY while a live
+    // gesture owns the block (CanvasViewport feeds per-frame drag positions
+    // into the overlay and lists the block id here). At rest — including
+    // after a drag-stop commit, a reload and a lesson switch — the CANONICAL
+    // block.position (persisted in lesson_document.content JSONB) is the
+    // source of truth; stale/legacy localStorage entries are never applied.
+    const live = layout != null && livePositions.has(block.id);
     const canvasKind =
       block.type === 'TEXT'
         ? 'text'
@@ -161,7 +174,12 @@ export function documentBlocksToCanvasNodes(
     const node: Node<CanvasNodeData> = {
       id: block.id,
       type: canvasKind,
-      position: layout ? { x: layout.x, y: layout.y } : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y },
+      // Position: canonical `block.position` at rest; the layout overlay
+      // position only while the block is inside an active drag gesture (live
+      // frames land there before the drag-stop commit). This is what makes
+      // coordinates survive a reload on any device — and what keeps stale
+      // localStorage entries from overriding the document.
+      position: live ? { x: layout.x, y: layout.y } : { x: block.position.x, y: block.position.y },
       data:
         canvasKind === 'block' || canvasKind === 'drawing'
           ? { kind: canvasKind, block }
@@ -200,12 +218,14 @@ export function documentBlocksToCanvasNodes(
       const bounds = drawingBounds(drawing.data.strokes);
       node.width = drawingWidth(bounds);
       node.height = drawingHeight(bounds);
-      // Stable origin: the layout position (set at first stroke commit) is the
-      // fixed anchor for stroke normalization. Subsequent strokes may expand
-      // bounds but must not shift existing ink.
+      // Stable origin: the canonical document position at rest — which the
+      // stroke commit writes — is the fixed anchor for stroke normalization
+      // (the layout overlay position only while the block is inside an active
+      // drag gesture). Subsequent strokes may expand bounds but must not
+      // shift existing ink.
       node.data = {
         ...node.data,
-        origin: layout ? { x: layout.x, y: layout.y } : { x: bounds.minX, y: bounds.minY },
+        origin: live ? { x: layout.x, y: layout.y } : { x: block.position.x, y: block.position.y },
       };
     }
     return node;

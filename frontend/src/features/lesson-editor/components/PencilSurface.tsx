@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Box } from '@mui/material';
 import { useReactFlow } from '@xyflow/react';
@@ -40,22 +40,6 @@ export interface StrokeCommittedOrigin {
   y: number;
 }
 
-// ── [TEMPORARY AUDIT] Pencil lifecycle transitions (diagnosis only, remove later) ──
-declare global {
-  interface Window {
-    __pencilAudit?: Array<Record<string, unknown>>;
-  }
-}
-function pencilAudit(kind: string, extra: Record<string, unknown> = {}): void {
-  try {
-    const log = (window.__pencilAudit ??= []);
-    log.push({ t: kind, ts: Math.round(performance.now()), ...extra });
-    console.log('[PENCIL AUDIT]', kind, JSON.stringify(extra));
-  } catch {
-    /* audit must never break the app */
-  }
-}
-
 interface PencilSurfaceProps {
   /** Called after a stroke was committed: records the drawing's layout origin. */
   onStrokeCommitted: (drawingId: string, origin: StrokeCommittedOrigin) => void;
@@ -75,11 +59,6 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
   const pointsRef = useRef<DrawingPoint[] | null>(null);
   const strokeColorRef = useRef<string>('#5c6bc0');
 
-  useEffect(() => {
-    pencilAudit('SURFACE MOUNT', {});
-    return () => pencilAudit('SURFACE UNMOUNT', {});
-  }, []);
-
   const active = tool === 'pencil' && !readOnly;
   if (!active) return null;
 
@@ -91,16 +70,6 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
     // never from a potentially stale render closure.
     const currentColor = useCanvasToolStore.getState().pencilColor;
     strokeColorRef.current = currentColor;
-    const before = pointsRef.current;
-    pencilAudit('STROKE START', {
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      clientX: Math.round(event.clientX),
-      clientY: Math.round(event.clientY),
-      pointsRefWasNull: before == null,
-      pointsRefLen: before == null ? null : before.length,
-      surfaceInDom: surface.isConnected,
-    });
     // The fresh stroke must begin BEFORE pointer capture: a failed capture
     // (pointer already captured elsewhere, stale id after lostpointercapture)
     // must never abort the stroke start.
@@ -110,28 +79,10 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
     pathRef.current?.setAttribute('stroke', strokeColorRef.current);
     const vp = reactFlow.getViewport();
     applyViewportTransform(groupRef.current, vp);
-    // ── CURSOR OFFSET DIAGNOSIS ──
-    // Compute expected screen position of the first flow point.
-    // The transient stroke renders at: screen = pan + flow * zoom
-    const expectedScreenX = Math.round(vp.x + point.x * vp.zoom);
-    const expectedScreenY = Math.round(vp.y + point.y * vp.zoom);
-    pencilAudit('CURSOR DIAGNOSIS beginStroke', {
-      clientX: Math.round(event.clientX),
-      clientY: Math.round(event.clientY),
-      flowX: Math.round(point.x * 100) / 100,
-      flowY: Math.round(point.y * 100) / 100,
-      expectedScreenX,
-      expectedScreenY,
-      deltaClientX: Math.round(event.clientX - expectedScreenX),
-      deltaClientY: Math.round(event.clientY - expectedScreenY),
-      zoom: Math.round(vp.zoom * 1000) / 1000,
-      panX: Math.round(vp.x * 100) / 100,
-      panY: Math.round(vp.y * 100) / 100,
-    });
     try {
       surface.setPointerCapture(event.pointerId);
-    } catch (error) {
-      pencilAudit('CAPTURE ERROR', { pointerId: event.pointerId, error: String(error) });
+    } catch {
+      /* pointer capture failed */
     }
   };
 
@@ -166,104 +117,23 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
     // A cancelled gesture (touch scrolling the browser, Escape, …) never
     // commits — the transient ink simply disappears.
     if (event.type === 'pointercancel') {
-      pencilAudit('STROKE CANCEL', { pointerId: event.pointerId, pointerType: event.pointerType, pointsLen: points.length });
       pathRef.current?.removeAttribute('d');
       return;
     }
     if (points.length < 2) {
       // A click without movement is not a stroke.
-      pencilAudit('STROKE END (click-discard)', { pointerId: event.pointerId, pointerType: event.pointerType, pointsLen: points.length });
       pathRef.current?.removeAttribute('d');
       return;
     }
-    // ── Stroke quality analysis ──
     let minX = Number.POSITIVE_INFINITY;
     let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    let duplicatePoints = 0;
-    let invalidPoints = 0;
-    const distances: number[] = [];
-    for (let i = 0; i < points.length; i++) {
-      const p = points[i];
-      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) { invalidPoints++; continue; }
+    for (const p of points) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       if (p.x < minX) minX = p.x;
       if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
-      if (i > 0) {
-        const prev = points[i - 1];
-        const dx = p.x - prev.x;
-        const dy = p.y - prev.y;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        distances.push(d);
-        if (d < 0.001) duplicatePoints++;
-      }
     }
-    const medianDist = distances.length > 0
-      ? [...distances].sort((a, b) => a - b)[Math.floor(distances.length / 2)]
-      : 0;
-    const suspiciousGaps = distances
-      .map((d, i) => ({ d, i }))
-      .filter(({ d }) => medianDist > 0 && d > medianDist * 10)
-      .map(({ d, i }) => ({ index: i, distance: Math.round(d * 100) / 100 }));
-    pencilAudit('STROKE END (committed)', {
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      pointsLen: points.length,
-      drawingId: undefined, // filled below
-    });
-    pencilAudit('STROKE QUALITY', {
-      pointCount: points.length,
-      duplicatePoints,
-      invalidPoints,
-      maxDistanceBetweenConsecutivePoints: distances.length > 0 ? Math.round(Math.max(...distances) * 100) / 100 : 0,
-      averageDistance: distances.length > 0 ? Math.round((distances.reduce((a, b) => a + b, 0) / distances.length) * 100) / 100 : 0,
-      medianDistance: Math.round(medianDist * 100) / 100,
-      suspiciousGaps,
-      minX: Math.round(minX * 100) / 100,
-      maxX: Math.round(maxX * 100) / 100,
-      minY: Math.round(minY * 100) / 100,
-      maxY: Math.round(maxY * 100) / 100,
-    });
-    // ── CURSOR OFFSET DIAGNOSIS (endStroke) ──
-    // After commit, the committed stroke renders via DrawingView inside DrawingNode.
-    // The DrawingNode is positioned at (origin.x, origin.y) in flow space.
-    // The SVG viewBox starts at (0, 0) so SVG pixel (0,0) = origin.
-    // The committed stroke's first point should appear at:
-    //   screen = pan + origin * zoom
-    // The transient stroke's first point was at:
-    //   screen = pan + flowX * zoom
-    // They should match exactly (delta ≤ 0.5px).
-    const vp = reactFlow.getViewport();
-    const committedFirstX = points[0].x;
-    const committedFirstY = points[0].y;
-    // The origin is minX, minY of the stroke (set in onStrokeCommitted below).
-    const originX = minX;
-    const originY = minY;
-    // In DrawingView: localX = flowX - originX, svgPixel = localX (vbX=0)
-    // Node CSS x = originX (flow), after viewport: screen = pan + originX * zoom
-    // Committed stroke first point: localX = committedFirstX - originX
-    //   SVG pixel = localX, CSS = originX + localX = committedFirstX
-    //   Screen = pan + committedFirstX * zoom
-    const committedScreenX = Math.round(vp.x + committedFirstX * vp.zoom);
-    const committedScreenY = Math.round(vp.y + committedFirstY * vp.zoom);
-    // Transient stroke first point screen (from beginStroke):
-    const transientScreenX = Math.round(vp.x + committedFirstX * vp.zoom);
-    const transientScreenY = Math.round(vp.y + committedFirstY * vp.zoom);
-    pencilAudit('CURSOR DIAGNOSIS endStroke', {
-      originX: Math.round(originX * 100) / 100,
-      originY: Math.round(originY * 100) / 100,
-      firstFlowX: Math.round(committedFirstX * 100) / 100,
-      firstFlowY: Math.round(committedFirstY * 100) / 100,
-      committedScreenX,
-      committedScreenY,
-      deltaTransientCommittedX: transientScreenX - committedScreenX,
-      deltaTransientCommittedY: transientScreenY - committedScreenY,
-      zoom: Math.round(vp.zoom * 1000) / 1000,
-      panX: Math.round(vp.x * 100) / 100,
-      panY: Math.round(vp.y * 100) / 100,
-    });
+
+
     // Check whether a DRAWING block already exists BEFORE the commit.
     // For the first stroke (no existing DRAWING), onStrokeCommitted sets the
     // layout origin — this position is STABLE and must never be overwritten
@@ -276,12 +146,6 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
       points,
       color: strokeColorRef.current,
       width: DEFAULT_STROKE_WIDTH,
-    });
-    pencilAudit('STROKE END (committed)', {
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      pointsLen: points.length,
-      drawingId,
     });
     pathRef.current?.removeAttribute('d');
     // Only set layout position on the FIRST stroke. Subsequent strokes expand
@@ -302,11 +166,6 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
     if (points == null) return;
     pointsRef.current = null;
     pathRef.current?.removeAttribute('d');
-    pencilAudit('STROKE DISCARD (capture lost)', {
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      pointsLen: points.length,
-    });
   };
 
   return (

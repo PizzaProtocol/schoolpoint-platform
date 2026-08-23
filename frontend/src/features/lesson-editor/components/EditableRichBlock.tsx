@@ -112,6 +112,13 @@ export interface EditableRichBlockProps {
    * Returns the conversion result on success, null on failure.
    */
   onConvertToMath?(payload: ConvertToMathPayload): ConversionResult | null;
+  /**
+   * Whole-block convert-to-math (Task Editor only): called instead of the
+   * DOM-based convertToMath pipeline when provided. The caller extracts
+   * text from the node data directly, bypassing DOM selection/caret.
+   * Returns true if conversion was performed, false otherwise.
+   */
+  onConvertWholeBlock?(): boolean;
 }
 
 function inlinesAreEmpty(nodes: readonly InlineNode[]): boolean {
@@ -144,6 +151,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     onChange,
     onFocusChange,
     onConvertToMath,
+    onConvertWholeBlock,
   },
   ref,
 ) {
@@ -509,8 +517,13 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     // highlights the same way it does for a selection.
     setMathDetection((prev) => {
       const empty: MathDetectionResult = { isMath: false, confidence: 0 };
-      if (onConvertToMath == null) {
+      if (onConvertToMath == null && onConvertWholeBlock == null) {
         return JSON.stringify(empty) === JSON.stringify(prev) ? prev : empty;
+      }
+      // Whole-block mode (Task Editor): the entire block is always eligible.
+      if (onConvertWholeBlock != null) {
+        const full: MathDetectionResult = { isMath: true, confidence: 1 };
+        return JSON.stringify(full) === JSON.stringify(prev) ? prev : full;
       }
       if (range != null && !range.collapsed) {
         if (selectionIntersectsLink(range, root) || !selectionInSingleParagraph(range, root)) {
@@ -526,7 +539,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       const next = detectMathExpression(getTextFromRange(caretRange));
       return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
     });
-  }, [onConvertToMath, getEffectiveRange, getTextFromRange, getCaretParagraphRange]);
+  }, [onConvertToMath, onConvertWholeBlock, getEffectiveRange, getTextFromRange, getCaretParagraphRange]);
 
   /**
    * Re-compute the toolbar mark state from the live DOM selection while the
@@ -763,6 +776,21 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     setMathDetection({ isMath: false, confidence: 0 });
   }, [getEffectiveConversionTarget, onConvertToMath]);
 
+  /**
+   * Wrapper for the Task Editor whole-block conversion callback.
+   * Sets convertedRef BEFORE calling the callback so that any subsequent
+   * blur (triggered by the TEXT node unmounting) skips the stale-DOM commit.
+   */
+  const handleConvertWholeBlockClick = useCallback((): void => {
+    if (onConvertWholeBlock == null) return;
+    const success = onConvertWholeBlock();
+    if (success) {
+      convertedRef.current = true;
+      savedRangeRef.current = null;
+      setMathDetection({ isMath: false, confidence: 0 });
+    }
+  }, [onConvertWholeBlock]);
+
   const applyLink = useCallback((): void => {
     const url = linkUrl.trim();
     setLinkAnchorEl(null);
@@ -782,7 +810,9 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       onLinkClick={openLinkDialog}
       onPickerOpenChange={setPickerOpen}
       onMouseDown={captureSelection}
-      onConvertToMath={onConvertToMath != null ? convertToMath : undefined}
+      onConvertToMath={
+        onConvertWholeBlock != null ? handleConvertWholeBlockClick : convertToMath
+      }
       mathDetection={mathDetection}
     />
   ) : null;

@@ -1,3 +1,4 @@
+// TODO: clean up diagnostic audit blocks
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Box, Typography, useTheme } from '@mui/material';
@@ -392,12 +393,6 @@ function CanvasContent(): ReactNode {
     const loaded = loadBlockLayouts(lessonId);
     for (const [blockId, layout] of loaded) {
       if (layout.insertion != null) {
-        console.log('[RELOAD INSERTION]', JSON.stringify({
-          mathId: blockId,
-          textBlockId: layout.insertion.textBlockId,
-          paragraphIndex: layout.insertion.paragraphIndex,
-          layout: { x: layout.x, y: layout.y, width: layout.width, height: layout.height },
-        }));
       }
     }
   }, [lessonId]);
@@ -422,9 +417,39 @@ function CanvasContent(): ReactNode {
    */
   const sawDocument = useRef(false);
   const initialFitDone = useRef(false);
+  // Armed on lessonId change; cleared when allBlocksMeasured drops to false
+  // (i.e. the previous lesson's nodes have left the store / been re-adopted
+  // unmeasured). Two reasons this gate exists:
+  //  1. The parent resets editorStore in an effect that runs AFTER this
+  //     component's effects, so in the switch commit the OLD lesson's nodes
+  //     are still measured inside React Flow — without the gate the one-shot
+  //     fit would fire on the PREVIOUS lesson's geometry.
+  //  2. The store may never render an empty block list (React Query can apply
+  //     a cached document in the same flush as the reset), so emptiness is
+  //     not a usable signal — but freshly adopted nodes ALWAYS start with
+  //     measured undefined (adoptUserNodes rebuilds internals from user
+  //     objects), so the measured-dip is guaranteed in every path.
+  const awaitingFreshMeasurement = useRef(false);
+  const prevLessonIdRef = useRef(lessonId);
   useEffect(() => {
     if (blocks.length > 0) sawDocument.current = true;
   }, [blocks]);
+  // Reset per-lesson lifecycle refs when lessonId changes so that:
+  //  - fitView runs for the new lesson (initialFitDone)
+  //  - orphan pruning guard protects the new lesson's layouts (sawDocument)
+  useEffect(() => {
+    if (prevLessonIdRef.current !== lessonId) {
+      prevLessonIdRef.current = lessonId;
+      sawDocument.current = false;
+      initialFitDone.current = false;
+      awaitingFreshMeasurement.current = true;
+      const el = containerRef.current;
+      if (el != null) {
+        const r = el.getBoundingClientRect();
+        setContainerReady(r.width > 0 && r.height > 0);
+      }
+    }
+  }, [lessonId]);
   useEffect(() => {
     if (blocks.length === 0 && !sawDocument.current) return;
     const present = new Set(blocks.map((block) => block.id));
@@ -440,25 +465,6 @@ function CanvasContent(): ReactNode {
     });
   }, [blocks, lessonId]);
 
-  // Reset per-lesson lifecycle refs when lessonId changes (SPA navigation
-  // lesson A → B without unmount) so that:
-  //  - fitView runs again for the new lesson (initialFitDone)
-  //  - the orphan pruning guard protects the NEW lesson's layouts (sawDocument)
-  const prevLessonIdRef = useRef(lessonId);
-  // Armed on lessonId change; cleared when allBlocksMeasured drops to false
-  // (i.e. the previous lesson's nodes have left the store / been re-adopted
-  // unmeasured). Two reasons this gate exists:
-  //  1. The parent resets editorStore in an effect that runs AFTER this
-  //     component's effects, so in the switch commit the OLD lesson's nodes
-  //     are still measured inside React Flow — without the gate the one-shot
-  //     fit would fire on the PREVIOUS lesson's geometry.
-  //  2. The store may never render an empty block list (React Query can apply
-  //     a cached document in the same flush as the reset), so emptiness is
-  //     not a usable signal — but freshly adopted nodes ALWAYS start with
-  //     measured undefined (adoptUserNodes rebuilds internals from user
-  //     objects), so the measured-dip is guaranteed in every path.
-  const awaitingFreshMeasurement = useRef(false);
-
   /**
    * Initial viewport fit: when the lesson loads (or reloads), blocks may be
    * positioned far from the default viewport origin (0,0). This effect calls
@@ -466,26 +472,23 @@ function CanvasContent(): ReactNode {
    * nodes. After the first fit, the viewport is entirely user-controlled —
    * no automatic adjustments happen.
    *
-   * Readiness signal (@xyflow/react 12, controlled mode): measurement lives
-   * ONLY on React Flow's internal nodeLookup entries; the user-facing node
-   * objects returned by reactFlow.getNodes() never carry `measured` (setNodes
-   * stores our array verbatim), and useNodesInitialized() is only recomputed
-   * on nodes-prop identity changes, so neither can gate the fit.
+   * Readiness signal (@xyflow/react 12.11.2, controlled mode): measurement
+   * lives ONLY on React Flow's internal nodeLookup entries; the user-facing
+   * node objects returned by reactFlow.getNodes() never carry `measured`
+   * (setNodes stores our array verbatim), and useNodesInitialized() is only
+   * recomputed on nodes-prop identity changes, so neither can gate the fit.
    * `useStore` subscribes to the internal store instead: updateNodeInternals
    * writes measured into nodeLookup and ends with set({}), which re-runs this
    * selector — an event-driven one-shot trigger, no polling.
    */
-
-  // Canvas container readiness: flex/layout timing can leave the container
-  // with zero width/height on early lifecycle frames ("parent container needs
-  // a width and a height"); a fitView() computed over a zero-sized area is
-  // invalid, so wait until ResizeObserver reports non-zero dimensions.
   const [containerReady, setContainerReady] = useState(() => {
     const el = containerRef.current;
     if (el == null) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   });
+  // ResizeObserver on the container — detects when the flex layout gives it
+  // non-zero dimensions (happens after mount when flex parents settle).
   useEffect(() => {
     const el = containerRef.current;
     if (el == null) return;
@@ -503,20 +506,6 @@ function CanvasContent(): ReactNode {
     if (r.width > 0 && r.height > 0) setContainerReady(true);
     return () => ro.disconnect();
   }, []);
-
-  useEffect(() => {
-    if (prevLessonIdRef.current === lessonId) return;
-    prevLessonIdRef.current = lessonId;
-    sawDocument.current = false;
-    initialFitDone.current = false;
-    awaitingFreshMeasurement.current = true;
-    const el = containerRef.current;
-    if (el != null) {
-      const r = el.getBoundingClientRect();
-      setContainerReady(r.width > 0 && r.height > 0);
-    }
-  }, [lessonId]);
-
   const allBlocksMeasured = useStore(
     useCallback(
       (s: ReactFlowState) =>
@@ -538,10 +527,6 @@ function CanvasContent(): ReactNode {
       awaitingFreshMeasurement.current = false;
     }
   }, [allBlocksMeasured]);
-
-  // One-shot initial fit per lesson: exactly one reactFlow.fitView() once the
-  // container has non-zero size and every node is measured (per-lesson gate,
-  // see awaitingFreshMeasurement above).
   useEffect(() => {
     if (
       !containerReady ||
@@ -551,13 +536,23 @@ function CanvasContent(): ReactNode {
     ) {
       return;
     }
+
     initialFitDone.current = true;
-    void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5 });
+
+    void reactFlow.fitView({
+        padding: 0.15,
+        maxZoom: 1.5,
+      });
   }, [containerReady, allBlocksMeasured, reactFlow, lessonId]);
 
-  const [nodes, setNodes] = useState<Node[]>(() =>
-    deriveStableNodes(blocks, layouts, focusedBlockId, selectedBlockIds, [], nonDraggable),
-  );
+  // Transient drag positions: only populated during an active drag gesture.
+  // The projection effect overlays these onto the canonical nodes derived from
+  // editorStore, so the controlled ReactFlow prop reflects pointer positions
+  // immediately without touching the store.  On drag stop these are cleared
+  // and the final position is committed to the canonical store once.
+  const [transientPositions, setTransientPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
+  const transientPositionsRef = useRef(transientPositions);
+  useEffect(() => { transientPositionsRef.current = transientPositions; }, [transientPositions]);
 
   // True while a React Flow drag gesture is active (handleNodeDragStart →
   // handleNodeDragStop). A selection REBUILD must not happen mid-gesture:
@@ -565,22 +560,66 @@ function CanvasContent(): ReactNode {
   // the drag (error #015 family). Kept in STATE (not a ref) so the projection
   // effect re-runs when the gesture ends and resolves the deferred rebuild.
   const [dragGestureActive, setDragGestureActive] = useState(false);
+  const dragGestureActiveRef = useRef(false);
+
+  /**
+   * Single-source projection: canonical nodes are derived from editorStore
+   * blocks + layouts via deriveStableNodes. Transient drag positions are
+   * overlaid on top so the controlled ReactFlow prop reflects pointer
+   * positions immediately — without touching the store, autosave, or the
+   * heavy document projection pipeline.
+   *
+   * A prevNodesRef tracks the last emitted array for the stability cache
+   * inside deriveStableNodes (it compares position/size/draggable/selected
+   * to decide whether to reuse the previous node object).
+   */
+  const prevNodesRef = useRef<Node[]>([]);
+  const [nodes, setNodes] = useState<Node[]>(() => {
+    const canonical = deriveStableNodes(blocks, layouts, focusedBlockId, selectedBlockIds, [], nonDraggable);
+    prevNodesRef.current = canonical;
+    return canonical;
+  });
 
   useEffect(() => {
-    setNodes((prev) => {
-      const next = deriveStableNodes(
-        blocks,
-        layouts,
-        focusedBlockId,
-        selectedBlockIds,
-        prev,
-        nonDraggable,
-        handleConversionComplete,
-        dragGestureActive,
-      );
-      return next.length === prev.length && next.every((node, index) => node === prev[index]) ? prev : next;
-    });
-  }, [blocks, layouts, focusedBlockId, selectedBlockIds, nonDraggable, handleConversionComplete, dragGestureActive]);
+    const canonical = deriveStableNodes(
+      blocks,
+      layouts,
+      focusedBlockId,
+      selectedBlockIds,
+      prevNodesRef.current,
+      nonDraggable,
+      handleConversionComplete,
+      dragGestureActive,
+    );
+
+    // Overlay transient drag positions onto the canonical nodes.
+    let next: Node[];
+    if (transientPositions.size > 0) {
+      next = canonical.map((n) => {
+        const tp = transientPositions.get(n.id);
+        return tp != null ? { ...n, position: { x: tp.x, y: tp.y } } : n;
+      });
+    } else {
+      next = canonical;
+    }
+
+    // Stability check: reuse the previous array if every node object is identical.
+    const stable =
+      next.length === prevNodesRef.current.length &&
+      next.every((node, index) => node === prevNodesRef.current[index]);
+    if (stable) return;
+    prevNodesRef.current = next;
+    setNodes(next);
+  }, [
+    blocks,
+    layouts,
+    focusedBlockId,
+    selectedBlockIds,
+    nonDraggable,
+    handleConversionComplete,
+    dragGestureActive,
+    transientPositions,
+  ]);
 
   /**
    * React Flow → editor bridge.
@@ -620,6 +659,20 @@ function CanvasContent(): ReactNode {
       const nextSelected = new Set(useEditorStore.getState().selectedBlockIds);
       for (const change of changes) {
         if (change.type === 'position' && change.position) {
+          if (dragGestureActiveRef.current) {
+            // During a live drag gesture, update ONLY the transient position
+            // overlay so the controlled ReactFlow prop reflects the pointer
+            // position immediately.  This avoids the expensive setLayouts →
+            // projection → documentBlocksToCanvasNodes chain.  The canonical
+            // block.position is committed once in handleNodeDragStop.
+            const pos = change.position;
+            setTransientPositions((prev) => {
+              const next = new Map(prev);
+              next.set(change.id, { x: pos.x, y: pos.y });
+              return next;
+            });
+            continue;
+          }
           const preview = useMathInsertionStore.getState().preview;
           // During an insertion preview, skip position updates for the dragged
           // MATH node. Writing the pointer-based position to layouts would cause
@@ -952,6 +1005,7 @@ function CanvasContent(): ReactNode {
   const handleNodeDragStart: OnNodeDrag = useCallback(
     (_, node) => {
       setDragGestureActive(true);
+      dragGestureActiveRef.current = true;
       const store = useEditorStore.getState();
       const selected = store.selectedBlockIds;
       // MATH drag state must initialize on EVERY math drag start, before the
@@ -973,21 +1027,6 @@ function CanvasContent(): ReactNode {
         };
         const internalNode = reactFlow.getInternalNode(node.id);
         const posAbs = (internalNode as unknown as { internals?: { positionAbsolute?: { x: number; y: number } } })?.internals?.positionAbsolute;
-        console.log('[DRAG LIFECYCLE] START', JSON.stringify({
-          mathId: node.id,
-          timestamp: performance.now(),
-          previewActive: false,
-          reactFlowPosition: node.position,
-          layoutPosition: layoutsRef.current.get(node.id) ?? null,
-          internalNodePosition: internalNode?.position ?? null,
-          internalNodePositionAbsolute: posAbs ? { x: posAbs.x, y: posAbs.y } : null,
-          internalUserNodeIdentity: 'SAME',
-          userNodeSelected: (internalNode as unknown as { internals?: { userNode?: { selected?: boolean } } })?.internals?.userNode?.selected ?? false,
-          dragging: true,
-          selected: selected,
-          rfSelected: reactFlow.getNodes().filter((n) => n.selected).map((n) => n.id),
-          focusedBlockId: store.focusedBlockId,
-        }));
       }
       if (selected.includes(node.id) && selected.length > 1) return;
       if (selected.length === 1 && selected[0] === node.id) return;
@@ -1086,44 +1125,12 @@ function CanvasContent(): ReactNode {
 
       // Transition-based identity events: logged ONLY at the moment of change.
       if (userNodeRecreated) {
-        console.log('[NODE IDENTITY CHANGED]', JSON.stringify({
-          mathBlockId: node.id,
-          timestamp: performance.now(),
-          userNodeSelectedBefore,
-          userNodeSelectedNow,
-        }));
       }
       if (internalNodeRecreated) {
-        console.log('[INTERNAL NODE IDENTITY CHANGED]', JSON.stringify({
-          mathBlockId: node.id,
-          timestamp: performance.now(),
-          internalUserNodeRecreated,
-          userNodeSelectedBefore,
-          userNodeSelectedNow,
-        }));
       }
 
       const logDragFrame = (payload: Record<string, unknown>): void => {
         if (counters != null) counters.previewChangeCount++;
-        console.log('[DRAG FRAME]', JSON.stringify({
-          mathBlockId: node.id,
-          timestamp: performance.now(),
-          eventType: 'handleNodeDrag',
-          ...payload,
-          viewport: reactFlow.getViewport(),
-          reactFlowPosition: node.position,
-          positionAbsolute: (internalNodeNow as unknown as { internals?: { positionAbsolute?: { x: number; y: number } } })?.internals?.positionAbsolute,
-          measured: (internalNodeNow as unknown as { measured?: { width: number; height: number } })?.measured,
-          layoutPosition: layoutsRef.current.get(node.id) ?? null,
-          nodeObjectIdentity: userNodeNow != null && prevUserNodeObj === userNodeNow ? 'SAME' : 'RECREATED',
-          internalNodeIdentity: internalNodeNow != null && prevInternalNodeObj === internalNodeNow ? 'SAME' : 'RECREATED',
-          internalUserNodeIdentity: internalUserNodeNow != null && prevInternalUserNodeObj === internalUserNodeNow ? 'SAME' : 'RECREATED',
-          userNodeSelectedBefore,
-          userNodeSelectedNow,
-          dragging: true,
-          selected: useEditorStore.getState().selectedBlockIds,
-          focusedBlockId: useEditorStore.getState().focusedBlockId,
-        }));
       };
 
       if (textBlockId == null || textWrapperEl == null) {
@@ -1184,16 +1191,6 @@ function CanvasContent(): ReactNode {
         minDistance = 0;
       }
 
-      console.log('[HIT DEBUG]', JSON.stringify({
-        clientY,
-        gapOffset,
-        gapIndex,
-        gapBandRect: gapBandRect ? { top: gapBandRect.top, bottom: gapBandRect.bottom } : null,
-        inGapBand,
-        hitTestY,
-        paraTops: paragraphs.map((p) => Math.round(p.getBoundingClientRect().top)),
-        finalIndex: insertionIndex,
-      }));
 
       for (let i = 0; i < paragraphs.length; i++) {
         const pRect = paragraphs[i].getBoundingClientRect();
@@ -1329,6 +1326,8 @@ function CanvasContent(): ReactNode {
   const handleNodeDragStop: OnNodeDrag = useCallback(
     (_, node) => {
       setDragGestureActive(false);
+      dragGestureActiveRef.current = false;
+      setTransientPositions(new Map());
       const preview = useMathInsertionStore.getState().preview;
 
       if (preview != null && preview.mathBlockId === node.id) {
@@ -1411,32 +1410,16 @@ function CanvasContent(): ReactNode {
           insertion,
         });
 
+        // Commit the final position to the canonical store so the canvas
+        // adapter (which reads block.position at rest) keeps the node where
+        // the user dropped it instead of snapping back to the old position.
+        useEditorStore.getState().setBlockPositions([{ id: node.id, x: flowPos.x, y: flowPos.y }]);
+
         // ── [RUNTIME AUDIT] INSERTION PERSISTENCE (transition-only) ──
-        console.log('[INSERTION PERSISTENCE]', JSON.stringify({
-          mathId: node.id,
-          textBlockId: preview.textBlockId,
-          paragraphIndex: preview.paragraphIndex,
-          previewActive: true,
-          persistentInsertion: insertion,
-          flowPosition: { x: flowPos.x, y: flowPos.y },
-          mathRect: mathRectBefore ? { left: mathRectBefore.left, top: mathRectBefore.top, width: mathRectBefore.width, height: mathRectBefore.height } : null,
-          textRect: textRectBefore ? { left: textRectBefore.left, top: textRectBefore.top, width: textRectBefore.width, height: textRectBefore.height } : null,
-        }));
 
         // ── [RUNTIME AUDIT] DRAG SUMMARY ──
         const counters = auditDragCountersRef.current;
         if (counters != null) {
-          console.log('[DRAG SUMMARY]', {
-            mathId: node.id,
-            dragDuration: performance.now() - counters.startTime,
-            dragFrames: counters.frames,
-            nodeObjectRecreatedCount: counters.nodeObjectRecreatedCount,
-            internalNodeRecreatedCount: counters.internalNodeRecreatedCount,
-            dragStartCount: counters.dragStartCount,
-            dragStopCount: 1,
-            positionChangeCount: counters.positionChangeCount,
-            previewChangeCount: counters.previewChangeCount,
-          });
         }
 
         // ── [RUNTIME AUDIT] DROP GEOMETRY — after clear (async) ──
@@ -1456,27 +1439,6 @@ function CanvasContent(): ReactNode {
               }))
             : [];
 
-          console.log('[DROP GEOMETRY]', {
-            mathId: node.id,
-            beforeDrop: {
-              mathRect: mathRectBefore ? { left: mathRectBefore.left, top: mathRectBefore.top, width: mathRectBefore.width, height: mathRectBefore.height } : null,
-              gapRect: gapRectBefore ? { left: gapRectBefore.left, top: gapRectBefore.top, width: gapRectBefore.width, height: gapRectBefore.height } : null,
-              textRect: textRectBefore ? { left: textRectBefore.left, top: textRectBefore.top, width: textRectBefore.width, height: textRectBefore.height } : null,
-              layoutPosition: layoutsRef.current.get(node.id) ?? null,
-            },
-            afterDrop: {
-              mathRect: mathRectAfter ? { left: mathRectAfter.left, top: mathRectAfter.top, width: mathRectAfter.width, height: mathRectAfter.height } : null,
-              gapExists: gapDomElAfter != null,
-              textRect: textRectAfter ? { left: textRectAfter.left, top: textRectAfter.top, width: textRectAfter.width, height: textRectAfter.height } : null,
-              layoutPosition: layoutsRef.current.get(node.id) ?? null,
-            },
-            delta: mathRectBefore && mathRectAfter ? {
-              left: mathRectAfter.left - mathRectBefore.left,
-              top: mathRectAfter.top - mathRectBefore.top,
-              width: mathRectAfter.width - mathRectBefore.width,
-              height: mathRectAfter.height - mathRectBefore.height,
-            } : null,
-          });
 
           // ── [RUNTIME AUDIT] TEXT MATH OVERLAP ──
           if (mathRectAfter && paragraphRectsAfter.length > 0) {
@@ -1491,11 +1453,6 @@ function CanvasContent(): ReactNode {
                 overlaps: overlapX && overlapY,
               };
             });
-            console.log('[TEXT MATH OVERLAP]', JSON.stringify({
-              mathId: node.id,
-              mathRect: { left: mathRectAfter.left, top: mathRectAfter.top, width: mathRectAfter.width, height: mathRectAfter.height },
-              paragraphs: overlaps,
-            }));
           }
 
           // ── [RUNTIME AUDIT] POST DROP INSERTION (transition-only) ──
@@ -1514,52 +1471,67 @@ function CanvasContent(): ReactNode {
             mathRectAfter.top < rect.bottom &&
             mathRectAfter.bottom > rect.top,
           );
-          console.log('[POST DROP INSERTION]', JSON.stringify({
-            mathId: node.id,
-            textBlockId: preview.textBlockId,
-            paragraphIndex: preview.paragraphIndex,
-            previewActive: false,
-            persistentInsertion: persistentLayout?.insertion ?? null,
-            persistentGapExists: persistentGapEl != null,
-            mathInGap,
-            overlap: overlapsAfter,
-            mathRect: mathRectAfter ? { left: mathRectAfter.left, top: mathRectAfter.top, width: mathRectAfter.width, height: mathRectAfter.height } : null,
-            gapRect: gapDomRectAfter ? { left: gapDomRectAfter.left, top: gapDomRectAfter.top, width: gapDomRectAfter.width, height: gapDomRectAfter.height } : null,
-            textRect: textRectAfter ? { left: textRectAfter.left, top: textRectAfter.top, width: textRectAfter.width, height: textRectAfter.height } : null,
-          }));
         }, 250);
 
         clearMathInsertionAll();
         return;
       }
 
-      // Normal drag stop (no insertion preview): persist React Flow's position.
+      // Normal drag stop (no insertion preview): persist the final positions.
       // If the dragged MATH had a persistent insertion relation (it was
       // dropped between paragraphs before), the relation is REMOVED — the MATH
       // left the TEXT flow, so the TEXT spacer must disappear with it. This
       // applies to the dragged node and every member of the selection group.
+      //
+      // Positions come from the transient overlay (source of truth during the
+      // gesture), falling back to the last known layout when a node was not
+      // part of the transient overlay (e.g. multi-select group drag where only
+      // the primary node's position is in transientPositions).
       const store = useEditorStore.getState();
-      for (const id of [node.id, ...store.selectedBlockIds]) {
-        const entry = layoutsRef.current.get(id);
-        if (entry == null) continue;
-        const { insertion: _droppedInsertion, ...positionOnly } = entry;
+      const selectedIds = [node.id, ...store.selectedBlockIds];
+      const tpRef = transientPositionsRef.current;
+
+      for (const id of selectedIds) {
+        const tp = tpRef.get(id);
+        const existing = layoutsRef.current.get(id);
+        const { insertion: _droppedInsertion, ...rest } = existing ?? {};
         void _droppedInsertion;
         const saved: BlockLayout = {
-          x: positionOnly.x,
-          y: positionOnly.y,
-          ...(positionOnly.width !== undefined && { width: positionOnly.width }),
-          ...(positionOnly.height !== undefined && { height: positionOnly.height }),
+          x: tp?.x ?? rest.x ?? 0,
+          y: tp?.y ?? rest.y ?? 0,
+          ...(rest.width !== undefined && { width: rest.width }),
+          ...(rest.height !== undefined && { height: rest.height }),
         };
         saveBlockLayout(lessonId, id, saved);
       }
+
+      // Commit the final positions to the canonical store so the canvas
+      // adapter (which reads block.position at rest) keeps nodes where the
+      // user dropped them instead of snapping back to old positions.
+      const positionsToCommit: { id: string; x: number; y: number }[] = [];
+      for (const id of selectedIds) {
+        const tp = tpRef.get(id);
+        if (tp != null) {
+          positionsToCommit.push({ id, x: tp.x, y: tp.y });
+        }
+      }
+      if (positionsToCommit.length > 0) {
+        useEditorStore.getState().setBlockPositions(positionsToCommit);
+      }
+
       setLayouts((prev) => {
         const next = new Map(prev);
-        for (const id of [node.id, ...store.selectedBlockIds]) {
-          const entry = next.get(id);
-          if (entry == null) continue;
-          const { insertion: _droppedInsertion, ...positionOnly } = entry;
+        for (const id of selectedIds) {
+          const tp = tpRef.get(id);
+          const existing = next.get(id);
+          const { insertion: _droppedInsertion, ...rest } = existing ?? {};
           void _droppedInsertion;
-          next.set(id, { ...positionOnly });
+          next.set(id, {
+            x: tp?.x ?? rest.x ?? 0,
+            y: tp?.y ?? rest.y ?? 0,
+            ...(rest.width !== undefined && { width: rest.width }),
+            ...(rest.height !== undefined && { height: rest.height }),
+          });
         }
         return next;
       });
@@ -1653,6 +1625,15 @@ function CanvasContent(): ReactNode {
         // added, so every existing block keeps its exact position.
         setLayouts((prev) => {
           const position = findFreeBlockPlacement(prev, viewportCenter);
+          // The canvas adapter renders resting nodes from the CANONICAL
+          // block.position only (the layout overlay is applied exclusively
+          // during a live gesture), so the placement chosen here must be
+          // committed to the document — otherwise the new node is born at
+          // defaultBlockPosition() far outside the current viewport.
+          // Idempotent: an unchanged batch is a store-level no-op, so a
+          // StrictMode double-invocation of this updater cannot double-bump
+          // the revision.
+          useEditorStore.getState().setBlockPositions([{ id, x: position.x, y: position.y }]);
           saveBlockLayout(lessonId, id, position);
           const next = new Map(prev);
           next.set(id, position);

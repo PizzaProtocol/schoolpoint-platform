@@ -83,103 +83,11 @@ function MathNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
   const handleNodePointerDown = useDoublePressToEdit(blockId);
 
   const isEditing = !readOnly && block != null && focusedBlockId === blockId;
+  const reactFlow = useReactFlow();
   useEffect(() => {
     if (!isEditing || blockId == null) return;
     focusBlockEditor(blockId);
   }, [isEditing, blockId]);
-
-  /* ── [NEW MATH LIFECYCLE] Track T0-T3 for current conversion math only ── */
-  const reactFlow = useReactFlow();
-  const auditLoggedRef = useRef(false);
-  useEffect(() => {
-    if (blockId == null) return;
-
-    const currentConversionMathId = (window as unknown as { __currentConversionMathId?: string }).__currentConversionMathId;
-    const isCurrentConversionMath = blockId === currentConversionMathId;
-
-    if (!isCurrentConversionMath) {
-      console.log('[NEW MATH MOUNT] SKIPPED (not current conversion)', { blockId, currentConversionMathId });
-      return;
-    }
-
-    if (auditLoggedRef.current) return;
-
-    const auditData = window.__postReflowAuditData;
-
-    console.log('[NEW MATH MOUNT]', {
-      blockId,
-      isCurrentConversionMath,
-      currentConversionMathId,
-      timestamp: performance.now(),
-    });
-
-    const logLifecycle = (stage: 'T0' | 'T1' | 'T2' | 'T3') => {
-      const inStore = useEditorStore.getState().document.blocks.some(b => b.id === blockId && b.type === 'MATH');
-      const rfNodes = reactFlow.getNodes();
-      const inCanvasNodes = rfNodes.some(n => n.id === blockId);
-      const internalNode = reactFlow.getInternalNode(blockId);
-      const inReactFlow = internalNode != null;
-      const domEl = document.querySelector(`[data-block-id="${blockId}"]`);
-      const domExists = domEl != null;
-      const position = internalNode?.position ?? rfNodes.find(n => n.id === blockId)?.position ?? null;
-
-      console.log(`[NEW MATH LIFECYCLE] ${stage}`, {
-        stage,
-        mathId: blockId,
-        inStore,
-        inCanvasNodes,
-        inReactFlow,
-        domExists,
-        position: position ? { x: position.x, y: position.y } : null,
-        timestamp: performance.now(),
-      });
-    };
-
-    logLifecycle('T0');
-
-    requestAnimationFrame(() => {
-      logLifecycle('T1');
-      requestAnimationFrame(() => {
-        logLifecycle('T2');
-        requestAnimationFrame(() => {
-          logLifecycle('T3');
-
-          const selectionRect = auditData?.selectionRect;
-          const domEl = document.querySelector(`[data-block-id="${blockId}"]`);
-          const newMathRect = domEl ? domEl.getBoundingClientRect() : null;
-          const delta = selectionRect && newMathRect ? {
-            x: newMathRect.left - selectionRect.left,
-            y: newMathRect.top - selectionRect.top,
-          } : null;
-
-          console.log('[NEW MATH POSITION COMPARISON]', {
-            selectionRect: selectionRect ? { left: selectionRect.left, top: selectionRect.top, width: selectionRect.width, height: selectionRect.height } : null,
-            newMathRect: newMathRect ? { left: newMathRect.left, top: newMathRect.top, width: newMathRect.width, height: newMathRect.height } : null,
-            delta,
-          });
-
-          const textRectBefore = auditData?.textWrapperRectBefore;
-          const textWrapper = auditData?.sourceBlockId ? document.querySelector(`[data-block-id="${auditData.sourceBlockId}"]`) : null;
-          const textRectAfter = textWrapper ? textWrapper.getBoundingClientRect() : null;
-          const textDelta = textRectBefore && textRectAfter ? {
-            x: textRectAfter.left - textRectBefore.left,
-            y: textRectAfter.top - textRectBefore.top,
-            width: textRectAfter.width - textRectBefore.width,
-            height: textRectAfter.height - textRectBefore.height,
-          } : null;
-
-          console.log('[TEXT WRAPPER COMPARISON]', {
-            textRectBefore: textRectBefore ? { left: textRectBefore.left, top: textRectBefore.top, width: textRectBefore.width, height: textRectBefore.height } : null,
-            textRectAfter: textRectAfter ? { left: textRectAfter.left, top: textRectAfter.top, width: textRectAfter.width, height: textRectAfter.height } : null,
-            textDelta,
-          });
-        });
-      });
-    });
-
-    auditLoggedRef.current = true;
-  }, [blockId, reactFlow]);
-  /* ─ end audit ─ */
 
   // ── Insertion preview: CSS transform to visually position MATH at gap ──
   const insertionPreview = useMathInsertionPreview();

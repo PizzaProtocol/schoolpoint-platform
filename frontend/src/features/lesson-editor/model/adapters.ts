@@ -5,6 +5,7 @@ import {
 } from './types';
 import type {
   BlockChildNode,
+  BlockPosition,
   CalloutBlock,
   DividerBlock,
   DrawingBlock,
@@ -26,6 +27,7 @@ import type {
 import { inlineNodesHaveContent } from './textAst';
 import { normalizeMarks } from './textMarks';
 import { drawingHasMeaningfulContent, sanitizeDrawingStrokes } from './drawing';
+import { DEFAULT_BLOCK_POSITION } from './blockLayout';
 
 /**
  * Backend ↔ editor model adapter.
@@ -147,6 +149,21 @@ function headingLevel(value: unknown): 1 | 2 | 3 | 4 | 5 | 6 {
   return level as 1 | 2 | 3 | 4 | 5 | 6;
 }
 
+/**
+ * Untrusted-input boundary for block spatial position. Accepts a JSON object
+ * with finite numeric `x`/`y` (flow coordinates); anything else (missing,
+ * malformed, legacy document saved without position) falls back to the
+ * default placement. Returns a fresh object, never a shared reference.
+ */
+function sanitizePosition(value: unknown): BlockPosition {
+  if (isPlainObject(value) && typeof value.x === 'number' && typeof value.y === 'number') {
+    if (Number.isFinite(value.x) && Number.isFinite(value.y)) {
+      return { x: value.x, y: value.y };
+    }
+  }
+  return { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
+}
+
 function sanitizeBlock(value: unknown): LessonBlock | null {
   if (!isPlainObject(value)) return null;
   if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
@@ -158,10 +175,11 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
   const type: LessonBlockType = rawType;
   const data = isPlainObject(value.data) ? value.data : {};
   const id = value.id;
+  const position = sanitizePosition(value.position);
 
   switch (type) {
     case 'TEXT': {
-      const block: TextBlock = { id, type, version: BLOCK_VERSION, data: { children: sanitizeBlockChildren(data.children) } };
+      const block: TextBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children) } };
       return block;
     }
     case 'HEADING': {
@@ -170,25 +188,26 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         id,
         type,
         version: BLOCK_VERSION,
+        position,
         data: { level: headingLevel(data.level), children: inlineNodesHaveContent(children) ? children : [] },
       };
       return block;
     }
     case 'QUOTE': {
-      const block: QuoteBlock = { id, type, version: BLOCK_VERSION, data: { children: sanitizeBlockChildren(data.children) } };
+      const block: QuoteBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children) } };
       return block;
     }
     case 'CALLOUT': {
-      const block: CalloutBlock = { id, type, version: BLOCK_VERSION, data: { children: sanitizeBlockChildren(data.children) } };
+      const block: CalloutBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children) } };
       return block;
     }
     case 'DIVIDER': {
-      const block: DividerBlock = { id, type, version: BLOCK_VERSION, data: {} };
+      const block: DividerBlock = { id, type, version: BLOCK_VERSION, position, data: {} };
       return block;
     }
     case 'MATH': {
       const latex = typeof data.latex === 'string' ? data.latex.slice(0, 4000) : '';
-      const block: MathBlock = { id, type, version: BLOCK_VERSION, data: { latex: latex.trim().length > 0 ? latex : '' } };
+      const block: MathBlock = { id, type, version: BLOCK_VERSION, position, data: { latex: latex.trim().length > 0 ? latex : '' } };
       return block;
     }
     case 'YOUTUBE': {
@@ -200,6 +219,7 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         id,
         type,
         version: BLOCK_VERSION,
+        position,
         data: { url, videoId: videoId ?? undefined, startAt: startAt ?? undefined },
       };
       return block;
@@ -210,6 +230,7 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         id,
         type,
         version: BLOCK_VERSION,
+        position,
         data: {
           assetId: data.assetId,
           alt: asString(data.alt, 500),
@@ -224,6 +245,7 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         id,
         type,
         version: BLOCK_VERSION,
+        position,
         data: { assetId: data.assetId, title: asString(data.title, 255) },
       };
       return block;
@@ -233,6 +255,7 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         id,
         type,
         version: BLOCK_VERSION,
+        position,
         data: { strokes: sanitizeDrawingStrokes(data.strokes) },
       };
       return block;
@@ -338,40 +361,45 @@ export function createBlockId(): string {
   return `${hex()}${hex()}-${hex()}-4${hex().slice(1)}-${((Math.floor(Math.random() * 0x4000) | 0x4000).toString(16))}-${hex()}${hex()}${hex()}`;
 }
 
+/** Fresh default-position copy (never the shared DEFAULT reference). */
+export function defaultBlockPosition(): BlockPosition {
+  return { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
+}
+
 export function createTextBlock(children: BlockChildNode[] = []): TextBlock {
-  return { id: createBlockId(), type: 'TEXT', version: BLOCK_VERSION, data: { children } };
+  return { id: createBlockId(), type: 'TEXT', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { children } };
 }
 
 export function createHeadingBlock(level: 1 | 2 | 3 | 4 | 5 | 6 = 2): HeadingBlock {
-  return { id: createBlockId(), type: 'HEADING', version: BLOCK_VERSION, data: { level, children: [] } };
+  return { id: createBlockId(), type: 'HEADING', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { level, children: [] } };
 }
 
 export function createQuoteBlock(): QuoteBlock {
-  return { id: createBlockId(), type: 'QUOTE', version: BLOCK_VERSION, data: { children: [] } };
+  return { id: createBlockId(), type: 'QUOTE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { children: [] } };
 }
 
 export function createCalloutBlock(): CalloutBlock {
-  return { id: createBlockId(), type: 'CALLOUT', version: BLOCK_VERSION, data: { children: [] } };
+  return { id: createBlockId(), type: 'CALLOUT', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { children: [] } };
 }
 
 export function createDividerBlock(): DividerBlock {
-  return { id: createBlockId(), type: 'DIVIDER', version: BLOCK_VERSION, data: {} };
+  return { id: createBlockId(), type: 'DIVIDER', version: BLOCK_VERSION, position: defaultBlockPosition(), data: {} };
 }
 
 export function createMathBlock(): MathBlock {
-  return { id: createBlockId(), type: 'MATH', version: BLOCK_VERSION, data: { latex: '' } };
+  return { id: createBlockId(), type: 'MATH', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { latex: '' } };
 }
 
 export function createYoutubeBlock(): YoutubeBlock {
-  return { id: createBlockId(), type: 'YOUTUBE', version: BLOCK_VERSION, data: { url: '' } };
+  return { id: createBlockId(), type: 'YOUTUBE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { url: '' } };
 }
 
 export function createImageBlock(): ImageBlock {
-  return { id: createBlockId(), type: 'IMAGE', version: BLOCK_VERSION, data: { assetId: '' } };
+  return { id: createBlockId(), type: 'IMAGE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
 }
 
 export function createFileBlock(): FileBlock {
-  return { id: createBlockId(), type: 'FILE', version: BLOCK_VERSION, data: { assetId: '' } };
+  return { id: createBlockId(), type: 'FILE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
 }
 
 /* ── Typed deep-clone utilities ─────────────────────────────────────────── */
@@ -437,7 +465,7 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
 
 /** Deep-clone of an entire block (fresh data tree, source untouched). */
 export function cloneBlock<TBlock extends LessonBlock>(block: TBlock): TBlock {
-  return { ...block, data: cloneBlockData(block) };
+  return { ...block, position: { ...block.position }, data: cloneBlockData(block) };
 }
 
 /* ── Meaningful-block check (mirror of backend publish rule) ────────────── */
