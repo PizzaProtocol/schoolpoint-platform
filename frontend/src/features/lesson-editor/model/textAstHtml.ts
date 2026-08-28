@@ -72,13 +72,14 @@ function inlineNodeToHtml(node: InlineNode): string {
 }
 
 /** Blocks-level HTML for contentEditable surface. */
-export function blockChildrenToHtml(children: readonly BlockChildNode[]): string {
+export function blockChildrenToHtml(children: readonly BlockChildNode[], parentQuestionId?: string): string {
   const parts: string[] = [];
   let inlineBuffer: InlineNode[] = [];
+  const parentAttr = parentQuestionId ? ` data-parent-question-id="${escapeHtml(parentQuestionId)}"` : '';
 
   const flushInlines = (): void => {
     if (inlineBuffer.length > 0) {
-      parts.push(`<p>${inlineBuffer.map(inlineNodeToHtml).join('')}</p>`);
+      parts.push(`<p${parentAttr}>${inlineBuffer.map(inlineNodeToHtml).join('')}</p>`);
       inlineBuffer = [];
     }
   };
@@ -86,7 +87,7 @@ export function blockChildrenToHtml(children: readonly BlockChildNode[]): string
   for (const child of children) {
     if (child.type === 'paragraph') {
       flushInlines();
-      parts.push(`<p>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
+      parts.push(`<p${parentAttr}>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
     } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer') {
       inlineBuffer.push(child);
     }

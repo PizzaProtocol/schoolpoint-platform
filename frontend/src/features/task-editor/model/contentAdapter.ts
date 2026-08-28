@@ -85,7 +85,7 @@ export function serializeDocumentToContent(doc: TaskEditorDocument): InputQuesti
     const pos = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
 
     if (node.type === 'TEXT') {
-      const html = blockChildrenToHtml(node.data.children);
+      const html = blockChildrenToHtml(node.data.children, node.data.parentQuestionId);
       content.push({ type: 'TEXT', value: html, id: node.id, position: pos });
     } else if (node.type === 'MATH') {
       content.push({ type: 'MATH', value: node.data.value, id: node.id, position: pos });
@@ -150,12 +150,20 @@ export function deserializeContentToDocument(
   const nodes: TaskNode[] = content.content.map((el) => {
     if (el.type === 'TEXT') {
       const parsedChildren = htmlToBlockChildren(el.value || '');
+
+      // Extract parentQuestionId from data-parent-question-id attribute in HTML
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(el.value || '', 'text/html');
+      const pEl = doc.querySelector('p[data-parent-question-id]');
+      const extractedParentId = pEl ? pEl.getAttribute('data-parent-question-id') : undefined;
+
       return {
         id: el.id,
         type: 'TEXT',
         position: el.position || { x: 250, y: 200 },
         data: {
           children: sanitizeParagraphsWithInlineAnswers(parsedChildren),
+          parentQuestionId: extractedParentId || undefined,
         },
       } as TaskNode;
     }
