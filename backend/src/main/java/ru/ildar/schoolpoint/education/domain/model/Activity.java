@@ -58,8 +58,18 @@ public class Activity extends ContentBaseEntity {
     @Column(name = "media_id")
     private Long mediaId;
 
+    @Column(name = "exercise_id")
+    private Long exerciseId;
+
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "difficulty")
+    private ContentDifficulty difficulty;
+
+    @Column(name = "base_points")
+    private Integer basePoints;
 
     public Activity(Lesson lesson, String code, String title, String description, ActivityType activityType, Integer sortOrder, Long createdBy) {
         this.lesson = lesson;
@@ -86,6 +96,33 @@ public class Activity extends ContentBaseEntity {
 
     public void setMediaId(Long mediaId) {
         this.mediaId = mediaId;
+    }
+
+    public void setExerciseId(Long exerciseId) {
+        this.exerciseId = exerciseId;
+    }
+
+    public void setDifficulty(ContentDifficulty difficulty) {
+        this.difficulty = difficulty;
+    }
+
+    public void setBasePoints(Integer basePoints) {
+        if (basePoints != null && basePoints <= 0) {
+            throw new IllegalArgumentException("basePoints must be positive, but was: " + basePoints);
+        }
+        this.basePoints = basePoints;
+    }
+
+    /**
+     * Частичное обновление nullable-полей Activity (PATCH):
+     * {@code null}-значения интерпретируются вызывающим как «очистить»
+     * (presence-семантика обеспечивается
+     * {@link ru.ildar.schoolpoint.education.application.dto.ActivityPatchRequest}).
+     */
+    public void updatePartial(ContentDifficulty difficulty, Integer basePoints, Long updatedBy) {
+        this.difficulty = difficulty;
+        this.basePoints = basePoints;
+        this.updatedBy = updatedBy;
     }
 
     /**

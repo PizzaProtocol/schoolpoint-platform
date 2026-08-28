@@ -35,13 +35,6 @@ export function useSelectedGrade(grades: ProgramGradeStructure[]) {
     [sortedGrades, selectedGradeLevelId],
   );
 
-  console.log('[useSelectedGrade]', {
-    gradesCount: grades.length,
-    sortedGradeIds: sortedGrades.map((g) => g.gradeLevelId),
-    userSelectedGradeLevelId,
-    selectedGradeLevelId,
-    selectedGradeId: selectedGrade?.gradeLevelId ?? null,
-  });
 
   return {
     sortedGrades,

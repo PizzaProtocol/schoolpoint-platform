@@ -6,6 +6,7 @@ public enum QuestionType {
     TRUE_FALSE,
     SHORT_TEXT,
     NUMBER,
+    INPUT,
     MATCHING,
     ORDERING
 }

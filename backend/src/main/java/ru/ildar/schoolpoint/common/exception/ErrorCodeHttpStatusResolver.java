@@ -36,6 +36,8 @@ public class ErrorCodeHttpStatusResolver {
         map.put("APPROVAL_INVALID_PAYLOAD", HttpStatus.BAD_REQUEST);
         map.put("APPROVAL_ALREADY_IMPLEMENTED", HttpStatus.CONFLICT);
         map.put("APPROVAL_DUPLICATE_REQUEST", HttpStatus.CONFLICT);
+        map.put("VERSION_NOT_PUBLISHED", HttpStatus.CONFLICT);
+        map.put("DRAFT_REQUIRED", HttpStatus.CONFLICT);
         this.mappings = Map.copyOf(map);
     }
 

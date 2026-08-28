@@ -76,7 +76,10 @@ function allInlineTexts(block: LessonBlock): string[] {
     const inlines = child.type === 'paragraph' ? child.children : [child];
     for (const inline of inlines) {
       if (inline.type === 'text') texts.push(inline.text);
-      else for (const t of inline.children) texts.push(t.text);
+      else if (inline.type === 'link') {
+        for (const t of inline.children) texts.push(t.text);
+      }
+      // InlineAnswerNode is skipped in text extraction
     }
   }
   return texts;

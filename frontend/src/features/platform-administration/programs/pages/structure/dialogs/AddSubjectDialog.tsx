@@ -25,46 +25,16 @@ export const AddSubjectDialog: React.FC<AddSubjectDialogProps> = ({
   onAdd,
   onClose,
 }) => {
-  console.log('[AddSubjectDialog] render', {
-    open,
-    gradeLevel: grade?.gradeLevel,
-    allSubjectsCount: allSubjects.length,
-  });
 
   const [selectedSubject, setSelectedSubject] = useState<SubjectOption | null>(null);
 
   useEffect(() => {
     if (open) {
-      console.log('[AddSubjectDialog] opened', {
-        grade: grade
-          ? {
-              gradeLevelId: grade.gradeLevelId,
-              gradeLevel: grade.gradeLevel,
-              subjectsCount: grade.subjects.length,
-            }
-          : null,
-      });
       setSelectedSubject(null);
     }
   }, [open, grade]);
 
-  console.group('[AddSubjectDialog] Catalog');
-  console.log('referenceSubjects:', allSubjects);
-  console.log(
-    allSubjects.map((s) => ({
-      id: s.id,
-      name: s.name,
-      active: (s as SubjectOption & { active?: boolean }).active,
-    })),
-  );
-  console.groupEnd();
 
-  console.group('[AddSubjectDialog] Selected grade');
-  console.log('selectedGrade:', grade);
-  console.log(
-    grade ? grade.subjects.map((s) => ({ id: s.subjectId, name: s.subjectName })) : null,
-  );
-  console.groupEnd();
 
   const availableSubjects = useMemo(() => {
     if (!grade) return [];
@@ -72,21 +42,11 @@ export const AddSubjectDialog: React.FC<AddSubjectDialogProps> = ({
     return allSubjects.filter((s) => !existing.has(s.id));
   }, [allSubjects, grade]);
 
-  console.group('[AddSubjectDialog] Available');
-  console.log('availableSubjects:', availableSubjects.map((s) => ({ id: s.id, name: s.name })));
-  console.groupEnd();
 
   if (availableSubjects.length === 0 && grade) {
-    console.group('[AddSubjectDialog] Exclusion reasons (empty list)');
     const existingIds = new Set(grade.subjects.map((s) => s.subjectId));
     allSubjects.forEach((subject) => {
-      console.log({
-        subject: subject.name,
-        active: (subject as SubjectOption & { active?: boolean }).active,
-        alreadyAdded: existingIds.has(subject.id),
-      });
     });
-    console.groupEnd();
   }
 
   return (

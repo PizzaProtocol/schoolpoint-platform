@@ -3,6 +3,7 @@ package ru.ildar.schoolpoint.assessment.application.dto;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
 
 public record QuestionVersionResponse(
         UUID id,
@@ -22,6 +23,7 @@ public record QuestionVersionResponse(
         long version,
         List<TagResponse> tags,
         List<QuestionOptionResponse> options,
+        InputQuestionContent content,
         Instant createdAt
 ) {
 }

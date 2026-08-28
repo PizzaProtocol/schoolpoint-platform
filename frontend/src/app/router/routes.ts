@@ -282,6 +282,10 @@ export const contentLessonCreateRoute = (options?: ContentCreateRouteOptions): s
 export const contentExerciseCreateRoute = (options?: ContentCreateRouteOptions): string =>
   withAiQuery(`${ROUTES.content}/exercises/new`, options);
 
+/** Редактирование упражнения: /content/exercises/:exerciseId/edit */
+export const contentExerciseEditRoute = (exerciseId: number | string): string =>
+  `${ROUTES.content}/exercises/${exerciseId}/edit`;
+
 /** Создание теста: /content/tests/new */
 export const contentTestCreateRoute = (options?: ContentCreateRouteOptions): string =>
   withAiQuery(`${ROUTES.content}/tests/new`, options);
@@ -308,11 +312,13 @@ export const CONTENT_ROUTE_SEGMENTS = {
   topicsDetail:    'topics/:topicId',
   lessonDetail:    'topics/:topicId/lessons/:lessonId',
   lessonEdit:      'topics/:topicId/lessons/:lessonId/edit',
+  activityEdit:    'topics/:topicId/lessons/:lessonId/activities/:activityId/edit',
   lessonsByTopic:  'topics/:topicId/lessons',
   lessons:         'lessons',
   lessonsNew:      'lessons/new',
   exercises:       'exercises',
   exercisesNew:    'exercises/new',
+  exerciseEdit:    'exercises/:exerciseId/edit',
   questions:       'questions',
   tests:           'tests',
   testsNew:        'tests/new',

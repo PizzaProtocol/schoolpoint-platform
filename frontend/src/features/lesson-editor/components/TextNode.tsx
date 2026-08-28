@@ -103,7 +103,10 @@ const RESIZE_CLASS = {
 } as const;
 
 function inlineIsEmpty(node: InlineNode): boolean {
-  return node.type === 'text' ? node.text.length === 0 : node.children.every((child) => child.text.length === 0);
+  if (node.type === 'text') return node.text.length === 0;
+  if (node.type === 'link') return node.children.every((child) => child.text.length === 0);
+  if (node.type === 'inline-answer') return false; // Inline answers are never empty
+  return true;
 }
 
 function childrenAreEmpty(children: readonly BlockChildNode[]): boolean {

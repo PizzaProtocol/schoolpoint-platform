@@ -61,9 +61,9 @@ const serverDocWithBlock = () => {
 };
 
 /** Mirrors LessonEditorPage.applyServerDraft. */
-const applyServerDraft = (version: number, content: unknown, setExpectedVersion: (v: number | null) => void) => {
+const applyServerDraft = (version: number, content: unknown, setExpectedVersion: (v: number | null, capturedLifecycle: { lessonId: number; generation: number }) => void) => {
   useEditorStore.getState().setDocument(content as never);
-  setExpectedVersion(version);
+  setExpectedVersion(version, { lessonId: 1, generation: 0 });
 };
 
 describe('REPRO: page composition — hydration arrives before first edit', () => {

@@ -1,7 +1,7 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import type { PageResponse } from '../../../../shared/api/types/api-response.types';
-import type { Activity, CreateActivityRequest, UpdateActivityRequest } from '../types/Activity';
+import type { Activity, CreateActivityRequest, UpdateActivityRequest, ActivityPatchRequest } from '../types/Activity';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
 export const activitiesApi = {
@@ -23,6 +23,10 @@ export const activitiesApi = {
 
   update: (lessonId: number, id: number, data: UpdateActivityRequest): Promise<Activity> => {
     return apiClient.put<Activity>(API_ENDPOINTS.content.lessonActivity(lessonId, id), data);
+  },
+
+  patch: (lessonId: number, id: number, data: ActivityPatchRequest): Promise<Activity> => {
+    return apiClient.patch<Activity>(API_ENDPOINTS.content.lessonActivity(lessonId, id), data);
   },
 
   delete: (lessonId: number, id: number): Promise<void> => {

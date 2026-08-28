@@ -133,6 +133,16 @@ class ApiClient {
         return response;
       },
       (error) => {
+        if (axios.isAxiosError(error) && error.config?.url?.includes('/versions/') && error.response) {
+          const reqBody = error.config.data ? String(error.config.data).substring(0, 2000) : '(empty)';
+          const resBody = error.response.data ? JSON.stringify(error.response.data).substring(0, 2000) : '(empty)';
+          console.error(
+            `[TaskEditor DIAGNOSTIC] ${error.config.method?.toUpperCase()} ${error.config.url}\n` +
+            `status: ${error.response.status}\n` +
+            `request body: ${reqBody}\n` +
+            `response body: ${resBody}`,
+          );
+        }
         const typedError = createTypedError(error);
 
         if (typedError instanceof UnauthorizedError) {

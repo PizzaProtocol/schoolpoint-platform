@@ -52,7 +52,6 @@ const LocationTracker: React.FC = () => {
   const loc = useLocation();
   React.useEffect(() => {
     if (import.meta.env.DEV) {
-      console.log('[TRACE] AppRouter location', loc.pathname);
     }
   }, [loc]);
   return null;

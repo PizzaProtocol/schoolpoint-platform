@@ -28,7 +28,17 @@
           "enum": ["TEXT", "HEADING", "QUOTE", "CALLOUT", "DIVIDER", "MATH", "YOUTUBE", "IMAGE", "FILE", "DRAWING", "EXCALIDRAW", "CALCULATOR"]
         },
         "version": { "const": 1 },
-        "data": { "type": "object" }
+        "data": { "type": "object" },
+        "position": {
+          "type": "object",
+          "description": "Spatial position of the block on the canvas (flow coordinates, not browser screen coordinates). Optional: documents saved before the field existed stay valid without it.",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          }
+        }
       }
     }
   }

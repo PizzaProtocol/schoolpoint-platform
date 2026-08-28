@@ -12,6 +12,7 @@ export const LOGOUT_EXCLUDED_ENDPOINTS: readonly string[] = [
   API_ENDPOINTS.reference.subjectTypes,
   API_ENDPOINTS.reference.learningAreas,
   API_ENDPOINTS.account.preferences,
+  API_ENDPOINTS.contentContext.programs,
 ];
 
 /**
@@ -42,7 +43,6 @@ export function handleSessionLogout(): void {
   console.error('[AUTH_DEBUG] LOGOUT TRIGGERED', {
     url: window.location.href,
   });
-  console.trace();
   authStorageService.clear();
   authEventBus.emit();
 }

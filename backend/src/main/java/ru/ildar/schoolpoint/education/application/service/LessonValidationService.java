@@ -9,6 +9,7 @@ import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationHomeworkRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 
 /**
@@ -26,6 +27,7 @@ public class LessonValidationService {
 
     private final EducationLessonRepository lessonRepository;
     private final EducationActivityRepository activityRepository;
+    private final EducationHomeworkRepository homeworkRepository;
 
     /**
      * Проверка Draft-first создания: структурных требований нет —
@@ -78,13 +80,18 @@ public class LessonValidationService {
     }
 
     /**
-     * Проверяет, что урок можно удалить (отсутствуют активные activity).
+     * Проверяет, что урок можно удалить (отсутствуют активные activity и homework).
      */
     public void validateDelete(Lesson lesson) {
         if (activityRepository.existsByLessonIdAndIsDeletedFalse(lesson.getId())) {
             throw new ResourceHasActiveChildrenException(
                     "Lesson", "Activity",
                     "Cannot delete lesson: it has active activities. Delete them first.");
+        }
+        if (homeworkRepository.existsByLessonIdAndIsDeletedFalse(lesson.getId())) {
+            throw new ResourceHasActiveChildrenException(
+                    "Lesson", "Homework",
+                    "Cannot delete lesson: it has active homework. Delete it first.");
         }
     }
 

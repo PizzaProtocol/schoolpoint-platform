@@ -211,6 +211,15 @@ public final class PermissionCode {
     public static final String ACTIVITY_ARCHIVE = "ACTIVITY_ARCHIVE";
     public static final String ACTIVITY_RESTORE = "ACTIVITY_RESTORE";
 
+    // ---- EXERCISE ----
+    public static final String EXERCISE_VIEW = "EXERCISE_VIEW";
+    public static final String EXERCISE_CREATE = "EXERCISE_CREATE";
+    public static final String EXERCISE_EDIT = "EXERCISE_EDIT";
+    public static final String EXERCISE_DELETE = "EXERCISE_DELETE";
+    public static final String EXERCISE_PUBLISH = "EXERCISE_PUBLISH";
+    public static final String EXERCISE_ARCHIVE = "EXERCISE_ARCHIVE";
+    public static final String EXERCISE_RESTORE = "EXERCISE_RESTORE";
+
     // ---- QUIZ ----
     public static final String QUIZ_VIEW = "QUIZ_VIEW";
     public static final String QUIZ_CREATE = "QUIZ_CREATE";
@@ -289,6 +298,15 @@ public final class PermissionCode {
     // ---- REPORT ----
     public static final String REPORT_VIEW = "REPORT_VIEW";
     public static final String REPORT_GENERATE = "REPORT_GENERATE";
+
+
+    // ---- HOMEWORK ----
+    public static final String HOMEWORK_VIEW = "HOMEWORK_VIEW";
+    public static final String HOMEWORK_CREATE = "HOMEWORK_CREATE";
+    public static final String HOMEWORK_EDIT = "HOMEWORK_EDIT";
+    public static final String HOMEWORK_DELETE = "HOMEWORK_DELETE";
+    public static final String HOMEWORK_ARCHIVE = "HOMEWORK_ARCHIVE";
+    public static final String HOMEWORK_RESTORE = "HOMEWORK_RESTORE";
 
     // ---- APPROVAL_REQUEST ----
     public static final String APPROVAL_REQUEST_CREATE = "APPROVAL_REQUEST_CREATE";

@@ -104,9 +104,12 @@ function HeadingNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData
     minHeight: HEADING_NODE_RESIZE_MIN_HEIGHT,
   } as const;
 
-  const empty = block.data.children.every(
-    (child) => (child.type === 'text' ? child.text.length === 0 : child.children.length === 0),
-  );
+  const empty = block.data.children.every((child) => {
+    if (child.type === 'text') return child.text.length === 0;
+    if (child.type === 'link') return child.children.length === 0;
+    if (child.type === 'inline-answer') return false; // Inline answers are never empty
+    return true;
+  });
 
   return (
     <Box

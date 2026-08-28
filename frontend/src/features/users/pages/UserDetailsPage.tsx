@@ -41,9 +41,7 @@ const ROLE_STYLES: Record<string, { color: string; border: string }> = {
 };
 
 export const UserDetailsPage: React.FC = () => {
-  console.log('[TRACE] UserDetailsPage mounted');
   const { id } = useParams<{ id: string }>();
-  console.log('[TRACE] params', id);
   const navigate = useNavigate();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -79,7 +77,6 @@ export const UserDetailsPage: React.FC = () => {
   const isVerified = user?.emailVerified === true;
 
   const handleEdit = () => {
-    console.log('[USER_DETAILS] edit');
     if (!user) return;
     setForm({
       email: user.email,
@@ -152,12 +149,10 @@ export const UserDetailsPage: React.FC = () => {
   };
 
   const handleResetPassword = () => {
-    console.log('[USER_DETAILS] reset password');
     setResetPwOpen(true);
   };
 
   const handleLock = () => {
-    console.log('[USER_DETAILS] lock');
     setLockReason('');
     setLockDialogOpen(true);
   };

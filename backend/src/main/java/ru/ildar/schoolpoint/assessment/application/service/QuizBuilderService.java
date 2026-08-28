@@ -61,8 +61,8 @@ public class QuizBuilderService {
     }
 
     @Transactional(readOnly = true)
-    public Page<QuizListItemResponse> listQuizzes(Pageable pageable) {
-        return quizRepository.findAll(pageable)
+    public Page<QuizListItemResponse> listQuizzes(QuizStatus status, String search, Pageable pageable) {
+        return quizRepository.findQuizzesForListing(status, search, pageable)
                 .map(quiz -> {
                     QuizVersionEntity v = quiz.getCurrentVersion()
                             .orElseThrow(() -> new IllegalStateException(

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, Button, TextField, Typography, Alert } from '@mui/material';
 import { Functions as MathIcon } from '@mui/icons-material';
@@ -454,7 +454,7 @@ export function MathBlockEditor({
   );
 }
 
-export function EquationPreview({ latex, displayMode = true }: { latex: string; displayMode?: boolean }): ReactNode {
+export const EquationPreview = memo(function EquationPreview({ latex, displayMode = true }: { latex: string; displayMode?: boolean }): ReactNode {
   const html = useMemo(() => renderLatex(latex, displayMode), [latex, displayMode]);
   if (latex.trim().length === 0) {
     return (
@@ -479,7 +479,7 @@ export function EquationPreview({ latex, displayMode = true }: { latex: string; 
       }}
     />
   );
-}
+});
 
 function MathBlockRenderer({ block }: { block: MathBlock }): ReactNode {
   return <EquationPreview latex={block.data.latex} />;

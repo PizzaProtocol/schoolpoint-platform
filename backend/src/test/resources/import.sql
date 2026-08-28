@@ -143,6 +143,52 @@ insert into role_permissions (role_id, permission_id, created_at) values (3, 40,
 insert into role_permissions (role_id, permission_id, created_at) values (3, 41, now());
 insert into role_permissions (role_id, permission_id, created_at) values (3, 42, now());
 
+-- Assessment permissions (quiz + question) — ids 43-51
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_VIEW', 'View Quizzes', 'View quizzes', 'View quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_CREATE', 'Create Quizzes', 'Create quizzes', 'Create quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_EDIT', 'Edit Quizzes', 'Edit quizzes', 'Edit quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_DELETE', 'Delete Quizzes', 'Delete quizzes', 'Delete quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_PUBLISH', 'Publish Quizzes', 'Publish quizzes', 'Publish quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_ARCHIVE', 'Archive Quizzes', 'Archive quizzes', 'Archive quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_REVIEW', 'Review Quizzes', 'Review quizzes', 'Review quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_ASSIGN', 'Assign Quizzes', 'Assign quizzes', 'Assign quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_ATTEMPT', 'Attempt Quizzes', 'Attempt quizzes', 'Attempt quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUIZ_RESTORE', 'Restore Quizzes', 'Restore quizzes', 'Restore quizzes', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_VIEW', 'View Questions', 'View questions', 'View questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_CREATE', 'Create Questions', 'Create questions', 'Create questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_EDIT', 'Edit Questions', 'Edit questions', 'Edit questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_DELETE', 'Delete Questions', 'Delete questions', 'Delete questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_PUBLISH', 'Publish Questions', 'Publish questions', 'Publish questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_ARCHIVE', 'Archive Questions', 'Archive questions', 'Archive questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_REVIEW', 'Review Questions', 'Review questions', 'Review questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_ANSWER', 'Answer Questions', 'Answer questions', 'Answer questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('QUESTION_RESTORE', 'Restore Questions', 'Restore questions', 'Restore questions', 'ASSESSMENT', 'ASSESSMENT', true, true, false, now(), now());
+
+-- Grant QUIZ_*/QUESTION_* (ids 43-61) to SYSTEM_ADMIN (role 1)
+insert into role_permissions (role_id, permission_id, created_at) values (1, 43, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 44, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 45, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 46, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 47, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 48, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 49, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 50, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 51, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 52, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 53, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 54, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 55, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 56, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 57, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 58, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 59, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 60, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 61, now());
+
+-- Grant QUIZ_VIEW and QUESTION_VIEW to CONTENT_MANAGER (role 3)
+insert into role_permissions (role_id, permission_id, created_at) values (3, 43, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 53, now());
+
 -- Sequences owned by Flyway in production; bootstrap for H2 (Flyway is disabled in tests)
 CREATE SEQUENCE IF NOT EXISTS topic_code_seq START WITH 1 INCREMENT BY 1;
 CREATE SEQUENCE IF NOT EXISTS lesson_code_seq START WITH 1 INCREMENT BY 1;

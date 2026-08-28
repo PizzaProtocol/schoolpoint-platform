@@ -1,11 +1,16 @@
 package ru.ildar.schoolpoint.assessment.application.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.assessment.application.dto.CreateQuestionRequest;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.UpdateQuestionRequest;
+import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
 import ru.ildar.schoolpoint.assessment.application.mapper.QuestionMapper;
 import ru.ildar.schoolpoint.assessment.application.validation.QuestionContentValidator;
 import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
@@ -42,15 +47,32 @@ public class QuestionCommandService {
     private final EducationActivityRepository activityRepository;
     private final QuestionContentValidator contentValidator;
     private final QuestionMapper questionMapper;
+    private static final Logger log = LoggerFactory.getLogger(QuestionCommandService.class);
+
     private final Audit audit;
     private final QuestionHierarchyResolver hierarchyResolver;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public QuestionResponse createQuestion(CreateQuestionRequest request) {
+        log.info("[TaskEditor][Command] createQuestion: questionType={} activityId={} content.present={} content-null={} content-empty={} inputs-null={} inputs-empty={}",
+                request.questionType(), request.activityId(),
+                request.content() != null,
+                request.content() != null && request.content().content() == null,
+                request.content() != null && request.content().content() != null && request.content().content().isEmpty(),
+                request.content() != null && request.content().inputs() == null,
+                request.content() != null && request.content().inputs() != null && request.content().inputs().isEmpty());
+        if (request.content() != null) {
+            log.info("[TaskEditor][Command] content.content.size={} content.inputs.size={}",
+                    request.content().content() != null ? request.content().content().size() : 0,
+                    request.content().inputs() != null ? request.content().inputs().size() : 0);
+        }
         Long currentUserId = currentUserProvider.getCurrentUserId();
         QuestionEntity question = new QuestionEntity(currentUserId);
         QuestionType questionType = request.questionType();
-        contentValidator.validate(questionType, request.options(), request.correctAnswer());
+        log.info("[TaskEditor][Command] BEFORE contentValidator.validate");
+        contentValidator.validate(questionType, request.options(), request.correctAnswer(), request.content());
+        log.info("[TaskEditor][Command] AFTER contentValidator.validate — OK");
 
         Long subjectId;
         Long topicId;
@@ -79,6 +101,9 @@ public class QuestionCommandService {
                 ContentScope.PRIVATE);
 
         contentValidator.applyContent(version, questionType, request.options(), request.correctAnswer());
+        log.info("[TaskEditor][Command] BEFORE applyInputContent — content.present={}", request.content() != null);
+        applyInputContent(version, questionType, request.content());
+        log.info("[TaskEditor][Command] AFTER applyInputContent");
         version.replaceTags(resolveTags(nullToEmpty(request.tagIds())));
 
         QuestionEntity saved = questionRepository.save(question);
@@ -95,6 +120,13 @@ public class QuestionCommandService {
 
     @Transactional
     public QuestionResponse updateQuestionVersion(UUID questionId, UUID versionId, UpdateQuestionRequest request) {
+        log.info("[TaskEditor][Command] updateQuestionVersion: questionId={} versionId={} questionType={} content.present={}",
+                questionId, versionId, request.questionType(), request.content() != null);
+        if (request.content() != null) {
+            log.info("[TaskEditor][Command] content.content.size={} content.inputs.size={}",
+                    request.content().content() != null ? request.content().content().size() : 0,
+                    request.content().inputs() != null ? request.content().inputs().size() : 0);
+        }
         Long currentUserId = currentUserProvider.getCurrentUserId();
         QuestionEntity question = findQuestion(questionId);
         QuestionVersionEntity version = question.getVersionById(versionId);
@@ -110,7 +142,9 @@ public class QuestionCommandService {
         }
 
         QuestionType questionType = request.questionType();
-        contentValidator.validate(questionType, request.options(), request.correctAnswer());
+        log.info("[TaskEditor][Command] BEFORE contentValidator.validate (UPDATE)");
+        contentValidator.validate(questionType, request.options(), request.correctAnswer(), request.content(), true);
+        log.info("[TaskEditor][Command] AFTER contentValidator.validate (UPDATE) — OK");
 
         Long subjectId;
         Long topicId;
@@ -136,9 +170,12 @@ public class QuestionCommandService {
                 version.getContentScope());
 
         version.clearOptions();
-        questionRepository.flush();
         contentValidator.applyContent(version, questionType, request.options(), request.correctAnswer());
+        log.info("[TaskEditor][Command] BEFORE applyInputContent (UPDATE) — content.present={}", request.content() != null);
+        applyInputContent(version, questionType, request.content());
+        log.info("[TaskEditor][Command] AFTER applyInputContent (UPDATE)");
         version.replaceTags(resolveTags(nullToEmpty(request.tagIds())));
+        questionRepository.flush();
 
         audit.record()
             .updated(question)
@@ -208,5 +245,33 @@ public class QuestionCommandService {
 
     private static List<UUID> nullToEmpty(List<UUID> list) {
         return list != null ? list : List.of();
+    }
+
+    private void applyInputContent(QuestionVersionEntity version, QuestionType type,
+                                   InputQuestionContent content) {
+        if (type == QuestionType.INPUT) {
+            log.info("[TaskEditor][Command] applyInputContent: content.present={} content-null={} content-empty={} inputs-null={} inputs-empty={}",
+                    content != null,
+                    content != null && content.content() == null,
+                    content != null && content.content() != null && content.content().isEmpty(),
+                    content != null && content.inputs() == null,
+                    content != null && content.inputs() != null && content.inputs().isEmpty());
+            String serialized = serialize(content);
+            log.info("[TaskEditor][Command] serialized content length={}", serialized.length());
+            version.applyInputContent(serialized);
+        } else {
+            version.clearInputContent();
+        }
+    }
+
+    private String serialize(InputQuestionContent content) {
+        if (content == null) {
+            throw new BusinessException("INPUT question must have content");
+        }
+        try {
+            return objectMapper.writeValueAsString(content);
+        } catch (JsonProcessingException e) {
+            throw new BusinessException("Cannot serialize input question content", e);
+        }
     }
 }

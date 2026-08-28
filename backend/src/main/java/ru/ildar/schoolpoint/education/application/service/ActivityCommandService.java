@@ -1,11 +1,14 @@
 package ru.ildar.schoolpoint.education.application.service;
 
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import ru.ildar.schoolpoint.education.application.dto.ActivityCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.ActivityPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.domain.model.ContentDifficulty;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.logging.ActivityOperationLogger;
 
@@ -21,21 +24,13 @@ import ru.ildar.schoolpoint.education.infrastructure.logging.ActivityOperationLo
 @RequiredArgsConstructor
 public class ActivityCommandService {
 
+    private static final Logger log = LoggerFactory.getLogger(ActivityCommandService.class);
+
     private final ActivityValidationService activityValidationService;
     private final ActivityFactory activityFactory;
     private final ActivityPersistenceService activityPersistenceService;
     private final ActivityReorderService activityReorderService;
     private final ActivityOperationLogger activityOperationLogger;
-
-    public Activity create(Lesson lesson, ActivityCreateRequest request, Long userId) {
-        activityValidationService.validateCreate(lesson, request);
-
-        Activity activity = activityFactory.create(lesson, request, userId);
-
-        Activity saved = activityPersistenceService.save(activity);
-        activityOperationLogger.created(saved);
-        return saved;
-    }
 
     public Activity update(Activity activity, ActivityUpdateRequest request, Long userId) {
         activityValidationService.validateUpdate(activity, request);
@@ -54,6 +49,48 @@ public class ActivityCommandService {
         if (request.getMediaId() != null) {
             activity.setMediaId(request.getMediaId());
         }
+        if (request.getExerciseId() != null) {
+            activity.setExerciseId(request.getExerciseId());
+        }
+        if (request.getDifficulty() != null) {
+            activity.setDifficulty(activityFactory.parseDifficulty(request.getDifficulty()));
+        }
+        if (request.getBasePoints() != null) {
+            activity.setBasePoints(request.getBasePoints());
+        }
+
+        Activity saved = activityPersistenceService.save(activity);
+        activityOperationLogger.updated(saved);
+        return saved;
+    }
+
+    /**
+     * Частичное сохранение nullable-полей Activity (PATCH):
+     * присутствующие поля применяются, отсутствующие сохраняют текущее значение.
+     * <p>
+     * Presence-семантика:
+     * <ul>
+     *   <li>field absent → {@code present=false} → оставить как есть</li>
+     *   <li>field present + value → установить значение</li>
+     *   <li>field present + null → очистить (set null)</li>
+     * </ul>
+     */
+    public Activity patch(Activity activity, ActivityPatchRequest request, Long userId) {
+        activityValidationService.validatePatch(request);
+
+        ContentDifficulty difficulty = activity.getDifficulty();
+        if (request.isDifficultyPresent()) {
+            difficulty = request.getDifficulty() != null
+                    ? activityFactory.parseDifficulty(request.getDifficulty())
+                    : null;
+        }
+
+        Integer basePoints = activity.getBasePoints();
+        if (request.isBasePointsPresent()) {
+            basePoints = request.getBasePoints();
+        }
+
+        activity.updatePartial(difficulty, basePoints, userId);
 
         Activity saved = activityPersistenceService.save(activity);
         activityOperationLogger.updated(saved);

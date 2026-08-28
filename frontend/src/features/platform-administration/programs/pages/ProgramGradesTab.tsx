@@ -107,17 +107,6 @@ export const ProgramGradesTab: React.FC = () => {
   };
 
   const handleOpenAddSubject = () => {
-    console.group('[ProgramGradesTab] open AddSubjectDialog');
-    console.log({
-      selectedGradeId: selectedGradeLevelId,
-      selectedGrade,
-      grades: grades.map((g) => ({
-        gradeLevelId: g.gradeLevelId,
-        gradeLevel: g.gradeLevel,
-        subjectsCount: g.subjects.length,
-      })),
-    });
-    console.groupEnd();
     setAddSubjectOpen(true);
   };
 

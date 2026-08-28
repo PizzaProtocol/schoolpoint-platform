@@ -9,6 +9,8 @@
  * (no nesting), each block has a stable UUID `id`.
  */
 
+import type { InputType } from '../../content-studio/questions/types/Question';
+
 export const DOCUMENT_SCHEMA_VERSION = 1 as const;
 
 export const BLOCK_VERSION = 1 as const;
@@ -87,7 +89,23 @@ export interface InlineLinkNode {
   children: InlineTextNode[];
 }
 
-export type InlineNode = InlineTextNode | InlineLinkNode;
+/**
+ * Inline answer node — represents a fill-in-the-blank field within text content.
+ * Part of the SchoolPoint Text AST extension for INPUT questions.
+ *
+ * Each InlineAnswerNode has a stable ID that links to an InputDefinition
+ * in the question's inputs[] array. Answer metadata (correctAnswers,
+ * caseSensitive) lives in document.inputs[], NOT on this node.
+ */
+export interface InlineAnswerNode {
+  type: 'inline-answer';
+  /** Stable ID for answer reference. Format: 'answer_N' (sequential). */
+  id: string;
+  /** Answer field type: TEXT, NUMBER, or DECIMAL. */
+  answerType: InputType;
+}
+
+export type InlineNode = InlineTextNode | InlineLinkNode | InlineAnswerNode;
 
 export interface ParagraphNode {
   type: 'paragraph';

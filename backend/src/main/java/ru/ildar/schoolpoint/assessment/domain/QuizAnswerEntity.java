@@ -12,6 +12,8 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
@@ -33,6 +35,7 @@ public class QuizAnswerEntity {
     @Column(name = "answer_json", nullable = false, columnDefinition = "TEXT")
     private String answerJson;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "snapshot_json", columnDefinition = "JSONB")
     private String snapshotJson;
 

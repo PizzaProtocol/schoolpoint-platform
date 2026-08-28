@@ -1,0 +1,76 @@
+/* Пропуск в тексте — стиль подчеркнутой линии для печатных листов */
+.inline-answer,
+span[data-answer-id] {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 1.35em !important;
+  min-width: 50px !important;
+  margin: 0 4px !important;
+  padding: 0 2px !important;
+  border: none !important;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.4) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #ffffff !important;
+  vertical-align: baseline !important;
+  box-sizing: border-box !important;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.inline-answer:hover,
+span[data-answer-id]:hover {
+  border-bottom-color: rgba(74, 222, 128, 0.7) !important;
+}
+
+.inline-answer[data-selected='true'],
+span[data-answer-id][data-selected='true'] {
+  border-bottom: 2px solid #4ade80 !important;
+  color: #4ade80 !important;
+}
+
+.inline-answer[data-has-value='true'],
+span[data-answer-id][data-has-value='true'] {
+  color: #ffffff !important;
+}
+
+.inline-answer-resize-handle {
+  position: absolute !important;
+  right: -6px !important;
+  top: 15% !important;
+  bottom: 0px !important;
+  width: 2.5px !important;
+  height: 85% !important;
+  background-color: rgba(74, 222, 128, 0.7) !important;
+  border-radius: 2px !important;
+  cursor: col-resize !important;
+  z-index: 100 !important;
+  box-shadow: none !important;
+  transition: background-color 120ms ease, opacity 120ms ease;
+  opacity: 0.8;
+}
+
+.inline-answer-resize-handle:hover,
+.inline-answer-resize-handle:active {
+  opacity: 1 !important;
+  background-color: #4ade80 !important;
+  width: 3px !important;
+}
+
+.inline-answer-input {
+  display: inline-block;
+  height: 1.2em;
+  margin: 0 4px;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 2px solid #4ade80;
+  outline: none;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  vertical-align: baseline;
+  text-align: center;
+}

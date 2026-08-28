@@ -516,13 +516,10 @@ describe('EditableRichBlock — toolbar/editor layout separation (UI fix)', () =
     await focusEditor(user, editor);
     select(editor, 'world');
     await user.click(screen.getByRole('button', { name: 'Цвет текста' }));
-    // jsdom workaround: opening the MUI Popover moves focus and drops the DOM
-    // selection (real browsers keep it); re-establish it, then pick the color.
-    select(editor, 'world');
     await user.click(screen.getByRole('button', { name: 'Цвет #FF0000' }));
 
-    // The mark lands on exactly the pre-picker selection — the selection win
-    // survived the popover open AND the apply (scoped, not whole-text).
+    // The mark lands on exactly the pre-picker selection — the toolbar
+    // mousedown snapshot survived the popover open AND the apply.
     expect(runsOf(editor.innerHTML)).toEqual([
       { type: 'text', text: 'Hello ' },
       { type: 'text', text: 'world', marks: [{ type: 'textColor', color: '#FF0000' }] },
@@ -535,7 +532,6 @@ describe('EditableRichBlock — toolbar/editor layout separation (UI fix)', () =
     await focusEditor(user, editor);
     select(editor, 'world');
     await user.click(screen.getByRole('button', { name: 'Размер шрифта' }));
-    select(editor, 'world');
     await user.click(screen.getByRole('button', { name: 'Размер 24' }));
 
     expect(runsOf(editor.innerHTML)).toEqual([

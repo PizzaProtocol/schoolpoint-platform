@@ -1062,6 +1062,87 @@ categories:
         risk: MEDIUM
         description: "Activity deletion failed"
 
+      - code: HOMEWORK_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework created"
+
+      - code: HOMEWORK_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework creation failed"
+
+      - code: HOMEWORK_UPDATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework updated"
+
+      - code: HOMEWORK_UPDATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework update failed"
+
+      - code: HOMEWORK_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework deleted"
+
+      - code: HOMEWORK_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework deletion failed"
+
+      - code: HOMEWORK_ARCHIVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework archived"
+
+      - code: HOMEWORK_ARCHIVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework archive failed"
+
+      - code: HOMEWORK_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework restored"
+
+      - code: HOMEWORK_RESTORE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework restore failed"
+
+      - code: HOMEWORK_ITEM_ADDED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework item added"
+
+      - code: HOMEWORK_ITEM_ADD_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework item add failed"
+
+      - code: HOMEWORK_ITEM_REMOVED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework item removed"
+
+      - code: HOMEWORK_ITEM_REMOVE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework item remove failed"
+
+      - code: HOMEWORK_ITEMS_REORDERED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Homework items reordered"
+
+      - code: HOMEWORK_ITEMS_REORDER_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Homework items reorder failed"
+
+
       - code: PROGRAM_CREATED
         kind: SUCCESS
         risk: MEDIUM

@@ -112,4 +112,19 @@ public interface RolePermissionRepository extends JpaRepository<RolePermissionEn
             where rp.role.id = :roleId
             """)
     int deleteAllByRoleId(@Param("roleId") Long roleId);
+
+    /**
+     * Returns the role codes of all roles that grant the given permission code.
+     *
+     * <p>Used by authorization diagnostics to determine which roles
+     * provide a specific permission when access is denied.
+     */
+    @Query("""
+            select r.code
+            from RolePermissionEntity rp
+            join rp.role r
+            join rp.permission p
+            where p.code = :permissionCode
+            """)
+    List<RoleCode> findRoleCodesByPermissionCode(@Param("permissionCode") String permissionCode);
 }

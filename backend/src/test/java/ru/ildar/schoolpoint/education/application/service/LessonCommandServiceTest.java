@@ -22,6 +22,7 @@ import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.logging.LessonOperationLogger;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationHomeworkRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 
@@ -42,6 +43,8 @@ class LessonCommandServiceTest {
     @Mock
     private EducationActivityRepository activityRepository;
     @Mock
+    private EducationHomeworkRepository homeworkRepository;
+    @Mock
     private EducationTopicRepository topicRepository;
     @Mock
     private LessonCodeGenerator lessonCodeGenerator;
@@ -55,7 +58,7 @@ class LessonCommandServiceTest {
 
     @BeforeEach
     void setUp() {
-        LessonValidationService validation = new LessonValidationService(lessonRepository, activityRepository);
+        LessonValidationService validation = new LessonValidationService(lessonRepository, activityRepository, homeworkRepository);
         LessonPersistenceService persistence = new LessonPersistenceService(lessonRepository);
         LessonOperationLogger logger = new LessonOperationLogger();
         command = new LessonCommandService(

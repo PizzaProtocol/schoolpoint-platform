@@ -116,6 +116,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     lessonId,
     generation: lifecycleGeneration,
   });
+  // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale closure window
   currentLifecycleRef.current = { lessonId, generation: lifecycleGeneration };
 
   // Tracks previous lessonId for lesson-change detection in the effect below.
@@ -149,6 +150,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
   // Update onReloadServerRef synchronously in the render body so that
   // resolveLoadServer always sees the latest callback.  Using useEffect
   // creates a window where the ref is stale between render and effect execution.
+  // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale callback window
   onReloadServerRef.current = onReloadServer;
 
   // ── Lesson identity change detection ─────────────────────────────────────
@@ -205,6 +207,14 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     const document = state.document;
     const capturedRevision = state.revision;
 
+    // Sync revisionRef synchronously so that flush()'s completion check
+    // (lastSavedRevisionRef >= revisionRef) uses the same revision that this
+    // save captured.  Without this, a debounce-save that completes between
+    // two renders leaves revisionRef stale — flush() then sees
+    // lastSavedRevisionRef > revisionRef and returns false despite a
+    // successful save.
+    revisionRef.current = capturedRevision;
+
     // Already persisted through the latest revision → nothing to send.
     if (lastSavedRevisionRef.current >= capturedRevision) return true;
 
@@ -229,7 +239,26 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
       inFlightRef.current.lessonId === capturedLifecycle.lessonId &&
       inFlightRef.current.generation === capturedLifecycle.generation
     ) {
-      return inFlightRef.current.promise;
+      // When reusing the in-flight promise, catch rejections so that
+      // lastError and saveState are updated.  Without this, a failed
+      // in-flight save propagates the rejection to flush() without
+      // setting lastError — handleSaveAndExit then shows the generic
+      // fallback message instead of the actual error.
+      return inFlightRef.current.promise.catch((error: unknown) => {
+        if (!isCurrentLifecycle(capturedLifecycle)) return false;
+        if (error instanceof ConflictError) {
+          setSaveState('conflict');
+          setConflict({ serverDocumentVersion: null });
+          return false;
+        }
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : 'Не удалось сохранить изменения. Проверьте соединение.';
+        setSaveState('error');
+        setLastError(message);
+        return false;
+      });
     }
 
     const promise = (async (): Promise<boolean> => {
@@ -463,6 +492,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     // have changed.  The captured lifecycle is threaded through every
     // runSave call so stale iterations are rejected immediately.
     const capturedLifecycle = currentLifecycleRef.current;
+    const capturedRevision = revisionRef.current;
     // Loop: a save that was already in flight may cover only an older
     // revision; runSave re-arms a follow-up save in that case, so await it
     // too. Edits cannot happen while the caller awaits (dialog blocks UI).
@@ -473,7 +503,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
       }
       const ok = await runSave(capturedLifecycle);
       if (!ok) return false;
-      if (lastSavedRevisionRef.current >= revisionRef.current) return true;
+      if (lastSavedRevisionRef.current >= capturedRevision) return true;
     }
     return false;
   }, [runSave]);

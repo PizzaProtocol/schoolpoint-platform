@@ -91,8 +91,11 @@ export function LessonEditorPage() {
   // eslint-disable-next-line react-hooks/refs -- safe: tracking previous prop value for change detection
   const prevLessonId = lessonIdRef.current;
   if (prevLessonId !== lessonId) {
+    // eslint-disable-next-line react-hooks/refs -- intentional: atomic lifecycle identity update in render
     lessonIdRef.current = lessonId;
+    // eslint-disable-next-line react-hooks/refs -- intentional: atomic lifecycle identity update in render
     lifecycleGenerationRef.current += 1;
+    // eslint-disable-next-line react-hooks/refs -- intentional: reading ref updated above for setState
     setLifecycleGeneration(lifecycleGenerationRef.current);
   }
 
@@ -139,6 +142,17 @@ export function LessonEditorPage() {
   });
   const { setExpectedVersion, flush: flushDocument } = autosave;
 
+  // Ref to track the latest autosave state values.  handleSaveAndExit is an
+  // async function that spans multiple renders — reading autosave.lastError /
+  // autosave.saveState from the closure after `await flushDocument()` would
+  // use stale values from the render when handleSaveAndExit was created.
+  // The ref is updated synchronously on every render, so after the await
+  // (when React has committed the state updates from setLastError /
+  // setSaveState), autosaveRef.current holds the correct values.
+  const autosaveRef = useRef(autosave);
+  // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale closure in async handlers
+  autosaveRef.current = autosave;
+
   // ── Navigation guard: block SPA navigation while there are unsaved
   //    changes (document revision and/or in-flight title edit). The browser
   //    close/reload case is covered by beforeunload inside useLessonAutosave.
@@ -159,10 +173,13 @@ export function LessonEditorPage() {
       if (ok) {
         blocker.proceed?.();
       } else {
+        // Read from the ref (not the closure) to get the state values that
+        // were committed after setLastError / setSaveState during the await.
+        const { saveState, lastError } = autosaveRef.current;
         setNavError(
-          autosave.saveState === 'conflict'
+          saveState === 'conflict'
             ? 'Конфликт версий — разрешите конфликт в диалоге, затем повторите.'
-            : autosave.lastError ?? 'Не удалось сохранить изменения. Попробуйте ещё раз.',
+            : lastError ?? 'Не удалось сохранить изменения. Попробуйте ещё раз.',
         );
       }
     } finally {

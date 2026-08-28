@@ -1,4 +1,4 @@
-import type { ActivityType } from '../../activities/types/Activity';
+import type { ActivityType, ContentDifficulty } from '../../activities/types/Activity';
 
 export interface LessonActivity {
   id: number;
@@ -8,6 +8,8 @@ export interface LessonActivity {
   activityType: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
+  difficulty: ContentDifficulty | null;
+  basePoints: number | null;
   sortOrder: number;
 }
 

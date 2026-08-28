@@ -69,6 +69,12 @@ export interface EditableRichBlockHandle {
   focus(): void;
   /** Re-sync the host value into the DOM (used after external edits/undo). */
   syncFromValue(): void;
+  /**
+   * Insert raw HTML at the current cursor position (or at end if no cursor).
+   * The HTML is inserted into the contentEditable DOM, then committed to AST.
+   * Returns true if insertion succeeded.
+   */
+  insertHtmlAtCursor(html: string): boolean;
 }
 
 /**
@@ -119,10 +125,21 @@ export interface EditableRichBlockProps {
    * Returns true if conversion was performed, false otherwise.
    */
   onConvertWholeBlock?(): boolean;
+  /**
+   * Insert an inline answer placeholder at the current cursor position.
+   * Called by the toolbar button. The parent creates the corresponding
+   * INPUT node in the store and provides the HTML to insert.
+   */
+  onInsertInlineAnswer?(): void;
 }
 
 function inlinesAreEmpty(nodes: readonly InlineNode[]): boolean {
-  return nodes.length === 0 || nodes.every((n) => (n.type === 'text' ? n.text.length === 0 : n.children.length === 0));
+  return nodes.length === 0 || nodes.every((n) => {
+    if (n.type === 'text') return n.text.length === 0;
+    if (n.type === 'link') return n.children.length === 0;
+    if (n.type === 'inline-answer') return false; // Inline answers are never empty
+    return true;
+  });
 }
 
 function blocksAreEmpty(children: readonly BlockChildNode[]): boolean {
@@ -133,7 +150,11 @@ function blocksAreEmpty(children: readonly BlockChildNode[]): boolean {
         ? inlinesAreEmpty(child.children)
         : child.type === 'text'
           ? child.text.length === 0
-          : child.children.length === 0,
+          : child.type === 'link'
+            ? child.children.length === 0
+            : child.type === 'inline-answer'
+              ? false // Inline answers are never empty
+              : true,
     )
   );
 }
@@ -152,6 +173,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     onFocusChange,
     onConvertToMath,
     onConvertWholeBlock,
+    onInsertInlineAnswer,
   },
   ref,
 ) {
@@ -324,6 +346,57 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       rootRef.current?.focus();
     },
     syncFromValue: paint,
+    insertHtmlAtCursor(html: string): boolean {
+      const root = rootRef.current;
+      if (!root) return false;
+      root.focus();
+      const selection = root.ownerDocument.getSelection();
+      let range: Range;
+      if (selection && selection.rangeCount > 0) {
+        range = selection.getRangeAt(0);
+        // Ensure range is inside this root
+        if (!root.contains(range.startContainer)) {
+          // Fallback: place at end
+          range = root.ownerDocument.createRange();
+          range.selectNodeContents(root);
+          range.collapse(false);
+        }
+      } else {
+        // No selection: place at end
+        range = root.ownerDocument.createRange();
+        range.selectNodeContents(root);
+        range.collapse(false);
+      }
+      // Delete any selected content first
+      if (!range.collapsed) {
+        range.deleteContents();
+      }
+      // Insert the HTML
+      const temp = root.ownerDocument.createElement('div');
+      temp.innerHTML = html;
+      const frag = root.ownerDocument.createDocumentFragment();
+      let lastNode: Node | null = null;
+      for (const child of Array.from(temp.childNodes)) {
+        frag.appendChild(child);
+        lastNode = child;
+      }
+      range.insertNode(frag);
+      // Place caret after the inserted content
+      if (lastNode != null) {
+        const newRange = root.ownerDocument.createRange();
+        if (lastNode.nodeType === Node.TEXT_NODE) {
+          newRange.setStartAfter(lastNode);
+        } else {
+          newRange.setStartAfter(lastNode);
+        }
+        newRange.collapse(true);
+        selection?.removeAllRanges();
+        selection?.addRange(newRange);
+      }
+      savedRangeRef.current = null;
+      commit(root.innerHTML);
+      return true;
+    },
   }));
 
   useEffect(() => {
@@ -458,8 +531,30 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       }
     }
     commit(root.innerHTML);
-    onFocusChange?.(false);
-  }, [inline, commit, onFocusChange]);
+    // Picker popovers (color, font-size) are MUI Portals that steal focus
+    // when they open. The blur must NOT propagate to the parent while a
+    // picker is open — in the Task Editor the parent uses onFocusChange to
+    // toggle isEditing, which would unmount this component (and the open
+    // Popover) mid-gesture. The toolbar stays mounted via pickerOpen; the
+    // parent is notified when the picker closes (see effect below).
+    if (!pickerOpen) {
+      onFocusChange?.(false);
+    }
+  }, [inline, commit, onFocusChange, pickerOpen]);
+
+  /**
+   * When a picker closes and the editor has no focus, propagate the blur to
+   * the parent so the Task Editor can switch back to the idle view. Without
+   * this the parent would never learn the editor lost focus (handleBlur
+   * skipped the notification while the picker was open).
+   */
+  const prevPickerOpen = useRef(pickerOpen);
+  useEffect(() => {
+    if (prevPickerOpen.current && !pickerOpen && !focused) {
+      onFocusChange?.(false);
+    }
+    prevPickerOpen.current = pickerOpen;
+  }, [pickerOpen, focused, onFocusChange]);
 
   const handlePaste = useCallback((event: React.ClipboardEvent): void => {
     event.preventDefault();
@@ -801,20 +896,21 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
 
   const toolbar: ReactNode = hideToolbar ? null : focused || pickerOpen ? (
     <TextFormattingToolbar
-      marks={selectionMarks}
-      onToggleLegacyMark={applyMark}
-      onSetTextColor={applyTextColor}
-      onClearTextColor={applyClearTextColor}
-      onSetFontSize={applyFontSize}
-      onClearFontSize={applyClearFontSize}
-      onLinkClick={openLinkDialog}
-      onPickerOpenChange={setPickerOpen}
-      onMouseDown={captureSelection}
-      onConvertToMath={
-        onConvertWholeBlock != null ? handleConvertWholeBlockClick : convertToMath
-      }
-      mathDetection={mathDetection}
-    />
+          marks={selectionMarks}
+          onToggleLegacyMark={applyMark}
+          onSetTextColor={applyTextColor}
+          onClearTextColor={applyClearTextColor}
+          onSetFontSize={applyFontSize}
+          onClearFontSize={applyClearFontSize}
+          onLinkClick={openLinkDialog}
+          onPickerOpenChange={setPickerOpen}
+          onMouseDown={captureSelection}
+          onConvertToMath={
+            onConvertWholeBlock != null ? handleConvertWholeBlockClick : convertToMath
+          }
+          onInsertInlineAnswer={onInsertInlineAnswer}
+          mathDetection={mathDetection}
+        />
   ) : null;
 
   const linkPopover: ReactNode = (
@@ -903,6 +999,28 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
             borderRadius: 0.5,
             px: 0.4,
             py: 0.1,
+          },
+          '& .inline-answer': {
+            display: 'inline-block',
+            minWidth: 80,
+            maxWidth: 300,
+            px: 0.5,
+            py: 0,
+            borderBottom: '1.5px solid',
+            borderColor: 'text.secondary',
+            color: 'text.secondary',
+            verticalAlign: 'baseline',
+            cursor: 'pointer',
+            userSelect: 'none',
+            transition: 'border-color 120ms ease, box-shadow 120ms ease',
+            '&:hover': {
+              borderColor: 'primary.main',
+            },
+            '&[data-selected]': {
+              borderColor: 'primary.main',
+              boxShadow: '0 0 0 1px',
+              boxShadowColor: 'primary.light',
+            },
           },
           '&[data-empty]::before': {
             content: 'attr(data-placeholder)',

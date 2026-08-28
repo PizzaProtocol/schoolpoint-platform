@@ -43,11 +43,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [state, setState] = useState<SessionState>(() => manager.getState());
 
   useEffect(() => {
-    console.log('[AUTH_PROVIDER_STATE]', {
-      phase: state.phase,
-      authenticated: state.isAuthenticated,
-      user: state.user?.username ?? null,
-    });
   }, [state]);
 
   // Wire lifecycle: subscribe → boot.

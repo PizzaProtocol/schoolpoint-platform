@@ -89,17 +89,12 @@ export const UsersPage: React.FC = () => {
   const canCreateStaff = hasPermission(PermissionCode.USER_CREATE);
 
   const handleUserAction = useCallback((action: UserAction) => {
-    console.log('[TRACE] handleUserAction', action);
     if (action.type === 'VIEW') {
       const url = `/${workspace}/users/${action.userId}`;
-      console.log('[TRACE] before navigate', url);
       navigate(url);
-      console.log('[TRACE] after navigate');
     } else if (action.type === 'EDIT') {
       const url = `/${workspace}/users/${action.userId}`;
-      console.log('[TRACE] before navigate', url);
       navigate(url);
-      console.log('[TRACE] after navigate');
     } else if (action.type === 'LOCK') {
       setConfirmDialog({
         open: true,

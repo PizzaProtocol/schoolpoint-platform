@@ -176,7 +176,7 @@ function singleParagraphInlines(selected: readonly BlockChildNode[]): InlineNode
     if (inlines.length === 0) return null;
     return cloneInlineNodes(inlines);
   }
-  if (selected.every((node) => node.type === 'text' || node.type === 'link')) {
+  if (selected.every((node) => node.type === 'text' || node.type === 'link' || node.type === 'inline-answer')) {
     return cloneInlineNodes(selected as InlineNode[]);
   }
   return null;

@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { activitiesApi } from '../api/activities.api';
 import { activityKeys } from './activityKeys';
-import type { CreateActivityRequest, UpdateActivityRequest } from '../types/Activity';
+import type { CreateActivityRequest, UpdateActivityRequest, ActivityPatchRequest } from '../types/Activity';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
 export function useActivities(lessonId: number | null, params?: { search?: string }) {
@@ -35,6 +35,17 @@ export function useUpdateActivity(lessonId: number) {
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: UpdateActivityRequest }) =>
       activitiesApi.update(lessonId, id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
+    },
+  });
+}
+
+export function usePatchActivity(lessonId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: ActivityPatchRequest }) =>
+      activitiesApi.patch(lessonId, id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
     },

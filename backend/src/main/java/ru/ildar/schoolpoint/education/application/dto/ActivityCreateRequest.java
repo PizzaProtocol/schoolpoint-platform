@@ -18,10 +18,6 @@ public class ActivityCreateRequest {
     @NotNull(message = "Lesson ID must not be null")
     private Long lessonId;
 
-    @NotBlank(message = "Code must not be blank")
-    @Size(max = 50, message = "Code must not exceed 50 characters")
-    private String code;
-
     @NotBlank(message = "Title must not be blank")
     @Size(max = 255, message = "Title must not exceed 255 characters")
     private String title;
@@ -36,7 +32,23 @@ public class ActivityCreateRequest {
 
     private Long mediaId;
 
-    @NotNull(message = "Sort order must not be null")
+    private Long exerciseId;
+
+    @NotBlank(message = "Difficulty must not be blank")
+    @Size(max = 20, message = "Difficulty must not exceed 20 characters")
+    private String difficulty;
+
+    @NotNull(message = "Base points must not be null")
+    @Positive(message = "Base points must be positive")
+    private Integer basePoints;
+
     @Positive(message = "Sort order must be positive")
     private Integer sortOrder;
+
+    public ActivityCreateRequest withSortOrder(Integer sortOrder) {
+        return new ActivityCreateRequest(
+                this.lessonId, this.title, this.description, this.activityType,
+                this.quizId, this.mediaId, this.exerciseId, this.difficulty, this.basePoints, sortOrder
+        );
+    }
 }

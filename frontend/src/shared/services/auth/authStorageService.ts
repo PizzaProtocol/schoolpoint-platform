@@ -12,12 +12,6 @@ export interface AuthStorage {
   clear(): void;
 }
 
-function logDebug(...args: unknown[]) {
-  if (import.meta.env.DEV) {
-    console.debug('[AUTH_DEBUG]', ...args);
-  }
-}
-
 class LocalStorageAuthStorage implements AuthStorage {
   private readonly ACCESS_TOKEN_KEY = STORAGE_KEYS.ACCESS_TOKEN;
   private readonly USER_KEY = STORAGE_KEYS.USER;
@@ -27,7 +21,6 @@ class LocalStorageAuthStorage implements AuthStorage {
       return null;
     }
     const token = localStorage.getItem(this.ACCESS_TOKEN_KEY);
-    logDebug('getAccessToken', { exists: !!token, length: token?.length, key: this.ACCESS_TOKEN_KEY });
     return token;
   }
 
@@ -35,7 +28,6 @@ class LocalStorageAuthStorage implements AuthStorage {
     if (typeof window === 'undefined') {
       return;
     }
-    logDebug('saveAccessToken', { exists: !!token, length: token?.length, key: this.ACCESS_TOKEN_KEY });
     localStorage.setItem(this.ACCESS_TOKEN_KEY, token);
   }
 
@@ -69,7 +61,6 @@ class LocalStorageAuthStorage implements AuthStorage {
   }
 
   clear(): void {
-    logDebug('AUTH STORAGE CLEAR CALLED');
     this.clearToken();
     this.clearUser();
   }

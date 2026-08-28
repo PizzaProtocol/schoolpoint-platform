@@ -8,7 +8,7 @@
 //
 //   backend/src/main/java/ru/ildar/schoolpoint/authorization/security/model/PermissionCode.java
 //
-// Source Hash: e38cdf78a398ede4522caeb149c2a4992f0f2702f6b8309744ec215f15002343
+// Source Hash: 28929c6cec3e13bfda1248ad612ea2aa78bedb4c6ebd80dbe2b52c5eb81d7ca9
 //
 // Regenerate with:
 //
@@ -105,6 +105,12 @@ export {
   GRADE_SCALE_VIEW,
   GRADE_VALUE_MANAGE,
   GRADE_VALUE_VIEW,
+  HOMEWORK_ARCHIVE,
+  HOMEWORK_CREATE,
+  HOMEWORK_DELETE,
+  HOMEWORK_EDIT,
+  HOMEWORK_RESTORE,
+  HOMEWORK_VIEW,
   INVITATION_CREATE,
   INVITATION_REVOKE,
   INVITATION_VIEW,

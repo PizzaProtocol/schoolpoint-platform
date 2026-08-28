@@ -16,7 +16,9 @@ const TopicDetailPage = React.lazy(() => import('../content-studio/topics/pages/
 const LessonDetailPage = React.lazy(() => import('../content-studio/lessons/pages/LessonDetailPage'));
 const TopicLessonsPage = React.lazy(() => import('../content-studio/lessons/pages/TopicLessonsPage'));
 const LessonEditorPage = React.lazy(() => import('../lesson-editor/pages/LessonEditorPage'));
+const TaskEditorPage = React.lazy(() => import('../task-editor/components/TaskEditorPage'));
 const ContentStudioLessonsPage = React.lazy(() => import('../content-studio/pages/ContentStudioLessonsPage'));
+const ExercisesPage = React.lazy(() => import('../content-studio/exercises/pages/ExercisesPage'));
 
 const contentRoutes = [
   {
@@ -83,7 +85,7 @@ const contentRoutes = [
         path: CONTENT_ROUTE_SEGMENTS.exercises,
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для просмотра упражнений выберите рабочий контекст.">
-            <ContentStudioLessonsPage />
+            <ExercisesPage />
           </AcademicContextGuard>
         ),
       },
@@ -91,7 +93,7 @@ const contentRoutes = [
         path: CONTENT_ROUTE_SEGMENTS.exercisesNew,
         element: (
           <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для создания упражнения выберите рабочий контекст.">
-            <ContentStudioLessonsPage createMode createLabel="Новое упражнение" />
+            <ExercisesPage />
           </AcademicContextGuard>
         ),
       },
@@ -139,6 +141,22 @@ const contentRoutes = [
     element: (
       <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования урока выберите рабочий контекст.">
         <LessonEditorPage />
+      </AcademicContextGuard>
+    ),
+  },
+  {
+    path: CONTENT_ROUTE_SEGMENTS.activityEdit,
+    element: (
+      <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования задания выберите рабочий контекст.">
+        <TaskEditorPage />
+      </AcademicContextGuard>
+    ),
+  },
+  {
+    path: CONTENT_ROUTE_SEGMENTS.exerciseEdit,
+    element: (
+      <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования упражнения выберите рабочий контекст.">
+        <ExercisesPage />
       </AcademicContextGuard>
     ),
   },

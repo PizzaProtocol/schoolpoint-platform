@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
@@ -81,6 +83,16 @@ public class QuestionVersionEntity {
     @Column(name = "content_scope", nullable = false, length = 10)
     private ContentScope contentScope;
 
+    /**
+     * Структурированный контент INPUT-вопросов (JSONB).
+     *
+     * <p>Хранит полный evaluation contract: элементы отображения, конфигурацию полей
+     * и правильные ответы. {@code questionText} остаётся текстом вопроса.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "content_json")
+    private String contentJson;
+
     @ManyToMany
     @JoinTable(
             name = "question_version_tag",
@@ -117,7 +129,7 @@ public class QuestionVersionEntity {
         if (versionNumber <= 0) {
             throw new IllegalArgumentException("versionNumber must be greater than 0, but was: " + versionNumber);
         }
-        validateFields(title, questionText, questionType, difficultyLevel, points, subjectId, topicId, chapterId);
+        validateFields(title, questionText, questionType, difficultyLevel, points);
 
         this.id = UUID.randomUUID();
         this.question = question;
@@ -144,6 +156,7 @@ public class QuestionVersionEntity {
                 this.subjectId, this.topicId, this.chapterId,
                 QuestionStatus.DRAFT, this.contentScope);
 
+        draft.contentJson = this.contentJson;
         draft.copyOptionsFrom(this);
         draft.copyTagsFrom(this);
 
@@ -162,8 +175,7 @@ public class QuestionVersionEntity {
     }
 
     private static void validateFields(String title, String questionText, QuestionType questionType,
-                                       int difficultyLevel, int points,
-                                       Long subjectId, Long topicId, Long chapterId) {
+                                       int difficultyLevel, int points) {
         Objects.requireNonNull(questionType, "questionType must not be null");
         if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("title must not be blank");
@@ -182,15 +194,6 @@ public class QuestionVersionEntity {
         }
         if (points <= 0) {
             throw new IllegalArgumentException("points must be positive, but was: " + points);
-        }
-        if (subjectId == null) {
-            throw new IllegalArgumentException("Subject must be specified");
-        }
-        if (topicId == null) {
-            throw new IllegalArgumentException("Topic must be specified");
-        }
-        if (chapterId == null) {
-            throw new IllegalArgumentException("Chapter must be specified");
         }
     }
 
@@ -224,7 +227,7 @@ public class QuestionVersionEntity {
                              ContentScope contentScope) {
         requireDraft();
         Objects.requireNonNull(contentScope, "contentScope must not be null");
-        validateFields(title, questionText, questionType, difficultyLevel, points, subjectId, topicId, chapterId);
+        validateFields(title, questionText, questionType, difficultyLevel, points);
 
         this.title = title;
         this.questionText = questionText;
@@ -245,6 +248,22 @@ public class QuestionVersionEntity {
         if (newTags != null) {
             tags.addAll(newTags);
         }
+    }
+
+    /**
+     * Устанавливает структурированный контент INPUT-вопроса.
+     *
+     * <p>Валидация самой структуры выполняется {@code InputContentValidator}
+     * на уровне сервиса — entity лишь хранит строку JSON.
+     */
+    public void applyInputContent(String contentJson) {
+        requireDraft();
+        this.contentJson = contentJson;
+    }
+
+    public void clearInputContent() {
+        requireDraft();
+        this.contentJson = null;
     }
 
     /**
@@ -289,10 +308,22 @@ public class QuestionVersionEntity {
             case TRUE_FALSE -> validateTrueFalse();
             case SHORT_TEXT -> { }
             case NUMBER -> { }
+            case INPUT -> validateInputContent();
             case MATCHING ->
                 throw new IllegalStateException("MATCHING questions are not supported yet");
             case ORDERING ->
                 throw new IllegalStateException("ORDERING questions are not supported yet");
+        }
+    }
+
+    private void validateInputContent() {
+        if (contentJson == null || contentJson.isBlank()) {
+            throw new IllegalStateException(
+                    "INPUT question must have content_json before publishing");
+        }
+        if (!options.isEmpty()) {
+            throw new IllegalStateException(
+                    "INPUT question must not have options");
         }
     }
 
@@ -390,6 +421,10 @@ public class QuestionVersionEntity {
 
     public ContentScope getContentScope() {
         return contentScope;
+    }
+
+    public String getContentJson() {
+        return contentJson;
     }
 
     public Set<TagEntity> getTags() {

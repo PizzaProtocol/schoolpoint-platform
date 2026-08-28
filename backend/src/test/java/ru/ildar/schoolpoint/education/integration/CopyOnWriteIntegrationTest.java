@@ -236,16 +236,55 @@ class CopyOnWriteIntegrationTest extends BaseIntegrationTest {
     }
 
     private Long insertActivityInLesson(Long lessonId) {
+        return insertActivityInLessonWithFields(lessonId, null, null);
+    }
+
+    private Long insertActivityInLessonWithFields(Long lessonId, String difficulty, Integer basePoints) {
         String code = "a-" + uniqueCode();
         em.createNativeQuery("""
-            INSERT INTO activity (lesson_id, code, title, activity_type, sort_order, is_deleted, version, created_by, updated_by, created_at, updated_at)
-            VALUES (:lessonId, :code, 'Existing Activity', 'TASK', 1, false, 0, :userId, :userId, NOW(), NOW())
+            INSERT INTO activity (lesson_id, code, title, activity_type, difficulty, base_points, sort_order, is_deleted, version, created_by, updated_by, created_at, updated_at)
+            VALUES (:lessonId, :code, 'Existing Activity', 'TASK', :difficulty, :basePoints, 1, false, 0, :userId, :userId, NOW(), NOW())
             """)
                 .setParameter("lessonId", lessonId)
                 .setParameter("code", code)
+                .setParameter("difficulty", difficulty)
+                .setParameter("basePoints", basePoints)
                 .setParameter("userId", userId)
                 .executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM activity WHERE code = :code")
+                .setParameter("code", code)
+                .getSingleResult()).longValue();
+    }
+
+    private Object[] findActivityByIdDirect(Long activityId) {
+        return (Object[]) em.createNativeQuery(
+                "SELECT id, difficulty, base_points, title, code FROM activity WHERE id = :id")
+                .setParameter("id", activityId)
+                .getSingleResult();
+    }
+
+    private long findDraftProgramId() {
+        return ((Number) em.createNativeQuery("""
+            SELECT id FROM education_program
+            WHERE copied_from_program_id = :programId
+              AND published_version IS NULL
+              AND is_deleted = FALSE
+              AND is_archived = FALSE
+            """)
+                .setParameter("programId", programId)
+                .getSingleResult()).longValue();
+    }
+
+    private Long findActivityInProgramByCode(Long targetProgramId, String code) {
+        return ((Number) em.createNativeQuery("""
+            SELECT a.id FROM activity a
+            JOIN lesson l ON l.id = a.lesson_id
+            JOIN topic t ON t.id = l.topic_id
+            JOIN program_grade_subject pgs ON pgs.id = t.program_grade_subject_id
+            JOIN program_grade pg ON pg.id = pgs.program_grade_id
+            WHERE pg.program_id = :programId AND a.code = :code AND a.is_deleted = FALSE
+            """)
+                .setParameter("programId", targetProgramId)
                 .setParameter("code", code)
                 .getSingleResult()).longValue();
     }
@@ -585,6 +624,79 @@ class CopyOnWriteIntegrationTest extends BaseIntegrationTest {
                     .andExpect(status().isCreated());
 
             assertEquals(activitiesBefore, countActivitiesInProgram(programId));
+        }
+    }
+
+    @Nested
+    class PatchActivityDifficultyBasePoints {
+
+        @Test
+        void patchPublishedActivity_createsDraftWithCopiedFields_thenModifyDraft() throws Exception {
+            Long topicId = insertTopicInProgram(programId);
+            Long lessonId = insertLessonInTopic(topicId);
+            Long publishedActivityId = insertActivityInLessonWithFields(lessonId, "EASY", 10);
+
+            Object[] publishedBefore = findActivityByIdDirect(publishedActivityId);
+            assertEquals("EASY", publishedBefore[1], "Published activity should start with difficulty=EASY");
+            assertEquals(10, publishedBefore[2], "Published activity should start with basePoints=10");
+
+            mockMvc.perform(patch("/api/v1/lessons/{lessonId}/activities/{id}", lessonId, publishedActivityId)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                        "difficulty": "HARD",
+                                        "basePoints": 20
+                                    }
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.difficulty").value("HARD"))
+                    .andExpect(jsonPath("$.basePoints").value(20));
+
+            long draftProgramId = findDraftProgramId();
+
+            Object[] publishedAfter = findActivityByIdDirect(publishedActivityId);
+            assertEquals("EASY", publishedAfter[1], "Published activity difficulty must NOT change after COW");
+            assertEquals(10, publishedAfter[2], "Published activity basePoints must NOT change after COW");
+
+            String activityCode = (String) publishedAfter[4];
+            Long draftActivityId = findActivityInProgramByCode(draftProgramId, activityCode);
+            Object[] draftAfter = findActivityByIdDirect(draftActivityId);
+            assertEquals("HARD", draftAfter[1], "Draft activity should have difficulty=HARD after patch");
+            assertEquals(20, draftAfter[2], "Draft activity should have basePoints=20 after patch");
+        }
+
+        @Test
+        void updatePublishedActivity_createsDraftWithCopiedFields() throws Exception {
+            Long topicId = insertTopicInProgram(programId);
+            Long lessonId = insertLessonInTopic(topicId);
+            Long publishedActivityId = insertActivityInLessonWithFields(lessonId, "EASY", 10);
+
+            mockMvc.perform(put("/api/v1/lessons/{lessonId}/activities/{id}", lessonId, publishedActivityId)
+                            .header("Authorization", bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                        "title": "Updated in Draft",
+                                        "activityType": "TASK",
+                                        "difficulty": "MEDIUM",
+                                        "basePoints": 15
+                                    }
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.difficulty").value("MEDIUM"))
+                    .andExpect(jsonPath("$.basePoints").value(15));
+
+            Object[] publishedAfter = findActivityByIdDirect(publishedActivityId);
+            assertEquals("EASY", publishedAfter[1], "Published activity difficulty must NOT change after COW");
+            assertEquals(10, publishedAfter[2], "Published activity basePoints must NOT change after COW");
+
+            long draftProgramId = findDraftProgramId();
+            String activityCode = (String) publishedAfter[4];
+            Long draftActivityId = findActivityInProgramByCode(draftProgramId, activityCode);
+            Object[] draftAfter = findActivityByIdDirect(draftActivityId);
+            assertEquals("MEDIUM", draftAfter[1], "Draft activity should have difficulty=MEDIUM after update");
+            assertEquals(15, draftAfter[2], "Draft activity should have basePoints=15 after update");
         }
     }
 }

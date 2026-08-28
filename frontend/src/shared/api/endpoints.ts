@@ -119,6 +119,22 @@ export const API_ENDPOINTS = {
       `/api/v1/topics/${topicId}/lessons/${lessonId}/archive`,
     lessonRestore: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/restore`,
+    /** Homework (lesson-scoped + homework-scoped) */
+    lessonHomework: (lessonId: number) => `/api/v1/lessons/${lessonId}/homework`,
+    homework: (homeworkId: number) => `/api/v1/homework/${homeworkId}`,
+    homeworkArchive: (homeworkId: number) => `/api/v1/homework/${homeworkId}/archive`,
+    homeworkRestore: (homeworkId: number) => `/api/v1/homework/${homeworkId}/restore`,
+    homeworkItems: (homeworkId: number) => `/api/v1/homework/${homeworkId}/items`,
+    homeworkItem: (homeworkId: number, itemId: number) =>
+      `/api/v1/homework/${homeworkId}/items/${itemId}`,
+    homeworkItemsReorder: (homeworkId: number) => `/api/v1/homework/${homeworkId}/items/reorder`,
+    /** Exercise Library (reusable exercises) */
+    exercises: '/api/v1/exercises',
+    exercise: (id: number) => `/api/v1/exercises/${id}`,
+    exercisePublish: (id: number) => `/api/v1/exercises/${id}/publish`,
+    exerciseUnpublish: (id: number) => `/api/v1/exercises/${id}/unpublish`,
+    exerciseArchive: (id: number) => `/api/v1/exercises/${id}/archive`,
+    exerciseRestore: (id: number) => `/api/v1/exercises/${id}/restore`,
   },
 
   /** User management */
@@ -143,6 +159,7 @@ export const API_ENDPOINTS = {
 
   /** Assessment */
   assessment: {
+    quizzes: '/api/v1/quizzes',
     questions: '/api/v1/questions',
     tags: '/api/v1/tags',
     questionVersions: (questionId: number) => `/api/v1/questions/${questionId}/versions`,

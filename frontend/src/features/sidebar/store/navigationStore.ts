@@ -19,12 +19,6 @@ function collectTargets(tree: NavigationNode[]): TargetMap {
   return map;
 }
 
-function logDebug(...args: unknown[]) {
-  if (import.meta.env.DEV) {
-    console.debug('[NavigationStore]', ...args);
-  }
-}
-
 interface NavigationState {
   tree: NavigationNode[];
   targetByCode: TargetMap;
@@ -62,13 +56,11 @@ async function fetchNavigationTree(
     const subjectsAugmented = augmentEducationSection(response.tree);
     const tree = augmentDeveloperSection(subjectsAugmented, workspaceId);
 
-    logDebug('Tree loaded', tree);
-    logDebug('Target map', collectTargets(tree));
 
     try {
       getNavigationIndex().build(tree, workspaceId);
-    } catch (err) {
-      logDebug('Failed to build navigation index:', err);
+    } catch {
+      /* navigation index build failed */
     }
 
     set({

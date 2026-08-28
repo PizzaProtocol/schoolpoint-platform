@@ -117,7 +117,7 @@ describe('useLessonAutosave', () => {
   it('sends the last known server version as expectedDocumentVersion', async () => {
     saveDraftMock.mockResolvedValueOnce(draftResponse(5)).mockResolvedValueOnce(draftResponse(6));
     const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
-    act(() => result.current.setExpectedVersion(4));
+    act(() => result.current.setExpectedVersion(4, { lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('DIVIDER');
     await flush();
@@ -348,7 +348,7 @@ describe('useLessonAutosave', () => {
   it('flushes pending edits for an existing document on unmount', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(6));
     const { result, unmount } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
-    act(() => result.current.setExpectedVersion(5));
+    act(() => result.current.setExpectedVersion(5, { lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -369,9 +369,10 @@ describe('useLessonAutosave', () => {
 describe('useLessonAutosave — lesson lifecycle isolation', () => {
   it('resets all state when lessonId changes (403 → 404)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
+    let generation = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, gen }) => useLessonAutosave({ lessonId, lifecycleGeneration: gen }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, gen: 0 } },
     );
 
     // Simulate edits on lesson 1
@@ -384,8 +385,9 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     await flush();
     expect(result.current.saveState).toBe('saved');
 
-    // Navigate to lesson 2
-    act(() => rerender({ lessonId: 2 }));
+    // Navigate to lesson 2 (bump generation like LessonEditorPage does)
+    generation += 1;
+    act(() => rerender({ lessonId: 2, gen: generation }));
     await flush();
 
     expect(result.current.saveState).toBe('idle');
@@ -400,9 +402,10 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     let resolvePut!: (value: { lessonId: number; publishedVersion: null; draft: { documentVersion: number; lockVersion: number; schemaVersion: number; content: { schemaVersion: number; blocks: unknown[] } } }) => void;
     saveDraftMock.mockImplementation(() => new Promise((resolve) => { resolvePut = resolve; }));
 
+    let generation = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, gen }) => useLessonAutosave({ lessonId, lifecycleGeneration: gen }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, gen: 0 } },
     );
 
     // Edit on lesson 1 and trigger save
@@ -411,8 +414,9 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    // Save is in flight — navigate to lesson 2
-    act(() => rerender({ lessonId: 2 }));
+    // Save is in flight — navigate to lesson 2 (bump generation)
+    generation += 1;
+    act(() => rerender({ lessonId: 2, gen: generation }));
     await flush();
 
     // Resolve the PUT for lesson 1
@@ -466,7 +470,7 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
       { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
     );
 
-    act(() => result.current.setExpectedVersion(4));
+    act(() => result.current.setExpectedVersion(4, { lessonId: 1, generation: 0 }));
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
 
@@ -573,7 +577,7 @@ describe('useLessonAutosave — runtime verification', () => {
     const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
     expect(result.current.saveState).toBe('idle');
 
-    act(() => result.current.setExpectedVersion(3));
+    act(() => result.current.setExpectedVersion(3, { lessonId: 1, generation: 0 }));
     expect(result.current.saveState).toBe('saved');
     expect(result.current.hasUnsavedChanges).toBe(false);
     expect(saveDraftMock).not.toHaveBeenCalled();
@@ -601,5 +605,287 @@ describe('useLessonAutosave — runtime verification', () => {
     await flush();
 
     expect(saveDraftMock).not.toHaveBeenCalled();
+  });
+
+  describe('flush() after autosave — stale revisionRef race condition', () => {
+    it('flush() returns true after a debounce save already persisted the current revision', async () => {
+      saveDraftMock.mockResolvedValue(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      // Edit → debounce timer scheduled
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+
+      // Debounce fires and saves successfully
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+      expect(result.current.saveState).toBe('saved');
+
+      // Simulate the race: revisionRef may still be stale (the effect
+      // that syncs it hasn't run yet).  flush() must still return true
+      // because lastSavedRevisionRef was updated synchronously in runSave.
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(true);
+      // No second PUT should be sent — the revision is already persisted.
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('flush() returns false with lastError when in-flight autosave fails', async () => {
+      // First save succeeds (creates the draft)
+      saveDraftMock.mockResolvedValueOnce(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+      expect(result.current.saveState).toBe('saved');
+
+      // Second edit → server is now down (all subsequent calls fail)
+      saveDraftMock.mockRejectedValue(new ApiError({
+        status: 500,
+        code: 'SERVER',
+        message: 'Internal Server Error',
+        timestamp: new Date().toISOString(),
+      }));
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+
+      // The debounce timer fires and the PUT fails
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      // After the failed autosave, lastError should be set.
+      expect(result.current.lastError).toBe('Internal Server Error');
+      expect(result.current.saveState).toBe('error');
+
+      // flush() retries the save — it also fails — and returns false.
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(false);
+      expect(result.current.lastError).toBe('Internal Server Error');
+      expect(result.current.saveState).toBe('error');
+    });
+
+    it('flush() returns false with conflict state when save gets 409', async () => {
+      saveDraftMock.mockResolvedValueOnce(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      // Second edit → 409 conflict
+      saveDraftMock.mockRejectedValue(new ConflictError('conflict'));
+      getDocumentMock.mockResolvedValue(draftResponse(2));
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      expect(result.current.saveState).toBe('conflict');
+
+      // flush() retries — gets 409 again — returns false
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(false);
+      expect(result.current.saveState).toBe('conflict');
+    });
+  });
+
+  describe('flush() Save & Exit comprehensive scenarios', () => {
+    it('Test 1: flush() returns true immediately when idle (no changes)', async () => {
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      expect(result.current.saveState).toBe('idle');
+
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(true);
+      // No PUT should be sent — nothing to save.
+      expect(saveDraftMock).not.toHaveBeenCalled();
+    });
+
+    it('Test 2: flush() reuses in-flight PUT instead of sending a duplicate', async () => {
+      // First edit triggers autosave
+      saveDraftMock.mockResolvedValue(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+
+      // Second edit → debounce timer fires → PUT in flight
+      saveDraftMock.mockResolvedValueOnce(draftResponse(2));
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      // Now call flush() while the save may still be in-flight or just completed.
+      // flush should NOT send a second PUT — it should reuse the in-flight or return true.
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(true);
+      // Only 2 PUTs total (one per edit), not 3.
+      expect(saveDraftMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('Test 3: flush() returns true after a completed debounce save', async () => {
+      saveDraftMock.mockResolvedValue(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+      expect(result.current.saveState).toBe('saved');
+
+      // flush() after a completed save should return true without a new PUT.
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(true);
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('Test 4: flush() returns false with error when PUT returns 400 validation error', async () => {
+      saveDraftMock.mockResolvedValueOnce(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+      expect(result.current.saveState).toBe('saved');
+
+      // Second edit → PUT fails with 400 validation error
+      saveDraftMock.mockRejectedValue(new ApiError({
+        status: 400,
+        code: 'VALIDATION',
+        message: 'Некорректный формат документа',
+        timestamp: new Date().toISOString(),
+      }));
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      expect(result.current.saveState).toBe('error');
+      expect(result.current.lastError).toBe('Некорректный формат документа');
+
+      // flush() retries — also fails — returns false with the error.
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(false);
+      expect(result.current.lastError).toBe('Некорректный формат документа');
+      expect(result.current.saveState).toBe('error');
+    });
+
+    it('Test 5: flush() returns false with conflict state on 409', async () => {
+      saveDraftMock.mockResolvedValueOnce(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      // Second edit → 409 conflict
+      saveDraftMock.mockRejectedValue(new ConflictError('conflict'));
+      getDocumentMock.mockResolvedValue(draftResponse(2));
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      expect(result.current.saveState).toBe('conflict');
+
+      // flush() retries — gets 409 again — returns false
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(false);
+      expect(result.current.saveState).toBe('conflict');
+    });
+
+    it('Test 6: flush() returns false with error on network failure', async () => {
+      saveDraftMock.mockResolvedValueOnce(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+      expect(result.current.saveState).toBe('saved');
+
+      // Second edit → network failure
+      saveDraftMock.mockRejectedValue(new ApiError({
+        status: 0,
+        code: 'NETWORK',
+        message: 'Не удалось сохранить изменения. Проверьте соединение.',
+        timestamp: new Date().toISOString(),
+      }));
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      expect(result.current.saveState).toBe('error');
+      expect(result.current.lastError).toBe('Не удалось сохранить изменения. Проверьте соединение.');
+
+      // flush() retries — also fails — returns false
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(false);
+      expect(result.current.saveState).toBe('error');
+    });
+
+    it('Test 7: flush() handles revision changes during in-flight save', async () => {
+      saveDraftMock.mockResolvedValueOnce(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      // Trigger flush while save is in-flight (or just triggered)
+      let firstFlush: Promise<boolean>;
+      act(() => {
+        firstFlush = result.current.flush();
+      });
+
+      // Edit lands while the save is in-flight
+      useEditorStore.getState().insertBlock('DIVIDER');
+      await flush();
+
+      // Second flush should trigger a follow-up save
+      saveDraftMock.mockResolvedValueOnce(draftResponse(2));
+      let secondFlush: Promise<boolean>;
+      act(() => {
+        secondFlush = result.current.flush();
+      });
+
+      await expect(firstFlush).resolves.toBe(true);
+      await expect(secondFlush).resolves.toBe(true);
+      await flush();
+
+      // Two PUTs: one for initial edit, one for the edit during in-flight
+      expect(saveDraftMock).toHaveBeenCalledTimes(2);
+      expect(result.current.hasUnsavedChanges).toBe(false);
+      expect(result.current.saveState).toBe('saved');
+    });
+
+    it('Test 8: full Save & Exit success flow (edit → flush → proceed)', async () => {
+      saveDraftMock.mockResolvedValue(draftResponse(1));
+      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+      // User edits
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      expect(result.current.hasUnsavedChanges).toBe(true);
+      expect(result.current.saveState).toBe('unsaved');
+
+      // User clicks "Save & Exit" → flush()
+      const flushResult = await act(async () => result.current.flush());
+      expect(flushResult).toBe(true);
+      expect(result.current.saveState).toBe('saved');
+      expect(result.current.hasUnsavedChanges).toBe(false);
+      expect(result.current.lastSavedAt).not.toBeNull();
+
+      // In the real flow, blocker.proceed() would be called here.
+      // The autosave hook has done its job: document is persisted.
+    });
   });
 });

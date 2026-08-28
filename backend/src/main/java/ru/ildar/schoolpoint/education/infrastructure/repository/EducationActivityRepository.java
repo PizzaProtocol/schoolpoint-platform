@@ -40,6 +40,17 @@ public interface EducationActivityRepository extends JpaRepository<Activity, Lon
     @EntityGraph(attributePaths = {"lesson"})
     List<Activity> findByLessonIdAndIsDeletedFalseOrderBySortOrderAsc(Long lessonId);
 
+    /**
+     * Максимальный {@code sortOrder} для урока по ВСЕМ записям (включая soft-deleted).
+     * <p>
+     * Полный constraint {@code uk_activity_lesson_sort UNIQUE (lesson_id, sort_order)}
+     * покрывает и удалённые строки, поэтому MAX обязан учитывать их —
+     * иначе {@code MAX(active)+1} может совпасть с sortOrder мягко удалённой записи
+     * и INSERT упадёт с {@code duplicate key}.
+     */
+    @Query("SELECT COALESCE(MAX(a.sortOrder), 0) FROM Activity a WHERE a.lesson.id = :lessonId")
+    Integer findMaxSortOrderByLessonId(@Param("lessonId") Long lessonId);
+
     @Query("SELECT COUNT(a) FROM Activity a WHERE a.isDeleted = false AND a.lesson.topic.id = :topicId")
     long countByLessonTopicIdAndIsDeletedFalse(@Param("topicId") Long topicId);
 

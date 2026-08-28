@@ -1,12 +1,18 @@
 package ru.ildar.schoolpoint.assessment.application.service;
 
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
+import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
+import ru.ildar.schoolpoint.assessment.application.mapper.InputContentJsonMapper;
 import ru.ildar.schoolpoint.assessment.application.mapper.QuestionMapper;
+import ru.ildar.schoolpoint.assessment.application.validation.InputContentValidator;
 import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.common.auth.CurrentUserProvider;
@@ -18,10 +24,14 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class QuestionVersionService {
 
+    private static final Logger log = LoggerFactory.getLogger(QuestionVersionService.class);
+
     private final AssessmentQuestionRepository questionRepository;
     private final QuestionMapper questionMapper;
     private final Audit audit;
     private final CurrentUserProvider currentUserProvider;
+    private final InputContentJsonMapper inputContentJsonMapper;
+    private final InputContentValidator inputContentValidator;
 
     @Transactional
     public QuestionResponse createNewVersion(UUID questionId) {
@@ -34,12 +44,20 @@ public class QuestionVersionService {
     public QuestionResponse publishVersion(UUID questionId, UUID versionId) {
         Long currentUserId = currentUserProvider.getCurrentUserId();
         QuestionEntity question = findQuestion(questionId);
-        QuestionVersionEntity version = question.publishVersion(versionId);
+        QuestionVersionEntity version = question.getVersionById(versionId);
+
+        if (version.getQuestionType() == QuestionType.INPUT) {
+            log.info("[TaskEditor][VersionService] Strict INPUT validation before publish — versionId={}", versionId);
+            InputQuestionContent content = inputContentJsonMapper.mapContent(version.getContentJson());
+            inputContentValidator.validate(content, false);
+        }
+
+        QuestionVersionEntity published = question.publishVersion(versionId);
         audit.record()
             .updated(question)
             .by(currentUserId, null, null, null)
             .commit();
-        return questionMapper.toResponse(question, version);
+        return questionMapper.toResponse(question, published);
     }
 
     @Transactional

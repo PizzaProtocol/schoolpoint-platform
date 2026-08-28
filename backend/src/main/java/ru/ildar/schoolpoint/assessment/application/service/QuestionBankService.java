@@ -54,6 +54,11 @@ public class QuestionBankService {
         return queryService.searchQuestions(filter, pageable);
     }
 
+    @Transactional(readOnly = true)
+    public Page<QuestionResponse> findByActivityId(Long activityId, Pageable pageable) {
+        return queryService.findByActivityId(activityId, pageable);
+    }
+
     @Transactional
     public QuestionResponse updateQuestionVersion(UUID questionId, UUID versionId, UpdateQuestionRequest request) {
         return commandService.updateQuestionVersion(questionId, versionId, request);

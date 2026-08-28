@@ -31,4 +31,8 @@ public class ActivityPersistenceService {
     public List<Activity> findActiveByLessonOrdered(Long lessonId) {
         return activityRepository.findByLessonIdAndIsDeletedFalseOrderBySortOrderAsc(lessonId);
     }
+
+    public Integer findMaxSortOrderByLessonId(Long lessonId) {
+        return activityRepository.findMaxSortOrderByLessonId(lessonId);
+    }
 }

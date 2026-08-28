@@ -411,6 +411,9 @@ function cloneInlineNode(node: InlineNode): InlineNode {
       children: node.children.map((child) => ({ ...child, marks: child.marks ? [...child.marks] : undefined })),
     };
   }
+  if (node.type === 'inline-answer') {
+    return { ...node };
+  }
   return { ...node, marks: node.marks ? [...node.marks] : undefined };
 }
 
@@ -500,7 +503,7 @@ function hasMeaningfulChildren(children: readonly BlockChildNode[]): boolean {
   for (const child of children) {
     if (child.type === 'paragraph') {
       if (inlineNodesHaveContent(child.children)) return true;
-    } else if (child.type === 'text' || child.type === 'link') {
+    } else if (child.type === 'text' || child.type === 'link' || child.type === 'inline-answer') {
       if (inlineNodesHaveContent([child])) return true;
     }
   }

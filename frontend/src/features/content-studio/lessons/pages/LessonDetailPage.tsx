@@ -8,6 +8,7 @@ import { useTopicDetail, useTopicContext } from '../../topics/hooks/useTopics';
 import { useLesson, usePatchLesson, useDeleteLesson } from '../hooks/useLessons';
 import { LessonDetailHeader } from '../components/LessonDetailHeader';
 import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspace';
+import { LessonHomeworkWorkspace } from '../../homework/components/LessonHomeworkWorkspace';
 import { LessonPublishFooter } from '../components/LessonPublishFooter';
 import { LessonDialog } from '../components/LessonDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
@@ -26,6 +27,7 @@ import type { TopicContext } from '../../topics/types/Topic';
  */
 const LESSON_TABS: ReadonlyArray<{ label: string; disabled?: boolean }> = [
   { label: 'Активности' },
+  { label: 'Домашнее задание' },
   { label: 'Тесты', disabled: true },
   { label: 'Материалы', disabled: true },
   { label: 'История', disabled: true },
@@ -204,6 +206,10 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
 
           {activeTab === 'Активности' && (
             <LessonActivitiesWorkspace lessonId={lesson.id} readOnly={readOnly} />
+          )}
+
+          {activeTab === 'Домашнее задание' && (
+            <LessonHomeworkWorkspace lessonId={lesson.id} readOnly={readOnly} />
           )}
 
           <LessonPublishFooter

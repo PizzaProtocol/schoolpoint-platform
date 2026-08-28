@@ -481,12 +481,7 @@ function CanvasContent(): ReactNode {
    * writes measured into nodeLookup and ends with set({}), which re-runs this
    * selector — an event-driven one-shot trigger, no polling.
    */
-  const [containerReady, setContainerReady] = useState(() => {
-    const el = containerRef.current;
-    if (el == null) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  });
+  const [containerReady, setContainerReady] = useState(false);
   // ResizeObserver on the container — detects when the flex layout gives it
   // non-zero dimensions (happens after mount when flex parents settle).
   useEffect(() => {
@@ -574,19 +569,16 @@ function CanvasContent(): ReactNode {
    * to decide whether to reuse the previous node object).
    */
   const prevNodesRef = useRef<Node[]>([]);
-  const [nodes, setNodes] = useState<Node[]>(() => {
-    const canonical = deriveStableNodes(blocks, layouts, focusedBlockId, selectedBlockIds, [], nonDraggable);
-    prevNodesRef.current = canonical;
-    return canonical;
-  });
+  const [nodes, setNodes] = useState<Node[]>([]);
 
   useEffect(() => {
+    const prev = prevNodesRef.current;
     const canonical = deriveStableNodes(
       blocks,
       layouts,
       focusedBlockId,
       selectedBlockIds,
-      prevNodesRef.current,
+      prev,
       nonDraggable,
       handleConversionComplete,
       dragGestureActive,
@@ -605,8 +597,8 @@ function CanvasContent(): ReactNode {
 
     // Stability check: reuse the previous array if every node object is identical.
     const stable =
-      next.length === prevNodesRef.current.length &&
-      next.every((node, index) => node === prevNodesRef.current[index]);
+      next.length === prev.length &&
+      next.every((node, index) => node === prev[index]);
     if (stable) return;
     prevNodesRef.current = next;
     setNodes(next);

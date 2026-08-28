@@ -1,0 +1,18 @@
+/* Reset React Flow wrapper borders for text nodes */
+.react-flow__node-text,
+.react-flow__node-text.selected,
+.react-flow__node-text:focus,
+.react-flow__node-text:focus-visible {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+/* Remove outer border when editing */
+[data-canvas-block="task-text"][data-editing="true"] {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}

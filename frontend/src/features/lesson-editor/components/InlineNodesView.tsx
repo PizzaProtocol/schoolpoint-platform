@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { Box } from '@mui/material';
 import type { BlockChildNode, InlineNode, InlineTextNode } from '../model/types';
+import { InlineAnswerNodeView } from '../../task-editor/components/InlineAnswerNodeView';
 
 /**
  * Editor-independent rendering of the SchoolPoint Text AST.
@@ -33,15 +34,22 @@ export function InlineTextNodeView({ node }: { node: InlineTextNode }): ReactNod
 export function InlineNodesView({ nodes }: { nodes: readonly InlineNode[] }): ReactNode {
   return (
     <>
-      {nodes.map((node, index) =>
-        node.type === 'text' ? (
-          <InlineTextNodeView key={index} node={node} />
-        ) : (
-          <a key={index} href={node.url} target="_blank" rel="noopener noreferrer">
-            {node.children.map((child) => <InlineTextNodeView key={`${index}-${child.text}`} node={child} />)}
-          </a>
-        ),
-      )}
+      {nodes.map((node, index) => {
+        if (node.type === 'text') {
+          return <InlineTextNodeView key={index} node={node} />;
+        }
+        if (node.type === 'link') {
+          return (
+            <a key={index} href={node.url} target="_blank" rel="noopener noreferrer">
+              {node.children.map((child) => <InlineTextNodeView key={`${index}-${child.text}`} node={child} />)}
+            </a>
+          );
+        }
+        if (node.type === 'inline-answer') {
+          return <InlineAnswerNodeView key={index} node={node} />;
+        }
+        return null;
+      })}
     </>
   );
 }
@@ -110,11 +118,11 @@ export function ParagraphNodesView({
               />
             ))}
           {child.type === 'paragraph' ? (
-            <p>
+            <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
               {child.children.length === 0 ? <br /> : <InlineNodesView nodes={child.children} />}
             </p>
           ) : (
-            <p>
+            <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
               <InlineNodesView nodes={[child]} />
             </p>
           )}

@@ -1,0 +1,240 @@
+import { useState, type ReactNode } from 'react';
+import {
+  Box,
+  Typography,
+  InputBase,
+  Chip,
+  useTheme,
+} from '@mui/material';
+
+import { EquationPreview } from '../../lesson-editor/blocks/math/MathBlock';
+import { ParagraphNodesView } from '../../lesson-editor/components/InlineNodesView';
+import { useTaskEditorDocument } from '../model/editorStore';
+import { INPUT_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
+
+function ContentElement({ node }: { node: TaskNode }): ReactNode {
+  if (node.type === 'TEXT') {
+    const children = node.data.children;
+    const isEmpty =
+      children.length === 0 ||
+      children.every(
+        (child) =>
+          child.type === 'paragraph'
+            ? child.children.length === 0 ||
+              child.children.every(
+                (n) => n.type === 'text' && n.text.length === 0,
+              )
+            : child.type === 'text'
+              ? child.text.length === 0
+              : false,
+      );
+    if (isEmpty) return null;
+    return (
+      <Box sx={{ '& p': { m: 0 }, '& p + p': { mt: 0.5 } }}>
+        <ParagraphNodesView>{children}</ParagraphNodesView>
+      </Box>
+    );
+  }
+
+  if (node.type === 'MATH') {
+    const value = node.data.value;
+    return (
+      <Box sx={{ textAlign: 'center', py: 1 }}>
+        {value.trim().length > 0 ? (
+          <EquationPreview latex={value} />
+        ) : (
+          <Typography variant="body2" color="text.disabled" fontStyle="italic">
+            Добавить формулу
+          </Typography>
+        )}
+      </Box>
+    );
+  }
+
+  return null;
+}
+
+function ResponseInput({
+  inputType,
+  inputId,
+}: {
+  inputType: string;
+  inputId: string;
+}): ReactNode {
+  const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+  const typeLabel = INPUT_TYPE_LABELS[inputType as keyof typeof INPUT_TYPE_LABELS] ?? inputType;
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1,
+        mt: 1.5,
+      }}
+    >
+      <Typography
+        variant="caption"
+        sx={{
+          fontWeight: 500,
+          color: 'text.secondary',
+          whiteSpace: 'nowrap',
+          fontSize: '0.75rem',
+          letterSpacing: '0.02em',
+        }}
+      >
+        Ответ
+      </Typography>
+      <InputBase
+        data-input-id={inputId}
+        placeholder=""
+        aria-label={`Ответ (${typeLabel})`}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        sx={{
+          height: 32,
+          minWidth: 80,
+          maxWidth: 120,
+          px: 1.25,
+          fontSize: '0.875rem',
+          fontWeight: 500,
+          fontFamily: 'inherit',
+          borderRadius: '6px',
+          border: '1px solid',
+          borderColor: focused
+            ? theme.palette.primary.main
+            : theme.palette.mode === 'dark'
+              ? 'rgba(255,255,255,0.12)'
+              : 'rgba(0,0,0,0.08)',
+          bgcolor: focused
+            ? 'background.paper'
+            : theme.palette.mode === 'dark'
+              ? 'rgba(255,255,255,0.03)'
+              : 'rgba(0,0,0,0.02)',
+          transition: 'border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease',
+          boxShadow: focused
+            ? `0 0 0 2px ${theme.palette.mode === 'dark' ? 'rgba(74,222,128,0.12)' : 'rgba(74,222,128,0.10)'}`
+            : 'none',
+          cursor: 'text',
+          '& input': {
+            p: 0,
+            height: '100%',
+            textAlign: 'center',
+            fontSize: '0.875rem',
+            fontWeight: 500,
+          },
+          '&:hover': {
+            borderColor: focused
+              ? theme.palette.primary.main
+              : theme.palette.mode === 'dark'
+                ? 'rgba(255,255,255,0.18)'
+                : 'rgba(0,0,0,0.15)',
+          },
+        }}
+        inputProps={{
+          'data-input-id': inputId,
+        }}
+      />
+      <Chip
+        label={typeLabel}
+        size="small"
+        variant="outlined"
+        sx={{
+          height: 18,
+          fontSize: '0.625rem',
+          fontWeight: 500,
+          color: 'text.secondary',
+          borderColor: theme.palette.mode === 'dark'
+            ? 'rgba(255,255,255,0.12)'
+            : 'rgba(0,0,0,0.08)',
+          bgcolor: 'transparent',
+        }}
+      />
+    </Box>
+  );
+}
+
+export function QuestionCard(): ReactNode {
+  const theme = useTheme();
+  const doc = useTaskEditorDocument();
+
+  const contentNodes = doc.nodes;
+
+  const hasContent = contentNodes.length > 0 || doc.inputs.length > 0;
+
+  if (!hasContent) {
+    return (
+      <Box sx={{ py: 6, textAlign: 'center' }}>
+        <Typography variant="body1" color="text.secondary" sx={{ mb: 0.5 }}>
+          Нет содержимого
+        </Typography>
+        <Typography variant="body2" color="text.disabled">
+          Добавьте блоки в режиме редактирования
+        </Typography>
+      </Box>
+    );
+  }
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+      }}
+    >
+      <Box
+        data-question-card
+        sx={{
+          position: 'relative',
+          border: '1px solid',
+          borderColor: theme.palette.mode === 'dark'
+            ? 'rgba(255,255,255,0.06)'
+            : 'rgba(0,0,0,0.06)',
+          borderRadius: '12px',
+          bgcolor: 'background.paper',
+          px: { xs: 2.5, sm: 3 },
+          py: 2.5,
+          transition: 'border-color 150ms ease',
+          '&:hover': {
+            borderColor: theme.palette.mode === 'dark'
+              ? 'rgba(255,255,255,0.10)'
+              : 'rgba(0,0,0,0.10)',
+          },
+        }}
+      >
+        {/* Question content */}
+        <Box
+          sx={{
+            fontSize: '1.25rem',
+            textAlign: 'center',
+            minHeight: 36,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            '& .katex-display': { my: 0.2 },
+            '& p': { m: 0, textAlign: 'center' },
+          }}
+        >
+          {contentNodes.map((node) => (
+            <ContentElement key={node.id} node={node} />
+          ))}
+        </Box>
+
+        {/* Response area */}
+        {doc.inputs.length > 0 && (
+          <Box>
+            {doc.inputs.map((input) => (
+              <ResponseInput
+                key={input.id}
+                inputId={input.id}
+                inputType={input.inputType}
+              />
+            ))}
+          </Box>
+        )}
+      </Box>
+    </Box>
+  );
+}

@@ -1,4 +1,4 @@
-import type { InlineNode, InlineTextNode, BlockChildNode, ParagraphNode, TextMark } from './types';
+import type { InlineAnswerNode, InlineNode, InlineTextNode, BlockChildNode, ParagraphNode, TextMark } from './types';
 import {
   getFontSize,
   getTextColor,
@@ -64,6 +64,9 @@ function inlineNodeToHtml(node: InlineNode): string {
     }
     return html;
   }
+  if (node.type === 'inline-answer') {
+    return `<span class="inline-answer" data-answer-id="${escapeHtml(node.id)}" data-answer-type="${escapeHtml(node.answerType)}" contenteditable="false">&nbsp;</span>`;
+  }
   const inner = node.children.map(inlineNodeToHtml).join('');
   return `<a href="${escapeHtml(node.url)}">${inner}</a>`;
 }
@@ -71,17 +74,24 @@ function inlineNodeToHtml(node: InlineNode): string {
 /** Blocks-level HTML for contentEditable surface. */
 export function blockChildrenToHtml(children: readonly BlockChildNode[]): string {
   const parts: string[] = [];
+  let inlineBuffer: InlineNode[] = [];
+
+  const flushInlines = (): void => {
+    if (inlineBuffer.length > 0) {
+      parts.push(`<p>${inlineBuffer.map(inlineNodeToHtml).join('')}</p>`);
+      inlineBuffer = [];
+    }
+  };
+
   for (const child of children) {
     if (child.type === 'paragraph') {
-      // An empty paragraph serializes with a <br>: the browser paints the
-      // blank line with its full line height (the caret placeholder), exactly
-      // like the static view renders it. Without the <br> an empty <p> has no
-      // line box, so blank lines created with Enter would collapse.
+      flushInlines();
       parts.push(`<p>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
-    } else if (child.type === 'link' || child.type === 'text') {
-      parts.push(`<p>${inlineNodeToHtml(child)}</p>`);
+    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer') {
+      inlineBuffer.push(child);
     }
   }
+  flushInlines();
   return parts.join('');
 }
 
@@ -200,6 +210,21 @@ function collectInlineFromElement(el: Element): InlineNode[] {
     const childMarks = new Map(marks);
     addStyleMarks(childMarks, elNode);
 
+    // Handle inline answer placeholders
+    if (tag === 'span' && elNode.getAttribute('class')?.includes('inline-answer')) {
+      const answerId = elNode.getAttribute('data-answer-id');
+      const answerType = elNode.getAttribute('data-answer-type');
+      if (answerId && answerType) {
+        const inlineAnswer: InlineAnswerNode = {
+          type: 'inline-answer',
+          id: answerId,
+          answerType: answerType as InlineAnswerNode['answerType'],
+        };
+        nodes.push(inlineAnswer);
+        return;
+      }
+    }
+
     if (tag === 'a') {
       const href = elNode.getAttribute('href');
       const url = href != null && /^https?:\/\//i.test(href.trim()) ? href.trim() : null;
@@ -305,7 +330,7 @@ export function htmlToInlineNodes(html: string): InlineNode[] {
   // strip paragraph wrappers produced by the browser
   const flattened: InlineNode[] = [];
   for (const node of nodes) {
-    if (node.type === 'text' || node.type === 'link') {
+    if (node.type === 'text' || node.type === 'link' || node.type === 'inline-answer') {
       flattened.push(node);
     }
   }
@@ -314,3 +339,28 @@ export function htmlToInlineNodes(html: string): InlineNode[] {
 
 /** Serialize an inline node back to HTML (renderer). */
 export { inlineNodeToHtml };
+
+/**
+ * Extract all InlineAnswerNodes from a list of BlockChildNodes.
+ * Used by content adapter to build the inputs[] array from AST.
+ */
+export function extractInlineAnswers(children: readonly BlockChildNode[]): InlineAnswerNode[] {
+  const answers: InlineAnswerNode[] = [];
+  const walkNodes = (nodes: readonly InlineNode[]) => {
+    for (const node of nodes) {
+      if (node.type === 'inline-answer') {
+        answers.push(node);
+      } else if (node.type === 'link') {
+        walkNodes(node.children);
+      }
+    }
+  };
+  for (const child of children) {
+    if (child.type === 'paragraph') {
+      walkNodes(child.children);
+    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer') {
+      walkNodes([child]);
+    }
+  }
+  return answers;
+}

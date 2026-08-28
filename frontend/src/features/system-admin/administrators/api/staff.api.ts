@@ -85,7 +85,6 @@ export const staffApi = {
     if (!userId) {
       throw new Error('User id is required for password reset');
     }
-    console.log('Reset password userId:', userId);
     return await apiClient.post<ResetPasswordResponse>(`/api/v1/admin/staff/${userId}/password-reset`, { newPassword });
   },
 

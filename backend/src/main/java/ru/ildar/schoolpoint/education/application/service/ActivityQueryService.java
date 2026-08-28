@@ -5,12 +5,15 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
+import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.mapper.ActivityMapper;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -26,6 +29,7 @@ public class ActivityQueryService {
 
     private final EducationActivityRepository activityRepository;
     private final ActivityMapper activityMapper;
+    private final AssessmentQuestionRepository questionRepository;
 
     public Page<ActivityResponse> findByLesson(Long lessonId, String search, Pageable pageable) {
         Page<Activity> activities;
@@ -46,15 +50,31 @@ public class ActivityQueryService {
             );
         }
 
-        return activities.map(activityMapper::toResponse);
+        return activities.map(this::enrichWithQuestionData);
     }
 
     public ActivityResponse findById(Long lessonId, Long id) {
-        return toResponse(requireActivity(lessonId, id));
+        return enrichWithQuestionData(requireActivity(lessonId, id));
     }
 
     public ActivityResponse toResponse(Activity activity) {
-        return activityMapper.toResponse(activity);
+        return enrichWithQuestionData(activity);
+    }
+
+    private ActivityResponse enrichWithQuestionData(Activity activity) {
+        ActivityResponse response = activityMapper.toResponse(activity);
+
+        List<QuestionEntity> questions = questionRepository
+                .findByActivityIdAndIsDeletedFalse(activity.getId());
+
+        response.setQuestionCount(questions.size());
+        response.setQuestionTypes(questions.stream()
+                .flatMap(q -> q.getVersions().stream())
+                .map(v -> v.getQuestionType().name())
+                .distinct()
+                .toList());
+
+        return response;
     }
 
     private Activity requireActivity(Long lessonId, Long id) {

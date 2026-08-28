@@ -94,4 +94,12 @@ title: 'Question Bank',
     colChapter: 'Chapter',
     fieldVersion: 'Version',
     allQuestions: 'All questions',
+    taskEditor: {
+      errorInputCorrectAnswerRequired: 'No correct answer is specified for the answer field. Add at least one correct answer and try saving again.',
+      errorInputBlankCorrectAnswer: 'The answer field contains an empty value. Enter a non-empty correct answer and try saving again.',
+      errorInputInvalidNumber: 'The answer field contains an invalid number format. Check the value and try saving again.',
+      errorInputInvalidDecimal: 'The answer field contains an invalid decimal format. Check the value and try saving again.',
+      errorInputContentRequired: 'The answer field is not configured. Add at least one answer field and try saving again.',
+      errorSaveGeneric: 'Unable to save the question. Check the entered data and try again.',
+    },
 };

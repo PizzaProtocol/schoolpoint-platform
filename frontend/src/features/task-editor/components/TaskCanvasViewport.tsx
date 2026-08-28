@@ -1,0 +1,473 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Box, Typography, useTheme } from '@mui/material';
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  ReactFlow,
+  ReactFlowProvider,
+  applyNodeChanges,
+  useReactFlow,
+  useUpdateNodeInternals,
+} from '@xyflow/react';
+import type {
+  Node,
+  NodeChange,
+  NodeTypes,
+  OnMove,
+  OnNodeDrag,
+  OnNodesChange,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { TaskTextNode } from './TaskTextNode';
+import { TaskMathNode } from './TaskMathNode';
+import { TaskQuestionGroupNode } from './TaskQuestionGroupNode';
+import { TaskAddBlockToolbar, type ToolMode } from './TaskAddBlockToolbar';
+import { AnswerPropertiesPanel } from './AnswerPropertiesPanel';
+import { AlignmentGuides } from './AlignmentGuides';
+import { SelectionActionToolbar } from './SelectionActionToolbar';
+import { useCanvasHotkeys } from '../hooks/useCanvasHotkeys';
+import {
+  useTaskEditorBlocks,
+  useTaskEditorSelectedIds,
+  useTaskEditorFocusedBlockId,
+  useTaskEditorStore,
+} from '../model/editorStore';
+import { taskNodesToCanvasNodes, type TaskCanvasNodeData } from '../model/canvasAdapter';
+import {
+  calculateBounds,
+  calculateAlignment,
+  type Bounds,
+  type AlignmentGuide,
+} from '../model/alignmentEngine';
+
+const nodeTypes: NodeTypes = {
+  text: TaskTextNode,
+  math: TaskMathNode,
+  question: TaskQuestionGroupNode,
+};
+
+function TaskCanvasContent(): ReactNode {
+  const theme = useTheme();
+  const dark = theme.palette.mode === 'dark';
+  useReactFlow();
+
+  const blocks = useTaskEditorBlocks();
+  const focusedBlockId = useTaskEditorFocusedBlockId();
+  const selectedBlockIds = useTaskEditorSelectedIds();
+  const focusNode = useTaskEditorStore((s) => s.focusNode);
+  const clearSelection = useTaskEditorStore((s) => s.clearSelection);
+
+  const liveDragIdsRef = useRef(new Set<string>());
+  const prevNodesRef = useRef<Node<TaskCanvasNodeData>[]>([]);
+  const updateNodeInternals = useUpdateNodeInternals();
+
+  const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuide[]>([]);
+  const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
+  const [toolMode, setToolMode] = useState<ToolMode>('select');
+
+  const { activeToolMode, handleToolSwitch } = useCanvasHotkeys({ toolMode, setToolMode });
+
+  // Tracks initial positions of ALL selected nodes when a multi-drag begins.
+  // Used to compute cumulative delta from the drag start, not frame-to-frame.
+  const multiDragRef = useRef<{
+    initialPositions: Map<string, { x: number; y: number }>;
+  } | null>(null);
+
+  const nodesFromStore: Node<TaskCanvasNodeData>[] = useMemo(() => {
+    return taskNodesToCanvasNodes(
+      blocks,
+      selectedBlockIds,
+      focusedBlockId,
+      // eslint-disable-next-line react-hooks/refs -- intentional: read ref for node position cache stability
+      prevNodesRef.current,
+    );
+  }, [blocks, selectedBlockIds, focusedBlockId]);
+
+  const [nodes, setNodes] = useState<Node<TaskCanvasNodeData>[]>(nodesFromStore);
+
+  // Sync nodes state when the store-derived computation changes.
+  // This ensures React Flow receives fresh nodes when blocks/selection/layouts change,
+  // while also allowing handleNodesChange to apply internal changes (dimensions, drag).
+  //
+  // During an active drag, we skip this sync. handleNodesChange already updates
+  // both the local ReactFlow state and the Zustand store atomically. Allowing
+  // useEffect to overwrite local state mid-drag creates NEW node objects via
+  // taskNodesToCanvasNodes, which forces ReactFlow to reconcile during an active
+  // drag and can lose internal drag tracking — causing children to "snap back"
+  // or groups to split visually.
+  useEffect(() => {
+    if (liveDragIdsRef.current.size > 0) {
+      return;
+    }
+    setNodes(nodesFromStore);
+  }, [nodesFromStore]);
+
+  useLayoutEffect(() => {
+    prevNodesRef.current = nodes;
+  });
+
+  const handleViewportMove: OnMove = useCallback((_, vp) => {
+    setViewport({ x: vp.x, y: vp.y, zoom: vp.zoom });
+  }, []);
+
+  const getNodeBounds = useCallback((node: Node<TaskCanvasNodeData>, allNodes: Node<TaskCanvasNodeData>[]): Bounds | null => {
+    const measured = node.measured;
+    if (!measured?.width || !measured?.height) return null;
+
+    if (node.type === 'question' && node.data.kind === 'question') {
+      const childNodes = node.data.contentNodes ?? [];
+
+      if (childNodes.length === 0) {
+        return calculateBounds(node.position.x, node.position.y, measured.width, measured.height);
+      }
+
+      let minX = node.position.x;
+      let minY = node.position.y;
+      let maxX = node.position.x + measured.width;
+      let maxY = node.position.y + measured.height;
+
+      for (const child of childNodes) {
+        const childNode = allNodes.find((n) => n.id === child.id);
+        if (childNode?.measured?.width && childNode?.measured?.height) {
+          const childRight = childNode.position.x + childNode.measured.width;
+          const childBottom = childNode.position.y + childNode.measured.height;
+          if (childNode.position.x < minX) minX = childNode.position.x;
+          if (childNode.position.y < minY) minY = childNode.position.y;
+          if (childRight > maxX) maxX = childRight;
+          if (childBottom > maxY) maxY = childBottom;
+        }
+      }
+
+      return calculateBounds(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    return calculateBounds(node.position.x, node.position.y, measured.width, measured.height);
+  }, []);
+
+  const handleNodesChange: OnNodesChange = useCallback(
+    (changes) => {
+      // Apply ALL changes to React Flow nodes (dimensions, position, drag, etc.).
+      const nextNodes = applyNodeChanges(changes as NodeChange<Node<TaskCanvasNodeData>>[], nodes);
+      setNodes(nextNodes);
+
+      const positionUpdates: { id: string; position: { x: number; y: number } }[] = [];
+      let currentAlignmentGuides: AlignmentGuide[] = [];
+      let snapDeltaX = 0;
+      let snapDeltaY = 0;
+
+      for (const change of changes) {
+        if (change.type === 'position' && change.position && change.id) {
+          if (!liveDragIdsRef.current.has(change.id)) {
+            liveDragIdsRef.current.add(change.id);
+          }
+
+          const canvasNode = nextNodes.find((n) => n.id === change.id);
+          const storeState = useTaskEditorStore.getState();
+          const storeNodes = storeState.document.nodes;
+
+          // --- Multi-drag: propagate delta to ALL other selected nodes ---
+          // ReactFlow only generates position changes for the dragged node.
+          // We must explicitly move other selected nodes (and their children)
+          // so the whole selection moves together.
+          //
+          // Delta is computed from the INITIAL position (captured once when
+          // drag starts) to avoid cumulative drift from frame-to-frame math.
+          if (canvasNode?.selected) {
+            // Lazily capture initial positions for the entire selection on
+            // the first position change of a drag sequence.
+            if (multiDragRef.current == null) {
+              const initialPositions = new Map<string, { x: number; y: number }>();
+              for (const n of nextNodes) {
+                if (n.selected) {
+                  const sn = storeNodes.find((s) => s.id === n.id);
+                  initialPositions.set(n.id, { ...(sn?.position ?? n.position) });
+                }
+              }
+              // Capture initial positions for question-group children so they
+              // move by the same total delta as their parent, not by
+              // currentStorePos + totalDelta (which double-counts previous deltas).
+              for (const n of nextNodes) {
+                if (n.selected && n.type === 'question' && n.data.kind === 'question') {
+                  const children = [
+                    ...(n.data.contentNodes ?? []),
+                  ];
+                  for (const child of children) {
+                    if (!initialPositions.has(child.id)) {
+                      const sc = storeNodes.find((s) => s.id === child.id);
+                      initialPositions.set(child.id, { ...(sc?.position ?? child.position) });
+                    }
+                  }
+                }
+              }
+              multiDragRef.current = { initialPositions };
+            }
+
+            const initialPos = multiDragRef.current.initialPositions.get(change.id);
+            if (initialPos) {
+              const deltaX = change.position.x - initialPos.x;
+              const deltaY = change.position.y - initialPos.y;
+
+              if (deltaX !== 0 || deltaY !== 0) {
+                // Calculate alignment for multi-selection
+                const selectedNodes = nextNodes.filter((n) => n.selected && n.id !== change.id);
+                const movingBoundsList: Bounds[] = [];
+
+                for (const n of selectedNodes) {
+                  const bounds = getNodeBounds(n, nextNodes);
+                  if (bounds) movingBoundsList.push(bounds);
+                }
+
+                const mainBounds = getNodeBounds(canvasNode, nextNodes);
+                if (mainBounds) movingBoundsList.push(mainBounds);
+
+                if (movingBoundsList.length > 0) {
+                  const groupBounds: Bounds = {
+                    left: Math.min(...movingBoundsList.map((b) => b.left)),
+                    top: Math.min(...movingBoundsList.map((b) => b.top)),
+                    right: Math.max(...movingBoundsList.map((b) => b.right)),
+                    bottom: Math.max(...movingBoundsList.map((b) => b.bottom)),
+                    centerX: (Math.min(...movingBoundsList.map((b) => b.left)) + Math.max(...movingBoundsList.map((b) => b.right))) / 2,
+                    centerY: (Math.min(...movingBoundsList.map((b) => b.top)) + Math.max(...movingBoundsList.map((b) => b.bottom))) / 2,
+                  };
+
+                  const adjustedGroupBounds: Bounds = {
+                    left: groupBounds.left + deltaX,
+                    top: groupBounds.top + deltaY,
+                    right: groupBounds.right + deltaX,
+                    bottom: groupBounds.bottom + deltaY,
+                    centerX: groupBounds.centerX + deltaX,
+                    centerY: groupBounds.centerY + deltaY,
+                  };
+
+                  const otherBounds: Bounds[] = [];
+                  for (const n of nextNodes) {
+                    if (n.selected || (n.type === 'question' && n.data.kind === 'question' &&
+                        (n.data.contentNodes ?? []).some((cn) => selectedNodes.some((sn) => sn.id === cn.id)))) {
+                      continue;
+                    }
+                    const bounds = getNodeBounds(n, nextNodes);
+                    if (bounds) otherBounds.push(bounds);
+                  }
+
+                  if (otherBounds.length > 0) {
+                    const alignment = calculateAlignment(adjustedGroupBounds, otherBounds);
+                    snapDeltaX = alignment.deltaX;
+                    snapDeltaY = alignment.deltaY;
+                    currentAlignmentGuides = alignment.guides;
+                  }
+                }
+
+                for (const n of nextNodes) {
+                  if (n.id !== change.id && n.selected) {
+                    const nInit = multiDragRef.current.initialPositions.get(n.id);
+                    const storeNode = storeNodes.find((s) => s.id === n.id);
+                    const currentPos = storeNode?.position ?? n.position;
+                    const refPos = nInit ?? currentPos;
+
+                    positionUpdates.push({
+                      id: n.id,
+                      position: {
+                        x: refPos.x + deltaX + snapDeltaX,
+                        y: refPos.y + deltaY + snapDeltaY,
+                      },
+                    });
+
+                    // Propagate delta to question-group children so the
+                    // composite block stays intact.
+                    if (n.type === 'question' && n.data.kind === 'question') {
+                      const childNodes = n.data.contentNodes ?? [];
+                      for (const child of childNodes) {
+                        const childInit = multiDragRef.current?.initialPositions.get(child.id);
+                        const storeChild = storeNodes.find((s) => s.id === child.id);
+                        const childBasePos = childInit ?? storeChild?.position ?? child.position;
+                        positionUpdates.push({
+                          id: child.id,
+                          position: {
+                            x: childBasePos.x + deltaX + snapDeltaX,
+                            y: childBasePos.y + deltaY + snapDeltaY,
+                          },
+                        });
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // --- Dragged node's own question-group children ---
+          // When a question-group is dragged, its internal children must
+          // follow so the composite block stays monolithic.
+          if (
+            canvasNode != null &&
+            canvasNode.type === 'question' &&
+            canvasNode.data.kind === 'question'
+          ) {
+            const data = canvasNode.data;
+            const childNodes = data.contentNodes ?? [];
+            if (childNodes.length > 0) {
+              const oldGroupPos =
+                multiDragRef.current?.initialPositions.get(change.id) ??
+                (nodes.find((n) => n.id === change.id)?.position ?? canvasNode.position);
+
+              const deltaX = change.position.x - oldGroupPos.x;
+              const deltaY = change.position.y - oldGroupPos.y;
+
+              // Calculate alignment for single question group
+              const groupBounds = getNodeBounds(canvasNode, nextNodes);
+              if (groupBounds) {
+                const adjustedBounds: Bounds = {
+                  left: groupBounds.left + deltaX,
+                  top: groupBounds.top + deltaY,
+                  right: groupBounds.right + deltaX,
+                  bottom: groupBounds.bottom + deltaY,
+                  centerX: groupBounds.centerX + deltaX,
+                  centerY: groupBounds.centerY + deltaY,
+                };
+
+                const otherBounds: Bounds[] = [];
+                for (const n of nextNodes) {
+                  if (n.id === change.id || (n.type === 'question' && n.data.kind === 'question' &&
+                      (n.data.contentNodes ?? []).some((cn) => cn.id === change.id))) {
+                    continue;
+                  }
+                  const bounds = getNodeBounds(n, nextNodes);
+                  if (bounds) otherBounds.push(bounds);
+                }
+
+                if (otherBounds.length > 0) {
+                  const alignment = calculateAlignment(adjustedBounds, otherBounds);
+                  snapDeltaX = alignment.deltaX;
+                  snapDeltaY = alignment.deltaY;
+                  currentAlignmentGuides = alignment.guides;
+                }
+              }
+
+              for (const child of childNodes) {
+                const childInit = multiDragRef.current?.initialPositions.get(child.id);
+                const storeChild = storeNodes.find((s) => s.id === child.id);
+                const childBasePos = childInit ?? storeChild?.position ?? child.position;
+                positionUpdates.push({
+                  id: child.id,
+                  position: {
+                    x: childBasePos.x + deltaX + snapDeltaX,
+                    y: childBasePos.y + deltaY + snapDeltaY,
+                  },
+                });
+              }
+            }
+          }
+
+          // Persist the dragged node's own position.
+          positionUpdates.push({
+            id: change.id,
+            position: {
+              x: change.position.x + snapDeltaX,
+              y: change.position.y + snapDeltaY,
+            },
+          });
+        }
+        // NOTE: 'select' changes from ReactFlow are intentionally ignored.
+        // Selection is managed entirely by Zustand store + node onClick handlers.
+      }
+
+      setAlignmentGuides(currentAlignmentGuides);
+
+      // Single batched store update for ALL position changes.
+      if (positionUpdates.length > 0) {
+        useTaskEditorStore.getState().updateNodePositions(positionUpdates);
+      }
+    },
+    [nodes, getNodeBounds],
+  );
+
+  const handleNodeDragStop: OnNodeDrag = useCallback(
+    (_, rawNode) => {
+      const node = rawNode as Node<TaskCanvasNodeData>;
+      liveDragIdsRef.current.delete(node.id);
+      multiDragRef.current = null;
+      setAlignmentGuides([]);
+
+      // Re-measure the question group node after drag so ReactFlow applies
+      // the correct wrapper height (including all DOM children).
+      requestAnimationFrame(() => {
+        updateNodeInternals(node.id);
+      });
+    },
+    [updateNodeInternals],
+  );
+
+  const handlePaneClick = useCallback(() => {
+    clearSelection();
+    focusNode(null);
+  }, [clearSelection, focusNode]);
+
+  const isEmpty = blocks.length === 0;
+
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <ReactFlow
+        nodes={nodes}
+        onNodesChange={handleNodesChange}
+        onNodeDragStop={handleNodeDragStop}
+        onPaneClick={handlePaneClick}
+        onMove={handleViewportMove}
+        nodeTypes={nodeTypes}
+        deleteKeyCode={null}
+        panOnDrag={activeToolMode === 'pan'}
+        panOnScroll
+        selectionOnDrag={activeToolMode === 'select'}
+        selectionKeyCode="Shift"
+        multiSelectionKeyCode={['Shift', 'ShiftLeft', 'ShiftRight']}
+        zoomOnDoubleClick={false}
+        proOptions={{ hideAttribution: true }}
+        colorMode={dark ? 'dark' : 'light'}
+      >
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={24}
+          size={1.5}
+          color={theme.palette.divider}
+          bgColor={theme.palette.background.default}
+        />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+
+      <AlignmentGuides guides={alignmentGuides} viewport={viewport} />
+
+      {isEmpty && (
+        <Box
+          sx={{
+            position: 'absolute',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            textAlign: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <Typography variant="h6" color="text.secondary" sx={{ mb: 0.5 }}>
+            Создайте задание на холсте
+          </Typography>
+          <Typography variant="body2" color="text.disabled">
+            Нажмите + чтобы добавить блок
+          </Typography>
+        </Box>
+      )}
+
+      <TaskAddBlockToolbar toolMode={activeToolMode} onToolModeChange={handleToolSwitch} />
+      <SelectionActionToolbar />
+      <AnswerPropertiesPanel />
+    </Box>
+  );
+}
+
+export function TaskCanvasViewport(): ReactNode {
+  return (
+    <ReactFlowProvider>
+      <TaskCanvasContent />
+    </ReactFlowProvider>
+  );
+}

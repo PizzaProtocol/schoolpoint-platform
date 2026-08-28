@@ -10,6 +10,7 @@ import {
   Code as CodeIcon,
   Functions as MathIcon,
   Link as LinkIcon,
+  Input as InputIcon,
 } from '@mui/icons-material';
 import type { InlineMark } from '../model/types';
 import type { SelectionMarkState, LegacySelectionState } from '../model/textSelection';
@@ -39,6 +40,11 @@ export interface TextFormattingToolbarProps {
   /** Live math detection result — drives button tooltip and visual hint.
    *  Button is enabled whenever a valid selection exists (isMath controls the hint). */
   mathDetection?: MathDetectionResult;
+  /**
+   * Insert an inline answer placeholder at the cursor position.
+   * Present only in the Task Editor for INPUT question types.
+   */
+  onInsertInlineAnswer?(): void;
 }
 
 const MARK_COMMANDS: ReadonlyArray<{ mark: InlineMark; icon: ReactNode; title: string }> = [
@@ -171,6 +177,7 @@ export function TextFormattingToolbar({
   onPickerOpenChange,
   onMouseDown,
   onConvertToMath,
+  onInsertInlineAnswer,
   mathDetection = { isMath: false, confidence: 0 },
 }: TextFormattingToolbarProps): React.JSX.Element {
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
@@ -237,6 +244,21 @@ export function TextFormattingToolbar({
       {onConvertToMath != null && (
         <>
           <MathControl isMath={mathDetection.isMath} onConvertToMath={onConvertToMath} />
+          <ToolbarDivider />
+        </>
+      )}
+      {onInsertInlineAnswer != null && (
+        <>
+          <Tooltip title="Вставить поле ответа">
+            <IconButton
+              size="small"
+              aria-label="Вставить поле ответа"
+              onClick={onInsertInlineAnswer}
+              sx={BUTTON_SX}
+            >
+              <InputIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <ToolbarDivider />
         </>
       )}

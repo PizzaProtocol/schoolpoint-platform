@@ -183,9 +183,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const pending = new Promise<ReturnType<typeof draftResponseFor>>((resolve) => { resolveFn = resolve; });
     saveDraftMock.mockReturnValue(pending);
 
+    let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 403 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 403, lifecycleGeneration: 0 } },
     );
 
     // Edit on 403 and trigger save
@@ -195,8 +196,9 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     await flush();
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
 
-    // 403 PUT is in flight — navigate to 404
-    act(() => rerender({ lessonId: 404 }));
+    // 403 PUT is in flight — navigate to 404 (bump generation)
+    gen += 1;
+    act(() => rerender({ lessonId: 404, lifecycleGeneration: gen }));
     await flush();
 
     // 404 state should be clean after navigation
@@ -258,9 +260,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const pending = new Promise<ReturnType<typeof draftResponseFor>>((resolve) => { resolveFn = resolve; });
     saveDraftMock.mockReturnValue(pending);
 
+    let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 403 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 403, lifecycleGeneration: 0 } },
     );
 
     // Edit and save 403
@@ -269,8 +272,9 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    // Navigate to 404 while 403's PUT is in flight
-    act(() => rerender({ lessonId: 404 }));
+    // Navigate to 404 while 403's PUT is in flight (bump generation)
+    gen += 1;
+    act(() => rerender({ lessonId: 404, lifecycleGeneration: gen }));
     await flush();
 
     // 404 should start fresh — no in-flight from 403
@@ -288,17 +292,21 @@ describe('Lesson lifecycle isolation — regression tests', () => {
   // ── Test H: Unmount guard — old lesson save skipped ─────────────────────
   it('H. Unmount guard: cleanup does not save when lesson changed', async () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
+    let gen = 0;
     const { rerender, unmount } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit lesson 1
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
 
-    // Navigate to lesson 2 (resets state)
-    act(() => rerender({ lessonId: 2 }));
+    // Navigate to lesson 2 (resets state, bump generation)
+    // Reset the store like LessonEditorPage does when lessonId changes
+    useEditorStore.getState().reset();
+    gen += 1;
+    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Unmount — should NOT save lesson 1's changes
@@ -312,17 +320,20 @@ describe('Lesson lifecycle isolation — regression tests', () => {
   // ── Test I: flush isolation — old lesson flush returns true (no changes) ─
   it('I. Flush isolation: flushing after lesson change returns true (clean state)', async () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
+    let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit lesson 1
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
 
-    // Navigate to lesson 2
-    act(() => rerender({ lessonId: 2 }));
+    // Navigate to lesson 2 (bump generation, reset store like page does)
+    useEditorStore.getState().reset();
+    gen += 1;
+    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Flush should return true (no unsaved changes for lesson 2)
@@ -340,7 +351,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     );
 
     // Set expected version for lesson 1
-    act(() => result.current.setExpectedVersion(5));
+    act(() => result.current.setExpectedVersion(5, { lessonId: 1, generation: 0 }));
     expect(result.current.saveState).toBe('saved');
 
     // Navigate to lesson 2 — state resets
@@ -393,9 +404,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     pending.catch(() => {});
     saveDraftMock.mockReturnValue(pending as ReturnType<typeof saveDraftMock>);
 
+    let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit and save lesson 1
@@ -404,8 +416,9 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    // Navigate to lesson 2 while lesson 1's PUT is in flight
-    act(() => rerender({ lessonId: 2 }));
+    // Navigate to lesson 2 while lesson 1's PUT is in flight (bump generation)
+    gen += 1;
+    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Reject lesson 1's PUT with a conflict error — should not affect lesson 2
@@ -424,9 +437,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     pending.catch(() => {});
     saveDraftMock.mockReturnValue(pending as ReturnType<typeof saveDraftMock>);
 
+    let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit and save lesson 1
@@ -435,8 +449,9 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    // Navigate to lesson 2 while lesson 1's PUT is in flight
-    act(() => rerender({ lessonId: 2 }));
+    // Navigate to lesson 2 while lesson 1's PUT is in flight (bump generation)
+    gen += 1;
+    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Reject lesson 1's PUT with a network error — should not affect lesson 2
@@ -451,9 +466,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
   // ── Test N: Debounce isolation — old lesson timer does not fire for new ──
   it('N. Debounce isolation: old lesson timer cleared on navigation', async () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
+    let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit lesson 1 — debounce timer is scheduled
@@ -461,8 +477,9 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     await flush();
     expect(result.current.saveState).toBe('unsaved');
 
-    // Navigate to lesson 2 BEFORE the timer fires
-    act(() => rerender({ lessonId: 2 }));
+    // Navigate to lesson 2 BEFORE the timer fires (bump generation)
+    gen += 1;
+    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // State should be reset for lesson 2

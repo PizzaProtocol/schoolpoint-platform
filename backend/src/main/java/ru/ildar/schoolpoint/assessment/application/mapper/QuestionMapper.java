@@ -9,7 +9,7 @@ import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = InputContentJsonMapper.class)
 public interface QuestionMapper {
 
     @Mapping(source = "id", target = "id")
@@ -60,9 +60,10 @@ public interface QuestionMapper {
     @Mapping(source = "subjectId", target = "subjectId")
     @Mapping(source = "topicId", target = "topicId")
     @Mapping(source = "chapterId", target = "chapterId")
-    @Mapping(target = "version", ignore = true)
+    @Mapping(source = "version", target = "version")
     @Mapping(source = "tags", target = "tags")
     @Mapping(source = "options", target = "options")
+    @Mapping(source = "contentJson", target = "content")
     @Mapping(source = "createdAt", target = "createdAt")
     QuestionVersionResponse toVersionResponse(QuestionVersionEntity version);
 

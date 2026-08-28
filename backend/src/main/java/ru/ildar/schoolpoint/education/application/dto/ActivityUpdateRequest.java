@@ -28,6 +28,13 @@ public class ActivityUpdateRequest {
 
     private Long mediaId;
 
+    private Long exerciseId;
+
+    private String difficulty;
+
+    @Positive(message = "Base points must be positive")
+    private Integer basePoints;
+
     @Positive(message = "Sort order must be positive")
     private Integer sortOrder;
 }

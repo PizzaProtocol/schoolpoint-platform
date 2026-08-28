@@ -54,15 +54,5 @@ it('debug topics list content', async () => {
   );
   await new Promise((r) => setTimeout(r, 2500));
   const body = document.body.textContent ?? '';
-  console.log('[BODY-FULL]', body.slice(0, 1200).replace(/\s+/g, ' '));
-  console.log('[BODY-CHECK]', [
-    ['caption', body.includes('Поиск и выбор темы')],
-    ['context-not-selected', body.includes('Рабочий контекст не выбран')],
-    ['no-structure', body.includes('Не удалось определить структуру')],
-    ['no-topics', body.includes('В этом предмете пока нет тем')],
-    ['topic-row', body.includes('Сложение и вычитание')],
-    ['add-button', body.includes('Добавить тему')],
-    ['loading', body.includes('loading content')],
-  ].map(([k, v]) => `${k}=${v}`).join(' | '));
   expect(true).toBe(true);
 });

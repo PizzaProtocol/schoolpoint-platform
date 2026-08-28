@@ -68,6 +68,20 @@ public class QuestionQueryService {
                 });
     }
 
+    @Transactional(readOnly = true)
+    public Page<QuestionResponse> findByActivityId(Long activityId, Pageable pageable) {
+        List<QuestionEntity> questions = questionRepository.findByActivityIdAndIsDeletedFalse(activityId);
+        List<QuestionResponse> responses = questions.stream()
+                .map(q -> {
+                    QuestionVersionEntity v = q.getCurrentVersion()
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "Question " + q.getId() + " has no versions"));
+                    return questionMapper.toResponse(q, v);
+                })
+                .toList();
+        return new org.springframework.data.domain.PageImpl<>(responses, pageable, responses.size());
+    }
+
     private QuestionEntity findQuestion(UUID id) {
         return questionRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Question not found"));

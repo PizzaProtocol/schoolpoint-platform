@@ -4,6 +4,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
+import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionOptionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Program;
@@ -46,6 +50,7 @@ public class ProgramDraftFactory {
     private final EducationTopicRepository topicRepository;
     private final EducationLessonRepository lessonRepository;
     private final EducationActivityRepository activityRepository;
+    private final AssessmentQuestionRepository questionRepository;
 
     @Transactional
     public Program createDraft(Program source, Long userId) {
@@ -116,9 +121,65 @@ public class ProgramDraftFactory {
             Activity savedActivity = new Activity(
                     targetLesson, activity.getCode(), activity.getTitle(), activity.getDescription(),
                     activity.getActivityType(), activity.getSortOrder(), userId);
+            savedActivity.setDifficulty(activity.getDifficulty());
+            savedActivity.setBasePoints(activity.getBasePoints());
             savedActivity.setQuizId(activity.getQuizId());
             savedActivity.setMediaId(activity.getMediaId());
             activityRepository.save(savedActivity);
+
+            copyQuestions(savedActivity, activity, userId);
+        }
+    }
+
+    private void copyQuestions(Activity targetActivity, Activity sourceActivity, Long userId) {
+        List<QuestionEntity> sourceQuestions = questionRepository
+                .findByActivityIdAndIsDeletedFalse(sourceActivity.getId());
+        for (QuestionEntity sourceQuestion : sourceQuestions) {
+            QuestionEntity copiedQuestion = new QuestionEntity(userId);
+            copiedQuestion.changeActivity(targetActivity);
+
+            for (QuestionVersionEntity sourceVersion : sourceQuestion.getVersions()) {
+                QuestionVersionEntity copiedVersion = copiedQuestion.addNewVersion(
+                        sourceVersion.getTitle(),
+                        sourceVersion.getQuestionText(),
+                        sourceVersion.getExplanation(),
+                        sourceVersion.getQuestionType(),
+                        sourceVersion.getDifficultyLevel(),
+                        sourceVersion.getPoints(),
+                        sourceVersion.getXpReward(),
+                        sourceVersion.getSubjectId(),
+                        sourceVersion.getTopicId(),
+                        sourceVersion.getChapterId(),
+                        sourceVersion.getContentScope());
+
+                if (sourceVersion.getContentJson() != null) {
+                    copiedVersion.applyInputContent(sourceVersion.getContentJson());
+                }
+
+                for (QuestionOptionEntity sourceOption : sourceVersion.getOptions()) {
+                    copiedVersion.addOption(sourceOption.getText(), sourceOption.isCorrect(), sourceOption.getOrderNumber());
+                }
+
+                copiedVersion.replaceTags(sourceVersion.getTags());
+            }
+
+            QuestionEntity savedQuestion = questionRepository.save(copiedQuestion);
+
+            for (QuestionVersionEntity sourceVersion : sourceQuestion.getVersions()) {
+                if (sourceVersion.getStatus() == ru.ildar.schoolpoint.assessment.domain.QuestionStatus.PUBLISHED) {
+                    savedQuestion.getVersions().stream()
+                            .filter(v -> v.getVersionNumber() == sourceVersion.getVersionNumber())
+                            .findFirst()
+                            .ifPresent(QuestionVersionEntity::publish);
+                }
+            }
+
+            if (sourceQuestion.getCurrentVersionNumber() != null) {
+                savedQuestion.publish(
+                        sourceQuestion.getCurrentVersionNumber(),
+                        java.util.UUID.randomUUID(),
+                        userId);
+            }
         }
     }
 }
