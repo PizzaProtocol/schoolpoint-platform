@@ -146,6 +146,17 @@ public class AdminQuestionService {
             }
             case MATCHING, ORDERING ->
                 throw new BusinessException(type + " questions are not supported yet");
+            case EXPRESSION, FILL_IN_BLANKS -> {
+                if (options != null && !options.isEmpty()) {
+                    throw new BusinessException(
+                            type + " question must not have options. Use correctAnswer instead.");
+                }
+                if (correctAnswer == null || correctAnswer.isBlank()) {
+                    throw new BusinessException(
+                            type + " question must have a correctAnswer");
+                }
+                return;
+            }
         }
 
         long correctCount = options.stream().filter(CreateOptionRequest::correct).count();
@@ -198,6 +209,7 @@ public class AdminQuestionService {
                         .orElse("");
             }
             case MATCHING, ORDERING -> "";
+            case EXPRESSION, FILL_IN_BLANKS -> correctAnswer != null ? correctAnswer : "";
         };
     }
 }

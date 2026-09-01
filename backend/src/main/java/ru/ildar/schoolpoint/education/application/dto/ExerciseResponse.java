@@ -18,12 +18,15 @@ public class ExerciseResponse {
     private String title;
     private String description;
     private String exerciseType;
-    private String difficulty;
     private Integer basePoints;
+    private Integer estimatedTimeMinutes;
     private String status;
     private Long topicId;
+    private Long schoolId;
     private Integer usageCount;
-    private String content;
+    private Integer questionsCount;
+    private Integer totalPoints;
+    private Double averageDifficultyLevel;
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;

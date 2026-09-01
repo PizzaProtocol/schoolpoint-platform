@@ -3,10 +3,11 @@ import { exercisesApi, type ExerciseFilters } from '../api/exercises.api';
 import { exerciseKeys } from './exerciseKeys';
 import type { Exercise, ExerciseCreateRequest, ExerciseUpdateRequest } from '../types/Exercise';
 
-export function useExercises(filters?: ExerciseFilters, page = 0, size = 20) {
+export function useExercises(filters?: ExerciseFilters, page = 0, size = 20, enabled = true) {
   return useQuery({
     queryKey: exerciseKeys.list(filters),
     queryFn: () => exercisesApi.list({ ...filters, page, size }),
+    enabled,
   });
 }
 
@@ -33,8 +34,9 @@ export function useUpdateExercise() {
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: ExerciseUpdateRequest }) =>
       exercisesApi.update(id, data),
-    onSuccess: (exercise) => {
-      queryClient.setQueryData<Exercise>(exerciseKeys.detail(exercise.id), exercise);
+    onSuccess: (updatedExercise) => {
+      queryClient.setQueryData<Exercise>(exerciseKeys.detail(updatedExercise.id), updatedExercise);
+      queryClient.invalidateQueries({ queryKey: exerciseKeys.detail(updatedExercise.id) });
       queryClient.invalidateQueries({ queryKey: exerciseKeys.lists() });
     },
   });

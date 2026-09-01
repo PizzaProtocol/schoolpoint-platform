@@ -2,11 +2,11 @@
 .inline-answer,
 span[data-answer-id] {
   position: relative !important;
-  display: inline-flex !important;
+  display: inline-block !important;
   align-items: center !important;
   justify-content: center !important;
   height: 1.35em !important;
-  min-width: 50px !important;
+  min-width: 3ch !important;
   margin: 0 4px !important;
   padding: 0 2px !important;
   border: none !important;
@@ -14,7 +14,7 @@ span[data-answer-id] {
   border-radius: 0 !important;
   background: transparent !important;
   color: #ffffff !important;
-  vertical-align: baseline !important;
+  vertical-align: middle !important;
   box-sizing: border-box !important;
   text-decoration: none !important;
   cursor: pointer;

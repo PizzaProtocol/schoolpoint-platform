@@ -20,7 +20,6 @@ const STATE_CONFIG: Record<SaveState, { label: string; icon: ReactNode; color: s
 export function SaveStatus({ state, lastError }: SaveStatusProps): ReactNode {
   const theme = useTheme();
   const config = STATE_CONFIG[state];
-  console.log('[TASK SAVE STATUS] render', { state, lastError, label: config.label });
 
   if (lastError) {
     return (

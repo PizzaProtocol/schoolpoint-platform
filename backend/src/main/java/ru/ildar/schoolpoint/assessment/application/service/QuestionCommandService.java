@@ -27,8 +27,13 @@ import ru.ildar.schoolpoint.common.auth.CurrentUserProvider;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
-import ru.ildar.schoolpoint.education.domain.model.Activity;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.authorization.exception.AccessDeniedException;
+import ru.ildar.schoolpoint.authorization.security.service.PermissionResolver;
+import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.context.SchoolContextData;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
+import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 
 import java.util.HashSet;
 import java.util.List;
@@ -44,7 +49,7 @@ public class QuestionCommandService {
     private final AssessmentQuestionRepository questionRepository;
     private final TagRepository tagRepository;
     private final CurrentUserProvider currentUserProvider;
-    private final EducationActivityRepository activityRepository;
+    private final ExercisePersistencePort exerciseRepository;
     private final QuestionContentValidator contentValidator;
     private final QuestionMapper questionMapper;
     private static final Logger log = LoggerFactory.getLogger(QuestionCommandService.class);
@@ -52,16 +57,14 @@ public class QuestionCommandService {
     private final Audit audit;
     private final QuestionHierarchyResolver hierarchyResolver;
     private final ObjectMapper objectMapper;
+    private final SchoolContext schoolContext;
+    private final PermissionResolver permissionResolver;
 
     @Transactional
     public QuestionResponse createQuestion(CreateQuestionRequest request) {
-        log.info("[TaskEditor][Command] createQuestion: questionType={} activityId={} content.present={} content-null={} content-empty={} inputs-null={} inputs-empty={}",
-                request.questionType(), request.activityId(),
-                request.content() != null,
-                request.content() != null && request.content().content() == null,
-                request.content() != null && request.content().content() != null && request.content().content().isEmpty(),
-                request.content() != null && request.content().inputs() == null,
-                request.content() != null && request.content().inputs() != null && request.content().inputs().isEmpty());
+        log.info("[TaskEditor][Command] createQuestion: questionType={} exerciseId={} content.present={}",
+                request.questionType(), request.exerciseId(),
+                request.content() != null);
         if (request.content() != null) {
             log.info("[TaskEditor][Command] content.content.size={} content.inputs.size={}",
                     request.content().content() != null ? request.content().content().size() : 0,
@@ -71,26 +74,25 @@ public class QuestionCommandService {
         QuestionEntity question = new QuestionEntity(currentUserId);
         QuestionType questionType = request.questionType();
         log.info("[TaskEditor][Command] BEFORE contentValidator.validate");
-        contentValidator.validate(questionType, request.options(), request.correctAnswer(), request.content());
+        contentValidator.validate(questionType, request.options(), request.correctAnswer(), request.content(), true);
         log.info("[TaskEditor][Command] AFTER contentValidator.validate — OK");
 
-        Long subjectId;
-        Long topicId;
-        Long chapterId;
-
-        if (request.activityId() != null) {
-            Activity activity = activityRepository.findById(request.activityId())
-                    .orElseThrow(() -> new BusinessException("Activity not found"));
-            HierarchyResult hierarchy = hierarchyResolver.resolve(activity);
-            subjectId = hierarchy.subjectId();
-            topicId = hierarchy.topicId();
-            chapterId = hierarchy.chapterId();
-            question.changeActivity(activity);
-        } else {
-            subjectId = request.subjectId();
-            topicId = request.topicId();
-            chapterId = request.chapterId();
+        Long schoolId = resolveSchoolId();
+        Exercise exercise = exerciseRepository.findByIdAndSchoolId(request.exerciseId(), schoolId)
+                .orElseThrow(() -> new NotFoundException("Exercise not found or access denied: " + request.exerciseId()));
+        if (exercise.isDeleted()) {
+            throw new BusinessException("Cannot add questions to a deleted exercise");
         }
+        if (exercise.getStatus() == ExerciseStatus.ARCHIVED) {
+            throw new BusinessException("Cannot add questions to an archived exercise");
+        }
+        rejectSystemContentMutation(exercise);
+        question.changeExercise(exercise);
+
+        HierarchyResult hierarchy = hierarchyResolver.resolve(exercise);
+        Long subjectId = hierarchy.subjectId();
+        Long topicId = hierarchy.topicId();
+        Long chapterId = hierarchy.chapterId();
 
         int points = request.points() != null ? request.points() : 10;
         QuestionVersionEntity version = question.addNewVersion(
@@ -148,17 +150,14 @@ public class QuestionCommandService {
 
         Long subjectId;
         Long topicId;
-        Long chapterId;
 
         HierarchyResult hierarchy = hierarchyResolver.resolve(question);
         if (hierarchy != null) {
             subjectId = hierarchy.subjectId();
             topicId = hierarchy.topicId();
-            chapterId = hierarchy.chapterId();
         } else {
-            subjectId = request.subjectId();
-            topicId = request.topicId();
-            chapterId = request.chapterId();
+            subjectId = null;
+            topicId = null;
         }
 
         version.applyUpdate(
@@ -166,7 +165,7 @@ public class QuestionCommandService {
                 questionType, request.difficultyLevel(),
                 request.points() != null ? request.points() : 10,
                 request.xpReward(),
-                subjectId, topicId, chapterId,
+                subjectId, topicId,
                 version.getContentScope());
 
         version.clearOptions();
@@ -186,16 +185,24 @@ public class QuestionCommandService {
     }
 
     @Transactional
-    public QuestionResponse changeQuestionActivity(UUID questionId, Long newActivityId) {
+    public QuestionResponse changeQuestionExercise(UUID questionId, Long newExerciseId) {
         QuestionEntity question = findQuestion(questionId);
-        Activity activity = activityRepository.findById(newActivityId)
-                .orElseThrow(() -> new BusinessException("Activity not found"));
+        Long schoolId = resolveSchoolId();
+        Exercise exercise = exerciseRepository.findByIdAndSchoolId(newExerciseId, schoolId)
+                .orElseThrow(() -> new NotFoundException("Exercise not found or access denied: " + newExerciseId));
+        if (exercise.isDeleted()) {
+            throw new BusinessException("Cannot move questions to a deleted exercise");
+        }
+        if (exercise.getStatus() == ExerciseStatus.ARCHIVED) {
+            throw new BusinessException("Cannot move questions to an archived exercise");
+        }
+        rejectSystemContentMutation(exercise);
 
-        question.changeActivity(activity);
+        question.changeExercise(exercise);
 
-        HierarchyResult hierarchy = hierarchyResolver.resolve(activity);
+        HierarchyResult hierarchy = hierarchyResolver.resolve(exercise);
         for (QuestionVersionEntity v : question.getVersions()) {
-            v.updateLegacyHierarchy(hierarchy.subjectId(), hierarchy.topicId(), hierarchy.chapterId());
+            v.updateHierarchyFromExercise(hierarchy.subjectId(), hierarchy.topicId());
         }
 
         questionRepository.save(question);
@@ -208,7 +215,8 @@ public class QuestionCommandService {
     public void deleteQuestion(UUID id) {
         Long currentUserId = currentUserProvider.getCurrentUserId();
         QuestionEntity question = findQuestion(id);
-        questionRepository.delete(question);
+        question.markDeleted(currentUserId);
+        questionRepository.save(question);
         audit.record()
             .deleted(question)
             .by(currentUserId, null, null, null)
@@ -245,6 +253,28 @@ public class QuestionCommandService {
 
     private static List<UUID> nullToEmpty(List<UUID> list) {
         return list != null ? list : List.of();
+    }
+
+    private Long resolveSchoolId() {
+        return schoolContext.getCurrent()
+                .map(SchoolContextData::id)
+                .orElse(null);
+    }
+
+    /**
+     * System content (schoolId IS NULL) can only be mutated by SYSTEM_ADMIN.
+     */
+    private void rejectSystemContentMutation(Exercise exercise) {
+        if (exercise.getSchoolId() != null || isSystemAdmin()) {
+            return;
+        }
+        throw new AccessDeniedException(
+                "System content cannot be modified. Copy this exercise to your school workspace first.");
+    }
+
+    private boolean isSystemAdmin() {
+        return permissionResolver.hasAnyPermission(
+                "SYSTEM_ADMIN_VIEW", "SYSTEM_ADMIN_CREATE", "SYSTEM_ADMIN_EDIT", "SYSTEM_ADMIN_DELETE");
     }
 
     private void applyInputContent(QuestionVersionEntity version, QuestionType type,

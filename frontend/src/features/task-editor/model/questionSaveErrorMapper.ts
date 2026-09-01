@@ -78,10 +78,6 @@ const ALL_PATTERNS: ErrorPattern[] = [...INPUT_ERROR_PATTERNS, ...CONTENT_ERROR_
  * component. For unknown errors, returns the generic fallback key.
  */
 export function normalizeQuestionSaveError(error: unknown): TranslationKeys {
-  console.log('[TASK ERROR MAPPER] input error', {
-    isApiError: error instanceof ApiError,
-    rawMessage: error instanceof Error ? error.message : String(error),
-  });
   if (!(error instanceof ApiError)) {
     return 'questions.taskEditor.errorSaveGeneric';
   }
@@ -90,11 +86,9 @@ export function normalizeQuestionSaveError(error: unknown): TranslationKeys {
 
   for (const { pattern, translationKey } of ALL_PATTERNS) {
     if (pattern.test(message)) {
-      console.log('[TASK ERROR MAPPER] matched pattern', { pattern: pattern.source, translationKey });
       return translationKey;
     }
   }
 
-  console.log('[TASK ERROR MAPPER] no pattern matched, using generic fallback');
   return 'questions.taskEditor.errorSaveGeneric';
 }

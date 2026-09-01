@@ -24,7 +24,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.ildar.schoolpoint.assessment.application.dto.BulkOperationRequest;
 import ru.ildar.schoolpoint.assessment.application.dto.BulkOperationResponse;
-import ru.ildar.schoolpoint.assessment.application.dto.ChangeActivityRequest;
 import ru.ildar.schoolpoint.assessment.application.dto.CreateQuestionRequest;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionSearchFilter;
@@ -53,8 +52,7 @@ public class QuestionBankController {
     @GetMapping
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).QUESTION_VIEW)")
     public ResponseEntity<Page<QuestionResponse>> listQuestions(
-            @RequestParam(required = false) Long activityId,
-            @RequestParam(required = false) Long lessonId,
+            @RequestParam(required = false) Long exerciseId,
             @RequestParam(required = false) Long subjectId,
             @RequestParam(required = false) Long topicId,
             @RequestParam(required = false) Long chapterId,
@@ -70,7 +68,7 @@ public class QuestionBankController {
         }
         Pageable limited = withMaxPageSize(pageable);
         QuestionSearchFilter filter = new QuestionSearchFilter(
-                activityId, lessonId, null,
+                exerciseId, null,
                 subjectId, topicId, chapterId,
                 null, null, null, null, null,
                 parseEnum(type, QuestionType.class),
@@ -136,12 +134,12 @@ public class QuestionBankController {
         return ResponseEntity.ok(questionBankService.archiveVersion(questionId, versionId));
     }
 
-    @PatchMapping("/{id}/activity")
+    @PatchMapping("/{id}/exercise")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).QUESTION_EDIT)")
-    public ResponseEntity<QuestionResponse> changeQuestionActivity(
+    public ResponseEntity<QuestionResponse> changeQuestionExercise(
             @PathVariable UUID id,
-            @Valid @RequestBody ChangeActivityRequest request) {
-        return ResponseEntity.ok(questionBankService.changeQuestionActivity(id, request.activityId()));
+            @RequestParam Long exerciseId) {
+        return ResponseEntity.ok(questionBankService.changeQuestionExercise(id, exerciseId));
     }
 
     @DeleteMapping("/{id}")

@@ -60,14 +60,16 @@ public class HomeworkQueryService {
             response.setDifficulty(activity.getDifficulty() != null ? activity.getDifficulty().name() : null);
             response.setPoints(activity.getBasePoints());
 
-            enrichWithQuestionData(response, activity.getId());
+            if (activity.getExerciseId() != null) {
+                enrichWithQuestionData(response, activity.getExerciseId());
+            }
         }
 
         return response;
     }
 
-    private void enrichWithQuestionData(HomeworkItemResponse response, Long activityId) {
-        List<QuestionEntity> questions = questionRepository.findByActivityIdAndIsDeletedFalse(activityId);
+    private void enrichWithQuestionData(HomeworkItemResponse response, Long exerciseId) {
+        List<QuestionEntity> questions = questionRepository.findByExerciseIdAndIsDeletedFalse(exerciseId);
         response.setQuestionCount(questions.size());
         response.setQuestionTypes(questions.stream()
                 .flatMap(q -> q.getVersions().stream())

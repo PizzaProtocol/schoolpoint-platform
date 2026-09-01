@@ -5,7 +5,7 @@ import {
 import {
   Close as CloseIcon,
 } from '@mui/icons-material';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../i18n/useTranslation';
 import { useCrudContext } from '../core/CrudContext';
 
 export const BulkActionsBar: React.FC = () => {

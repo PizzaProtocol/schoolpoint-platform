@@ -18,7 +18,7 @@ import {
 } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
 import {
-  useQuestionsByActivity,
+  useQuestionsByExercise,
   useCreateQuestion,
   useUpdateQuestion,
 } from '../../questions/hooks/useQuestions';
@@ -27,8 +27,7 @@ import type { InputType, InputQuestionContent, QuestionResponse } from '../../qu
 
 interface TaskActivityEditorProps {
   open: boolean;
-  lessonId: number;
-  activityId: number;
+  exerciseId: number;
   activityTitle: string;
   onClose: () => void;
 }
@@ -114,14 +113,13 @@ function parseContentToForm(question: QuestionResponse, activityTitle: string): 
 
 export const TaskActivityEditor: React.FC<TaskActivityEditorProps> = ({
   open,
-  lessonId,
-  activityId,
+  exerciseId,
   activityTitle,
   onClose,
 }) => {
-  const { data: questions, isLoading: loadingQuestions } = useQuestionsByActivity(lessonId, activityId);
-  const createQuestion = useCreateQuestion(lessonId, activityId);
-  const updateQuestion = useUpdateQuestion(lessonId, activityId);
+  const { data: questions, isLoading: loadingQuestions } = useQuestionsByExercise(exerciseId);
+  const createQuestion = useCreateQuestion(exerciseId);
+  const updateQuestion = useUpdateQuestion(exerciseId);
 
   const existingQuestion = questions && questions.length > 0 ? questions[0] : null;
 
@@ -164,7 +162,8 @@ export const TaskActivityEditor: React.FC<TaskActivityEditorProps> = ({
           questionType: 'INPUT',
           difficultyLevel: 2,
           points: 10,
-          activityId,
+          exerciseId,
+          options: [],
           content: contentJson,
         });
         onClose();
@@ -195,6 +194,7 @@ export const TaskActivityEditor: React.FC<TaskActivityEditorProps> = ({
             questionType: 'INPUT',
             difficultyLevel: currentVersion.difficultyLevel,
             points: currentVersion.points,
+            options: [],
             content: contentJson,
             expectedVersion: currentVersion.version,
           },

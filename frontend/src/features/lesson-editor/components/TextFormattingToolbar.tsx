@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, IconButton, Tooltip } from '@mui/material';
+import { Box, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
   FormatBold as BoldIcon,
@@ -11,12 +11,16 @@ import {
   Functions as MathIcon,
   Link as LinkIcon,
   Input as InputIcon,
+  Highlight as HighlightIcon,
 } from '@mui/icons-material';
 import type { InlineMark } from '../model/types';
 import type { SelectionMarkState, LegacySelectionState } from '../model/textSelection';
 import type { MathDetectionResult } from '../model/mathDetector';
+import { CALLOUT_VARIANTS, CALLOUT_DEFINITIONS, type CalloutVariant } from '../model/calloutRegistry';
+import type { InlineIconDefinition } from '../model/inlineIconRegistry';
 import { TextColorPicker } from './TextColorPicker';
 import { FontSizePicker } from './FontSizePicker';
+import { InlineIconPicker } from './InlineIconPicker';
 
 export interface TextFormattingToolbarProps {
   /** Live selection mark state from model/textSelection (never owned here). */
@@ -45,6 +49,16 @@ export interface TextFormattingToolbarProps {
    * Present only in the Task Editor for INPUT question types.
    */
   onInsertInlineAnswer?(): void;
+  /**
+   * Insert an inline highlight at the cursor position.
+   * Present in the Lesson Editor for TEXT/QUOTE/CALLOUT blocks.
+   */
+  onInsertHighlight?(variant: CalloutVariant): void;
+  /**
+   * Insert an inline icon at the cursor position.
+   * Present in the Lesson Editor for TEXT/QUOTE/CALLOUT blocks.
+   */
+  onInsertIcon?(iconId: InlineIconDefinition['id']): void;
 }
 
 const MARK_COMMANDS: ReadonlyArray<{ mark: InlineMark; icon: ReactNode; title: string }> = [
@@ -178,14 +192,18 @@ export function TextFormattingToolbar({
   onMouseDown,
   onConvertToMath,
   onInsertInlineAnswer,
+  onInsertHighlight,
+  onInsertIcon,
   mathDetection = { isMath: false, confidence: 0 },
 }: TextFormattingToolbarProps): React.JSX.Element {
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [fontSizePickerOpen, setFontSizePickerOpen] = useState(false);
+  const [highlightMenuAnchor, setHighlightMenuAnchor] = useState<HTMLElement | null>(null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
   useEffect(() => {
-    onPickerOpenChange(colorPickerOpen || fontSizePickerOpen);
-  }, [colorPickerOpen, fontSizePickerOpen, onPickerOpenChange]);
+    onPickerOpenChange(colorPickerOpen || fontSizePickerOpen || highlightMenuAnchor != null || iconPickerOpen);
+  }, [colorPickerOpen, fontSizePickerOpen, highlightMenuAnchor, iconPickerOpen, onPickerOpenChange]);
 
   return (
     <Box
@@ -261,6 +279,55 @@ export function TextFormattingToolbar({
           </Tooltip>
           <ToolbarDivider />
         </>
+      )}
+      {onInsertHighlight != null && (
+        <>
+          <Tooltip title="Выделение">
+            <IconButton
+              size="small"
+              aria-label="Выделение"
+              aria-haspopup="menu"
+              onClick={(e) => setHighlightMenuAnchor(e.currentTarget)}
+              sx={BUTTON_SX}
+            >
+              <HighlightIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Menu
+            anchorEl={highlightMenuAnchor}
+            open={highlightMenuAnchor != null}
+            onClose={() => setHighlightMenuAnchor(null)}
+            slotProps={{ paper: { sx: { minWidth: 180 } } }}
+          >
+            {CALLOUT_VARIANTS.map((variant) => {
+              const def = CALLOUT_DEFINITIONS[variant];
+              return (
+                <MenuItem
+                  key={variant}
+                  onClick={() => {
+                    onInsertHighlight(variant);
+                    setHighlightMenuAnchor(null);
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 28 }}>
+                    <Box
+                      component="img"
+                      src={def.asset}
+                      alt=""
+                      aria-hidden="true"
+                      sx={{ width: 20, height: 20 }}
+                    />
+                  </ListItemIcon>
+                  <ListItemText primary={def.label} />
+                </MenuItem>
+              );
+            })}
+          </Menu>
+          <ToolbarDivider />
+        </>
+      )}
+      {onInsertIcon != null && (
+        <InlineIconPicker onSelect={onInsertIcon} onOpenChange={setIconPickerOpen} />
       )}
       <Tooltip title="Ссылка">
         <IconButton size="small" aria-label="Ссылка" onClick={onLinkClick} sx={BUTTON_SX}>

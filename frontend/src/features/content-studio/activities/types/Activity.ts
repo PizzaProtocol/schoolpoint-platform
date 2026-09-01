@@ -12,6 +12,10 @@ export interface Activity {
   activityType: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
+  exerciseId?: number | null;
+  exerciseTitle?: string | null;
+  exerciseCode?: string | null;
+  questionCount: number;
   difficulty: ContentDifficulty | null;
   basePoints: number | null;
   sortOrder: number;
@@ -21,12 +25,13 @@ export interface Activity {
 }
 
 export interface CreateActivityRequest {
-  lessonId: number;
+  lessonId?: number;
   title: string;
   description?: string | null;
   activityType: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
+  exerciseId?: number | null;
   difficulty: ContentDifficulty;
   basePoints: number;
   sortOrder?: number;

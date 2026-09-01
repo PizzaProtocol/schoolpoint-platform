@@ -9,13 +9,21 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ActivityCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
+import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.context.SchoolContextData;
 
 /**
  * Оркестрационный Application Service над {@link Activity}.
@@ -46,6 +54,9 @@ public class ActivityService {
     private final ActivityCommandService activityCommandService;
     private final ActivityQueryService activityQueryService;
     private final ActivityAuditService activityAuditService;
+    private final ExercisePersistencePort exerciseRepository;
+    private final EducationActivityRepository activityPersistenceRepository;
+    private final SchoolContext schoolContext;
 
     public Page<ActivityResponse> findByLesson(Long lessonId, String search, Pageable pageable) {
         return activityQueryService.findByLesson(lessonId, search, pageable);
@@ -79,6 +90,10 @@ public class ActivityService {
     public ActivityResponse create(Long lessonId, ActivityCreateRequest request, Long userId) {
         Lesson lesson = editableStructureService.resolveLesson(lessonId, userId);
         Long resolvedLessonId = lesson.getId();
+
+        if (request.getExerciseId() != null) {
+            validateExerciseForAttachment(request.getExerciseId());
+        }
 
         boolean explicitSortOrder = request.getSortOrder() != null;
         Activity saved = null;
@@ -157,5 +172,21 @@ public class ActivityService {
             current = current.getCause();
         }
         return false;
+    }
+
+    private void validateExerciseForAttachment(Long exerciseId) {
+        Long schoolId = schoolContext.getCurrent()
+                .map(SchoolContextData::id)
+                .orElse(null);
+        Exercise exercise = exerciseRepository.findByIdAndSchoolId(exerciseId, schoolId)
+                .orElseThrow(() -> new NotFoundException("Exercise not found or inaccessible: " + exerciseId));
+
+        if (exercise.isDeleted()) {
+            throw new BusinessException("Exercise is deleted: " + exerciseId);
+        }
+
+        if (exercise.getStatus() == ExerciseStatus.ARCHIVED) {
+            throw new BusinessException("Cannot attach archived exercise: " + exerciseId);
+        }
     }
 }

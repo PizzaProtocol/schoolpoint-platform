@@ -29,11 +29,11 @@ const CONTEXT_FREE_ENDPOINTS: readonly string[] = [
   API_ENDPOINTS.context.get,
 ];
 
-function parseErrorData(data: unknown): ValidationErrorResponse {
+function parseErrorData(data: unknown, httpStatus?: number): ValidationErrorResponse {
   if (data && typeof data === 'object') {
     const obj = data as Record<string, unknown>;
     return {
-      status: typeof obj.status === 'number' ? obj.status : 0,
+      status: httpStatus ?? (typeof obj.status === 'number' ? obj.status : 0),
       code: typeof obj.code === 'string' ? obj.code : 'UNKNOWN',
       message: typeof obj.message === 'string' ? obj.message : 'Unknown error',
       detail: typeof obj.detail === 'string' ? obj.detail : undefined,
@@ -43,7 +43,7 @@ function parseErrorData(data: unknown): ValidationErrorResponse {
     };
   }
   return {
-    status: 0,
+    status: httpStatus ?? 0,
     code: 'UNKNOWN',
     message: 'Unknown error',
     timestamp: new Date().toISOString(),
@@ -56,7 +56,7 @@ function createTypedError(error: unknown): ApiError {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status ?? 0;
     const data = error.response?.data;
-    const parsed = parseErrorData(data);
+    const parsed = parseErrorData(data, status);
 
     if (status === 401) return new UnauthorizedError(parsed.message);
     if (status === 403) return new ForbiddenError(parsed);

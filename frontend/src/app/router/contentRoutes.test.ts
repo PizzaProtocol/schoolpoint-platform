@@ -12,9 +12,13 @@ import { CONTENT_ROUTE_SEGMENTS } from './routes';
  *   /content/topics/:topicId/lessons         → TopicLessonsPage
  *   /content/topics/:topicId/lessons/:id     → LessonDetailPage (canonical route урока)
  *   /content/topics/:topicId/lessons/:id/edit → LessonEditorPage (единственный редактор)
+ *   /content/exercises                       → ExercisesPage
+ *   /content/exercises/new                   → ExerciseEditorPage (CREATE)
+ *   /content/exercises/:id/edit              → ExerciseEditorPage (EDIT)
  *
- * Регресс-защита: клик по уроку в списке никогда не резолвится в раздел
- * «Темы» (/content/topics) — только в конкретный урок.
+ * Регресс-защита:
+ * - клик по уроку в списке никогда не резолвится в раздел «Темы»
+ * - /content/exercises/new НЕ резолвится в exerciseEdit (должен匹配 exercisesNew)
  */
 
 /** Маркеры элементов — только для проверки резолвинга, не сами страницы. */
@@ -31,6 +35,7 @@ const MARKERS = {
   lessonsNew: 'lessons-new',
   exercises: 'exercises',
   exercisesNew: 'exercises-new',
+  exerciseEdit: 'exercise-edit',
   tests: 'tests',
   testsNew: 'tests-new',
   scenarios: 'scenarios',
@@ -54,6 +59,7 @@ const contentRootRoutes = [
       { path: CONTENT_ROUTE_SEGMENTS.lessonsNew, element: MARKERS.lessonsNew },
       { path: CONTENT_ROUTE_SEGMENTS.exercises, element: MARKERS.exercises },
       { path: CONTENT_ROUTE_SEGMENTS.exercisesNew, element: MARKERS.exercisesNew },
+      { path: CONTENT_ROUTE_SEGMENTS.exerciseEdit, element: MARKERS.exerciseEdit },
       { path: CONTENT_ROUTE_SEGMENTS.tests, element: MARKERS.tests },
       { path: CONTENT_ROUTE_SEGMENTS.testsNew, element: MARKERS.testsNew },
       { path: CONTENT_ROUTE_SEGMENTS.scenarios, element: MARKERS.scenarios },
@@ -122,6 +128,32 @@ describe('Content Studio canonical routing (зеркало ContentStudioRoutes)'
   it('editor не существует в двух экземплярах — единственный route /edit', () => {
     const matches = matchRoutes(appContentRoutes as never, '/content/topics/307/lessons/42/edit');
     const editors = matches?.filter((m) => m.route.element === MARKERS.lessonEdit) ?? [];
+    expect(editors).toHaveLength(1);
+  });
+
+  // ── Exercise routing ──────────────────────────────────────────────────────
+
+  it('exercises list: /content/exercises → ExercisesPage', () => {
+    expect(resolveLeaf('/content/exercises')).toBe(MARKERS.exercises);
+  });
+
+  it('exercise create: /content/exercises/new → ExerciseEditorPage (CREATE mode, inside layout)', () => {
+    expect(resolveChain('/content/exercises/new')).toEqual([MARKERS.layout, MARKERS.exercisesNew]);
+  });
+
+  it('exercise edit: /content/exercises/42/edit → ExerciseEditorPage (EDIT mode, inside layout)', () => {
+    expect(resolveChain('/content/exercises/42/edit')).toEqual([MARKERS.layout, MARKERS.exerciseEdit]);
+  });
+
+  it('/content/exercises/new НЕ резолвится в exerciseEdit — статический маршрут먼ьше динамического', () => {
+    const matches = matchRoutes(appContentRoutes as never, '/content/exercises/new');
+    const exerciseEditMatches = matches?.filter((m) => m.route.element === MARKERS.exerciseEdit) ?? [];
+    expect(exerciseEditMatches).toHaveLength(0);
+  });
+
+  it('exerciseEdit существует в одном экземпляре', () => {
+    const matches = matchRoutes(appContentRoutes as never, '/content/exercises/42/edit');
+    const editors = matches?.filter((m) => m.route.element === MARKERS.exerciseEdit) ?? [];
     expect(editors).toHaveLength(1);
   });
 });

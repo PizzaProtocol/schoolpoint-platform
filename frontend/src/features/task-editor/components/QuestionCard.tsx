@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, useMemo, type ReactNode } from 'react';
 import {
   Box,
   Typography,
@@ -11,6 +11,7 @@ import { EquationPreview } from '../../lesson-editor/blocks/math/MathBlock';
 import { ParagraphNodesView } from '../../lesson-editor/components/InlineNodesView';
 import { useTaskEditorDocument } from '../model/editorStore';
 import { INPUT_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
+import { parseExplanation } from './parseExplanation';
 
 function ContentElement({ node }: { node: TaskNode }): ReactNode {
   if (node.type === 'TEXT') {
@@ -155,6 +156,47 @@ function ResponseInput({
   );
 }
 
+function ExplanationPreview({ value }: { value: string }): ReactNode {
+  const segments = useMemo(() => parseExplanation(value), [value]);
+
+  if (segments.length === 0) return null;
+
+  return (
+    <Box
+      sx={{
+        fontSize: '0.9375rem',
+        lineHeight: 1.7,
+        '& .katex-display': { my: 1, overflowX: 'auto' },
+        '& .katex': { fontSize: '1em' },
+        wordBreak: 'break-word',
+      }}
+    >
+      {segments.map((seg, i) => {
+        if (seg.type === 'text') {
+          const lines = seg.content.split('\n');
+          return lines.map((line, j) => (
+            <Box key={`${i}-${j}`} component="span">
+              {j > 0 && <br />}
+              {line}
+            </Box>
+          ));
+        }
+        return (
+          <Box
+            key={i}
+            dangerouslySetInnerHTML={{ __html: seg.html }}
+            sx={{
+              display: 'block',
+              textAlign: 'center',
+              my: 0.5,
+            }}
+          />
+        );
+      })}
+    </Box>
+  );
+}
+
 export function QuestionCard(): ReactNode {
   const theme = useTheme();
   const doc = useTaskEditorDocument();
@@ -232,6 +274,26 @@ export function QuestionCard(): ReactNode {
                 inputType={input.inputType}
               />
             ))}
+          </Box>
+        )}
+
+        {/* Explanation area */}
+        {doc.explanation.trim().length > 0 && (
+          <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+            <Typography
+              variant="caption"
+              sx={{
+                textTransform: 'uppercase',
+                letterSpacing: 0.5,
+                color: 'text.secondary',
+                fontWeight: 600,
+                display: 'block',
+                mb: 1,
+              }}
+            >
+              Объяснение
+            </Typography>
+            <ExplanationPreview value={doc.explanation} />
           </Box>
         )}
       </Box>

@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { Box, Button, Popover, TextField } from '@mui/material';
 import type { BlockChildNode, InlineMark, InlineNode } from '../model/types';
 import { blockChildrenToHtml, htmlToBlockChildren, inlineNodesToHtml, htmlToInlineNodes } from '../model/textAstHtml';
+import { CALLOUT_DEFINITIONS, type CalloutVariant } from '../model/calloutRegistry';
+import { getInlineIcon, type InlineIconDefinition } from '../model/inlineIconRegistry';
 import {
   clearFontSizeInRange,
   clearTextColorInRange,
@@ -131,37 +133,50 @@ export interface EditableRichBlockProps {
    * INPUT node in the store and provides the HTML to insert.
    */
   onInsertInlineAnswer?(): void;
+  /**
+   * Insert an inline highlight at the current cursor position.
+   * Called by the toolbar dropdown. Builds the HTML for the highlight
+   * and inserts it into the contentEditable surface.
+   */
+  onInsertHighlight?(variant: CalloutVariant): void;
+  /**
+   * Insert an inline icon at the current cursor position.
+   * Called by the toolbar icon picker. Builds the HTML for the icon
+   * and inserts it into the contentEditable surface.
+   */
+  onInsertIcon?(iconId: InlineIconDefinition['id']): void;
 }
 
 function inlinesAreEmpty(nodes: readonly InlineNode[]): boolean {
-  return nodes.length === 0 || nodes.every((n) => {
-    if (n.type === 'text') return n.text.length === 0;
-    if (n.type === 'link') return n.children.length === 0;
+  if (!Array.isArray(nodes) || nodes.length === 0) return true;
+  return nodes.every((n) => {
+    if (n == null || typeof n !== 'object') return true;
+    if (n.type === 'text') return typeof n.text === 'string' ? n.text.length === 0 : true;
+    if (n.type === 'link') return Array.isArray(n.children) ? n.children.length === 0 : true;
     if (n.type === 'inline-answer') return false; // Inline answers are never empty
+    if (n.type === 'inline-highlight') return false; // Inline highlights are never empty
+    if (n.type === 'inline-icon') return false; // Inline icons are never empty
     return true;
   });
 }
 
 function blocksAreEmpty(children: readonly BlockChildNode[]): boolean {
-  return (
-    children.length === 0 ||
-    children.every((child) =>
-      child.type === 'paragraph'
-        ? inlinesAreEmpty(child.children)
-        : child.type === 'text'
-          ? child.text.length === 0
-          : child.type === 'link'
-            ? child.children.length === 0
-            : child.type === 'inline-answer'
-              ? false // Inline answers are never empty
-              : true,
-    )
-  );
+  if (!Array.isArray(children) || children.length === 0) return true;
+  return children.every((child) => {
+    if (child == null || typeof child !== 'object') return true;
+    if (child.type === 'paragraph') return inlinesAreEmpty(child.children);
+    if (child.type === 'text') return typeof child.text === 'string' ? child.text.length === 0 : true;
+    if (child.type === 'link') return Array.isArray(child.children) ? child.children.length === 0 : true;
+    if (child.type === 'inline-answer') return false; // Inline answers are never empty
+    if (child.type === 'inline-highlight') return false; // Inline highlights are never empty
+    if (child.type === 'inline-icon') return false; // Inline icons are never empty
+    return true;
+  });
 }
 
 export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRichBlockProps>(function EditableRichBlock(
   {
-    value,
+    value = [],
     inline = false,
     readOnly = false,
     placeholder,
@@ -169,14 +184,20 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     hideToolbar = false,
     insertionReservations,
     reservationBlockId,
-    onChange,
+    onChange = () => {},
     onFocusChange,
     onConvertToMath,
     onConvertWholeBlock,
     onInsertInlineAnswer,
+    onInsertHighlight,
+    onInsertIcon,
   },
   ref,
 ) {
+  const safeValue: BlockChildNode[] = useMemo(
+    () => (Array.isArray(value) ? value : []),
+    [value],
+  );
   const rootRef = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
   const [linkAnchorEl, setLinkAnchorEl] = useState<HTMLElement | null>(null);
@@ -185,7 +206,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
   const [mathDetection, setMathDetection] = useState<MathDetectionResult>({ isMath: false, confidence: 0 });
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  const valueKey = useMemo(() => JSON.stringify(value), [value]);
+  const valueKey = useMemo(() => JSON.stringify(safeValue), [safeValue]);
   const lastPaintedKey = useRef('');
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -316,88 +337,101 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
    * so the placeholder is driven by an attribute instead of CSS `:empty`.
    */
   const empty = useMemo(
-    () => (inline ? inlinesAreEmpty(value as InlineNode[]) : blocksAreEmpty(value)),
-    [inline, value],
+    () => (inline ? inlinesAreEmpty(safeValue as InlineNode[]) : blocksAreEmpty(safeValue)),
+    [inline, safeValue],
   );
 
   const renderHtml = useCallback((): string => {
     const html = inline
-      ? inlineNodesToHtml(value as InlineNode[])
-      : blockChildrenToHtml(value);
+      ? inlineNodesToHtml(safeValue as InlineNode[])
+      : blockChildrenToHtml(safeValue);
     return html.trim() === '' ? '<p><br></p>' : html;
-  }, [inline, value]);
+  }, [inline, safeValue]);
 
   const paint = useCallback((): void => {
-    const root = rootRef.current;
-    const activeEl = root?.ownerDocument.activeElement;
-    // Bypass the focus guard when a Σ conversion just completed: the store
-    // already holds the new value and the DOM must be synced even though the
-    // contentEditable still has browser focus (React hasn't processed the
-    // focusedBlockId change yet).
-    if (!root || ((activeEl != null && (activeEl === root || root.contains(activeEl))) && !convertedRef.current)) {
-      return;
+    try {
+      const root = rootRef.current;
+      const activeEl = root?.ownerDocument.activeElement;
+      if (!root || ((activeEl != null && (activeEl === root || root.contains(activeEl))) && !convertedRef.current)) {
+        return;
+      }
+      root.innerHTML = renderHtml();
+      lastPaintedKey.current = valueKey;
+    } catch {
+      // Defensive: render errors should never crash the editor.
     }
-    root.innerHTML = renderHtml();
-    lastPaintedKey.current = valueKey;
   }, [renderHtml, valueKey]);
+
+  const commit = useCallback((html: string): void => {
+    try {
+      const next = inline
+        ? (htmlToInlineNodes(html) as unknown as BlockChildNode[])
+        : htmlToBlockChildren(html);
+      const key = JSON.stringify(next);
+      if (key === valueKey) {
+        lastPaintedKey.current = valueKey;
+        return;
+      }
+      onChangeRef.current(next);
+    } catch {
+      // Defensive: malformed HTML from the contentEditable surface should
+      // never crash the editor — silently skip this commit cycle.
+    }
+  }, [inline, valueKey]);
+
+  /**
+   * Insert raw HTML at the current cursor position (or at end if no cursor),
+   * directly into the contentEditable DOM. The `commit` call persists the
+   * result into the AST.
+   */
+  const insertHtmlAtCursor = useCallback((html: string): boolean => {
+    const root = rootRef.current;
+    if (!root) return false;
+    root.focus();
+    const selection = root.ownerDocument.getSelection();
+    let range: Range;
+    if (selection && selection.rangeCount > 0) {
+      range = selection.getRangeAt(0);
+      if (!root.contains(range.startContainer)) {
+        range = root.ownerDocument.createRange();
+        range.selectNodeContents(root);
+        range.collapse(false);
+      }
+    } else {
+      range = root.ownerDocument.createRange();
+      range.selectNodeContents(root);
+      range.collapse(false);
+    }
+    if (!range.collapsed) {
+      range.deleteContents();
+    }
+    const temp = root.ownerDocument.createElement('div');
+    temp.innerHTML = html;
+    const frag = root.ownerDocument.createDocumentFragment();
+    let lastNode: Node | null = null;
+    for (const child of Array.from(temp.childNodes)) {
+      frag.appendChild(child);
+      lastNode = child;
+    }
+    range.insertNode(frag);
+    if (lastNode != null) {
+      const newRange = root.ownerDocument.createRange();
+      newRange.setStartAfter(lastNode);
+      newRange.collapse(true);
+      selection?.removeAllRanges();
+      selection?.addRange(newRange);
+    }
+    commit(root.innerHTML);
+    return true;
+  }, [commit]);
 
   useImperativeHandle(ref, () => ({
     focus() {
       rootRef.current?.focus();
     },
     syncFromValue: paint,
-    insertHtmlAtCursor(html: string): boolean {
-      const root = rootRef.current;
-      if (!root) return false;
-      root.focus();
-      const selection = root.ownerDocument.getSelection();
-      let range: Range;
-      if (selection && selection.rangeCount > 0) {
-        range = selection.getRangeAt(0);
-        // Ensure range is inside this root
-        if (!root.contains(range.startContainer)) {
-          // Fallback: place at end
-          range = root.ownerDocument.createRange();
-          range.selectNodeContents(root);
-          range.collapse(false);
-        }
-      } else {
-        // No selection: place at end
-        range = root.ownerDocument.createRange();
-        range.selectNodeContents(root);
-        range.collapse(false);
-      }
-      // Delete any selected content first
-      if (!range.collapsed) {
-        range.deleteContents();
-      }
-      // Insert the HTML
-      const temp = root.ownerDocument.createElement('div');
-      temp.innerHTML = html;
-      const frag = root.ownerDocument.createDocumentFragment();
-      let lastNode: Node | null = null;
-      for (const child of Array.from(temp.childNodes)) {
-        frag.appendChild(child);
-        lastNode = child;
-      }
-      range.insertNode(frag);
-      // Place caret after the inserted content
-      if (lastNode != null) {
-        const newRange = root.ownerDocument.createRange();
-        if (lastNode.nodeType === Node.TEXT_NODE) {
-          newRange.setStartAfter(lastNode);
-        } else {
-          newRange.setStartAfter(lastNode);
-        }
-        newRange.collapse(true);
-        selection?.removeAllRanges();
-        selection?.addRange(newRange);
-      }
-      savedRangeRef.current = null;
-      commit(root.innerHTML);
-      return true;
-    },
-  }));
+    insertHtmlAtCursor,
+  }), [paint, insertHtmlAtCursor]);
 
   useEffect(() => {
     if (lastPaintedKey.current === valueKey) return;
@@ -475,21 +509,6 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     }
   }, [autoFocus]);
 
-  const commit = useCallback((html: string): void => {
-    const next = inline
-      ? (htmlToInlineNodes(html) as unknown as BlockChildNode[])
-      : htmlToBlockChildren(html);
-    const key = JSON.stringify(next);
-    // The DOM already matches the committed value (e.g. the final input of a
-    // typing session): mark the paint in sync and emit nothing — no spurious
-    // document mutation / autosave trigger on blur or Escape.
-    if (key === valueKey) {
-      lastPaintedKey.current = valueKey;
-      return;
-    }
-    onChangeRef.current(next);
-  }, [inline, valueKey]);
-
   const handleInput = useCallback((): void => {
     const root = rootRef.current;
     if (!root) return;
@@ -519,15 +538,13 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     const root = rootRef.current;
     if (!root) return;
     if (!inline) {
-      // Paragraph structure typed by the user — including trailing blank
-      // lines created with Enter — is preserved verbatim across blur: the
-      // canvas must never collapse content while the user positions other
-      // blocks against it. The only normalization maps the canonical empty
-      // DOM representation (<p><br></p>) back to a truly empty value, so
-      // blurring an untouched empty editor stays a no-op.
-      const current = htmlToBlockChildren(root.innerHTML);
-      if (current.length === 1 && current[0].type === 'paragraph' && current[0].children.length === 0) {
-        root.innerHTML = '';
+      try {
+        const current = htmlToBlockChildren(root.innerHTML);
+        if (current.length === 1 && current[0].type === 'paragraph' && current[0].children.length === 0) {
+          root.innerHTML = '';
+        }
+      } catch {
+        // Defensive: malformed DOM content should not crash the editor on blur.
       }
     }
     commit(root.innerHTML);
@@ -886,6 +903,54 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     }
   }, [onConvertWholeBlock]);
 
+  /**
+   * Insert an inline highlight at the current cursor position.
+   * Builds a `<span>` with data attributes that the DOM→AST parser
+   * (`collectInlineFromElement`) recognizes as an `InlineHighlightNode`.
+   */
+  const handleInsertHighlight = useCallback((variant: CalloutVariant): void => {
+    const root = rootRef.current;
+    if (!root) return;
+    const id = `highlight_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const def = CALLOUT_DEFINITIONS[variant];
+    const html = `<span class="inline-highlight" data-highlight-id="${id}" data-variant="${variant}" contenteditable="false"><img src="${def.asset}" alt="" aria-hidden="true" style="width:20px;height:20px;vertical-align:middle;margin-right:4px;">${def.label}:&nbsp;</span>`;
+    root.focus();
+    const snapshot = savedRangeRef.current;
+    if (snapshot != null && snapshot.startContainer.isConnected && root.contains(snapshot.startContainer)) {
+      const selection = root.ownerDocument.getSelection();
+      if (selection) {
+        selection.removeAllRanges();
+        selection.addRange(snapshot.cloneRange());
+      }
+    }
+    insertHtmlAtCursor(html);
+  }, [insertHtmlAtCursor]);
+
+  /**
+   * Insert an inline icon at the current cursor position. The inserted HTML
+   * carries ONLY the icon image (plus a trailing non-breaking space so the
+   * caret lands on an editable text node) — the icon's display label must
+   * NEVER be serialized into the markup or the AST as text content.
+   */
+  const handleInsertIcon = useCallback((iconId: InlineIconDefinition['id']): void => {
+    const root = rootRef.current;
+    if (!root) return;
+    const id = `icon_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const def = getInlineIcon(iconId);
+    if (!def) return;
+    const html = `<span class="inline-icon" data-icon-id="${iconId}" data-instance-id="${id}" contenteditable="false"><img src="${def.asset}" alt="" aria-hidden="true" style="width:20px;height:20px;vertical-align:middle;"></span>&nbsp;`;
+    root.focus();
+    const snapshot = savedRangeRef.current;
+    if (snapshot != null && snapshot.startContainer.isConnected && root.contains(snapshot.startContainer)) {
+      const selection = root.ownerDocument.getSelection();
+      if (selection) {
+        selection.removeAllRanges();
+        selection.addRange(snapshot.cloneRange());
+      }
+    }
+    insertHtmlAtCursor(html);
+  }, [insertHtmlAtCursor]);
+
   const applyLink = useCallback((): void => {
     const url = linkUrl.trim();
     setLinkAnchorEl(null);
@@ -909,6 +974,8 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
             onConvertWholeBlock != null ? handleConvertWholeBlockClick : convertToMath
           }
           onInsertInlineAnswer={onInsertInlineAnswer}
+          onInsertHighlight={onInsertHighlight ?? handleInsertHighlight}
+          onInsertIcon={onInsertIcon ?? handleInsertIcon}
           mathDetection={mathDetection}
         />
   ) : null;

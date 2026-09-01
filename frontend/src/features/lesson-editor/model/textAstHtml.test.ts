@@ -562,3 +562,30 @@ describe('HTML → AST', () => {
     expect(children[0]).toEqual({ type: 'paragraph', children: [{ type: 'text', text: '2 < 3' }] });
   });
 });
+
+describe('inline-icon carries NO label text (icon-only contract)', () => {
+  it('AST → HTML serializes the icon as an image-only span (no label, no colon)', () => {
+    const html = inlineNodeToHtml({ type: 'inline-icon', id: 'icon_1', iconId: 'lightbulb' });
+    expect(html).toContain('class="inline-icon"');
+    expect(html).toContain('<img');
+    expect(html).not.toContain('Лампочка');
+    expect(html).not.toContain('Идея');
+    expect(html).toMatch(/<\/span>$/);
+  });
+
+  it('icon HTML → AST yields exactly one childless inline-icon node', () => {
+    const nodes = htmlToInlineNodes(
+      '<span class="inline-icon" data-icon-id="lightbulb" data-instance-id="icon_1" contenteditable="false">' +
+        '<img src="/assets/third-party/fluent-emoji/lightbulb/3d.png" alt="" aria-hidden="true"></span>',
+    );
+    expect(nodes).toEqual([{ type: 'inline-icon', id: 'icon_1', iconId: 'lightbulb' }]);
+    expect(nodes[0]).not.toHaveProperty('children');
+  });
+
+  it('round trips an icon through HTML → AST → HTML without gaining text', () => {
+    const once = inlineNodeToHtml({ type: 'inline-icon', id: 'icon_1', iconId: 'star' });
+    const back = htmlToInlineNodes(once);
+    expect(back).toEqual([{ type: 'inline-icon', id: 'icon_1', iconId: 'star' }]);
+    expect(inlineNodesToHtml(back)).toBe(once);
+  });
+});

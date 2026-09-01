@@ -17,7 +17,6 @@ import ru.ildar.schoolpoint.education.application.dto.ExerciseResponse;
 import ru.ildar.schoolpoint.education.application.dto.ExerciseUpdateRequest;
 import ru.ildar.schoolpoint.education.application.service.ExerciseCommandService;
 import ru.ildar.schoolpoint.education.application.service.ExerciseQueryService;
-import ru.ildar.schoolpoint.education.domain.model.ContentDifficulty;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseType;
 
@@ -36,13 +35,12 @@ public class ExerciseController {
     public Page<ExerciseResponse> findAll(
             @Parameter(description = "Search by title or code") @RequestParam(required = false) String search,
             @Parameter(description = "Filter by exercise type") @RequestParam(required = false) ExerciseType type,
-            @Parameter(description = "Filter by difficulty") @RequestParam(required = false) ContentDifficulty difficulty,
             @Parameter(description = "Filter by status") @RequestParam(required = false) ExerciseStatus status,
             @Parameter(description = "Filter by topic ID") @RequestParam(required = false) Long topicId,
             @ParameterObject Pageable pageable
     ) {
-        if (search != null || type != null || difficulty != null || status != null || topicId != null) {
-            return exerciseQueryService.findByFilters(search, type, difficulty, status, topicId, pageable);
+        if (search != null || type != null || status != null || topicId != null) {
+            return exerciseQueryService.findByFilters(search, type, status, topicId, pageable);
         }
         return exerciseQueryService.findAll(pageable);
     }
@@ -98,10 +96,17 @@ public class ExerciseController {
     }
 
     @PostMapping("/{id}/restore")
-    @Operation(summary = "Restore exercise", description = "Restore an archived exercise")
-    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EXERCISE_RESTORE)")
+    @Operation(summary = "Unarchive exercise", description = "Restore an archived exercise to DRAFT (ARCHIVED → DRAFT)")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EXERCISE_ARCHIVE)")
     public ExerciseResponse restore(@PathVariable Long id, CurrentUser currentUser) {
         return exerciseCommandService.restore(id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/restore-deleted")
+    @Operation(summary = "Restore deleted exercise", description = "Restore a soft-deleted exercise (isDeleted → false)")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EXERCISE_RESTORE)")
+    public ExerciseResponse restoreDeleted(@PathVariable Long id, CurrentUser currentUser) {
+        return exerciseCommandService.restoreDeleted(id, currentUser.userId());
     }
 
     @DeleteMapping("/{id}")

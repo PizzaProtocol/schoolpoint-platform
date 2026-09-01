@@ -9,6 +9,7 @@ import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 import ru.ildar.schoolpoint.assessment.domain.QuestionOptionEntity;
 import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
@@ -18,8 +19,11 @@ import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivit
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
+import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.context.SchoolContextData;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +55,8 @@ public class ProgramDraftFactory {
     private final EducationLessonRepository lessonRepository;
     private final EducationActivityRepository activityRepository;
     private final AssessmentQuestionRepository questionRepository;
+    private final ExercisePersistencePort exerciseRepository;
+    private final SchoolContext schoolContext;
 
     @Transactional
     public Program createDraft(Program source, Long userId) {
@@ -132,11 +138,23 @@ public class ProgramDraftFactory {
     }
 
     private void copyQuestions(Activity targetActivity, Activity sourceActivity, Long userId) {
+        Long sourceExerciseId = sourceActivity.getExerciseId();
+        if (sourceExerciseId == null) {
+            return;
+        }
+
         List<QuestionEntity> sourceQuestions = questionRepository
-                .findByActivityIdAndIsDeletedFalse(sourceActivity.getId());
+                .findByExerciseIdAndIsDeletedFalse(sourceExerciseId);
+        Long schoolId = schoolContext.getCurrent()
+                .map(SchoolContextData::id)
+                .orElse(null);
         for (QuestionEntity sourceQuestion : sourceQuestions) {
             QuestionEntity copiedQuestion = new QuestionEntity(userId);
-            copiedQuestion.changeActivity(targetActivity);
+            Exercise targetExercise = exerciseRepository.findByIdAndSchoolId(targetActivity.getExerciseId(), schoolId)
+                    .orElse(null);
+            if (targetExercise != null) {
+                copiedQuestion.changeExercise(targetExercise);
+            }
 
             for (QuestionVersionEntity sourceVersion : sourceQuestion.getVersions()) {
                 QuestionVersionEntity copiedVersion = copiedQuestion.addNewVersion(

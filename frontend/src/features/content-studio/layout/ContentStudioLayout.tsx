@@ -10,6 +10,7 @@ import { AcademicContextBar } from './AcademicContextBar';
 const SECTION_LABELS: Record<string, string> = {
   topics: 'Темы',
   lessons: 'Уроки',
+  activities: 'Активности',
   exercises: 'Упражнения',
   tests: 'Тесты',
   scenarios: 'Сценарии',
@@ -71,6 +72,8 @@ export const ContentStudioLayout: React.FC = () => {
   // На детальной странице секция становится ссылкой на список раздела.
   const sectionHref = section ? contentSectionRoute(section) : null;
   const showSectionLink = crumb != null && crumb.length > 0 && sectionHref != null;
+  // Упражнения — context-free библиотека: AcademicContextBar не показываем.
+  const isContextFreeSection = section === 'exercises';
 
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
@@ -186,7 +189,7 @@ export const ContentStudioLayout: React.FC = () => {
           </Breadcrumbs>
         )}
       </Box>
-      <AcademicContextBar />
+      {!isContextFreeSection && <AcademicContextBar />}
       <Box sx={{ flex: 1, overflow: 'auto' }}>
         <ContentStudioCrumbContext.Provider value={setCrumbLabel}>
           <motion.div

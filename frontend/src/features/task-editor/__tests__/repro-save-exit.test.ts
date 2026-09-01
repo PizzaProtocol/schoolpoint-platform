@@ -11,7 +11,7 @@ vi.mock('../../content-studio/questions/api/questions.api', () => ({
   questionsApi: {
     create: vi.fn(),
     updateVersion: vi.fn(),
-    listByActivity: vi.fn(),
+    listByExercise: vi.fn(),
     getById: vi.fn(),
     createNewVersion: vi.fn(),
     publishVersion: vi.fn(),
@@ -64,7 +64,7 @@ describe('repro save & exit', () => {
       ],
     });
 
-    const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+    const { result } = renderHook(() => useTaskEditorAutosave(403));
 
     act(() => {
       useTaskEditorStore.getState().updateTextNodeChildren('text_1', [p('Hello world')]);

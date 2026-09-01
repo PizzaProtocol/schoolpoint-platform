@@ -12,7 +12,7 @@ vi.mock('../../content-studio/questions/api/questions.api', () => ({
   questionsApi: {
     create: vi.fn(),
     updateVersion: vi.fn(),
-    listByActivity: vi.fn(),
+    listByExercise: vi.fn(),
     getById: vi.fn(),
     createNewVersion: vi.fn(),
     publishVersion: vi.fn(),
@@ -86,7 +86,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated Title');
@@ -121,7 +121,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -143,7 +143,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -191,7 +191,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -232,7 +232,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockRejectedValue(new Error('Network error'));
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -256,7 +256,7 @@ describe('useTaskEditorAutosave', () => {
   describe('hasUnsavedChanges', () => {
     it('is true after mutation', () => {
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -282,7 +282,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -295,7 +295,7 @@ describe('useTaskEditorAutosave', () => {
 
     it('is false after discardChanges', () => {
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -314,7 +314,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockRejectedValue(new Error('Server error'));
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -356,11 +356,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'New',
         questionText: 'Q?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('New');
@@ -391,7 +391,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().updateTextNodeChildren('text_1', [p('Changed text')]);
@@ -424,7 +424,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -452,7 +452,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -495,7 +495,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockRejectedValue(new Error('Network error'));
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -523,7 +523,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockRejectedValue(new ConflictError());
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -556,7 +556,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       const ok = await act(async () => result.current.flush());
 
@@ -586,7 +586,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('First');
@@ -645,7 +645,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(403, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(403));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -713,7 +713,7 @@ describe('useTaskEditorAutosave', () => {
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated Title');
@@ -768,7 +768,7 @@ describe('useTaskEditorAutosave', () => {
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('First');
@@ -820,11 +820,11 @@ describe('useTaskEditorAutosave', () => {
         title: '',
         questionText: 'What?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('What?')])],
         inputs: [],
       });
 
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setQuestionText('Changed');
@@ -846,11 +846,23 @@ describe('useTaskEditorAutosave', () => {
         title: 'Title',
         questionText: 'What?',
         explanation: '',
-        nodes: [],
+        nodes: [{
+          id: 'text_1',
+          type: 'TEXT',
+          position: { x: 0, y: 0 },
+          data: {
+            children: [
+              { type: 'paragraph', children: [
+                { type: 'text', text: 'What? ' },
+                { type: 'inline-answer', id: 'answer_1', answerType: 'TEXT' },
+              ] },
+            ],
+          },
+        }],
         inputs: [],
       });
 
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Title');
@@ -860,7 +872,7 @@ describe('useTaskEditorAutosave', () => {
 
       expect(questionsApi.create).not.toHaveBeenCalled();
       expect(useTaskEditorStore.getState().saveState).toBe('unsaved');
-      expect(useTaskEditorStore.getState().lastError).toContain('поле ответа');
+      expect(useTaskEditorStore.getState().lastError).toContain('правильный ответ');
     });
 
     it('CREATE network error resets creatingRef allowing retry', async () => {
@@ -887,11 +899,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'New',
         questionText: 'Q?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
         inputs: [],
       });
 
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('New');
@@ -918,7 +930,7 @@ describe('useTaskEditorAutosave', () => {
   describe('abort/discard state', () => {
     it('discardChanges sets idle state', () => {
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Changed');
@@ -942,7 +954,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -995,7 +1007,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -1032,7 +1044,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockRejectedValue(new Error('Server error'));
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => {
         useTaskEditorStore.getState().setTitle('Updated');
@@ -1071,7 +1083,7 @@ describe('useTaskEditorAutosave', () => {
         } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // First edit → fails
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1096,7 +1108,7 @@ describe('useTaskEditorAutosave', () => {
   describe('inFlightRef lifecycle', () => {
     it('INVARIANT 1: inFlightRef is null when no save is running', async () => {
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // No edits, no saves — inFlightRef should be null
       expect(result.current.hasUnsavedChanges).toBe(false);
@@ -1130,7 +1142,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(firstPromise);
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       // Start first save
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1190,7 +1202,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       // Start first save
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1233,7 +1245,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(firstPromise);
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       // Start save at revision 1
       act(() => { useTaskEditorStore.getState().setTitle('Rev1'); });
@@ -1285,7 +1297,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // Save via debounce
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
@@ -1307,7 +1319,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -1362,7 +1374,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // Start first save
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1408,7 +1420,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -1448,7 +1460,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { unmount } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { unmount } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -1457,7 +1469,7 @@ describe('useTaskEditorAutosave', () => {
       unmount();
 
       // Mount with different context
-      const { result: result2 } = renderHook(() => useTaskEditorAutosave(2, 999));
+      const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
 
       // flush should NOT find the old inFlightRef and should start a fresh save
       act(() => { useTaskEditorStore.getState().setTitle('New Context'); });
@@ -1496,7 +1508,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // 1. Start save
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1567,7 +1579,7 @@ describe('useTaskEditorAutosave', () => {
         } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // 1. Start save A
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1608,7 +1620,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // 1. Start save
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
@@ -1653,7 +1665,7 @@ describe('useTaskEditorAutosave', () => {
       });
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // 1. Start save
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
@@ -1719,7 +1731,7 @@ describe('useTaskEditorAutosave', () => {
         } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       // 1. Start save
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
@@ -1773,14 +1785,14 @@ describe('useTaskEditorAutosave', () => {
 
     it('TEST 1: clean + idle → no warning', () => {
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       expect(fireBeforeUnload().prevented).toBe(false);
     });
 
     it('TEST 2: dirty + idle → warning', () => {
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Changed'); });
 
@@ -1793,7 +1805,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Changed'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -1832,11 +1844,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'New',
         questionText: 'Q?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('New'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -1880,7 +1892,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       await act(async () => result.current.flush());
@@ -1894,7 +1906,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockRejectedValue(new Error('Server error'));
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       await act(async () => result.current.flush());
@@ -1915,7 +1927,7 @@ describe('useTaskEditorAutosave', () => {
       );
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Changed'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -1949,7 +1961,7 @@ describe('useTaskEditorAutosave', () => {
       } as QuestionResponse);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       expect(fireBeforeUnload().prevented).toBe(true);
@@ -1967,7 +1979,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('First'); });
       await act(async () => { vi.advanceTimersByTime(1200); });
@@ -2009,7 +2021,7 @@ describe('useTaskEditorAutosave', () => {
 
       // Setup context A
       setupExistingQuestion();
-      const { unmount } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { unmount } = renderHook(() => useTaskEditorAutosave(1));
 
       // Start save in context A
       act(() => { useTaskEditorStore.getState().setTitle('Context A Title'); });
@@ -2027,11 +2039,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'Context B',
         questionText: 'Different question?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different question?')])],
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      const { result: result2 } = renderHook(() => useTaskEditorAutosave(2, 999));
+      const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
 
       // Edit in context B
       act(() => { useTaskEditorStore.getState().setTitle('Context B Title'); });
@@ -2093,11 +2105,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'New A',
         questionText: 'Q?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
         inputs: [],
       });
 
-      const { unmount } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { unmount } = renderHook(() => useTaskEditorAutosave(1));
 
       // Start CREATE in context A
       act(() => { useTaskEditorStore.getState().setTitle('New A'); });
@@ -2115,11 +2127,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'Context B',
         questionText: 'Different?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different?')])],
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      renderHook(() => useTaskEditorAutosave(2, 999));
+      renderHook(() => useTaskEditorAutosave(2));
 
       // Resolve old CREATE A — it should NOT corrupt context B
       await act(async () => {
@@ -2160,11 +2172,11 @@ describe('useTaskEditorAutosave', () => {
         title: 'New',
         questionText: 'Q?',
         explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
 
-      renderHook(() => useTaskEditorAutosave(1, 538));
+      renderHook(() => useTaskEditorAutosave(1));
 
       // Start CREATE
       act(() => { useTaskEditorStore.getState().setTitle('New'); });
@@ -2209,7 +2221,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { unmount } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { unmount } = renderHook(() => useTaskEditorAutosave(1));
 
       // Start save in context A
       act(() => { useTaskEditorStore.getState().setTitle('Context A'); });
@@ -2241,10 +2253,10 @@ describe('useTaskEditorAutosave', () => {
       useTaskEditorStore.getState().setDocument({
         questionId: 'q-2', versionId: 'v-2', expectedVersion: 1,
         title: 'Context B', questionText: 'Different?', explanation: '',
-        nodes: [createTextNode('input_1', { x: 0, y: 0 })],
+        nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different?')])],
         inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
       });
-      const { result: result2 } = renderHook(() => useTaskEditorAutosave(2, 999));
+      const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
 
       vi.mocked(questionsApi.updateVersion).mockResolvedValueOnce({
         id: 'q-2', createdBy: 1, activityId: 999,
@@ -2275,7 +2287,7 @@ describe('useTaskEditorAutosave', () => {
   describe('position-only changes trigger autosave', () => {
     it('position update sets dirty and triggers save', async () => {
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       expect(result.current.hasUnsavedChanges).toBe(false);
 
@@ -2302,7 +2314,7 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValue(putPromise);
 
       setupExistingQuestion();
-      const { result } = renderHook(() => useTaskEditorAutosave(1, 538));
+      const { result } = renderHook(() => useTaskEditorAutosave(1));
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
       await act(async () => { vi.advanceTimersByTime(1200); });

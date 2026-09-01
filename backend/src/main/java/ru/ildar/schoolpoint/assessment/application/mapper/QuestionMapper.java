@@ -14,7 +14,7 @@ public interface QuestionMapper {
 
     @Mapping(source = "id", target = "id")
     @Mapping(source = "createdBy", target = "createdBy")
-    @Mapping(source = "activity.id", target = "activityId")
+    @Mapping(source = "exercise.id", target = "exerciseId")
     @Mapping(target = "currentVersion", expression = "java(toCurrentVersionResponse(question))")
     @Mapping(target = "publishedVersion", expression = "java(toPublishedVersionResponse(question))")
     @Mapping(source = "snapshotId", target = "snapshotId")
@@ -27,7 +27,7 @@ public interface QuestionMapper {
     default QuestionResponse toResponse(QuestionEntity question, QuestionVersionEntity currentVersion) {
         QuestionResponse response = toResponse(question);
         return new QuestionResponse(
-            response.id(), response.createdBy(), response.activityId(),
+            response.id(), response.createdBy(), response.exerciseId(),
             toVersionResponse(currentVersion), response.publishedVersion(),
             response.snapshotId(), response.createdAt(), response.updatedAt(),
             response.version(), response.versions()

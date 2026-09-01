@@ -1,3 +1,7 @@
+import type { TopicIconKey as TopicIconKeySource } from '../../../../shared/components/topic/topicIconRegistry';
+
+export type TopicIconKey = TopicIconKeySource;
+
 export type TopicStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
 export type VisibilityScope = 'PRIVATE' | 'CLASS' | 'SCHOOL' | 'PUBLIC' | 'RESTRICTED';
@@ -24,6 +28,7 @@ export interface Topic {
   updatedAt: string;
   lessonCount?: number;
   activityCount?: number;
+  iconKey?: TopicIconKey | null;
 }
 
 export interface TopicContext {
@@ -37,6 +42,7 @@ export interface CreateTopicRequest {
   description?: string | null;
   sortOrder: number;
   estimatedHours?: number | null;
+  iconKey?: TopicIconKey | null;
 }
 
 export interface UpdateTopicRequest {
@@ -44,6 +50,7 @@ export interface UpdateTopicRequest {
   description?: string | null;
   sortOrder: number;
   estimatedHours?: number | null;
+  iconKey?: TopicIconKey | null;
 }
 
 export interface TopicVisibilityChangeRequest {

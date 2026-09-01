@@ -4,39 +4,52 @@ import type { CreateQuestionRequest, UpdateQuestionRequest } from '../types/Ques
 
 export const questionKeys = {
   all: ['questions'] as const,
-  byActivity: (lessonId: number, activityId: number) =>
-    [...questionKeys.all, 'activity', lessonId, activityId] as const,
+  byExercise: (exerciseId: number) =>
+    [...questionKeys.all, 'exercise', exerciseId] as const,
   detail: (questionId: string) =>
     [...questionKeys.all, 'detail', questionId] as const,
 };
 
-export function useQuestionsByActivity(lessonId: number, activityId: number) {
+export function useQuestionsByExercise(
+  exerciseId: number | null | undefined,
+) {
   return useQuery({
-    queryKey: questionKeys.byActivity(lessonId, activityId),
-    queryFn: () => questionsApi.listByActivity(lessonId, activityId),
+    queryKey: questionKeys.byExercise(exerciseId ?? 0),
+    queryFn: () => {
+      if (exerciseId == null) {
+        throw new Error('useQuestionsByExercise: exerciseId is required');
+      }
+      return questionsApi.listByExercise(exerciseId);
+    },
+    enabled: exerciseId != null,
   });
 }
 
-export function useQuestion(questionId: string | null) {
+export function useQuestion(questionId: string | null | undefined) {
   return useQuery({
-    queryKey: questionKeys.detail(questionId!),
-    queryFn: () => questionsApi.getById(questionId!),
-    enabled: !!questionId,
+    queryKey: questionKeys.detail(questionId ?? ''),
+    queryFn: () => {
+      if (questionId == null) {
+        throw new Error('useQuestion: questionId is required');
+      }
+      return questionsApi.getById(questionId);
+    },
+    enabled: questionId != null,
   });
 }
 
-export function useCreateQuestion(lessonId: number, activityId: number) {
+export function useCreateQuestion(exerciseId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: CreateQuestionRequest) =>
-      questionsApi.create(lessonId, activityId, data),
+      questionsApi.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: questionKeys.byActivity(lessonId, activityId) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
     },
   });
 }
 
-export function useUpdateQuestion(lessonId: number, activityId: number) {
+export function useUpdateQuestion(exerciseId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({
@@ -49,22 +62,22 @@ export function useUpdateQuestion(lessonId: number, activityId: number) {
       data: UpdateQuestionRequest;
     }) => questionsApi.updateVersion(questionId, versionId, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: questionKeys.byActivity(lessonId, activityId) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
     },
   });
 }
 
-export function useCreateNewQuestionVersion(lessonId: number, activityId: number) {
+export function useCreateNewQuestionVersion(exerciseId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (questionId: string) => questionsApi.createNewVersion(questionId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: questionKeys.byActivity(lessonId, activityId) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
     },
   });
 }
 
-export function usePublishQuestionVersion(lessonId: number, activityId: number) {
+export function usePublishQuestionVersion(exerciseId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({
@@ -75,7 +88,19 @@ export function usePublishQuestionVersion(lessonId: number, activityId: number) 
       versionId: string;
     }) => questionsApi.publishVersion(questionId, versionId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: questionKeys.byActivity(lessonId, activityId) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+    },
+  });
+}
+
+export function useDeleteQuestion(exerciseId: number | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (questionId: string) => questionsApi.delete(questionId),
+    onSuccess: () => {
+      if (exerciseId != null) {
+        queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+      }
     },
   });
 }

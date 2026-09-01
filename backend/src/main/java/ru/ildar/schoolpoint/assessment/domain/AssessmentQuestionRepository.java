@@ -6,7 +6,11 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import ru.ildar.schoolpoint.education.application.dto.ExerciseStatsProjection;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,5 +25,40 @@ public interface AssessmentQuestionRepository extends JpaRepository<QuestionEnti
 
     Page<QuestionEntity> findAll(Specification<QuestionEntity> spec, Pageable pageable);
 
-    List<QuestionEntity> findByActivityIdAndIsDeletedFalse(Long activityId);
+    List<QuestionEntity> findByExerciseIdAndIsDeletedFalse(Long exerciseId);
+
+    @Query("SELECT q.exercise.id, COUNT(q) FROM AssessmentQuestionEntity q WHERE q.isDeleted = false AND q.exercise.id IN :ids GROUP BY q.exercise.id")
+    List<Object[]> countByExerciseIdsGrouped(@Param("ids") List<Long> ids);
+
+    @Query("""
+        SELECT new ru.ildar.schoolpoint.education.application.dto.ExerciseStatsProjection(
+            q.exercise.id,
+            COUNT(q.id),
+            COALESCE(SUM(qv.points), 0),
+            ROUND(AVG(CAST(qv.difficultyLevel AS double)), 1)
+        )
+        FROM AssessmentQuestionEntity q
+        JOIN q.versions qv
+        WHERE q.isDeleted = false
+          AND q.exercise.id IN :exerciseIds
+          AND qv.versionNumber = q.currentVersion
+        GROUP BY q.exercise.id
+    """)
+    List<ExerciseStatsProjection> findStatsByExerciseIds(@Param("exerciseIds") Collection<Long> exerciseIds);
+
+    @Query("""
+        SELECT new ru.ildar.schoolpoint.education.application.dto.ExerciseStatsProjection(
+            q.exercise.id,
+            COUNT(q.id),
+            COALESCE(SUM(qv.points), 0),
+            ROUND(AVG(CAST(qv.difficultyLevel AS double)), 1)
+        )
+        FROM AssessmentQuestionEntity q
+        JOIN q.versions qv
+        WHERE q.isDeleted = false
+          AND q.exercise.id = :exerciseId
+          AND qv.versionNumber = q.currentVersion
+        GROUP BY q.exercise.id
+    """)
+    Optional<ExerciseStatsProjection> findStatsByExerciseId(@Param("exerciseId") Long exerciseId);
 }

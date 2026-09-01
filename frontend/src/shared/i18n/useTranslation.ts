@@ -31,7 +31,7 @@ export const useTranslation = () => {
   const dictionaries = getDictionaries();
   const dictionary = (dictionaries as Record<string, Record<string, unknown>>)[dictKey] ?? dictionaries.en;
 
-  const t = useCallback((key: TranslationKeys, params?: Record<string, string | number>): string => {
+  const t = useCallback((key: string, params?: Record<string, string | number>): string => {
     const keys = key.split('.');
     let value: unknown = dictionary;
 

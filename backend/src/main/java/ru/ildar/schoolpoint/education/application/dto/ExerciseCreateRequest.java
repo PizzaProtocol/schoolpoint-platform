@@ -23,13 +23,11 @@ public class ExerciseCreateRequest {
     @Size(max = 30, message = "Exercise type must not exceed 30 characters")
     private String exerciseType;
 
-    @Size(max = 20, message = "Difficulty must not exceed 20 characters")
-    private String difficulty;
-
     @Positive(message = "Base points must be positive")
     private Integer basePoints;
 
-    private Long topicId;
+    @Positive(message = "Estimated time must be positive")
+    private Integer estimatedTimeMinutes;
 
-    private String content;
+    private Long topicId;
 }

@@ -35,6 +35,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
     private String contentManagerToken;
     private String studentToken;
     private UserEntity student;
+    private String exerciseId;
 
     @Autowired
     private QuestionAttemptRepository questionAttemptRepository;
@@ -50,6 +51,30 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
         userPermissionService.assignPermission(student.getId(), PermissionCode.QUESTION_ANSWER, student.getId());
         contentManagerToken = identityTestHelper.loginAndGetToken(CONTENT_EMAIL, CONTENT_PASSWORD);
         studentToken = identityTestHelper.loginAndGetToken(STUDENT_EMAIL, STUDENT_PASSWORD);
+        exerciseId = createTestExercise();
+    }
+
+    private String createTestExercise() throws Exception {
+        String exerciseJson = """
+                {
+                    "title": "Test Exercise for INPUT",
+                    "description": "Input question test",
+                    "exerciseType": "QUIZ",
+                    "difficulty": "MEDIUM",
+                    "basePoints": 10
+                }
+                """;
+
+        String response = mockMvc.perform(post("/api/v1/exercises")
+                        .header("Authorization", bearer(contentManagerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(exerciseJson))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        return objectMapper.readTree(response).get("id").asText();
     }
 
     private String bearer(String token) {
@@ -61,7 +86,8 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
                 + answersJson.substring(1, answersJson.length() - 1) + "}";
     }
 
-    private static final String SINGLE_INPUT_QUESTION = """
+    // NOTE: exerciseId is injected via createQuestion() helper, not in this template.
+    private static final String SINGLE_INPUT_QUESTION_TEMPLATE = """
             {
                 "title": "Simple addition",
                 "questionText": "10 + ___ = 12",
@@ -69,6 +95,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
                 "questionType": "INPUT",
                 "difficultyLevel": 2,
                 "points": 10,
+                "exerciseId": %s,
                 "subjectId": 1,
                 "topicId": 1,
                 "chapterId": 1,
@@ -91,7 +118,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void createInputQuestion_adminSeesCorrectAnswers() throws Exception {
-        ResultActions result = createQuestion(SINGLE_INPUT_QUESTION);
+        ResultActions result = createQuestion(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId));
 
         result.andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currentVersion.questionType").value("INPUT"))
@@ -188,7 +215,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void fullCycle_createPublishStudentGetAnswer_isPersisted() throws Exception {
-        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION);
+        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId));
 
         String studentBody = mockMvc.perform(get("/api/v1/questions/{questionId}/student", ids.questionId())
                         .header("Authorization", bearer(studentToken)))
@@ -232,7 +259,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void wrongAnswer_earnsZeroPoints() throws Exception {
-        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION);
+        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId));
 
         mockMvc.perform(post("/api/v1/questions/{versionId}/answer", ids.versionId())
                         .header("Authorization", bearer(studentToken))
@@ -299,7 +326,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void answerWithExtraId_fails() throws Exception {
-        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION);
+        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId));
 
         mockMvc.perform(post("/api/v1/questions/{versionId}/answer", ids.versionId())
                         .header("Authorization", bearer(studentToken))
@@ -344,7 +371,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void answerOnDraftVersion_conflict() throws Exception {
-        String questionId = createQuestion(SINGLE_INPUT_QUESTION)
+        String questionId = createQuestion(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         JsonNode node = objectMapper.readTree(questionId);
@@ -390,7 +417,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void userWithoutAnswerPermission_cannotAnswer() throws Exception {
-        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION);
+        QuestionIds ids = createAndPublish(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId));
 
         mockMvc.perform(post("/api/v1/questions/{versionId}/answer", ids.versionId())
                         .header("Authorization", bearer(contentManagerToken))
@@ -403,7 +430,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void publishedNewVersion_oldAttemptsStayGradedBySnapshot() throws Exception {
-        QuestionIds v1 = createAndPublish(SINGLE_INPUT_QUESTION);
+        QuestionIds v1 = createAndPublish(SINGLE_INPUT_QUESTION_TEMPLATE.formatted(exerciseId));
 
         mockMvc.perform(post("/api/v1/questions/{versionId}/answer", v1.versionId())
                         .header("Authorization", bearer(studentToken))
@@ -497,10 +524,17 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
     // ====================== Helpers ======================
 
     private ResultActions createQuestion(String json) throws Exception {
+        // Inject exerciseId into JSON if not already present
+        String body;
+        if (!json.contains("\"exerciseId\"")) {
+            body = json.replaceFirst("\\{", "{\n    \"exerciseId\": " + exerciseId + ",");
+        } else {
+            body = json;
+        }
         return mockMvc.perform(post("/api/v1/questions")
                 .header("Authorization", bearer(contentManagerToken))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json));
+                .content(body));
     }
 
     private QuestionIds createAndPublish(String json) throws Exception {

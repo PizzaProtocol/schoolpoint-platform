@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Autocomplete, Box, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, TextField, Typography, Chip } from '@mui/material';
 import { useTopics } from '../hooks/useTopics';
 import type { Topic, TopicContext } from '../types/Topic';
 
@@ -38,7 +38,7 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({
   onChange,
   disabled = false,
   label = 'Тема',
-  placeholder = 'Поиск темы…',
+  placeholder = 'Выберите или найдите тему...',
 }) => {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -54,6 +54,7 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({
     page: 0,
     size: PICKER_PAGE_SIZE,
     sort: 'sortOrder,asc',
+    status: 'PUBLISHED',
   });
 
   const options = query.data ?? [];
@@ -90,20 +91,48 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({
       disabled={disabled}
       size="small"
       noOptionsText={noOptionsText}
-      renderOption={(props, option) => {
+      renderOption={(props, option, { selected }) => {
         const { key, ...rest } = props;
-        const traits = [
-          option.subjectName,
-          option.status === 'DRAFT' ? 'Черновик' : option.status === 'PUBLISHED' ? 'Опубликована' : 'Архив',
-        ].filter((part): part is string => Boolean(part));
         return (
-          <Box component="li" key={key} {...rest} sx={{ display: 'block', px: 1.5, py: 1 }}>
-            <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>{option.title}</Typography>
-            {traits.length > 0 && (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
-                {traits.join(' · ')}
-              </Typography>
-            )}
+          <Box
+            component="li"
+            key={key}
+            {...rest}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+              minHeight: '38px !important',
+              py: '6px !important',
+              px: '12px !important',
+              bgcolor: selected ? 'action.selected' : 'transparent',
+            }}
+          >
+            <Typography
+              variant="body2"
+              noWrap
+              sx={{
+                fontWeight: selected ? 600 : 400,
+                color: 'text.primary',
+                flexGrow: 1,
+              }}
+            >
+              {option.title}
+            </Typography>
+
+            <Chip
+              label={option.status === 'PUBLISHED' ? 'Опубликована' : 'Черновик'}
+              size="small"
+              variant="outlined"
+              color={option.status === 'PUBLISHED' ? 'success' : 'default'}
+              sx={{
+                height: 20,
+                fontSize: '0.7rem',
+                borderRadius: 1,
+                pointerEvents: 'none',
+              }}
+            />
           </Box>
         );
       }}

@@ -22,11 +22,13 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
     private static final String ADMIN_PASSWORD = "admin123";
 
     private String adminToken;
+    private String exerciseId;
 
     @BeforeEach
     void setUp() throws Exception {
         testUserFactory.createAdministrator(ADMIN_EMAIL, ADMIN_PASSWORD);
         adminToken = identityTestHelper.loginAndGetToken(ADMIN_EMAIL, ADMIN_PASSWORD);
+        exerciseId = createTestExercise();
     }
 
     private String bearer() {
@@ -45,6 +47,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 3,
                     "points": 10,
+                    "exerciseId": %s,
                     "subjectId": 1,
                     "topicId": 1,
                     "chapterId": 1,
@@ -54,7 +57,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "5", "correct": false, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         ResultActions result = mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -80,6 +83,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 2,
                     "options": [
@@ -87,7 +91,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "B", "correct": false, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -103,6 +107,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 3,
                     "points": 5,
@@ -114,7 +119,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "B", "correct": false, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -132,6 +137,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 1,
                     "points": 5,
@@ -140,7 +146,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "B", "correct": false, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -155,6 +161,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 1,
                     "points": 5,
@@ -163,7 +170,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "B", "correct": true, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -178,6 +185,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "TRUE_FALSE",
                     "difficultyLevel": 1,
                     "points": 5,
@@ -186,7 +194,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "False", "correct": true, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -201,6 +209,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "SHORT_TEXT",
                     "difficultyLevel": 1,
                     "points": 5,
@@ -208,7 +217,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "A", "correct": true, "orderNumber": 1}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -223,6 +232,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Test",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "NUMBER",
                     "difficultyLevel": 1,
                     "points": 5,
@@ -230,7 +240,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                         {"text": "42", "correct": true, "orderNumber": 1}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -273,6 +283,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Updated title",
                     "questionText": "Updated text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 5,
                     "points": 20,
@@ -285,7 +296,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                     ],
                     "expectedVersion": %d
                 }
-                """.formatted(expectedVersion);
+                """.formatted(exerciseId, expectedVersion);
 
         mockMvc.perform(put("/api/v1/questions/{questionId}/versions/{versionId}", questionId, versionId)
                         .header("Authorization", bearer())
@@ -310,6 +321,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Updated",
                     "questionText": "Text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 3,
                     "points": 10,
@@ -320,7 +332,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                     ],
                     "expectedVersion": 999
                 }
-                """;
+                """.formatted(exerciseId);
 
         mockMvc.perform(put("/api/v1/questions/{questionId}/versions/{versionId}", questionId, versionId)
                         .header("Authorization", bearer())
@@ -426,6 +438,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Edited",
                     "questionText": "Edited text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 4,
                     "points": 15,
@@ -437,7 +450,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                     ],
                     "expectedVersion": %d
                 }
-                """.formatted(v1.currentVersion().version());
+                """.formatted(exerciseId, v1.currentVersion().version());
 
         mockMvc.perform(put("/api/v1/questions/{questionId}/versions/{versionId}", questionId, v1.currentVersion().id())
                         .header("Authorization", bearer())
@@ -466,6 +479,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 {
                     "title": "Version 2 edited",
                     "questionText": "V2 text?",
+                    "exerciseId": %s,
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 5,
                     "points": 25,
@@ -478,7 +492,7 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                     ],
                     "expectedVersion": %d
                 }
-                """.formatted(v2.currentVersion().version());
+                """.formatted(exerciseId, v2.currentVersion().version());
 
         mockMvc.perform(put("/api/v1/questions/{questionId}/versions/{versionId}", questionId, v2.currentVersion().id())
                         .header("Authorization", bearer())
@@ -505,6 +519,8 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
     // ====================== Helpers ======================
 
     private String createTestQuestion() throws Exception {
+        String exerciseId = createTestExercise();
+
         String json = """
                 {
                     "title": "Test question",
@@ -512,12 +528,13 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                     "questionType": "SINGLE_CHOICE",
                     "difficultyLevel": 3,
                     "points": 10,
+                    "exerciseId": %s,
                     "options": [
                         {"text": "4", "correct": true, "orderNumber": 1},
                         {"text": "5", "correct": false, "orderNumber": 2}
                     ]
                 }
-                """;
+                """.formatted(exerciseId);
 
         String response = mockMvc.perform(post("/api/v1/questions")
                         .header("Authorization", bearer())
@@ -539,5 +556,28 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 .getResponse()
                 .getContentAsString();
         return objectMapper.readValue(response, QuestionResponse.class);
+    }
+
+    private String createTestExercise() throws Exception {
+        String exerciseJson = """
+                {
+                    "title": "Test Exercise",
+                    "description": "Test exercise for integration tests",
+                    "exerciseType": "QUIZ",
+                    "difficulty": "MEDIUM",
+                    "basePoints": 10
+                }
+                """;
+
+        String response = mockMvc.perform(post("/api/v1/exercises")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(exerciseJson))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        return objectMapper.readTree(response).get("id").asText();
     }
 }

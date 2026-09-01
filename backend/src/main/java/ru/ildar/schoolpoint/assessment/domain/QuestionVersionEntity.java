@@ -223,7 +223,7 @@ public class QuestionVersionEntity {
 
     public void applyUpdate(String title, String questionText, String explanation,
                              QuestionType questionType, int difficultyLevel, int points,
-                             Integer xpReward, Long subjectId, Long topicId, Long chapterId,
+                             Integer xpReward, Long subjectId, Long topicId,
                              ContentScope contentScope) {
         requireDraft();
         Objects.requireNonNull(contentScope, "contentScope must not be null");
@@ -238,7 +238,6 @@ public class QuestionVersionEntity {
         this.xpReward = xpReward;
         this.subjectId = subjectId;
         this.topicId = topicId;
-        this.chapterId = chapterId;
         this.contentScope = contentScope;
     }
 
@@ -267,16 +266,16 @@ public class QuestionVersionEntity {
     }
 
     /**
-     * Updates legacy subjectId/topicId/chapterId fields from the current Activity hierarchy.
+     * Updates hierarchy fields from the Exercise ownership.
      *
-     * <p>Legacy subject/topic/chapter fields are maintained only during Stage 2
-     * for backward compatibility. They will be removed in Stage 3 after full
-     * migration to Activity.
+     * <p>subjectId is no longer resolved from Exercise directly (Exercise has topicId only).
+     * topicId is set from Exercise.topicId.
+     * chapterId is always null (removed legacy field).
      */
-    public void updateLegacyHierarchy(Long subjectId, Long topicId, Long chapterId) {
+    public void updateHierarchyFromExercise(Long subjectId, Long topicId) {
         this.subjectId = subjectId;
         this.topicId = topicId;
-        this.chapterId = chapterId;
+        this.chapterId = null;
     }
 
     public void clearOptions() {
@@ -313,6 +312,8 @@ public class QuestionVersionEntity {
                 throw new IllegalStateException("MATCHING questions are not supported yet");
             case ORDERING ->
                 throw new IllegalStateException("ORDERING questions are not supported yet");
+            case EXPRESSION -> { }
+            case FILL_IN_BLANKS -> { }
         }
     }
 

@@ -55,8 +55,8 @@ public class QuestionBankService {
     }
 
     @Transactional(readOnly = true)
-    public Page<QuestionResponse> findByActivityId(Long activityId, Pageable pageable) {
-        return queryService.findByActivityId(activityId, pageable);
+    public Page<QuestionResponse> findByExerciseId(Long exerciseId, Pageable pageable) {
+        return queryService.findByExerciseId(exerciseId, pageable);
     }
 
     @Transactional
@@ -80,8 +80,8 @@ public class QuestionBankService {
     }
 
     @Transactional
-    public QuestionResponse changeQuestionActivity(UUID questionId, Long newActivityId) {
-        return commandService.changeQuestionActivity(questionId, newActivityId);
+    public QuestionResponse changeQuestionExercise(UUID questionId, Long newExerciseId) {
+        return commandService.changeQuestionExercise(questionId, newExerciseId);
     }
 
     @Transactional

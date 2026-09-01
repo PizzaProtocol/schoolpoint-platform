@@ -31,6 +31,9 @@ class ActivityCommandServiceTest {
     @Mock
     private EducationActivityRepository activityRepository;
 
+    @Mock
+    private ExerciseCommandService exerciseCommandService;
+
     private ActivityCommandService command;
 
     private static final Long USER_ID = 1L;
@@ -44,7 +47,7 @@ class ActivityCommandServiceTest {
         ActivityOperationLogger logger = new ActivityOperationLogger();
         command = new ActivityCommandService(
                 validation, factory, persistence,
-                mock(ActivityReorderService.class), logger);
+                mock(ActivityReorderService.class), logger, exerciseCommandService);
     }
 
     @AfterEach
@@ -56,6 +59,7 @@ class ActivityCommandServiceTest {
     private Activity activityMock() {
         Activity activity = mock(Activity.class);
         lenient().when(activity.getId()).thenReturn(ACTIVITY_ID);
+        lenient().when(activity.getExerciseId()).thenReturn(null);
         return activity;
     }
 

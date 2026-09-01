@@ -10,6 +10,8 @@
  */
 
 import type { InputType } from '../../content-studio/questions/types/Question';
+import type { CalloutVariant } from './calloutRegistry';
+import type { InlineIconDefinition } from './inlineIconRegistry';
 
 export const DOCUMENT_SCHEMA_VERSION = 1 as const;
 
@@ -105,7 +107,39 @@ export interface InlineAnswerNode {
   answerType: InputType;
 }
 
-export type InlineNode = InlineTextNode | InlineLinkNode | InlineAnswerNode;
+/**
+ * Inline highlight node — an annotated inline segment within text content.
+ * Renders as an icon + content wrapper (e.g. "💡 Идея: ...").
+ *
+ * The `variant` determines the icon and label; `children` hold the
+ * highlighted text content. Content is NOT stored as raw emoji characters.
+ */
+export interface InlineHighlightNode {
+  type: 'inline-highlight';
+  /** Stable ID for this highlight instance. */
+  id: string;
+  /** Which callout variant this highlight uses (determines icon + label). */
+  variant: CalloutVariant;
+  /** The highlighted text content (inline nodes). */
+  children: InlineNode[];
+}
+
+/**
+ * Inline icon node — a decorative emoji icon embedded within text content.
+ * Renders as a small inline image (20×20) at the cursor position.
+ *
+ * The `iconId` references a predefined icon from the inlineIconRegistry;
+ * the actual asset path is resolved at render time, not stored in the AST.
+ */
+export interface InlineIconNode {
+  type: 'inline-icon';
+  /** Stable ID for this icon instance. */
+  id: string;
+  /** The icon ID referencing an InlineIconDefinition (kebab-case). */
+  iconId: InlineIconDefinition['id'];
+}
+
+export type InlineNode = InlineTextNode | InlineLinkNode | InlineAnswerNode | InlineHighlightNode | InlineIconNode;
 
 export interface ParagraphNode {
   type: 'paragraph';
@@ -135,6 +169,8 @@ export interface QuoteBlockData {
 }
 
 export interface CalloutBlockData {
+  /** Visual variant determining the icon and label. Defaults to 'idea'. */
+  variant: CalloutVariant;
   children: BlockChildNode[];
 }
 

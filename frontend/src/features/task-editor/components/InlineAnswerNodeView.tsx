@@ -45,7 +45,7 @@ export function InlineAnswerNodeView({ node, preview = false }: Props): ReactNod
       const handlePointerMove = (moveEvent: PointerEvent) => {
         const deltaX = moveEvent.clientX - startX;
         const deltaChars = Math.round(deltaX / pxPerChar);
-        const newWidth = Math.max(3, Math.min(80, startWidth + deltaChars));
+        const newWidth = Math.max(8, Math.min(60, startWidth + deltaChars));
         setDragCharWidth(newWidth);
       };
 
@@ -55,7 +55,7 @@ export function InlineAnswerNodeView({ node, preview = false }: Props): ReactNod
 
         const deltaX = upEvent.clientX - startX;
         const deltaChars = Math.round(deltaX / pxPerChar);
-        const finalWidth = Math.max(3, Math.min(80, startWidth + deltaChars));
+        const finalWidth = Math.max(8, Math.min(60, startWidth + deltaChars));
 
         setDragCharWidth(null);
         if (inputDef) {
@@ -119,8 +119,10 @@ export function InlineAnswerNodeView({ node, preview = false }: Props): ReactNod
       data-selected={isSelected ? 'true' : 'false'}
       data-has-value={hasValue ? 'true' : 'false'}
       style={{
+        display: 'inline-block',
         width: dynamicWidth,
-        minWidth: dynamicWidth,
+        minWidth: '3ch',
+        verticalAlign: 'middle',
       }}
       contentEditable={false}
       role="button"

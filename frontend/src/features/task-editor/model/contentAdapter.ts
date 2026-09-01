@@ -5,6 +5,33 @@ import type { BlockChildNode, InlineNode } from '../../lesson-editor/model/types
 import { createAnswerDefinition } from './answerDefinitions';
 
 /**
+ * Extracts plain text from the first non-empty TEXT node on the canvas.
+ *
+ * This is the **single source of truth** for the question prompt.
+ * The canvas content replaces the legacy `doc.questionText` field
+ * for both validation and API request construction.
+ */
+export function extractPromptFromCanvas(nodes: readonly TaskNode[]): string {
+  for (const node of nodes) {
+    if (node.type === 'TEXT') {
+      const parts: string[] = [];
+      for (const child of node.data.children) {
+        if (child.type === 'paragraph') {
+          for (const inline of child.children) {
+            if (inline.type === 'text') parts.push(inline.text);
+          }
+        } else if (child.type === 'text') {
+          parts.push(child.text);
+        }
+      }
+      const text = parts.join(' ').trim();
+      if (text) return text;
+    }
+  }
+  return '';
+}
+
+/**
  * Generate the next sequential answer ID for inline answers.
  * Scans both document.inputs[] and inline-answer nodes in TEXT ASTs.
  */

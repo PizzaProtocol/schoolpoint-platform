@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import {
   MaterialSymbol,
   type MaterialSymbolName,
-} from '../../../shared/design-system';
+} from '..';
 
 export interface SettingsNavItem {
   id: string;

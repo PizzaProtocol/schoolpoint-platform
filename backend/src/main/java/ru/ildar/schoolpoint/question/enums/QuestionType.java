@@ -13,5 +13,7 @@ public enum QuestionType {
     SHORT_TEXT,
     NUMBER,
     MATCHING,
-    ORDERING
+    ORDERING,
+    EXPRESSION,
+    FILL_IN_BLANKS
 }

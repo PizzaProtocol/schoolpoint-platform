@@ -9,6 +9,8 @@ import {
   parseFontSizePx,
   INLINE_MARKS_ORDER,
 } from './textMarks';
+import { CALLOUT_DEFINITIONS, isCalloutVariant } from './calloutRegistry';
+import { getInlineIcon, isInlineIconId } from './inlineIconRegistry';
 
 /**
  * SchoolPoint Text AST ↔ DOM/HTML conversion.
@@ -67,6 +69,18 @@ function inlineNodeToHtml(node: InlineNode): string {
   if (node.type === 'inline-answer') {
     return `<span class="inline-answer" data-answer-id="${escapeHtml(node.id)}" data-answer-type="${escapeHtml(node.answerType)}" contenteditable="false">&nbsp;</span>`;
   }
+  if (node.type === 'inline-highlight') {
+    const def = CALLOUT_DEFINITIONS[node.variant];
+    const inner = node.children.map(inlineNodeToHtml).join('');
+    return `<span class="inline-highlight" data-highlight-id="${escapeHtml(node.id)}" data-variant="${escapeHtml(node.variant)}" contenteditable="false"><img src="${escapeHtml(def.asset)}" alt="" aria-hidden="true" style="width:20px;height:20px;vertical-align:middle;margin-right:4px;">${inner}</span>`;
+  }
+  if (node.type === 'inline-icon') {
+    const def = getInlineIcon(node.iconId);
+    if (def) {
+      return `<span class="inline-icon" data-icon-id="${escapeHtml(node.iconId)}" data-instance-id="${escapeHtml(node.id)}" contenteditable="false"><img src="${escapeHtml(def.asset)}" alt="" aria-hidden="true" style="width:20px;height:20px;vertical-align:middle;"></span>`;
+    }
+    return '';
+  }
   const inner = node.children.map(inlineNodeToHtml).join('');
   return `<a href="${escapeHtml(node.url)}">${inner}</a>`;
 }
@@ -88,7 +102,7 @@ export function blockChildrenToHtml(children: readonly BlockChildNode[], parentQ
     if (child.type === 'paragraph') {
       flushInlines();
       parts.push(`<p${parentAttr}>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
-    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer') {
+    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
       inlineBuffer.push(child);
     }
   }
@@ -226,6 +240,40 @@ function collectInlineFromElement(el: Element): InlineNode[] {
       }
     }
 
+    // Handle inline highlight placeholders
+    if (tag === 'span' && elNode.getAttribute('class')?.includes('inline-highlight')) {
+      const highlightId = elNode.getAttribute('data-highlight-id');
+      const variant = elNode.getAttribute('data-variant');
+      if (highlightId && isCalloutVariant(variant)) {
+        const children: InlineNode[] = [];
+        for (const child of Array.from(elNode.childNodes)) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            const raw = normalizeTextRun(child.textContent ?? '');
+            if (raw.length > 0) {
+              children.push({ type: 'text', text: raw });
+            }
+          } else if (child.nodeType === Node.ELEMENT_NODE) {
+            const childEl = child as Element;
+            // Skip the <img> icon element
+            if (childEl.tagName.toLowerCase() === 'img') continue;
+            children.push(...collectInlineFromElement(childEl));
+          }
+        }
+        nodes.push({ type: 'inline-highlight', id: highlightId, variant, children });
+        return;
+      }
+    }
+
+    // Handle inline icon placeholders
+    if (tag === 'span' && elNode.getAttribute('class')?.includes('inline-icon')) {
+      const iconId = elNode.getAttribute('data-icon-id');
+      const instanceId = elNode.getAttribute('data-instance-id');
+      if (iconId && isInlineIconId(iconId) && instanceId) {
+        nodes.push({ type: 'inline-icon', id: instanceId, iconId });
+        return;
+      }
+    }
+
     if (tag === 'a') {
       const href = elNode.getAttribute('href');
       const url = href != null && /^https?:\/\//i.test(href.trim()) ? href.trim() : null;
@@ -331,7 +379,7 @@ export function htmlToInlineNodes(html: string): InlineNode[] {
   // strip paragraph wrappers produced by the browser
   const flattened: InlineNode[] = [];
   for (const node of nodes) {
-    if (node.type === 'text' || node.type === 'link' || node.type === 'inline-answer') {
+    if (node.type === 'text' || node.type === 'link' || node.type === 'inline-answer' || node.type === 'inline-highlight' || node.type === 'inline-icon') {
       flattened.push(node);
     }
   }
@@ -353,13 +401,16 @@ export function extractInlineAnswers(children: readonly BlockChildNode[]): Inlin
         answers.push(node);
       } else if (node.type === 'link') {
         walkNodes(node.children);
+      } else if (node.type === 'inline-highlight') {
+        walkNodes(node.children);
       }
+      // inline-icon has no children — skip
     }
   };
   for (const child of children) {
     if (child.type === 'paragraph') {
       walkNodes(child.children);
-    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer') {
+    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
       walkNodes([child]);
     }
   }

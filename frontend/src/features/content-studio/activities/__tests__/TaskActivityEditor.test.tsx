@@ -9,7 +9,7 @@ import type { QuestionResponse } from '../../questions/types/Question';
 
 vi.mock('../../questions/api/questions.api', () => ({
   questionsApi: {
-    listByActivity: vi.fn(),
+    listByExercise: vi.fn(),
     create: vi.fn(),
     updateVersion: vi.fn(),
   },
@@ -34,7 +34,7 @@ const MOCK_QUESTION_WITH_INPUT: QuestionResponse[] = [
   {
     id: 'q-001',
     createdBy: 1,
-    activityId: 5,
+    exerciseId: 10,
     currentVersion: {
       id: 'qv-001',
       versionNumber: 1,
@@ -82,8 +82,7 @@ describe('TaskActivityEditor', () => {
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={vi.fn()}
       />,
@@ -93,12 +92,11 @@ describe('TaskActivityEditor', () => {
   });
 
   it('shows create state when no questions exist', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={vi.fn()}
       />,
@@ -111,12 +109,11 @@ describe('TaskActivityEditor', () => {
   });
 
   it('shows edit state when question exists', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_QUESTION_WITH_INPUT);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_QUESTION_WITH_INPUT);
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={vi.fn()}
       />,
@@ -129,12 +126,11 @@ describe('TaskActivityEditor', () => {
   });
 
   it('pre-fills form from existing question', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_QUESTION_WITH_INPUT);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_QUESTION_WITH_INPUT);
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={vi.fn()}
       />,
@@ -148,12 +144,11 @@ describe('TaskActivityEditor', () => {
   });
 
   it('disables save when required fields are empty', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={vi.fn()}
       />,
@@ -167,12 +162,11 @@ describe('TaskActivityEditor', () => {
   });
 
   it('enables save when all required fields are filled', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={vi.fn()}
       />,
@@ -191,15 +185,14 @@ describe('TaskActivityEditor', () => {
   });
 
   it('sends correct payload on create', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
     const mockCreate = vi.mocked(questionsApi.create).mockResolvedValue({} as QuestionResponse);
     const onClose = vi.fn();
 
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={onClose}
       />,
@@ -217,8 +210,9 @@ describe('TaskActivityEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: /Создать/i }));
 
     await waitFor(() => {
-      expect(mockCreate).toHaveBeenCalledWith(10, 5, expect.objectContaining({
+      expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
         questionType: 'INPUT',
+        exerciseId: 10,
         content: expect.objectContaining({
           inputs: expect.arrayContaining([
             expect.objectContaining({ inputType: 'NUMBER', correctAnswers: ['7'] }),
@@ -230,14 +224,13 @@ describe('TaskActivityEditor', () => {
   });
 
   it('closes on cancel without saving', async () => {
-    vi.mocked(questionsApi.listByActivity).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
+    vi.mocked(questionsApi.listByExercise).mockResolvedValue(MOCK_EMPTY_QUESTIONS);
     const onClose = vi.fn();
 
     render(
       <TaskActivityEditor
         open={true}
-        lessonId={10}
-        activityId={5}
+        exerciseId={10}
         activityTitle="Решаем уравнение"
         onClose={onClose}
       />,

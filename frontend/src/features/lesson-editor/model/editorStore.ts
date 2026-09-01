@@ -1,6 +1,8 @@
 import { createWithEqualityFn } from 'zustand/traditional';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import { HistoryManager } from '../../../shared/history/HistoryManager';
+import type { HistoryState } from '../../../shared/history/historyTypes';
 import { BLOCK_VERSION, DOCUMENT_SCHEMA_VERSION } from './types';
 import type {
   BlockChildNode,
@@ -12,7 +14,7 @@ import type {
   LessonBlockType,
 } from './types';
 import { createBlock } from '../registry/blockRegistry';
-import '../registry/index';
+import { ensureBlocksRegistered } from '../registry/index';
 import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition } from './adapters';
 import { inlineNodesHaveContent } from './textAst';
 import type { DrawingBlockContent } from './drawing';
@@ -20,11 +22,8 @@ import { splitStrokesByEraser } from './drawing';
 
 export const MAX_BLOCKS = 128;
 
-/**
- * Undo/redo history cap for drawing commits (one committed stroke = one
- * history entry; a hard cap keeps memory bounded on long sessions).
- */
-export const DRAWING_HISTORY_LIMIT = 100;
+/** Document-level history manager (one instance per module load; reset on lesson switch). */
+const historyManager = new HistoryManager<EditorDocument>(emptyDocument(), { debounceMs: 600 });
 
 /**
  * Editor state — operates exclusively on the editor document model.
@@ -96,15 +95,11 @@ interface EditorState {
   /** Readonly mode (archived lesson / permission gap). */
   readOnly: boolean;
   /**
-   * Undo/redo stacks for drawing commits (Pencil tool). Drawings ARE document
-   * blocks (`DRAWING`), so a snapshot is the set of DRAWING document blocks
-   * present BEFORE a commit/deletion; undo/redo swaps them back into
-   * `document.blocks` (one committed stroke, or one drawing deletion, = one
-   * snapshot entry). In-memory only — reloads drop the history, exactly like
-   * the document's own (absent) undo.
+   * Document-level undo/redo stacks. Kept at the canonical document model,
+   * not at the React Flow node level. Drawing commits are part of the same
+   * history as text/structural edits.
    */
-  drawingPast: DrawingBlock[][];
-  drawingFuture: DrawingBlock[][];
+  history: HistoryState<EditorDocument>;
 }
 
 interface EditorActions {
@@ -206,6 +201,15 @@ interface EditorActions {
   /** UI/state marker ONLY — does not bump `revision`. No-op when already clean. */
   markClean: () => void;
 
+  /** Undo the last document mutation. */
+  undo: () => void;
+  /** Redo the last undone document mutation. */
+  redo: () => void;
+  /** Begin a history transaction (drag/resize gestures). */
+  beginHistoryTransaction: () => void;
+  /** Commit a history transaction as a single undo step. */
+  commitHistoryTransaction: () => void;
+
   /**
    * Commit ONE finished stroke (pointerup): appends the stroke to the lesson's
    * DRAWING document block (creating it on the first stroke — one drawing
@@ -230,10 +234,6 @@ interface EditorActions {
     eraserPath: readonly { x: number; y: number }[],
     eraserRadius: number,
   ) => void;
-  /** Undo the last drawing commit/deletion (Cmd/Ctrl+Z on the canvas). */
-  undoDrawing: () => void;
-  /** Redo the last undone drawing commit (Cmd/Ctrl+Shift+Z on the canvas). */
-  redoDrawing: () => void;
   /**
    * One-way migration of the LEGACY localStorage drawing overlay into
    * document blocks (pre-block builds). Idempotent per block id: drawings
@@ -260,8 +260,7 @@ function makeInitialState(): EditorState {
     isDirty: false,
     revision: 0,
     readOnly: false,
-    drawingPast: [],
-    drawingFuture: [],
+    history: historyManager.resetTo(emptyDocument()),
   };
 }
 
@@ -271,36 +270,6 @@ function makeInitialState(): EditorState {
  */
 function replaceBlockData(block: LessonBlock, data: LessonBlock['data']): LessonBlock {
   return data === block.data ? block : ({ ...block, data } as LessonBlock);
-}
-
-/** History push helper: appends the current snapshot, capped at the limit. */
-function pushHistory(stack: readonly DrawingBlock[][], snapshot: readonly DrawingBlock[]): DrawingBlock[][] {
-  const next = [...stack, [...snapshot]];
-  return next.length > DRAWING_HISTORY_LIMIT ? next.slice(next.length - DRAWING_HISTORY_LIMIT) : next;
-}
-
-/** Deep-copies the DRAWING document blocks (history snapshots share no refs). */
-function snapshotDrawings(blocks: readonly LessonBlock[]): DrawingBlock[] {
-  return blocks
-    .filter((block): block is DrawingBlock => block.type === 'DRAWING')
-    .map((block) => ({
-      ...block,
-      data: {
-        strokes: block.data.strokes.map((stroke) => ({
-          ...stroke,
-          points: stroke.points.map((point) => ({ ...point })),
-        })),
-      },
-    }));
-}
-
-/**
- * Restores the given drawing snapshot into the document: non-drawing blocks
- * keep their order, the drawing blocks are replaced by the snapshot (appended
- * after the other blocks). Used by undo/redo.
- */
-function restoreDrawings(blocks: readonly LessonBlock[], snapshots: readonly DrawingBlock[]): LessonBlock[] {
-  return [...blocks.filter((block) => block.type !== 'DRAWING'), ...snapshots];
 }
 
 /** Selection filter: keeps only ids that still exist as document blocks. */
@@ -342,6 +311,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
           isDirty: false,
           revision: state.revision,
+          history: historyManager.resetTo(document),
         };
       }),
 
@@ -362,14 +332,17 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     },
 
     insertBlockAt: (type, index) => {
+      ensureBlocksRegistered();
       const state = get();
       if (state.readOnly || state.document.blocks.length >= MAX_BLOCKS) return null;
       const block = createBlock(type);
       const blocks = [...state.document.blocks];
       const at = Math.max(0, Math.min(index, blocks.length));
       blocks.splice(at, 0, block);
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedBlockId: block.id,
         selectedBlockIds: [block.id],
         isDirty: true,
@@ -386,7 +359,13 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       const data = patch(target.data);
       if (data === target.data) return; // same data reference → full no-op
       const blocks = state.document.blocks.map((block) => (block.id === id ? replaceBlockData(block, data) : block));
-      set({ document: { ...state.document, blocks }, isDirty: true, revision: state.revision + 1 });
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
     },
 
     updateBlockData: (id, data) => {
@@ -396,7 +375,13 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       if (!target) return; // unknown id → no-op
       if (data === target.data) return; // same data reference → full no-op
       const blocks = state.document.blocks.map((block) => (block.id === id ? replaceBlockData(block, data) : block));
-      set({ document: { ...state.document, blocks }, isDirty: true, revision: state.revision + 1 });
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
     },
 
     setBlockPositions: (entries) => {
@@ -413,7 +398,13 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         return { ...block, position: { x: next.x, y: next.y } };
       });
       if (!changed) return; // every position already equals the requested one
-      set({ document: { ...state.document, blocks }, isDirty: true, revision: state.revision + 1 });
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
     },
 
     deleteBlock: (id) => {
@@ -421,8 +412,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       if (state.readOnly) return;
       if (!state.document.blocks.some((block) => block.id === id)) return; // unknown id → no-op
       const blocks = state.document.blocks.filter((block) => block.id !== id);
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedBlockId: state.selectedBlockId === id ? null : state.selectedBlockId,
         selectedBlockIds: state.selectedBlockIds.filter((selectedId) => selectedId !== id),
         focusedBlockId: state.focusedBlockId === id ? null : state.focusedBlockId,
@@ -442,8 +435,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       // Deep clone: the copy owns an independent data tree (no shared refs).
       const copy: LessonBlock = { ...cloneBlock(source), id: createBlockId() };
       blocks.splice(index + 1, 0, copy);
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedBlockId: copy.id,
         selectedBlockIds: [copy.id],
         isDirty: true,
@@ -462,7 +457,13 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       if (at === fromIndex) return;
       const [moved] = blocks.splice(fromIndex, 1);
       blocks.splice(at, 0, moved);
-      set({ document: { ...state.document, blocks }, isDirty: true, revision: state.revision + 1 });
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
     },
 
     moveBlockBy: (id, delta) => {
@@ -475,6 +476,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     },
 
     convertTextToMath: (sourceId, before, after, latex, mode = 'selection', mergeBefore = false, mergeAfter = false) => {
+      ensureBlocksRegistered();
       const state = get();
       if (state.readOnly) return null;
       const index = state.document.blocks.findIndex((block) => block.id === sourceId);
@@ -531,19 +533,21 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         const insertAt = keepBefore || wholeBlock ? index + 1 : index;
         blocks.splice(insertAt, 0, math);
       }
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedBlockId: math.id,
         selectedBlockIds: [math.id],
         focusedBlockId: null,
         isDirty: true,
         revision: state.revision + 1,
       });
-      const sourceStillExists = blocks.some(b => b.id === sourceId);
       return math.id;
     },
 
     convertTextSelectionToHeading: (sourceId, before, after, selected) => {
+      ensureBlocksRegistered();
       const state = get();
       if (state.readOnly) return null;
       const index = state.document.blocks.findIndex((block) => block.id === sourceId);
@@ -572,8 +576,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       });
       if (!afterEmpty) pushExtra(after);
       const headingId = source.id;
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedBlockId: headingId,
         selectedBlockIds: [headingId],
         focusedBlockId: headingId,
@@ -626,15 +632,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       const blocks = state.document.blocks.filter((block) => !toDelete.has(block.id));
       if (blocks.length === state.document.blocks.length) return; // unknown ids only → no-op
       const pruned = pruneSelection(state.selectedBlockIds, blocks);
-      // A drawing block deleted alongside others is undone like a drawing
-      // deletion (Cmd+Z) — the drawing history is the canvas undo.
-      const drawingDeleted = state.document.blocks.some(
-        (block) => block.type === 'DRAWING' && toDelete.has(block.id),
-      );
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
-        drawingPast: drawingDeleted ? pushHistory(state.drawingPast, snapshotDrawings(state.document.blocks)) : state.drawingPast,
-        drawingFuture: drawingDeleted ? [] : state.drawingFuture,
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         ...pruned,
         focusedBlockId: state.focusedBlockId != null && toDelete.has(state.focusedBlockId) ? null : state.focusedBlockId,
         isDirty: true,
@@ -654,6 +655,49 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       }),
     markDirty: () => set((state) => (state.isDirty ? state : { isDirty: true })),
     markClean: () => set((state) => (state.isDirty ? { isDirty: false } : state)),
+
+    undo: () =>
+      set((state) => {
+        const result = historyManager.undo();
+        if (result.snapshot == null) return state;
+        const present = new Set(result.snapshot.blocks.map((block) => block.id));
+        const pruned = pruneSelection(state.selectedBlockIds, result.snapshot.blocks);
+        return {
+          document: result.snapshot,
+          history: result.state,
+          ...pruned,
+          focusedBlockId:
+            state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
+          isDirty: true,
+          revision: state.revision + 1,
+        };
+      }),
+
+    redo: () =>
+      set((state) => {
+        const result = historyManager.redo();
+        if (result.snapshot == null) return state;
+        const present = new Set(result.snapshot.blocks.map((block) => block.id));
+        const pruned = pruneSelection(state.selectedBlockIds, result.snapshot.blocks);
+        return {
+          document: result.snapshot,
+          history: result.state,
+          ...pruned,
+          focusedBlockId:
+            state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
+          isDirty: true,
+          revision: state.revision + 1,
+        };
+      }),
+
+    beginHistoryTransaction: () => historyManager.beginTransaction(),
+
+    commitHistoryTransaction: () =>
+      set((state) => {
+        const nextHistory = historyManager.commitTransaction();
+        if (nextHistory === state.history) return state;
+        return { history: nextHistory };
+      }),
 
     mergeLegacyDrawings: (drawings) =>
       set((state) => {
@@ -694,8 +738,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         }
         if (!changed) return state;
         const pruned = pruneSelection(state.selectedBlockIds, blocks);
+        const nextDocument = { ...state.document, blocks };
         return {
-          document: { ...state.document, blocks },
+          document: nextDocument,
+          history: historyManager.push(nextDocument),
           ...pruned,
           isDirty: true,
           revision: state.revision + 1,
@@ -719,10 +765,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           data: { strokes: [{ ...stroke, id: createBlockId() }] },
         };
         const blocks = [...state.document.blocks, drawing];
+        const nextDocument = { ...state.document, blocks };
         set({
-          document: { ...state.document, blocks },
-          drawingPast: pushHistory(state.drawingPast, snapshotDrawings(state.document.blocks)),
-          drawingFuture: [],
+          document: nextDocument,
+          history: historyManager.push(nextDocument),
           selectedBlockId: drawing.id,
           selectedBlockIds: [drawing.id],
           isDirty: true,
@@ -737,10 +783,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           ? { ...block, data: { strokes: [...block.data.strokes, { ...stroke, id: createBlockId() }] } }
           : block,
       );
+      const nextDocument = { ...state.document, blocks };
       set({
-        document: { ...state.document, blocks },
-        drawingPast: pushHistory(state.drawingPast, snapshotDrawings(state.document.blocks)),
-        drawingFuture: [],
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedBlockId: existing.id,
         selectedBlockIds: [existing.id],
         isDirty: true,
@@ -755,10 +801,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         if (!state.document.blocks.some((block) => block.type === 'DRAWING' && block.id === id)) return state;
         const blocks = state.document.blocks.filter((block) => block.id !== id);
         const pruned = pruneSelection(state.selectedBlockIds, blocks);
+        const nextDocument = { ...state.document, blocks };
         return {
-          document: { ...state.document, blocks },
-          drawingPast: pushHistory(state.drawingPast, snapshotDrawings(state.document.blocks)),
-          drawingFuture: [],
+          document: nextDocument,
+          history: historyManager.push(nextDocument),
           ...pruned,
           focusedBlockId: state.focusedBlockId === id ? null : state.focusedBlockId,
           isDirty: true,
@@ -793,10 +839,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           ? blocks
           : blocks.filter((b) => !(b.type === 'DRAWING' && b.id === drawingId));
         const pruned = pruneSelection(state.selectedBlockIds, finalBlocks);
+        const nextDocument = { ...state.document, blocks: finalBlocks };
         return {
-          document: { ...state.document, blocks: finalBlocks },
-          drawingPast: pushHistory(state.drawingPast, snapshotDrawings(state.document.blocks)),
-          drawingFuture: [],
+          document: nextDocument,
+          history: historyManager.push(nextDocument),
           ...pruned,
           focusedBlockId: state.focusedBlockId === drawingId && !finalBlocks.some((b) => b.id === drawingId)
             ? null
@@ -806,45 +852,6 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         };
       }),
 
-    undoDrawing: () =>
-      set((state) => {
-        if (state.drawingPast.length === 0) return state;
-        const previous = state.drawingPast[state.drawingPast.length - 1];
-        const blocks = restoreDrawings(state.document.blocks, previous);
-        const pruned = pruneSelection(state.selectedBlockIds, blocks);
-        return {
-          document: { ...state.document, blocks },
-          drawingPast: state.drawingPast.slice(0, -1),
-          drawingFuture: pushHistory(state.drawingFuture, snapshotDrawings(state.document.blocks)),
-          ...pruned,
-          focusedBlockId:
-            state.focusedBlockId != null && !blocks.some((block) => block.id === state.focusedBlockId)
-              ? null
-              : state.focusedBlockId,
-          isDirty: true,
-          revision: state.revision + 1,
-        };
-      }),
-
-    redoDrawing: () =>
-      set((state) => {
-        if (state.drawingFuture.length === 0) return state;
-        const next = state.drawingFuture[state.drawingFuture.length - 1];
-        const blocks = restoreDrawings(state.document.blocks, next);
-        const pruned = pruneSelection(state.selectedBlockIds, blocks);
-        return {
-          document: { ...state.document, blocks },
-          drawingPast: pushHistory(state.drawingPast, snapshotDrawings(state.document.blocks)),
-          drawingFuture: state.drawingFuture.slice(0, -1),
-          ...pruned,
-          focusedBlockId:
-            state.focusedBlockId != null && !blocks.some((block) => block.id === state.focusedBlockId)
-              ? null
-              : state.focusedBlockId,
-          isDirty: true,
-          revision: state.revision + 1,
-        };
-      }),
   }),
   Object.is,
 );
@@ -909,4 +916,16 @@ export function useEditorDirty(): boolean {
 
 export function useEditorReadOnly(): boolean {
   return useStore(useEditorStore, (state) => state.readOnly);
+}
+
+export function useEditorHistory(): HistoryState<EditorDocument> {
+  return useStore(useEditorStore, (state) => state.history);
+}
+
+export function useCanUndo(): boolean {
+  return useStore(useEditorStore, (state) => state.history.past.length > 0);
+}
+
+export function useCanRedo(): boolean {
+  return useStore(useEditorStore, (state) => state.history.future.length > 0);
 }

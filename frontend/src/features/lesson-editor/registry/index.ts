@@ -1,6 +1,10 @@
 /**
  * Block Registry bootstrap: registers every built-in block definition.
  * Importing this module is a side effect of the editor module graph.
+ *
+ * NOTE: Registration is lazy — `ensureBlocksRegistered()` must be called
+ * before any registry lookup. This avoids TDZ issues caused by circular
+ * dependencies between block definitions and the editor store.
  */
 
 import { defineBlock } from './blockRegistry';
@@ -15,18 +19,34 @@ import { imageBlockDefinition } from '../blocks/image/ImageBlock';
 import { fileBlockDefinition } from '../blocks/file/FileBlock';
 import { drawingBlockDefinition } from '../blocks/drawing/DrawingBlock';
 
-export const REGISTERED_DEFINITIONS = [
-  textBlockDefinition,
-  headingBlockDefinition,
-  quoteBlockDefinition,
-  calloutBlockDefinition,
-  dividerBlockDefinition,
-  mathBlockDefinition,
-  youtubeBlockDefinition,
-  imageBlockDefinition,
-  fileBlockDefinition,
-  drawingBlockDefinition,
-] as const;
+let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof drawingBlockDefinition)[] | null = null;
+
+/**
+ * Lazily-built ordered definitions list. Accessing this after all block
+ * imports have resolved avoids the TDZ race with circular module imports.
+ */
+export function getRegisteredDefinitions() {
+  if (_registeredDefinitions === null) {
+    _registeredDefinitions = [
+      textBlockDefinition,
+      headingBlockDefinition,
+      quoteBlockDefinition,
+      calloutBlockDefinition,
+      dividerBlockDefinition,
+      mathBlockDefinition,
+      youtubeBlockDefinition,
+      imageBlockDefinition,
+      fileBlockDefinition,
+      drawingBlockDefinition,
+    ] as const;
+  }
+  return _registeredDefinitions;
+}
+
+/**
+ * @deprecated Use `getRegisteredDefinitions()` instead to avoid TDZ issues.
+ */
+export const REGISTERED_DEFINITIONS: readonly typeof textBlockDefinition[] = [] as const;
 
 export {
   textBlockDefinition,
@@ -45,13 +65,13 @@ export {
  * Single explicit registration point for all built-in block definitions.
  * Called once at module load (the editor module graph imports this module)
  * and available for tests to re-register after `resetRegistry`. Registration
- * order equals `REGISTERED_DEFINITIONS` order, which is the palette order.
+ * order equals `getRegisteredDefinitions()` order, which is the palette order.
  *
  * The calls are written out explicitly (no loop) so that each `defineBlock`
  * call infers its own concrete `TType` from the definition literal — a loop
  * variable would collapse to the union and lose the type correlation.
  *
- * Adding a block type = add its definition to `REGISTERED_DEFINITIONS` and
+ * Adding a block type = add its definition to `getRegisteredDefinitions()` and
  * the matching call here; creation, rendering, editor and palette follow
  * automatically.
  */
@@ -68,4 +88,16 @@ export function registerAllBlocks(): void {
   defineBlock(drawingBlockDefinition);
 }
 
-registerAllBlocks();
+let _blocksRegistered = false;
+
+/**
+ * Ensures all built-in block definitions are registered. Idempotent —
+ * subsequent calls are a no-op. Must be called before any registry lookup
+ * (createBlock, getBlockDefinition, etc.) in production code.
+ */
+export function ensureBlocksRegistered(): void {
+  if (!_blocksRegistered) {
+    _blocksRegistered = true;
+    registerAllBlocks();
+  }
+}

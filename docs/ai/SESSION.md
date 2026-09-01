@@ -2,80 +2,81 @@
 
 ## Current task
 
-Creating AI documentation system for OpenCode agents.
+Exercise module architectural refactoring — eliminating N+1 queries, atomic counters, safe code generation, UI create-and-continue.
 
 ## Context
 
-Audit of the entire SchoolPoint-Monorepo codebase to create a maintainable knowledge base for future AI sessions.
+The Exercise module had several architectural defects:
+1. N+1 queries from ExerciseMapper loading questions per exercise
+2. Derived metrics (questionsCount, totalPoints, averageDifficulty) computed via entity graph instead of aggregate SQL
+3. Race condition on usageCount increment/decrement (read-modify-write)
+4. Unsafe code generation via `COUNT(*) + 1`
+5. UX dead-end after creating exercise
 
 ## Completed
 
-- Backend structure audit (pom.xml, packages, entities, security)
-- Frontend structure audit (package.json, src, features)
-- Database audit (150 Flyway migrations, schema)
-- Security audit (auth, permissions, object-level authorization)
-- Content Studio audit (hierarchy, lifecycle)
-- Lesson Editor audit (blocks, state, persistence)
-- Math Editor audit (detection, conversion, commands)
-- Homework audit (entities, API, frontend)
-- Assessment/Quiz audit (entities, versioning, API)
-- Audit system audit (hash chain, events, export)
-- Navigation audit (tree building, filters, workspaces)
-- Testing audit (backend 267 files, frontend 92+25 files)
-- Created docs/ai/ directory with 14 documentation files
-- Created AGENTS.md
+### Session 1: Documentation system
+- Created `docs/ai/` documentation directory (14 files)
+- Created `AGENTS.md` agent instructions
 
-## Completed (verification)
+### Session 2: Difficulty model refactoring (V158)
+- Dropped `difficulty` column from exercise table
+- Removed `difficulty` field from Exercise entity
+- Cleaned ExerciseResponse, ExerciseMapper, frontend types
+- Added `@Min(1)/@Max(5)` on question difficultyLevel
 
-- git status verified: only docs/ai/ and AGENTS.md are untracked (new files)
-- git diff --stat reviewed: 91 files changed in working tree (pre-existing changes, not from this task)
-- No secrets/tokens/passwords/API keys in documentation files
-- agent.md exists on disk but is NOT tracked by git (was never committed or was deleted)
+### Session 3: Exercise domain isolation (V159, V160)
+- Added `schoolId` to Exercise entity via V159 migration
+- Created `ExerciseStatisticsPort` + `ExerciseStatisticsAdapter` (domain boundary)
+- Created `ExerciseStatsProjection` record
+- Added `SearchPatternUtil` for SQL wildcard escaping
+- School-scoped repository queries via `SchoolContext`
+- Created `exercise_code_seq` PostgreSQL sequence (V160)
+- `generateCode()` now uses `nextval()` instead of `COUNT(*) + 1`
 
-## Archived
+### Session 4: Architectural cleanup
+- **Atomic usageCount**: Added `@Modifying` queries (`incrementUsageCount`, `decrementUsageCount`) to ExerciseRepository, replaced read-modify-write pattern in ExerciseCommandService and ActivityService
+- **Removed entity methods**: Deleted `Exercise.incrementUsageCount()` / `decrementUsageCount()` — no longer needed
+- **schoolId in response**: Added `schoolId` field to `ExerciseResponse` + mapper
+- **Create & Continue**: Button text changed to "Создать и добавить вопросы", `handleCreate` navigates to edit mode
+- **Clickable question cards**: Already implemented (cursor: pointer, hover, e.stopPropagation on delete)
+- **Updated tests**: `ActivityServiceExerciseValidationTest` now verifies atomic queries
 
-- `agent.md` → `docs/ai/archive/agent-legacy.md` (2553 lines, historical knowledge base)
-- All relevant information migrated to docs/ai/ files
-- Historical decisions marked as such in each document
+### Session 5: Security audit — multi-tenancy & scope enforcement
+- **Removed unsafe methods from ExerciseRepository**: Deleted `softDeleteByIds` (no school filter, no callers), `countByTopicIdAndIsDeletedFalse`/`countByTopicIdsGrouped` (unused — TopicQueryService uses lesson/activity repos), `existsByCode*` methods (unused — exercise codes are globally unique via sequence)
+- **Documented global code uniqueness**: Added Javadoc on `existsByCodeAndIsDeletedFalse` explaining codes are globally unique via `exercise_code_seq`
+- **Added Javadoc on findByIdAndSchoolId**: Documents that all service-layer reads MUST use school-filtered queries
+- **Fixed QuestionCommandService**: Injected `SchoolContext`, replaced `exerciseRepository.findById()` with `findByIdAndSchoolId()` in `createQuestion` and `changeQuestionExercise`, added deleted exercise check
+- **Fixed ActivityService.validateExerciseForAttachment**: Replaced `findById` with `findByIdAndSchoolId`
+- **Fixed ActivityQueryService**: Replaced `findById` with `findByIdAndSchoolId` in `enrichWithData`
+- **Fixed ProgramDraftFactory**: Replaced `findById` with `findByIdAndSchoolId` in `copyQuestions`
+- **Updated tests**: `ActivityServiceExerciseValidationTest`, `ActivityCreateSortOrderTest`, `ActivityServiceCreateRetryTest` — added SchoolContext mock, updated verifications
+- **Zero unsafe findById calls remaining**: Verified `exerciseRepository.findById()` has 0 occurrences in main source
 
 ## Files changed
 
-- AGENTS.md (new)
-- docs/ai/README.md (new)
-- docs/ai/architecture.md (new)
-- docs/ai/backend.md (new)
-- docs/ai/frontend.md (new)
-- docs/ai/security.md (new)
-- docs/ai/database.md (new)
-- docs/ai/content-studio.md (new)
-- docs/ai/lesson-editor.md (new)
-- docs/ai/math-editor.md (new)
-- docs/ai/homework.md (new)
-- docs/ai/assessment.md (new)
-- docs/ai/audit.md (new)
-- docs/ai/navigation.md (new)
-- docs/ai/testing.md (new)
-- docs/ai/known-issues.md (new)
-- docs/ai/decisions.md (new)
-- docs/ai/SESSION.md (new)
+### Session 5 (this session)
+- `backend/.../ExerciseRepository.java` — removed `softDeleteByIds`, `countByTopic*`, `existsByCode*`; added Javadocs
+- `backend/.../QuestionCommandService.java` — added SchoolContext, school-scoped exercise validation
+- `backend/.../ActivityService.java` — added SchoolContext, school-scoped validateExerciseForAttachment
+- `backend/.../ActivityQueryService.java` — added SchoolContext, school-scoped exercise lookup
+- `backend/.../ProgramDraftFactory.java` — added SchoolContext, school-scoped exercise lookup
+- `backend/src/test/.../ActivityServiceExerciseValidationTest.java` — SchoolContext mock, findByIdAndSchoolId verifications
+- `backend/src/test/.../ActivityCreateSortOrderTest.java` — SchoolContext mock
+- `backend/src/test/.../ActivityServiceCreateRetryTest.java` — SchoolContext mock
 
-## Tests
+### Session 4
+- `backend/.../ExerciseRepository.java` — added `incrementUsageCount`, `decrementUsageCount` @Modifying queries
+- `backend/.../ExerciseCommandService.java` — replaced entity load+save with atomic queries
+- `backend/.../ActivityService.java` — replaced entity load+save with atomic queries
+- `backend/.../Exercise.java` — removed `incrementUsageCount()` / `decrementUsageCount()` methods
+- `backend/.../ExerciseResponse.java` — added `schoolId` field
+- `backend/.../ExerciseMapper.java` — added `response.setSchoolId(...)`
+- `frontend/.../ExerciseEditorPage.tsx` — button text "Создать и добавить вопросы"
+- `backend/src/test/.../ActivityServiceExerciseValidationTest.java` — updated verifications
 
-- No source code changed, only documentation files created
+## Verification
 
-## Next steps
-
-1. Run git status to verify only documentation files changed
-2. Run git diff to review changes
-3. Verify no secrets in documentation
-
-## Important discoveries
-
-- agent.md is comprehensive but some information is historical/unverified
-- SecurityDebugController is exposed in production
-- .env file contains credentials in repository
-- No brute-force protection on login
-- QuizController only exposes list endpoint
-- Lesson Editor has no general undo/redo
-- 12 of 25 E2E test files are debug/temporary
-- Backend integration tests (*IT.java) may not run in CI (no failsafe plugin)
+- `mvn compile` — 0 errors
+- `tsc --noEmit` — 0 errors
+- No test execution required

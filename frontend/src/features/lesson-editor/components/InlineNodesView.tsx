@@ -1,7 +1,9 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { Box } from '@mui/material';
-import type { BlockChildNode, InlineNode, InlineTextNode } from '../model/types';
+import type { BlockChildNode, InlineHighlightNode, InlineNode, InlineTextNode } from '../model/types';
 import { InlineAnswerNodeView } from '../../task-editor/components/InlineAnswerNodeView';
+import { InlineIconNodeView } from './InlineIconNodeView';
+import { CALLOUT_DEFINITIONS, isCalloutVariant } from '../model/calloutRegistry';
 
 /**
  * Editor-independent rendering of the SchoolPoint Text AST.
@@ -31,10 +33,59 @@ export function InlineTextNodeView({ node }: { node: InlineTextNode }): ReactNod
   return content;
 }
 
+function InlineHighlightNodeView({ node }: { node: InlineHighlightNode }): ReactNode {
+  if (!isCalloutVariant(node.variant)) return null;
+  const def = CALLOUT_DEFINITIONS[node.variant];
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 0.5,
+        px: 0.75,
+        py: 0.25,
+        borderRadius: 1,
+        bgcolor: 'action.hover',
+        border: '1px solid',
+        borderColor: 'divider',
+        lineHeight: 'normal',
+        verticalAlign: 'middle',
+      }}
+    >
+      <Box
+        component="img"
+        src={def.asset}
+        alt=""
+        aria-hidden="true"
+        sx={{ width: 20, height: 20, flexShrink: 0 }}
+      />
+      <Box component="span" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+        {def.label}:
+      </Box>
+      <Box component="span">
+        {node.children.map((child, i) => {
+          if (child.type === 'text') return <InlineTextNodeView key={i} node={child} />;
+          if (child.type === 'link') {
+            return (
+              <a key={i} href={child.url} target="_blank" rel="noopener noreferrer">
+                {child.children.map((c) => <InlineTextNodeView key={`${i}-${c.text}`} node={c} />)}
+              </a>
+            );
+          }
+          return null;
+        })}
+      </Box>
+    </Box>
+  );
+}
+
 export function InlineNodesView({ nodes }: { nodes: readonly InlineNode[] }): ReactNode {
+  if (!Array.isArray(nodes)) return null;
   return (
     <>
       {nodes.map((node, index) => {
+        if (node == null || typeof node !== 'object') return null;
         if (node.type === 'text') {
           return <InlineTextNodeView key={index} node={node} />;
         }
@@ -47,6 +98,12 @@ export function InlineNodesView({ nodes }: { nodes: readonly InlineNode[] }): Re
         }
         if (node.type === 'inline-answer') {
           return <InlineAnswerNodeView key={index} node={node} />;
+        }
+        if (node.type === 'inline-highlight') {
+          return <InlineHighlightNodeView key={index} node={node} />;
+        }
+        if (node.type === 'inline-icon') {
+          return <InlineIconNodeView key={index} node={node} />;
         }
         return null;
       })}
@@ -84,9 +141,12 @@ export function ParagraphNodesView({
   persistentGaps?: readonly { index: number; mathBlockId: string; height: number }[];
 }): ReactNode {
   const visiblePersistent = persistentGaps ?? [];
+  if (!Array.isArray(children)) return null;
   return (
     <>
-      {children.map((child, index) => (
+      {children.map((child, index) => {
+        if (child == null || typeof child !== 'object') return null;
+        return (
         <Fragment key={index}>
           {gapIndex === index && gapHeight != null && gapHeight > 0 && (
             <Box
@@ -127,7 +187,8 @@ export function ParagraphNodesView({
             </p>
           )}
         </Fragment>
-      ))}
+        );
+      })}
       {gapIndex === children.length && gapHeight != null && gapHeight > 0 && (
         <Box
           data-insertion-gap

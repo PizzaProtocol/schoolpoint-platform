@@ -23,9 +23,16 @@ export class WorkspaceErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error('[WorkspaceErrorBoundary] Rendering error caught:', {
+      message: error.message,
+      name: error.name,
+      stack: error.stack,
+      componentStack: info.componentStack,
+      timestamp: new Date().toISOString(),
+      pathname: window.location.pathname,
+    });
     if (import.meta.env.DEV) {
-      console.error('[WorkspaceErrorBoundary] Caught error:', error.message, error.stack);
-      console.error('[WorkspaceErrorBoundary] Component stack:', info.componentStack);
+      console.error('[WorkspaceErrorBoundary] Full error object:', error);
     }
   }
 

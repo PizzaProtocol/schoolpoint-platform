@@ -7,7 +7,7 @@ import java.util.UUID;
 public record QuestionResponse(
         UUID id,
         Long createdBy,
-        Long activityId,
+        Long exerciseId,
         QuestionVersionResponse currentVersion,
         QuestionVersionResponse publishedVersion,
         UUID snapshotId,

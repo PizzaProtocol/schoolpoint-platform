@@ -20,11 +20,12 @@ export function useActivity(lessonId: number | null, id: number | null) {
   });
 }
 
-export function useCreateActivity(lessonId: number) {
+export function useCreateActivity() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: CreateActivityRequest) => activitiesApi.create(lessonId, data),
-    onSuccess: () => {
+    mutationFn: ({ lessonId, data }: { lessonId: number; data: CreateActivityRequest }) =>
+      activitiesApi.create(lessonId, data),
+    onSuccess: (_result, { lessonId }) => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
     },
   });

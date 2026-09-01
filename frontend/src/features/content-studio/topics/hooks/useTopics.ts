@@ -23,8 +23,12 @@ export function useTopicContext(): TopicContext | null {
  * enabled гейтит реальный вызов API. queryKey при этом стабилен, поэтому
  * `enabled` блокирует только queryFn, а не вычисление ключа.
  */
-function useResolvedSubjectId(ctx: TopicContext): number | null {
-  const { data } = useProgramGradeSubjectId(ctx.programId, ctx.gradeId, ctx.subjectId);
+function useResolvedSubjectId(ctx: TopicContext | null): number | null {
+  const { data } = useProgramGradeSubjectId(
+    ctx?.programId,
+    ctx?.gradeId,
+    ctx?.subjectId,
+  );
   return data ?? null;
 }
 
@@ -36,12 +40,12 @@ function requireResolvedSubjectId(subjectId: number | null): number {
   return subjectId;
 }
 
-export function useTopics(ctx: TopicContext, params?: TopicListParams) {
-  const subjectId = useResolvedSubjectId(ctx);
+export function useTopics(ctx: TopicContext | null, params?: TopicListParams) {
+  const subjectId = useResolvedSubjectId(ctx!);
   return useQuery({
-    queryKey: topicKeys.list(ctx, params),
+    queryKey: ctx ? topicKeys.list(ctx, params) : topicKeys.all,
     queryFn: () => topicsApi.listBySubject(requireResolvedSubjectId(subjectId), params),
-    enabled: subjectId != null,
+    enabled: ctx != null && subjectId != null,
   });
 }
 

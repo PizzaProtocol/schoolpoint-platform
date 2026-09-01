@@ -3,7 +3,7 @@ import {
   Box, Checkbox, IconButton, Pagination, Skeleton, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Tooltip,
 } from '@mui/material';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../i18n/useTranslation';
 import type { CrudColumn } from '../types';
 
 interface RowAction<TEntity> {

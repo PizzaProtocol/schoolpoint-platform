@@ -1,9 +1,8 @@
 package ru.ildar.schoolpoint.education.application.service;
 
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.education.application.dto.ActivityPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
@@ -22,18 +21,28 @@ import ru.ildar.schoolpoint.education.infrastructure.logging.ActivityOperationLo
  */
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class ActivityCommandService {
-
-    private static final Logger log = LoggerFactory.getLogger(ActivityCommandService.class);
 
     private final ActivityValidationService activityValidationService;
     private final ActivityFactory activityFactory;
     private final ActivityPersistenceService activityPersistenceService;
     private final ActivityReorderService activityReorderService;
     private final ActivityOperationLogger activityOperationLogger;
+    private final ExerciseCommandService exerciseCommandService;
 
     public Activity update(Activity activity, ActivityUpdateRequest request, Long userId) {
         activityValidationService.validateUpdate(activity, request);
+
+        Long oldExerciseId = activity.getExerciseId();
+        Long newExerciseId = request.getExerciseId();
+
+        if (oldExerciseId != null && !oldExerciseId.equals(newExerciseId)) {
+            exerciseCommandService.decrementUsageCount(oldExerciseId);
+        }
+        if (newExerciseId != null && !newExerciseId.equals(oldExerciseId)) {
+            exerciseCommandService.incrementUsageCount(newExerciseId);
+        }
 
         activity.update(
             request.getTitle(),
@@ -43,15 +52,10 @@ public class ActivityCommandService {
             userId
         );
 
-        if (request.getQuizId() != null) {
-            activity.setQuizId(request.getQuizId());
-        }
-        if (request.getMediaId() != null) {
-            activity.setMediaId(request.getMediaId());
-        }
-        if (request.getExerciseId() != null) {
-            activity.setExerciseId(request.getExerciseId());
-        }
+        activity.setQuizId(request.getQuizId());
+        activity.setMediaId(request.getMediaId());
+        activity.setExerciseId(newExerciseId);
+
         if (request.getDifficulty() != null) {
             activity.setDifficulty(activityFactory.parseDifficulty(request.getDifficulty()));
         }
@@ -98,6 +102,10 @@ public class ActivityCommandService {
     }
 
     public Activity delete(Activity activity, Long userId) {
+        if (activity.getExerciseId() != null) {
+            exerciseCommandService.decrementUsageCount(activity.getExerciseId());
+        }
+
         activity.markDeleted(userId);
 
         Activity saved = activityPersistenceService.save(activity);

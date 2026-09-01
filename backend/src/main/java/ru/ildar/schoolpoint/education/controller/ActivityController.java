@@ -18,12 +18,15 @@ import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.service.QuestionBankService;
 import ru.ildar.schoolpoint.assessment.application.service.QuestionCommandService;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.education.application.dto.ActivityCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.service.ActivityService;
+import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 
 @RestController
 @RequestMapping("/api/v1/lessons/{lessonId}/activities")
@@ -36,6 +39,7 @@ public class ActivityController {
     private final ActivityService activityService;
     private final QuestionBankService questionBankService;
     private final QuestionCommandService questionCommandService;
+    private final EducationActivityRepository activityRepository;
 
     @GetMapping
     @Operation(summary = "List activities by lesson", description = "Get paginated activities for a lesson with search")
@@ -122,40 +126,43 @@ public class ActivityController {
     }
 
     @GetMapping("/{id}/questions")
-    @Operation(summary = "List questions for activity", description = "Get paginated questions for a specific activity")
+    @Operation(summary = "List questions for activity", description = "Get paginated questions for a specific activity via its exercise")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).QUESTION_VIEW)")
     public Page<QuestionResponse> findQuestionsByActivity(
             @PathVariable Long lessonId,
             @PathVariable Long id,
             @ParameterObject Pageable pageable
     ) {
-        return questionBankService.findByActivityId(id, pageable);
+        Activity activity = activityRepository.findById(id)
+                .orElseThrow(() -> new BusinessException("Activity not found"));
+        Long exerciseId = activity.getExerciseId();
+        if (exerciseId == null) {
+            return new org.springframework.data.domain.PageImpl<>(
+                    java.util.List.of(), pageable, 0);
+        }
+        return questionBankService.findByExerciseId(exerciseId, pageable);
     }
 
     @PostMapping("/{id}/questions")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create question for activity", description = "Create a new question linked to a specific activity")
+    @Operation(summary = "Create question for activity", description = "Create a new question linked to the activity's exercise")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).QUESTION_CREATE)")
     public QuestionResponse createQuestionForActivity(
             @PathVariable Long lessonId,
             @PathVariable Long id,
             @Valid @RequestBody CreateQuestionRequest request
     ) {
-        log.info("[QuestionCreate][Controller] RECEIVED lessonId={}, activityId={}, request={}",
-                lessonId, id, request);
-        log.info("[TaskEditor][Controller] createQuestionForActivity lessonId={} activityId={} questionType={} title='{}' questionText.length={} options.size={} content.present={}",
-                lessonId, id, request.questionType(), request.title(),
-                request.questionText() != null ? request.questionText().length() : 0,
-                request.options() != null ? request.options().size() : 0,
-                request.content() != null);
-        if (request.content() != null) {
-            log.info("[TaskEditor][Controller] content.content.size={} content.inputs.size={} content={}",
-                    request.content().content() != null ? request.content().content().size() : 0,
-                    request.content().inputs() != null ? request.content().inputs().size() : 0,
-                    request.content());
+        log.info("[QuestionCreate][Controller] createQuestionForActivity lessonId={} activityId={}",
+                lessonId, id);
+
+        Activity activity = activityRepository.findById(id)
+                .orElseThrow(() -> new BusinessException("Activity not found"));
+        Long exerciseId = activity.getExerciseId();
+        if (exerciseId == null) {
+            throw new BusinessException("Activity " + id + " has no exercise linked");
         }
 
-        CreateQuestionRequest activityRequest = new CreateQuestionRequest(
+        CreateQuestionRequest exerciseRequest = new CreateQuestionRequest(
                 request.title(),
                 request.questionText(),
                 request.explanation(),
@@ -163,24 +170,15 @@ public class ActivityController {
                 request.difficultyLevel(),
                 request.points(),
                 request.xpReward(),
-                id,
-                null,
-                null,
-                null,
+                exerciseId,
                 request.tagIds(),
                 request.options(),
                 request.correctAnswer(),
                 request.content()
         );
-        log.info("[QuestionCreate][Controller] MAPPED REQUEST={}", activityRequest);
-        log.info("[QuestionCreate][Controller] CALLING SERVICE");
-        try {
-            QuestionResponse response = questionCommandService.createQuestion(activityRequest);
-            log.info("[QuestionCreate][Controller] SERVICE SUCCESS response={}", response);
-            return response;
-        } catch (Exception e) {
-            log.error("[QuestionCreate][Controller] SERVICE FAILED", e);
-            throw e;
-        }
+        log.info("[QuestionCreate][Controller] CALLING SERVICE with exerciseId={}", exerciseId);
+        QuestionResponse response = questionCommandService.createQuestion(exerciseRequest);
+        log.info("[QuestionCreate][Controller] SERVICE SUCCESS response={}", response);
+        return response;
     }
 }

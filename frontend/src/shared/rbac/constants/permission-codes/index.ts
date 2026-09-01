@@ -8,7 +8,7 @@
 //
 //   backend/src/main/java/ru/ildar/schoolpoint/authorization/security/model/PermissionCode.java
 //
-// Source Hash: 28929c6cec3e13bfda1248ad612ea2aa78bedb4c6ebd80dbe2b52c5eb81d7ca9
+// Source Hash: 7d979c4ed1408621225eeba461accbae795f1e9b04acc2b997422b72294479cf
 //
 // Regenerate with:
 //
@@ -90,6 +90,13 @@ export {
   DELEGATION_RULE_EDIT,
   DELEGATION_RULE_VIEW,
   EDUCATION_SYSTEM_VIEW,
+  EXERCISE_ARCHIVE,
+  EXERCISE_CREATE,
+  EXERCISE_DELETE,
+  EXERCISE_EDIT,
+  EXERCISE_PUBLISH,
+  EXERCISE_RESTORE,
+  EXERCISE_VIEW,
   GAMIFICATION_RULE_MANAGE,
   GAMIFICATION_RULE_VIEW,
   GRADE_LEVEL_ACTIVATE,

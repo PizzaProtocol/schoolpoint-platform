@@ -69,8 +69,8 @@ public class QuestionQueryService {
     }
 
     @Transactional(readOnly = true)
-    public Page<QuestionResponse> findByActivityId(Long activityId, Pageable pageable) {
-        List<QuestionEntity> questions = questionRepository.findByActivityIdAndIsDeletedFalse(activityId);
+    public Page<QuestionResponse> findByExerciseId(Long exerciseId, Pageable pageable) {
+        List<QuestionEntity> questions = questionRepository.findByExerciseIdAndIsDeletedFalse(exerciseId);
         List<QuestionResponse> responses = questions.stream()
                 .map(q -> {
                     QuestionVersionEntity v = q.getCurrentVersion()

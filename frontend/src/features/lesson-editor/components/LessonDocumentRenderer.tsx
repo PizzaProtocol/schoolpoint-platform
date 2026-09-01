@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
-import { Box, Typography, Divider, Paper, Stack } from '@mui/material';
+import { Box, Typography, Paper, Stack } from '@mui/material';
 import { Image as ImageIcon } from '@mui/icons-material';
 import { useEditorBlocks } from '../model/editorStore';
 import type { LessonBlock, InlineNode } from '../model/types';
 import { InlineNodesView, ParagraphNodesView } from './InlineNodesView';
 import { useAssetObjectUrl } from '../hooks/useLessonAsset';
+import { CALLOUT_DEFINITIONS } from '../model/calloutRegistry';
+import { DividerLine } from '../blocks/divider/DividerBlock';
 import katex from 'katex';
 import type { KatexOptions } from 'katex';
 
@@ -108,12 +110,44 @@ export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
   switch (block.type) {
     case 'TEXT':
     case 'QUOTE':
-    case 'CALLOUT':
       return <ParagraphNodesView children={block.data.children} />;
+    case 'CALLOUT': {
+      const def = CALLOUT_DEFINITIONS[block.data.variant];
+      return (
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1.5,
+            p: 1.75,
+            borderRadius: 2,
+            bgcolor: 'action.hover',
+            border: '1px solid',
+            borderColor: 'divider',
+            '& p': { m: 0 },
+            '& p + p': { mt: 0.75 },
+          }}
+        >
+          <Box
+            component="img"
+            src={def.asset}
+            alt=""
+            aria-hidden="true"
+            sx={{ width: 24, height: 24, flexShrink: 0, mt: 0.125 }}
+          />
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <ParagraphNodesView children={block.data.children} />
+          </Box>
+        </Box>
+      );
+    }
     case 'HEADING':
       return <HeadingView level={block.data.level} nodes={block.data.children} />;
     case 'DIVIDER':
-      return <Divider sx={{ my: 2 }} />;
+      return (
+        <Box sx={{ width: '100%', px: 1, py: 2 }}>
+          <DividerLine />
+        </Box>
+      );
     case 'MATH':
       return <MathView latex={block.data.latex} />;
     case 'YOUTUBE':

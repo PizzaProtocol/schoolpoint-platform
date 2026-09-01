@@ -20,7 +20,7 @@ interface ActionConfig {
 const ACTIONS: ActionConfig[] = [
   { label: 'Урок', route: contentLessonCreateRoute(), permission: PermissionCode.LESSON_CREATE, tier: 'primary' },
   { label: 'Тема', route: contentTopicCreateRoute(), permission: PermissionCode.TOPIC_CREATE, tier: 'secondary' },
-  { label: 'Упражнение', route: contentExerciseCreateRoute(), permission: PermissionCode.ACTIVITY_CREATE, tier: 'tertiary' },
+  { label: 'Упражнение', route: contentExerciseCreateRoute(), permission: PermissionCode.EXERCISE_CREATE, tier: 'tertiary' },
   { label: 'Тест', route: contentTestCreateRoute(), permission: PermissionCode.QUIZ_CREATE, tier: 'tertiary' },
 ];
 

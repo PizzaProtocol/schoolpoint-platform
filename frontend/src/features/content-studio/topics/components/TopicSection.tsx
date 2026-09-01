@@ -5,6 +5,7 @@ import {
 import { Add as AddIcon } from '@mui/icons-material';
 import { useTopics, useCreateTopic, useUpdateTopic, useDeleteTopic, usePublishTopic, useArchiveTopic } from '../hooks/useTopics';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { useContentEditorService } from '../../services/content-editor.service';
 import { ContentLifecycleStatus } from '../../lifecycle/ContentLifecycleStatus';
 import { ContentLifecycleActions } from '../../lifecycle/ContentLifecycleActions';
@@ -240,17 +241,21 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
   const [description, setDescription] = useState('');
   const [sortOrder, setSortOrder] = useState(1);
   const [estimatedHours, setEstimatedHours] = useState('');
+  const [sortOrderError, setSortOrderError] = useState<string | null>(null);
 
   const resetForm = () => {
     setFormTitle('');
     setDescription('');
     setSortOrder(1);
     setEstimatedHours('');
+    setSortOrderError(null);
     setEditTarget(null);
   };
 
   const openCreate = () => {
     resetForm();
+    const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
+    setSortOrder(maxSortOrder + 1);
     setDialogOpen(true);
   };
 
@@ -263,17 +268,26 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
     setDialogOpen(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const data = {
       title: formTitle,
       description: description || undefined,
       sortOrder,
       estimatedHours: estimatedHours ? Number(estimatedHours) : undefined,
     };
-    if (editTarget) {
-      updateTopic.mutate({ id: editTarget.id, data }, { onSuccess: () => { setDialogOpen(false); resetForm(); } });
-    } else {
-      createTopic.mutate(data, { onSuccess: () => { setDialogOpen(false); resetForm(); } });
+    setSortOrderError(null);
+    try {
+      if (editTarget) {
+        await updateTopic.mutateAsync({ id: editTarget.id, data });
+      } else {
+        await createTopic.mutateAsync(data);
+      }
+      setDialogOpen(false);
+      resetForm();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) {
+        setSortOrderError('Тема с таким порядком сортировки уже существует. Укажите другой номер.');
+      }
     }
   };
 
@@ -336,9 +350,10 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
         sortOrderValue={sortOrder}
         estimatedHoursValue={estimatedHours}
         isPending={createTopic.isPending || updateTopic.isPending}
+        sortOrderError={sortOrderError}
         onTitleChange={setFormTitle}
         onDescriptionChange={setDescription}
-        onSortOrderChange={setSortOrder}
+        onSortOrderChange={(v) => { setSortOrderError(null); setSortOrder(v); }}
         onEstimatedHoursChange={setEstimatedHours}
         onSave={handleSave}
         onClose={() => { setDialogOpen(false); resetForm(); }}

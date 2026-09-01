@@ -19,6 +19,7 @@ const LessonEditorPage = React.lazy(() => import('../lesson-editor/pages/LessonE
 const TaskEditorPage = React.lazy(() => import('../task-editor/components/TaskEditorPage'));
 const ContentStudioLessonsPage = React.lazy(() => import('../content-studio/pages/ContentStudioLessonsPage'));
 const ExercisesPage = React.lazy(() => import('../content-studio/exercises/pages/ExercisesPage'));
+const ExerciseEditorPage = React.lazy(() => import('../content-studio/exercises/pages/ExerciseEditorPage'));
 
 const contentRoutes = [
   {
@@ -83,19 +84,15 @@ const contentRoutes = [
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.exercises,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для просмотра упражнений выберите рабочий контекст.">
-            <ExercisesPage />
-          </AcademicContextGuard>
-        ),
+        element: <ExercisesPage />,
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.exercisesNew,
-        element: (
-          <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Упражнения недоступны" description="Для создания упражнения выберите рабочий контекст.">
-            <ExercisesPage />
-          </AcademicContextGuard>
-        ),
+        element: <ExerciseEditorPage />,
+      },
+      {
+        path: CONTENT_ROUTE_SEGMENTS.exerciseEdit,
+        element: <ExerciseEditorPage />,
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.tests,
@@ -149,14 +146,6 @@ const contentRoutes = [
     element: (
       <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования задания выберите рабочий контекст.">
         <TaskEditorPage />
-      </AcademicContextGuard>
-    ),
-  },
-  {
-    path: CONTENT_ROUTE_SEGMENTS.exerciseEdit,
-    element: (
-      <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования упражнения выберите рабочий контекст.">
-        <ExercisesPage />
       </AcademicContextGuard>
     ),
   },

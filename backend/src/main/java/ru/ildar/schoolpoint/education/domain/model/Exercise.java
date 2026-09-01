@@ -5,8 +5,11 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Exercise — переиспользуемое упражнение из библиотеки.
@@ -36,10 +39,6 @@ public class Exercise extends ContentBaseEntity {
     @Column(name = "exercise_type", nullable = false, length = 30)
     private ExerciseType exerciseType;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "difficulty", length = 20)
-    private ContentDifficulty difficulty;
-
     @Column(name = "base_points")
     private Integer basePoints;
 
@@ -53,18 +52,27 @@ public class Exercise extends ContentBaseEntity {
     @Column(name = "usage_count", nullable = false)
     private Integer usageCount = 0;
 
-    @Column(name = "content", columnDefinition = "jsonb")
-    private String content;
+    @Column(name = "estimated_time_minutes")
+    private Integer estimatedTimeMinutes;
+
+    @Column(name = "school_id")
+    private Long schoolId;
+
+    @OneToMany(mappedBy = "exercise", fetch = FetchType.LAZY)
+    @OrderBy("sortOrder ASC, createdAt ASC")
+    private List<QuestionEntity> questions = new ArrayList<>();
 
     public Exercise(String code, String title, String description, ExerciseType exerciseType,
-                    ContentDifficulty difficulty, Integer basePoints, Long topicId, Long createdBy) {
+                    Integer basePoints, Integer estimatedTimeMinutes,
+                    Long topicId, Long schoolId, Long createdBy) {
         this.code = code;
         this.title = title;
         this.description = description;
         this.exerciseType = exerciseType;
-        this.difficulty = difficulty;
         this.basePoints = basePoints;
+        this.estimatedTimeMinutes = estimatedTimeMinutes;
         this.topicId = topicId;
+        this.schoolId = schoolId;
         this.status = ExerciseStatus.DRAFT;
         this.usageCount = 0;
         this.createdBy = createdBy;
@@ -72,12 +80,13 @@ public class Exercise extends ContentBaseEntity {
     }
 
     public void update(String title, String description, ExerciseType exerciseType,
-                       ContentDifficulty difficulty, Integer basePoints, Long topicId, Long updatedBy) {
+                       Integer basePoints, Integer estimatedTimeMinutes,
+                       Long topicId, Long updatedBy) {
         this.title = title;
         this.description = description;
         this.exerciseType = exerciseType;
-        this.difficulty = difficulty;
         this.basePoints = basePoints;
+        this.estimatedTimeMinutes = estimatedTimeMinutes;
         this.topicId = topicId;
         this.updatedBy = updatedBy;
     }
@@ -97,24 +106,38 @@ public class Exercise extends ContentBaseEntity {
         this.updatedBy = userId;
     }
 
-    public void restore(Long userId) {
+    /**
+     * Разархивация: ARCHIVED → DRAFT.
+     *
+     * @throws ru.ildar.schoolpoint.common.exception.BusinessException если статус не ARCHIVED
+     */
+    public void unarchive(Long userId) {
+        if (this.status != ExerciseStatus.ARCHIVED) {
+            throw new ru.ildar.schoolpoint.common.exception.BusinessException(
+                    "Only archived exercises can be restored to draft");
+        }
         this.status = ExerciseStatus.DRAFT;
         this.updatedBy = userId;
+    }
+
+    /**
+     * Восстановление упражнения после soft-delete.
+     * Переводит сущность в статус DRAFT и очищает дату удаления.
+     *
+     * @throws ru.ildar.schoolpoint.common.exception.BusinessException если упражнение не удалено
+     */
+    public void restoreDeleted(Long userId) {
+        if (!isDeleted()) {
+            throw new ru.ildar.schoolpoint.common.exception.BusinessException(
+                    "Only deleted exercises can be restored");
+        }
         this.isDeleted = false;
         this.deletedAt = null;
+        this.status = ExerciseStatus.DRAFT;
+        this.updatedBy = userId;
     }
 
-    public void incrementUsageCount() {
-        this.usageCount++;
-    }
-
-    public void decrementUsageCount() {
-        if (this.usageCount > 0) {
-            this.usageCount--;
-        }
-    }
-
-    public void setContent(String content) {
-        this.content = content;
+    public List<QuestionEntity> getQuestions() {
+        return Collections.unmodifiableList(questions);
     }
 }

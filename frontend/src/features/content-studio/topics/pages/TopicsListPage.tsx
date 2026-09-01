@@ -13,6 +13,7 @@ import { useContentEditorService } from '../../services/content-editor.service';
 import { TopicListRow } from '../components/TopicListRow';
 import { TopicDialog } from '../components/TopicDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { ConflictError } from '../../../../shared/api/errors/ConflictError';
 import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
@@ -86,6 +87,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   const [formDescription, setFormDescription] = useState('');
   const [formSortOrder, setFormSortOrder] = useState(1);
   const [formEstimatedHours, setFormEstimatedHours] = useState('');
+  const [sortOrderError, setSortOrderError] = useState<string | null>(null);
 
   // Breadcrumb «… › Темы › Новая тема» в режиме создания (Content StudioLayout).
   useEffect(() => {
@@ -99,13 +101,16 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     setFormDescription('');
     setFormSortOrder(1);
     setFormEstimatedHours('');
+    setSortOrderError(null);
     setEditTarget(null);
   }, []);
 
   const openCreate = useCallback(() => {
     resetForm();
+    const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
+    setFormSortOrder(maxSortOrder + 1);
     setDialogOpen(true);
-  }, [resetForm]);
+  }, [resetForm, topics]);
 
   // Авто-открытие диалога создания при входе на /content/topics/new.
   const createAutoOpened = useRef(false);
@@ -131,23 +136,27 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     setDialogOpen(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const data = {
       title: formTitle,
       description: formDescription || undefined,
       sortOrder: formSortOrder,
       estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
     };
-    if (editTarget) {
-      updateTopic.mutate({ id: editTarget.id, data }, { onSuccess: () => { setDialogOpen(false); resetForm(); } });
-    } else {
-      createTopic.mutate(data, {
-        onSuccess: () => {
-          setDialogOpen(false);
-          resetForm();
-          if (createMode) closeCreateMode();
-        },
-      });
+    setSortOrderError(null);
+    try {
+      if (editTarget) {
+        await updateTopic.mutateAsync({ id: editTarget.id, data });
+      } else {
+        await createTopic.mutateAsync(data);
+      }
+      setDialogOpen(false);
+      resetForm();
+      if (!editTarget && createMode) closeCreateMode();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) {
+        setSortOrderError('Тема с таким порядком сортировки уже существует. Укажите другой номер.');
+      }
     }
   };
 
@@ -282,9 +291,10 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
         sortOrderValue={formSortOrder}
         estimatedHoursValue={formEstimatedHours}
         isPending={createTopic.isPending || updateTopic.isPending}
+        sortOrderError={sortOrderError}
         onTitleChange={setFormTitle}
         onDescriptionChange={setFormDescription}
-        onSortOrderChange={setFormSortOrder}
+        onSortOrderChange={(v) => { setSortOrderError(null); setFormSortOrder(v); }}
         onEstimatedHoursChange={setFormEstimatedHours}
         onSave={handleSave}
         onClose={handleDialogClose}

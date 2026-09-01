@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
 } from '@mui/material';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../i18n/useTranslation';
 
 interface DeleteDialogProps {
   open: boolean;

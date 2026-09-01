@@ -10,5 +10,6 @@ export function createAnswerDefinition(
     inputType,
     correctAnswers: [],
     caseSensitive: false,
+    charWidth: 14,
   };
 }

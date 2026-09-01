@@ -169,6 +169,7 @@ export const CONTENT_ROUTES = {
   subjects:        `${ROUTES.content}/subjects` as const,
   topics:          `${ROUTES.content}/topics` as const,
   lessons:         `${ROUTES.content}/lessons` as const,
+  activities:      `${ROUTES.content}/activities` as const,
   exercises:       `${ROUTES.content}/exercises` as const,
   questions:       `${ROUTES.content}/questions` as const,
   tests:           `${ROUTES.content}/tests` as const,
@@ -277,6 +278,14 @@ export const contentTopicCreateRoute = (options?: ContentCreateRouteOptions): st
 /** Создание урока: /content/lessons/new */
 export const contentLessonCreateRoute = (options?: ContentCreateRouteOptions): string =>
   withAiQuery(`${ROUTES.content}/lessons/new`, options);
+
+/** Создание активности: /content/topics/:topicId/lessons/:lessonId/activities/new */
+export const contentActivityCreateRoute = (options?: ContentCreateRouteOptions): string =>
+  withAiQuery(`${ROUTES.content}/activities/new`, options);
+
+/** Редактирование активности: /content/topics/:topicId/lessons/:lessonId/activities/:activityId/edit */
+export const contentActivityEditRoute = (activityId: number | string): string =>
+  `${ROUTES.content}/activities/${activityId}/edit`;
 
 /** Создание упражнения: /content/exercises/new */
 export const contentExerciseCreateRoute = (options?: ContentCreateRouteOptions): string =>

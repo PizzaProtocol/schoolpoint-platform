@@ -1,5 +1,5 @@
 import {
-  Box, Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
+  Box, Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField, FormHelperText,
 } from '@mui/material';
 
 interface TopicDialogProps {
@@ -10,6 +10,7 @@ interface TopicDialogProps {
   sortOrderValue: number;
   estimatedHoursValue: string;
   isPending: boolean;
+  sortOrderError?: string | null;
   onTitleChange: (v: string) => void;
   onDescriptionChange: (v: string) => void;
   onSortOrderChange: (v: number) => void;
@@ -25,6 +26,7 @@ interface TopicDialogProps {
 export const TopicDialog: React.FC<TopicDialogProps> = ({
   open, title, titleValue, descriptionValue,
   sortOrderValue, estimatedHoursValue, isPending,
+  sortOrderError,
   onTitleChange, onDescriptionChange,
   onSortOrderChange, onEstimatedHoursChange,
   onSave, onClose,
@@ -35,7 +37,20 @@ export const TopicDialog: React.FC<TopicDialogProps> = ({
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
         <TextField label="Название" value={titleValue} onChange={(e) => onTitleChange(e.target.value)} fullWidth required />
         <TextField label="Описание" value={descriptionValue} onChange={(e) => onDescriptionChange(e.target.value)} fullWidth multiline rows={3} />
-        <TextField label="Порядок сортировки" type="number" value={sortOrderValue} onChange={(e) => onSortOrderChange(Number(e.target.value))} fullWidth />
+        <Box>
+          <TextField
+            label="Порядок сортировки"
+            type="number"
+            value={sortOrderValue}
+            onChange={(e) => onSortOrderChange(Number(e.target.value))}
+            fullWidth
+            error={!!sortOrderError}
+            sx={sortOrderError ? { '& .MuiOutlinedInput-notchedOutline': { borderColor: 'error.main' } } : undefined}
+          />
+          {sortOrderError && (
+            <FormHelperText error sx={{ ml: 1.5 }}>{sortOrderError}</FormHelperText>
+          )}
+        </Box>
         <TextField label="Оценочное время (часы)" type="number" value={estimatedHoursValue} onChange={(e) => onEstimatedHoursChange(e.target.value)} fullWidth />
       </Box>
     </DialogContent>

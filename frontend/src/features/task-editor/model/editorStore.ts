@@ -1,9 +1,14 @@
 import { createWithEqualityFn } from 'zustand/traditional';
 import { useShallow } from 'zustand/react/shallow';
+import { HistoryManager } from '../../../shared/history/HistoryManager';
+import type { HistoryState } from '../../../shared/history/historyTypes';
 import type { BlockChildNode } from '../../lesson-editor/model/types';
 import type { TaskEditorDocument, TaskNode, TaskTextNode, TaskMathNode, TaskInputDefinition } from './types';
 import { createEmptyDocument } from './types';
 import { cloneBlockChildren } from '../../lesson-editor/model/adapters';
+
+/** Document-level history manager for the task editor (reset on question switch). */
+const historyManager = new HistoryManager<TaskEditorDocument>(createEmptyDocument(''), { debounceMs: 600 });
 
 export type SaveState = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error' | 'creating';
 
@@ -19,6 +24,8 @@ interface TaskEditorState {
   saveState: SaveState;
   lastError: string | null;
   readOnly: boolean;
+  /** Document-level undo/redo stacks. */
+  history: HistoryState<TaskEditorDocument>;
 
   setDocument: (doc: TaskEditorDocument) => void;
   resetDocument: (activityTitle: string) => void;
@@ -30,6 +37,7 @@ interface TaskEditorState {
   duplicateNode: (id: string) => void;
   duplicateGroup: (ids: string[]) => void;
   updateNodePositions: (entries: { id: string; position: { x: number; y: number } }[]) => void;
+  updateNodeDimensions: (entries: { id: string; width: number; height: number }[]) => void;
   updateTextNodeChildren: (id: string, children: BlockChildNode[]) => void;
   updateMathNodeValue: (id: string, value: string) => void;
 
@@ -52,6 +60,12 @@ interface TaskEditorState {
   setTitle: (title: string) => void;
   setQuestionText: (text: string) => void;
   setExplanation: (text: string) => void;
+
+  /** Undo/redo at the document level. */
+  undo: () => void;
+  redo: () => void;
+  beginHistoryTransaction: () => void;
+  commitHistoryTransaction: () => void;
 
   updateExpectedVersion: (expectedVersion: number) => void;
   updateCreatedQuestion: (questionId: string, versionId: string | null, expectedVersion: number) => void;
@@ -83,6 +97,7 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
   saveState: 'idle',
   lastError: null,
   readOnly: false,
+  history: historyManager.resetTo(createEmptyDocument('')),
 
   setDocument: (doc) =>
     set({
@@ -95,11 +110,13 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       selectedNodeIds: [],
       selectedAnswerId: null,
       focusedNodeId: null,
+      history: historyManager.resetTo(doc),
     }),
 
-  resetDocument: (activityTitle) =>
+  resetDocument: (activityTitle) => {
+    const empty = createEmptyDocument(activityTitle);
     set({
-      document: createEmptyDocument(activityTitle),
+      document: empty,
       isDirty: false,
       revision: 0,
       saveState: 'idle',
@@ -108,7 +125,9 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       selectedNodeIds: [],
       selectedAnswerId: null,
       focusedNodeId: null,
-    }),
+      history: historyManager.resetTo(empty),
+    });
+  },
 
   setReadOnly: (readOnly) =>
     set((state) => {
@@ -120,11 +139,13 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
   insertNode: (node) =>
     set((state) => {
       if (state.readOnly) return {};
+      const nextDocument = {
+        ...state.document,
+        nodes: [...state.document.nodes, node],
+      };
       return {
-        document: {
-          ...state.document,
-          nodes: [...state.document.nodes, node],
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -165,12 +186,14 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       }
       const remainingInputs = state.document.inputs.filter((i) => activeAnswerIds.has(i.id));
 
+      const nextDocument = {
+        ...state.document,
+        nodes: remainingNodes,
+        inputs: remainingInputs,
+      };
       return {
-        document: {
-          ...state.document,
-          nodes: remainingNodes,
-          inputs: remainingInputs,
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedNodeId: idsToRemove.has(state.selectedNodeId ?? '') ? null : state.selectedNodeId,
         selectedNodeIds: state.selectedNodeIds.filter((nid) => !idsToRemove.has(nid)),
         focusedNodeId: idsToRemove.has(state.focusedNodeId ?? '') ? null : state.focusedNodeId,
@@ -193,8 +216,10 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       const nodes = state.document.nodes.map((n) =>
         n.id === sourceId ? replacement : n,
       );
+      const nextDocument = { ...state.document, nodes };
       return {
-        document: { ...state.document, nodes },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedNodeId: state.selectedNodeId === sourceId ? replacement.id : state.selectedNodeId,
         selectedNodeIds: state.selectedNodeIds.map((nid) => (nid === sourceId ? replacement.id : nid)),
         focusedNodeId: state.focusedNodeId === sourceId ? replacement.id : state.focusedNodeId,
@@ -220,8 +245,10 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
           position,
           data: { value: original.data.value },
         };
+        const nextDocument = { ...state.document, nodes: [...nodes, newNode] };
         return {
-          document: { ...state.document, nodes: [...nodes, newNode] },
+          document: nextDocument,
+          history: historyManager.push(nextDocument),
           selectedNodeId: newId,
           selectedNodeIds: [newId],
           isDirty: true,
@@ -236,8 +263,10 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
         position,
         data: { children: cloneBlockChildren(original.data.children) },
       };
+      const nextDocument = { ...state.document, nodes: [...nodes, newNode] };
       return {
-        document: { ...state.document, nodes: [...nodes, newNode] },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedNodeId: newId,
         selectedNodeIds: [newId],
         isDirty: true,
@@ -286,8 +315,10 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       }
 
       const lastNew = newNodes[newNodes.length - 1];
+      const nextDocument = { ...state.document, nodes: [...state.document.nodes, ...newNodes] };
       return {
-        document: { ...state.document, nodes: [...state.document.nodes, ...newNodes] },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedNodeId: lastNew.id,
         selectedNodeIds: newNodes.map((n) => n.id),
         isDirty: true,
@@ -308,8 +339,32 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
         return { ...n, position: { x: pos.x, y: pos.y } };
       });
       if (!changed) return {} as Partial<TaskEditorState>;
+      const nextDocument = { ...state.document, nodes };
       return {
-        document: { ...state.document, nodes },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      };
+    }),
+
+  updateNodeDimensions: (entries) =>
+    set((state) => {
+      if (state.readOnly) return {};
+      const dimMap = new Map(entries.map((e) => [e.id, { width: e.width, height: e.height }]));
+      let changed = false;
+      const nodes = state.document.nodes.map((n) => {
+        const dim = dimMap.get(n.id);
+        if (!dim) return n;
+        if (n.width === dim.width && n.height === dim.height) return n;
+        changed = true;
+        return { ...n, width: dim.width, height: dim.height };
+      });
+      if (!changed) return {} as Partial<TaskEditorState>;
+      const nextDocument = { ...state.document, nodes };
+      return {
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -320,13 +375,15 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       if (state.readOnly) return {};
       const idx = state.document.nodes.findIndex((n) => n.id === id && n.type === 'TEXT');
       if (idx === -1) return {} as Partial<TaskEditorState>;
+      const nextDocument = {
+        ...state.document,
+        nodes: state.document.nodes.map((n, i) =>
+          i === idx ? { ...n, data: { ...n.data, children: cloneBlockChildren(children) } } as TaskTextNode : n,
+        ),
+      };
       return {
-        document: {
-          ...state.document,
-          nodes: state.document.nodes.map((n, i) =>
-            i === idx ? { ...n, data: { ...n.data, children: cloneBlockChildren(children) } } as TaskTextNode : n,
-          ),
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -337,13 +394,15 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       if (state.readOnly) return {};
       const idx = state.document.nodes.findIndex((n) => n.id === id && n.type === 'MATH');
       if (idx === -1) return {} as Partial<TaskEditorState>;
+      const nextDocument = {
+        ...state.document,
+        nodes: state.document.nodes.map((n, i) =>
+          i === idx ? { ...n, data: { value } } as TaskMathNode : n,
+        ),
+      };
       return {
-        document: {
-          ...state.document,
-          nodes: state.document.nodes.map((n, i) =>
-            i === idx ? { ...n, data: { value } } as TaskMathNode : n,
-          ),
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -354,11 +413,13 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       if (state.readOnly) return {};
       const exists = state.document.inputs.some((i) => i.id === input.id);
       if (exists) return {} as Partial<TaskEditorState>;
+      const nextDocument = {
+        ...state.document,
+        inputs: [...state.document.inputs, input],
+      };
       return {
-        document: {
-          ...state.document,
-          inputs: [...state.document.inputs, input],
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -373,13 +434,15 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
         ...patch,
         ...(patch.correctAnswers != null ? { correctAnswers: [...patch.correctAnswers] } : {}),
       };
+      const nextDocument = {
+        ...state.document,
+        inputs: state.document.inputs.map((inp, i) =>
+          i === idx ? { ...inp, ...clonedPatch } : inp,
+        ),
+      };
       return {
-        document: {
-          ...state.document,
-          inputs: state.document.inputs.map((inp, i) =>
-            i === idx ? { ...inp, ...clonedPatch } : inp,
-          ),
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -390,11 +453,13 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       if (state.readOnly) return {};
       const exists = state.document.inputs.some((i) => i.id === answerId);
       if (!exists) return {} as Partial<TaskEditorState>;
+      const nextDocument = {
+        ...state.document,
+        inputs: state.document.inputs.filter((i) => i.id !== answerId),
+      };
       return {
-        document: {
-          ...state.document,
-          inputs: state.document.inputs.filter((i) => i.id !== answerId),
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedAnswerId: state.selectedAnswerId === answerId ? null : state.selectedAnswerId,
         isDirty: true,
         revision: state.revision + 1,
@@ -521,11 +586,13 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
         (n) => !removedIds.has(n.id),
       );
 
+      const nextDocument = {
+        ...state.document,
+        nodes: [...remainingNodes, mergedNode],
+      };
       return {
-        document: {
-          ...state.document,
-          nodes: [...remainingNodes, mergedNode],
-        },
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
         selectedNodeId: firstNode.id,
         selectedNodeIds: [firstNode.id],
         selectedAnswerId: null,
@@ -537,8 +604,10 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
   setTitle: (title) =>
     set((state) => {
       if (state.readOnly) return {};
+      const nextDocument = { ...state.document, title };
       return {
-        document: { ...state.document, title },
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -547,8 +616,10 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
   setQuestionText: (text) =>
     set((state) => {
       if (state.readOnly) return {};
+      const nextDocument = { ...state.document, questionText: text };
       return {
-        document: { ...state.document, questionText: text },
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       };
@@ -557,11 +628,56 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
   setExplanation: (text) =>
     set((state) => {
       if (state.readOnly) return {};
+      const nextDocument = { ...state.document, explanation: text };
       return {
-        document: { ...state.document, explanation: text },
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       };
+    }),
+
+  undo: () =>
+    set((state) => {
+      const result = historyManager.undo();
+      if (result.snapshot == null) return state;
+      const present = new Set(result.snapshot.nodes.map((n) => n.id));
+      return {
+        document: result.snapshot,
+        history: result.state,
+        selectedNodeId: state.selectedNodeId != null && present.has(state.selectedNodeId) ? state.selectedNodeId : null,
+        selectedNodeIds: state.selectedNodeIds.filter((id) => present.has(id)),
+        focusedNodeId: state.focusedNodeId != null && present.has(state.focusedNodeId) ? state.focusedNodeId : null,
+        selectedAnswerId: null,
+        isDirty: true,
+        revision: state.revision + 1,
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      const result = historyManager.redo();
+      if (result.snapshot == null) return state;
+      const present = new Set(result.snapshot.nodes.map((n) => n.id));
+      return {
+        document: result.snapshot,
+        history: result.state,
+        selectedNodeId: state.selectedNodeId != null && present.has(state.selectedNodeId) ? state.selectedNodeId : null,
+        selectedNodeIds: state.selectedNodeIds.filter((id) => present.has(id)),
+        focusedNodeId: state.focusedNodeId != null && present.has(state.focusedNodeId) ? state.focusedNodeId : null,
+        selectedAnswerId: null,
+        isDirty: true,
+        revision: state.revision + 1,
+      };
+    }),
+
+  beginHistoryTransaction: () => historyManager.beginTransaction(),
+
+  commitHistoryTransaction: () =>
+    set((state) => {
+      const nextHistory = historyManager.commitTransaction();
+      if (nextHistory === state.history) return state;
+      return { history: nextHistory };
     }),
 
   updateExpectedVersion: (expectedVersion) =>
@@ -619,4 +735,16 @@ export function useTaskEditorReadOnly() {
 
 export function useTaskEditorSelectedAnswerId() {
   return useTaskEditorStore((s) => s.selectedAnswerId);
+}
+
+export function useTaskEditorHistory() {
+  return useTaskEditorStore((s) => s.history);
+}
+
+export function useTaskEditorCanUndo() {
+  return useTaskEditorStore((s) => s.history.past.length > 0);
+}
+
+export function useTaskEditorCanRedo() {
+  return useTaskEditorStore((s) => s.history.future.length > 0);
 }

@@ -13,6 +13,8 @@ import type {
   FileBlock,
   HeadingBlock,
   ImageBlock,
+  InlineHighlightNode,
+  InlineIconNode,
   InlineNode,
   InlineTextNode,
   LessonBlock,
@@ -28,6 +30,8 @@ import { inlineNodesHaveContent } from './textAst';
 import { normalizeMarks } from './textMarks';
 import { drawingHasMeaningfulContent, sanitizeDrawingStrokes } from './drawing';
 import { DEFAULT_BLOCK_POSITION } from './blockLayout';
+import { isCalloutVariant, DEFAULT_CALLOUT_VARIANT } from './calloutRegistry';
+import { isInlineIconId } from './inlineIconRegistry';
 
 /**
  * Backend ↔ editor model adapter.
@@ -97,10 +101,32 @@ function sanitizeLinkNode(value: unknown): { type: 'link'; url: string; children
   return { type: 'link', url: value.url, children };
 }
 
+function sanitizeInlineHighlightNode(value: unknown): InlineHighlightNode | null {
+  if (!isPlainObject(value) || value.type !== 'inline-highlight') return null;
+  if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
+  if (!isCalloutVariant(value.variant)) return null;
+  if (!Array.isArray(value.children)) return null;
+  const children: InlineNode[] = [];
+  for (const child of value.children.slice(0, 64)) {
+    const node = sanitizeInlineNode(child);
+    if (node) children.push(node);
+  }
+  return { type: 'inline-highlight', id: value.id, variant: value.variant, children };
+}
+
+function sanitizeInlineIconNode(value: unknown): InlineIconNode | null {
+  if (!isPlainObject(value) || value.type !== 'inline-icon') return null;
+  if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
+  if (typeof value.iconId !== 'string' || !isInlineIconId(value.iconId)) return null;
+  return { type: 'inline-icon', id: value.id, iconId: value.iconId };
+}
+
 function sanitizeInlineNode(value: unknown): InlineNode | null {
   if (!isPlainObject(value)) return null;
   if (value.type === 'text') return sanitizeTextNode(value);
   if (value.type === 'link') return sanitizeLinkNode(value);
+  if (value.type === 'inline-highlight') return sanitizeInlineHighlightNode(value);
+  if (value.type === 'inline-icon') return sanitizeInlineIconNode(value);
   return null;
 }
 
@@ -198,7 +224,8 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
       return block;
     }
     case 'CALLOUT': {
-      const block: CalloutBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children) } };
+      const variant = isCalloutVariant(data.variant) ? data.variant : DEFAULT_CALLOUT_VARIANT;
+      const block: CalloutBlock = { id, type, version: BLOCK_VERSION, position, data: { variant, children: sanitizeBlockChildren(data.children) } };
       return block;
     }
     case 'DIVIDER': {
@@ -311,7 +338,7 @@ function blockForPayload(block: LessonBlock): LessonBlock {
     case 'QUOTE':
       return { ...block, data: { children: block.data.children } };
     case 'CALLOUT':
-      return { ...block, data: { children: block.data.children } };
+      return { ...block, data: { variant: block.data.variant, children: block.data.children } };
     case 'DIVIDER':
       return { ...block, data: {} };
     case 'MATH':
@@ -378,8 +405,8 @@ export function createQuoteBlock(): QuoteBlock {
   return { id: createBlockId(), type: 'QUOTE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { children: [] } };
 }
 
-export function createCalloutBlock(): CalloutBlock {
-  return { id: createBlockId(), type: 'CALLOUT', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { children: [] } };
+export function createCalloutBlock(variant?: CalloutVariant): CalloutBlock {
+  return { id: createBlockId(), type: 'CALLOUT', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { variant: variant ?? DEFAULT_CALLOUT_VARIANT, children: [] } };
 }
 
 export function createDividerBlock(): DividerBlock {
@@ -414,6 +441,15 @@ function cloneInlineNode(node: InlineNode): InlineNode {
   if (node.type === 'inline-answer') {
     return { ...node };
   }
+  if (node.type === 'inline-highlight') {
+    return {
+      ...node,
+      children: node.children.map(cloneInlineNode),
+    };
+  }
+  if (node.type === 'inline-icon') {
+    return { ...node };
+  }
   return { ...node, marks: node.marks ? [...node.marks] : undefined };
 }
 
@@ -444,7 +480,7 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
     case 'QUOTE':
       return { children: cloneBlockChildren(block.data.children) };
     case 'CALLOUT':
-      return { children: cloneBlockChildren(block.data.children) };
+      return { variant: block.data.variant, children: cloneBlockChildren(block.data.children) };
     case 'HEADING':
       return { level: block.data.level, children: cloneInlineNodes(block.data.children) };
     case 'DIVIDER':
@@ -503,7 +539,7 @@ function hasMeaningfulChildren(children: readonly BlockChildNode[]): boolean {
   for (const child of children) {
     if (child.type === 'paragraph') {
       if (inlineNodesHaveContent(child.children)) return true;
-    } else if (child.type === 'text' || child.type === 'link' || child.type === 'inline-answer') {
+    } else if (child.type === 'text' || child.type === 'link' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
       if (inlineNodesHaveContent([child])) return true;
     }
   }

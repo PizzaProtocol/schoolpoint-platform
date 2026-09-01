@@ -17,6 +17,8 @@ export interface TaskTextNode {
   id: string;
   type: 'TEXT';
   position: { x: number; y: number };
+  width?: number;
+  height?: number;
   data: {
     children: BlockChildNode[];
     /** ID of the MATH node this TEXT belongs to (for question grouping). */
@@ -28,6 +30,8 @@ export interface TaskMathNode {
   id: string;
   type: 'MATH';
   position: { x: number; y: number };
+  width?: number;
+  height?: number;
   data: { value: string };
 }
 

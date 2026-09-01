@@ -8,5 +8,7 @@ public enum QuestionType {
     NUMBER,
     INPUT,
     MATCHING,
-    ORDERING
+    ORDERING,
+    EXPRESSION,
+    FILL_IN_BLANKS
 }

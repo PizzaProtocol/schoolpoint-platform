@@ -3,6 +3,8 @@ package ru.ildar.schoolpoint.assessment.application.dto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -23,14 +25,13 @@ public record UpdateQuestionRequest(
         @NotBlank @Size(max = 5000) String questionText,
         @Size(max = 5000) String explanation,
         @NotNull QuestionType questionType,
-        @Positive int difficultyLevel,
+        @Min(value = 1, message = "Сложность вопроса должна быть от 1 до 5")
+        @Max(value = 5, message = "Сложность вопроса должна быть от 1 до 5")
+        int difficultyLevel,
         @NotNull @Positive Integer points,
-        Integer xpReward,
-        Long subjectId,
-        Long topicId,
-        Long chapterId,
-        List<UUID> tagIds,
-        @NotNull @Valid List<UpdateOptionRequest> options,
+        @PositiveOrZero Integer xpReward,
+        @Size(max = 50) List<UUID> tagIds,
+        @Valid List<UpdateOptionRequest> options,
         @Size(max = 500) String correctAnswer,
         @Valid InputQuestionContent content,
         @PositiveOrZero long expectedVersion

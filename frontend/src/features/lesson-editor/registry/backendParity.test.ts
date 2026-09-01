@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LESSON_BLOCK_TYPES } from '../model/types';
-import { REGISTERED_DEFINITIONS } from './index';
+import { getRegisteredDefinitions } from './index';
 
 /**
  * Single source of truth for backend block types: the Java `BlockType` enum
@@ -68,7 +68,7 @@ describe('backend/frontend block registry parity', () => {
     const { members, disabled } = parseBlockTypeEnum(source);
 
     const activeBackend = members.filter((type) => !disabled.has(type));
-    const registeredFrontend = REGISTERED_DEFINITIONS.map((d) => d.type);
+    const registeredFrontend = getRegisteredDefinitions().map((d) => d.type);
 
     expect(registeredFrontend).toEqual(activeBackend);
   });
@@ -76,7 +76,7 @@ describe('backend/frontend block registry parity', () => {
   it('backend-disabled types are never registered on the frontend', () => {
     const source = readFileSync(BLOCK_TYPE_FILE, 'utf8');
     const { disabled } = parseBlockTypeEnum(source);
-    const registeredFrontend = new Set(REGISTERED_DEFINITIONS.map((d) => d.type));
+    const registeredFrontend = new Set(getRegisteredDefinitions().map((d) => d.type));
 
     for (const type of disabled) {
       expect(registeredFrontend.has(type), `${type} is disabled in the backend`).toBe(false);

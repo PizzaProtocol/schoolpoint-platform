@@ -86,6 +86,17 @@ public class QuestionContentValidator {
             }
             case MATCHING, ORDERING ->
                 throw new BusinessException(type + " questions are not supported yet");
+            case EXPRESSION, FILL_IN_BLANKS -> {
+                if (options != null && !options.isEmpty()) {
+                    throw new BusinessException(
+                            type + " question must not have options. Use correctAnswer instead.");
+                }
+                if (correctAnswer == null || correctAnswer.isBlank()) {
+                    throw new BusinessException(
+                            type + " question must have a correctAnswer");
+                }
+                return;
+            }
         }
 
         if (options == null) {

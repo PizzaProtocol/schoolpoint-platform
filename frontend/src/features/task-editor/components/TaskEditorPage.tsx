@@ -5,6 +5,7 @@ import { Box, Alert, Skeleton } from '@mui/material';
 import { TaskEditorContext, type TaskEditorContextValue } from './TaskEditorContext';
 import { TaskEditorHeader } from './TaskEditorHeader';
 import { TaskEditor } from './TaskEditor';
+import { ExplanationSidebar } from './ExplanationSidebar';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { useTaskEditorDocument, useTaskEditorStore } from '../model/editorStore';
 import { deserializeContentToDocument } from '../model/contentAdapter';
@@ -28,7 +29,8 @@ export function TaskEditorPage(): ReactNode {
   const activityId = parseIntParam(activityIdRaw);
 
   const { data: activity, isLoading: activityLoading } = useActivity(lessonId ?? -1, activityId ?? -1);
-  const { data: questions, isLoading: questionsLoading } = useTaskDocument(lessonId ?? -1, activityId ?? -1);
+  const exerciseId = activity?.exerciseId ?? null;
+  const { data: questions, isLoading: questionsLoading } = useTaskDocument(exerciseId ?? -1);
   const { t } = useTranslation();
 
   const setDocument = useTaskEditorStore((s) => s.setDocument);
@@ -40,7 +42,7 @@ export function TaskEditorPage(): ReactNode {
 
   // Autosave — must be declared before the init useEffect so that
   // `hasUnsavedChanges` is available as a dependency.
-  const { flush, hasUnsavedChanges, discardChanges } = useTaskEditorAutosave(lessonId ?? -1, activityId ?? -1, t);
+  const { flush, hasUnsavedChanges, discardChanges } = useTaskEditorAutosave(exerciseId ?? -1, t);
 
   // Track which question was last hydrated to prevent React Query refetches
   // from destroying the current canvas state.  Backend is source of truth for
@@ -66,20 +68,16 @@ export function TaskEditorPage(): ReactNode {
       return;
     }
 
-    if (questions.length > 1) {
-      // Same guard: do not wipe user edits during refetch.
+    // Always work with the first question. Multiple questions are a data
+    // integrity issue that should not block the editor.
+    const question = questions[0];
+    const content = question.currentVersion?.content;
+    if (!content) {
+      // Protect against refetches wiping the canvas while user is editing.
       if (!isDirty) {
         resetDocument(activityTitle);
         lastHydratedQuestionId.current = null;
       }
-      return;
-    }
-
-    const question = questions[0];
-    const content = question.currentVersion?.content;
-    if (!content) {
-      resetDocument(activityTitle);
-      lastHydratedQuestionId.current = null;
       return;
     }
 
@@ -89,6 +87,11 @@ export function TaskEditorPage(): ReactNode {
     // would destroy all node object references, positions, selection and canvas
     // state for no reason.
     if (question.id === lastHydratedQuestionId.current) return;
+
+    // Also guard against the case where the store already holds this question
+    // (e.g. after a successful CREATE where updateCreatedQuestion set the ID
+    // but lastHydratedQuestionId was still null from the initial empty state).
+    if (question.id != null && question.id === taskDocument.questionId) return;
 
     const doc = deserializeContentToDocument(content, {
       questionId: question.id,
@@ -192,15 +195,6 @@ export function TaskEditorPage(): ReactNode {
     return <Alert severity="error">Активность не найдена</Alert>;
   }
 
-  if (questions && questions.length > 1) {
-    return (
-      <Alert severity="warning">
-        Обнаружено несколько вопросов ({questions.length}) для этой активность.
-        Редактор поддерживает только один вопрос на задание.
-      </Alert>
-    );
-  }
-
   if (contextValue == null) return null;
 
   return (
@@ -210,8 +204,12 @@ export function TaskEditorPage(): ReactNode {
           topicId={topicId}
           lessonId={lessonId}
           activityTitle={activity.title ?? 'Задание'}
+          activityType={activity.activityType}
         />
-        <TaskEditor />
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+          <TaskEditor />
+          {!previewMode && <ExplanationSidebar />}
+        </Box>
         <UnsavedChangesDialog
           open={blocker.state === 'blocked'}
           busy={navBusy}

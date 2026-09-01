@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Box, Alert, Skeleton, Typography, Button, Tabs, Tab } from '@mui/material';
 import { useAcademicContext, useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
 import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectId';
-import { useTopicDetail, useUpdateTopic, useDeleteTopic, usePublishTopic, useArchiveTopic, useTopicContext } from '../hooks/useTopics';
-import { useContentEditorService } from '../../services/content-editor.service';
+import { useTopicDetail, useUpdateTopic, useDeleteTopic, usePublishTopic, useArchiveTopic, useRestoreTopic, useTopicContext } from '../hooks/useTopics';
 import { TopicDialog } from '../components/TopicDialog';
 import { TopicDetailHeader } from '../components/TopicDetailHeader';
 import { TopicPublishPanel } from '../components/TopicPublishPanel';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { LessonSection } from '../../lessons/components/LessonSection';
 import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { topicHasContent } from '../components/topicMeta';
 import { CONTENT_ROUTES, contentTopicRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 import { buildTopicContentViewModel } from '../lifecycle';
-import type { Topic, TopicContext } from '../types/Topic';
+import type { TopicContext } from '../types/Topic';
 
 /**
  * Вторичная навигация детальной страницы темы: разделы рабочего пространства.
@@ -73,20 +73,61 @@ interface TopicDetailContentProps {
   topicId: number;
 }
 
+const isDev = import.meta.env.DEV;
+
 const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicId }) => {
   const navigate = useNavigate();
   const setCrumb = useContentStudioCrumb();
 
   const ctx = useAcademicContext();
   const readOnly = useIsAcademicContextReadOnly();
-  const { data: programGradeSubjectId, isLoading: pgsLoading } = useProgramGradeSubjectId(
+  const { data: programGradeSubjectId, isLoading: pgsLoading, error: pgsError } = useProgramGradeSubjectId(
     context.programId,
     context.gradeId,
     context.subjectId,
   );
 
-  const { data: topic, isLoading: topicLoading } = useTopicDetail(context, topicId);
+  const { data: topic, isLoading: topicLoading, error: topicError } = useTopicDetail(context, topicId);
   const model = topic ? buildTopicContentViewModel(topic, { readOnly }) : null;
+
+  const diagnosticInfo = useMemo(() => ({
+    topicId,
+    status: topic?.status,
+    publishedVersion: topic?.publishedVersion,
+    currentVersion: topic?.currentVersion,
+    snapshotId: topic?.snapshotId,
+    programGradeSubjectId,
+    readOnly,
+    topicLoading,
+    pgsLoading,
+    topicError: topicError ? { message: topicError.message, name: topicError.name } : null,
+    pgsError: pgsError ? { message: pgsError.message, name: pgsError.name } : null,
+  }), [topicId, topic, programGradeSubjectId, readOnly, topicLoading, pgsLoading, topicError, pgsError]);
+
+  useEffect(() => {
+    if (topic) {
+      console.info('[TopicWorkspace] Topic loaded:', diagnosticInfo);
+    }
+  }, [topic, diagnosticInfo]);
+
+  useEffect(() => {
+    if (topicError) {
+      console.error('[TopicWorkspace] Topic query failed:', {
+        topicId,
+        status: topic?.status,
+        error: topicError,
+      });
+    }
+  }, [topicError, topicId, topic]);
+
+  useEffect(() => {
+    if (pgsError) {
+      console.error('[TopicWorkspace] ProgramGradeSubject resolution failed:', {
+        context,
+        error: pgsError,
+      });
+    }
+  }, [pgsError, context]);
 
   useEffect(() => {
     if (!topic) return;
@@ -98,7 +139,7 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   const deleteTopic = useDeleteTopic(context);
   const publishTopic = usePublishTopic(context);
   const archiveTopic = useArchiveTopic(context);
-  const editor = useContentEditorService();
+  const restoreTopic = useRestoreTopic(context);
 
   // Короткий трейл места темы («Математика · 6 класс»); полный путь — в шапке Layout.
   const contextTrail = [
@@ -113,43 +154,40 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   const [formDescription, setFormDescription] = useState('');
   const [formSortOrder, setFormSortOrder] = useState(1);
   const [formEstimatedHours, setFormEstimatedHours] = useState('');
+  const [sortOrderError, setSortOrderError] = useState<string | null>(null);
 
   const resetForm = () => {
     setFormTitle('');
     setFormDescription('');
     setFormSortOrder(1);
     setFormEstimatedHours('');
+    setSortOrderError(null);
   };
 
-  const openEdit = (target: Topic) => {
-    setFormTitle(target.title);
-    setFormDescription(target.description || '');
-    setFormSortOrder(target.sortOrder);
-    setFormEstimatedHours(target.estimatedHours?.toString() || '');
-    setDialogOpen(true);
-  };
-
-  const handleEdit = useCallback(async (target: Topic) => {
-    if (editor.isPreparing) return;
-    const ready = await editor.openEditor({ kind: 'topic', entityId: target.id, code: target.code });
-    if (ready) openEdit(target);
-  }, [editor]);
-
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!topic) return;
-    updateTopic.mutate(
-      { id: topic.id, data: {
-        title: formTitle,
-        description: formDescription || undefined,
-        sortOrder: formSortOrder,
-        estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
-      } },
-      { onSuccess: () => { setDialogOpen(false); resetForm(); } },
-    );
+    setSortOrderError(null);
+    try {
+      await updateTopic.mutateAsync({
+        id: topic.id, data: {
+          title: formTitle,
+          description: formDescription || undefined,
+          sortOrder: formSortOrder,
+          estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
+        },
+      });
+      setDialogOpen(false);
+      resetForm();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) {
+        setSortOrderError('Тема с таким порядком сортировки уже существует. Укажите другой номер.');
+      }
+    }
   };
 
   const handlePublish = useCallback(() => { if (topic) publishTopic.mutate(topic.id); }, [publishTopic, topic]);
   const handleArchive = useCallback(() => { if (topic) archiveTopic.mutate(topic.id); }, [archiveTopic, topic]);
+  const handleRestore = useCallback(() => { if (topic) restoreTopic.mutate(topic.id); }, [restoreTopic, topic]);
 
   const handleDeleteConfirm = () => {
     if (!topic) return;
@@ -163,7 +201,19 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   if (!programGradeSubjectId) {
     return (
       <Alert severity="warning" sx={{ m: 3 }}>
-        Не удалось определить структуру программы для выбранного класса.
+        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+          Не удалось определить структуру программы
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {isDev && pgsError
+            ? `Ошибка: ${pgsError instanceof ApiError ? pgsError.message : pgsError.message || 'Неизвестная ошибка'}`
+            : 'Не удалось определить структуру программы для выбранного класса.'}
+        </Typography>
+        {isDev && (
+          <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+            Программа: {context.programId} | Класс: {context.gradeId} | Предмет: {context.subjectId}
+          </Typography>
+        )}
       </Alert>
     );
   }
@@ -174,6 +224,22 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
 
       {topicLoading ? (
         <Skeleton variant="rounded" height={220} />
+      ) : topicError ? (
+        <Alert severity="error" sx={{ m: 3 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            Ошибка загрузки темы
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {isDev && topicError instanceof ApiError
+              ? `Код ${topicError.status}: ${topicError.message}`
+              : 'Не удалось загрузить данные темы. Попробуйте обновить страницу.'}
+          </Typography>
+          {isDev && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+              Topic ID: {topicId} | PGS ID: {programGradeSubjectId ?? 'не определён'}
+            </Typography>
+          )}
+        </Alert>
       ) : !topic || !model ? (
         <Alert severity="warning">Тема не найдена</Alert>
       ) : (
@@ -181,11 +247,11 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
           <TopicDetailHeader
             topic={topic}
             readOnly={readOnly}
-            model={model}
             context={contextTrail || undefined}
-            onEdit={handleEdit}
             onDelete={() => setDeleteOpen(true)}
+            onPublish={handlePublish}
             onArchive={handleArchive}
+            onRestore={handleRestore}
           />
 
           <Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
@@ -244,9 +310,10 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
         sortOrderValue={formSortOrder}
         estimatedHoursValue={formEstimatedHours}
         isPending={updateTopic.isPending}
+        sortOrderError={sortOrderError}
         onTitleChange={setFormTitle}
         onDescriptionChange={setFormDescription}
-        onSortOrderChange={setFormSortOrder}
+        onSortOrderChange={(v) => { setSortOrderError(null); setFormSortOrder(v); }}
         onEstimatedHoursChange={setFormEstimatedHours}
         onSave={handleSave}
         onClose={() => { setDialogOpen(false); resetForm(); }}

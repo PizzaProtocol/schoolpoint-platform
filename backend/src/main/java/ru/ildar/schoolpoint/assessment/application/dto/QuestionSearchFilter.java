@@ -7,8 +7,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record QuestionSearchFilter(
-        Long activityId,
-        Long lessonId,
+        Long exerciseId,
         Long gradeId,
         Long subjectId,
         Long topicId,

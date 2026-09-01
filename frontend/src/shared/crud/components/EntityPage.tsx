@@ -7,8 +7,8 @@ import {
   Edit as EditIcon,
   Delete as DeleteIcon,
 } from '@mui/icons-material';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
-import { PageHeader } from '../../../shared/design-system';
+import { useTranslation } from '../../i18n/useTranslation';
+import { PageHeader } from '../../design-system';
 import { useCrudContext } from '../core/CrudContext';
 import { EntityToolbar } from './EntityToolbar';
 import { EntityTable } from './EntityTable';

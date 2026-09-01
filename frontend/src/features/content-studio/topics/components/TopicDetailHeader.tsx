@@ -3,21 +3,19 @@ import { Box, Button, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { CONTENT_ROUTES } from '../../../../app/router/routes';
-import { ContentLifecycleStatus } from '../../lifecycle/ContentLifecycleStatus';
-import { ContentLifecycleActions } from '../../lifecycle/ContentLifecycleActions';
 import { formatDate } from '../../../../shared/utils/date-utils';
-import type { ContentViewModel } from '../../lifecycle/types';
+import { TopicStatusActions } from './TopicStatusActions';
 import type { Topic } from '../types/Topic';
 
 interface TopicDetailHeaderProps {
   topic: Topic;
   readOnly?: boolean;
-  model: ContentViewModel;
   /** Контекстное место темы: короткий трейл «Математика · 6 класс». */
   context?: string;
-  onEdit: (topic: Topic) => void;
   onDelete: (topic: Topic) => void;
+  onPublish: (id: number) => void;
   onArchive: (id: number) => void;
+  onRestore: (id: number) => void;
 }
 
 /**
@@ -31,11 +29,11 @@ interface TopicDetailHeaderProps {
 export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
   topic,
   readOnly = false,
-  model,
   context,
-  onEdit,
   onDelete,
+  onPublish,
   onArchive,
+  onRestore,
 }) => {
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [descriptionOverflows, setDescriptionOverflows] = useState(false);
@@ -82,11 +80,13 @@ export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
         )}
         <Box sx={{ flex: 1 }} />
         {!readOnly && (
-          <ContentLifecycleActions
-            model={model}
-            onEdit={() => onEdit(topic)}
-            onDelete={() => onDelete(topic)}
+          <TopicStatusActions
+            status={topic.status}
+            hasLessons={(topic as { lessonCount?: number }).lessonCount != null && (topic as { lessonCount?: number }).lessonCount! > 0}
+            onPublish={() => onPublish(topic.id)}
             onArchive={() => onArchive(topic.id)}
+            onRestore={() => onRestore(topic.id)}
+            onDelete={() => onDelete(topic)}
           />
         )}
       </Box>
@@ -99,7 +99,6 @@ export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
         >
           {topic.title}
         </Typography>
-        <ContentLifecycleStatus model={model} />
         {updated && (
           <Typography
             variant="caption"

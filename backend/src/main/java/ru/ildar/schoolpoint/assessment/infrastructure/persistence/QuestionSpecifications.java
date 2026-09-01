@@ -65,14 +65,9 @@ public final class QuestionSpecifications {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(currentVersionPredicate(root, query, cb, versions));
 
-            if (filter.activityId() != null) {
-                Join<Object, Object> activity = root.join("activity", JoinType.INNER);
-                predicates.add(cb.equal(activity.get("id"), filter.activityId()));
-            }
-            if (filter.lessonId() != null) {
-                Join<Object, Object> activity = root.join("activity", JoinType.INNER);
-                Join<Object, Object> lesson = activity.join("lesson", JoinType.INNER);
-                predicates.add(cb.equal(lesson.get("id"), filter.lessonId()));
+            if (filter.exerciseId() != null) {
+                Join<Object, Object> exercise = root.join("exercise", JoinType.INNER);
+                predicates.add(cb.equal(exercise.get("id"), filter.exerciseId()));
             }
             if (filter.subjectId() != null) {
                 predicates.add(cb.equal(versions.get("subjectId"), filter.subjectId()));

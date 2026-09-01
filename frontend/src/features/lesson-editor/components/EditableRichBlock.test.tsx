@@ -787,3 +787,40 @@ describe('EditableRichBlock — paragraph structure survives blur (canvas layout
     ]);
   });
 });
+
+describe('EditableRichBlock — inline icon insertion (icon only, no label text)', () => {
+  it('1. picking an icon inserts ONLY the image — the Russian label never reaches the DOM or the AST', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn<(next: BlockChildNode[]) => void>();
+    const { editor } = renderBlock(sheet([{ type: 'text', text: 'Before' }]), onCommit);
+    await focusEditor(user, editor);
+    // Collapsed caret at the end of the paragraph text.
+    const caret = document.createRange();
+    const textNode = findTextNode(editor, 'Before');
+    caret.setStart(textNode, textNode.data.length);
+    caret.collapse(true);
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(caret);
+
+    await user.click(screen.getByRole('button', { name: 'Иконка' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Лампочка' }));
+
+    // Surface: exactly one icon image, no label text anywhere — only the
+    // original text plus the caret space after the icon.
+    expect(editor.querySelectorAll('span.inline-icon img')).toHaveLength(1);
+    expect(editor.textContent?.replace(/\u00a0/g, ' ')).toBe('Before ');
+
+    // Committed AST: childless inline-icon node, no label text node.
+    expect(onCommit).toHaveBeenCalled();
+    const next = onCommit.mock.calls[onCommit.mock.calls.length - 1][0] as BlockChildNode[];
+    const first = next[0];
+    expect(first.type).toBe('paragraph');
+    const nodes: InlineNode[] = first.type === 'paragraph' ? first.children : [];
+    expect(nodes.map((n) => n.type)).toEqual(['text', 'inline-icon', 'text']);
+    expect(nodes[0]).toEqual({ type: 'text', text: 'Before' });
+    expect(nodes[1]).toEqual({ type: 'inline-icon', id: expect.any(String), iconId: 'lightbulb' });
+    expect(nodes[1]).not.toHaveProperty('children');
+    expect(nodes[2]).toEqual({ type: 'text', text: ' ' });
+  });
+});

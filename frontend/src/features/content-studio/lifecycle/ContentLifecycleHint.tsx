@@ -1,3 +1,4 @@
+import React from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import type { ContentViewModel } from './types';

@@ -9,10 +9,10 @@ import type {
 } from '../types/Question';
 
 export const questionsApi = {
-  listByActivity: async (lessonId: number, activityId: number): Promise<QuestionResponse[]> => {
+  listByExercise: async (exerciseId: number): Promise<QuestionResponse[]> => {
     const page = await apiClient.get<PageResponse<QuestionResponse>>(
-      `${API_ENDPOINTS.content.lessonActivities(lessonId)}/${activityId}/questions`,
-      { params: { size: 100 } },
+      `${API_ENDPOINTS.assessment.questions}`,
+      { params: { exerciseId, size: 100 } },
     );
     return page.content;
   },
@@ -24,13 +24,11 @@ export const questionsApi = {
   },
 
   create: async (
-    lessonId: number,
-    activityId: number,
     data: CreateQuestionRequest,
     options?: RequestOptions,
   ): Promise<QuestionResponse> => {
     return apiClient.post<QuestionResponse>(
-      `${API_ENDPOINTS.content.lessonActivities(lessonId)}/${activityId}/questions`,
+      `${API_ENDPOINTS.assessment.questions}`,
       data,
       options,
     );
@@ -63,6 +61,12 @@ export const questionsApi = {
   ): Promise<QuestionResponse> => {
     return apiClient.post<QuestionResponse>(
       `${API_ENDPOINTS.assessment.questions}/${questionId}/versions/${versionId}/publish`,
+    );
+  },
+
+  delete: async (questionId: string): Promise<void> => {
+    await apiClient.delete<void>(
+      `${API_ENDPOINTS.assessment.questions}/${questionId}`,
     );
   },
 };

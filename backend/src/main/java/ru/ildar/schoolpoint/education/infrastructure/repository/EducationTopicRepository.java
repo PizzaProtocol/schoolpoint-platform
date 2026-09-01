@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.domain.model.TopicStatus;
+import ru.ildar.schoolpoint.school.entity.SchoolClassEntity;
 
 import jakarta.persistence.LockModeType;
 import java.util.List;
@@ -108,4 +109,31 @@ public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
     Optional<Topic> findByProgramGradeSubjectIdAndCodeAndIsDeletedFalse(
             @Param("programGradeSubjectId") Long programGradeSubjectId,
             @Param("code") String code);
+
+    /**
+     * School-scoped topic lookup. Returns the topic if it exists, is not deleted,
+     * and its education system is used by the given school via a SchoolClass.
+     */
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t " +
+           "JOIN t.programGradeSubject pgs " +
+           "JOIN pgs.programGrade pg " +
+           "JOIN pg.program p " +
+           "WHERE t.id = :topicId AND t.isDeleted = false " +
+           "AND EXISTS (" +
+           "  SELECT 1 FROM SchoolClassEntity sc " +
+           "  WHERE sc.school.id = :schoolId " +
+           "  AND sc.localEducationSystem.id = p.educationSystem.id" +
+           ")")
+    Optional<Topic> findByIdAndSchoolId(@Param("topicId") Long topicId,
+                                         @Param("schoolId") Long schoolId);
+
+    /**
+     * System-scoped topic lookup. Returns the topic if it exists and is not deleted.
+     * System-wide topics are those whose education system is not restricted to a single school.
+     */
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t " +
+           "WHERE t.id = :topicId AND t.isDeleted = false")
+    Optional<Topic> findSystemTopicById(@Param("topicId") Long topicId);
 }

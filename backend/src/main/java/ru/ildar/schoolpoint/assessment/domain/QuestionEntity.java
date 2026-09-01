@@ -27,7 +27,7 @@ import ru.ildar.schoolpoint.audit.annotation.AuditableEntity;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
-import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
 
 /**
  * Aggregate root for a question with versioned content.
@@ -70,8 +70,8 @@ public class QuestionEntity implements AuditableEntity {
     private Boolean isDeleted = false;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = true)
-    @JoinColumn(name = "activity_id")
-    private Activity activity;
+    @JoinColumn(name = "exercise_id")
+    private Exercise exercise;
 
     @OneToMany(mappedBy = "question", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("versionNumber ASC")
@@ -283,25 +283,18 @@ public class QuestionEntity implements AuditableEntity {
         return isDeleted;
     }
 
-    public Activity getActivity() {
-        return activity;
+    public Exercise getExercise() {
+        return exercise;
     }
 
     /**
-     * Changes the activity this question belongs to.
+     * Changes the exercise this question belongs to (ownership migration).
      *
-     * <p>This is an administrative operation. In the future, this method will also
-     * validate that none of the entities in the hierarchy
-     * (GradeSubject → Topic → Chapter → Lesson → Activity) are in ARCHIVED status.
-     *
-     * <p>Once backfill of activity_id is complete and the column is set to NOT NULL,
-     * this method will be the only way to assign a question to an activity.
-     *
-     * @param activity the new activity, must not be null
+     * @param exercise the new exercise, must not be null
      */
-    public void changeActivity(Activity activity) {
-        Objects.requireNonNull(activity, "Activity must not be null");
-        this.activity = activity;
+    public void changeExercise(Exercise exercise) {
+        Objects.requireNonNull(exercise, "Exercise must not be null");
+        this.exercise = exercise;
     }
 
     public void publish(Integer versionNumber, UUID snapshotId, Long publishedBy) {

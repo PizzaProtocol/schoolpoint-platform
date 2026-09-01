@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useTaskEditorStore } from '../model/editorStore';
 import { useShallow } from 'zustand/react/shallow';
-import { serializeDocumentToContent } from '../model/contentAdapter';
+import { serializeDocumentToContent, extractPromptFromCanvas } from '../model/contentAdapter';
 import { questionsApi } from '../../content-studio/questions/api/questions.api';
 import type { CreateQuestionRequest, UpdateQuestionRequest } from '../../content-studio/questions/types/Question';
 import { normalizeQuestionSaveError } from '../model/questionSaveErrorMapper';
@@ -9,8 +9,6 @@ import type { TranslationKeys } from '../../../shared/i18n/useTranslation';
 
 const AUTOSAVE_DEBOUNCE_MS = 1200;
 const SAVE_TIMEOUT_MS = 30_000;
-
-type SerializedInputContent = ReturnType<typeof serializeDocumentToContent>;
 
 export interface UseTaskEditorAutosaveResult {
   /** Force an immediate save. Resolves to `true` on success, `false` on error. */
@@ -24,8 +22,7 @@ export interface UseTaskEditorAutosaveResult {
 }
 
 export function useTaskEditorAutosave(
-  lessonId: number,
-  activityId: number,
+  exerciseId: number,
   translate?: (key: TranslationKeys) => string,
 ): UseTaskEditorAutosaveResult {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -60,8 +57,7 @@ export function useTaskEditorAutosave(
   //   READ  — in runSave() and flush() for deduplication
   //   CLEARED — in runSave() finally block, AFTER promise resolves
   const inFlightRef = useRef<{
-    lessonId: number;
-    activityId: number;
+    exerciseId: number;
     questionId: string | null;
     versionId: string | null;
     snapshotRevision: number;
@@ -93,56 +89,23 @@ export function useTaskEditorAutosave(
         useTaskEditorStore.setState({ saveState: 'idle' });
       }
     };
-  }, [lessonId, activityId]);
+  }, [exerciseId]);
 
   const doRunSave = useCallback(async (): Promise<boolean> => {
-    if (!mountedRef.current) {
-      console.log('[TASK AUTOSAVE] EARLY RETURN', { reason: 'not mounted' });
-      return false;
-    }
+    if (!mountedRef.current) return false;
 
-    // Prevent concurrent saves. If a save is already running, the caller
-    // should schedule a new save after the current one completes.
-    if (savingRef.current) {
-      console.log('[TASK AUTOSAVE] EARLY RETURN', { reason: 'savingRef is true (concurrent save)' });
-      return false;
-    }
+    // Prevent concurrent saves.
+    if (savingRef.current) return false;
 
     // Reset discard flag at the start of each save attempt.
     discardedRef.current = false;
 
     // ── Capture snapshot ──────────────────────────────────────────────
-    // All serialization and request building must use this snapshot,
-    // never re-read from store mid-save.
     const state = useTaskEditorStore.getState();
     const { document: doc, saveState, isDirty } = state;
 
-    console.log('[TASK AUTOSAVE] snapshot document', {
-      revision: state.revision,
-      saveState,
-      isDirty,
-      title: doc.title,
-      titleLength: doc.title.length,
-      questionText: doc.questionText,
-      questionTextLength: doc.questionText.length,
-      questionId: doc.questionId,
-      versionId: doc.versionId,
-      expectedVersion: doc.expectedVersion,
-      nodes: doc.nodes.map((n) => ({
-        id: n.id,
-        type: n.type,
-        ...(n.type === 'INPUT' ? { inputType: n.data.inputType, correctAnswers: n.data.correctAnswers } : {}),
-      })),
-    });
-
-    if (saveState === 'saving' || saveState === 'creating') {
-      console.log('[TASK AUTOSAVE] EARLY RETURN', { reason: 'saveState is saving/creating', saveState });
-      return false;
-    }
-    if (!isDirty) {
-      console.log('[TASK AUTOSAVE] EARLY RETURN', { reason: 'isDirty is false' });
-      return true;
-    }
+    if (saveState === 'saving' || saveState === 'creating') return false;
+    if (!isDirty) return true;
 
     const revisionAtStart = state.revision;
     const questionIdAtStart = doc.questionId;
@@ -173,50 +136,35 @@ export function useTaskEditorAutosave(
         // validation failures never leave saveState='creating' or
         // creatingRef=true.
         const title = doc.title.trim();
-        const questionText = doc.questionText.trim();
+        const extractedPrompt = extractPromptFromCanvas(doc.nodes);
+        const questionText = extractedPrompt.trim() || title || 'Текстовое задание';
 
-        console.log('[TASK AUTOSAVE] CREATE path', { title, titleEmpty: !title, questionText, questionTextEmpty: !questionText });
-
-        if (!title || !questionText) {
-          const reason = !title ? 'title is empty' : 'questionText is empty';
-          console.log('[TASK AUTOSAVE] EARLY RETURN', { reason, title, questionText });
+        if (!title) {
           useTaskEditorStore.getState().setSaveState('unsaved');
-          useTaskEditorStore.getState().setLastError(
-            !title ? 'Укажите название вопроса.' : 'Введите текст задания в настройках вопроса.',
-          );
+          useTaskEditorStore.getState().setLastError('Укажите название вопроса.');
           return false;
         }
 
-        if (creatingRef.current) {
-          console.log('[TASK AUTOSAVE] EARLY RETURN', { reason: 'creatingRef is true' });
-          return false;
-        }
+        if (creatingRef.current) return false;
 
         const content = serializeDocumentToContent(doc);
 
-        // Validate: all inputs must have at least one correct answer
-        const hasEmptyCorrectAnswers = content.inputs.some(
-          (input) =>
-            !input.correctAnswers ||
-            input.correctAnswers.length === 0 ||
-            input.correctAnswers.every((ans) => !ans || !ans.trim()),
-        );
-        if (hasEmptyCorrectAnswers) {
-          useTaskEditorStore.getState().setSaveState('unsaved');
-          useTaskEditorStore.getState().setLastError(
-            'Для поля ответа не указан правильный ответ. Укажите правильный ответ в панели справа и повторите сохранение.',
+        // Validate correct answers ONLY when there are real answer fields on the canvas.
+        if (content.inputs.length > 0) {
+          const hasEmptyCorrectAnswers = content.inputs.some(
+            (input) =>
+              !input.correctAnswers ||
+              input.correctAnswers.length === 0 ||
+              input.correctAnswers.every((ans) => !ans || !ans.trim()),
           );
-          return false;
+          if (hasEmptyCorrectAnswers) {
+            useTaskEditorStore.getState().setSaveState('unsaved');
+            useTaskEditorStore.getState().setLastError(
+              'Для поля ответа не указан правильный ответ. Укажите правильный ответ в панели справа и повторите сохранение.',
+            );
+            return false;
+          }
         }
-
-        console.log('[TASK AUTOSAVE] serialized content (CREATE)', {
-          contentElements: content.content.length,
-          inputs: content.inputs.map((inp) => ({
-            id: inp.id,
-            inputType: inp.inputType,
-            correctAnswers: inp.correctAnswers,
-          })),
-        });
 
         // All validation passed — now commit to creating state.
         creatingRef.current = true;
@@ -231,23 +179,14 @@ export function useTaskEditorAutosave(
             questionType: 'INPUT',
             difficultyLevel: 2,
             points: 10,
-            activityId,
+            exerciseId,
             options: [],
             content,
           };
 
-          console.log('[TASK AUTOSAVE] request', {
-            mode: 'CREATE',
-            questionId: null,
-            versionId: null,
-            payload: { inputs: content.inputs, title: request.title, questionText: request.questionText },
-          });
-
-          const response = await questionsApi.create(lessonId, activityId, request, {
+          const response = await questionsApi.create(request, {
             signal: controller.signal,
           });
-
-          console.log('[TASK AUTOSAVE] response OK', { mode: 'CREATE', questionId: response.id, versionId: response.currentVersion?.id ?? null });
 
           // Stale response: a newer save attempt has started. Silently discard.
           if (saveAttemptRef.current !== attemptId) return false;
@@ -301,57 +240,47 @@ export function useTaskEditorAutosave(
           if (!mountedRef.current) return false;
 
           if (controller.signal.aborted && err instanceof DOMException && err.name === 'AbortError') {
-            // Abort (timeout or discard) is not an error — set idle so the
-            // next user edit can re-trigger autosave via the isDirty effect.
             useTaskEditorStore.getState().setSaveState('idle');
             return false;
           }
 
+          const responseData = (err as any)?.response?.data;
+          if (err instanceof Error && 'status' in err) {
+            console.error('[AUTOSAVE CREATE ERROR]', { status: (err as any).status, code: (err as any).code, detail: (err as any).detail, message: err.message });
+          } else {
+            console.error('[AUTOSAVE CREATE ERROR]', responseData || err);
+          }
+          console.error('[AUTOSAVE CREATE ERROR DETAILS]', JSON.stringify({ request: { title, questionText, questionType: 'INPUT', content }, response: responseData }, null, 2));
+
           useTaskEditorStore.getState().setSaveState('error');
           const errorKey = normalizeQuestionSaveError(err);
           const errorMessage = translate ? translate(errorKey) : err instanceof Error ? err.message : 'Save failed';
-          console.log('[TASK AUTOSAVE] SAVE ERROR', {
-            mode: 'CREATE',
-            errorKey,
-            errorMessage,
-            rawError: err instanceof Error ? { name: err.name, message: err.message } : String(err),
-          });
           useTaskEditorStore.getState().setLastError(errorMessage);
           return false;
         }
       } else {
         // ── UPDATE path ────────────────────────────────────────────────
-        if (!doc.versionId) {
-          console.log('[TASK AUTOSAVE] EARLY RETURN', { reason: 'UPDATE path: versionId is null' });
-          return false;
-        }
+        if (!doc.versionId) return false;
 
         // Validate BEFORE setting saving state.
         const content = serializeDocumentToContent(doc);
 
-        // Validate: all inputs must have at least one correct answer
-        const hasEmptyCorrectAnswers = content.inputs.some(
-          (input) =>
-            !input.correctAnswers ||
-            input.correctAnswers.length === 0 ||
-            input.correctAnswers.every((ans) => !ans || !ans.trim()),
-        );
-        if (hasEmptyCorrectAnswers) {
-          useTaskEditorStore.getState().setSaveState('unsaved');
-          useTaskEditorStore.getState().setLastError(
-            'Для поля ответа не указан правильный ответ. Укажите правильный ответ в панели справа и повторите сохранение.',
+        // Validate correct answers ONLY when there are real answer fields on the canvas.
+        if (content.inputs.length > 0) {
+          const hasEmptyCorrectAnswers = content.inputs.some(
+            (input) =>
+              !input.correctAnswers ||
+              input.correctAnswers.length === 0 ||
+              input.correctAnswers.every((ans) => !ans || !ans.trim()),
           );
-          return false;
+          if (hasEmptyCorrectAnswers) {
+            useTaskEditorStore.getState().setSaveState('unsaved');
+            useTaskEditorStore.getState().setLastError(
+              'Для поля ответа не указан правильный ответ. Укажите правильный ответ в панели справа и повторите сохранение.',
+            );
+            return false;
+          }
         }
-
-        console.log('[TASK AUTOSAVE] serialized content', {
-          contentElements: content.content.length,
-          inputs: content.inputs.map((inp) => ({
-            id: inp.id,
-            inputType: inp.inputType,
-            correctAnswers: inp.correctAnswers,
-          })),
-        });
 
         // All validation passed — now commit to saving state.
         useTaskEditorStore.getState().setSaveState('saving');
@@ -360,7 +289,7 @@ export function useTaskEditorAutosave(
         try {
           const request: UpdateQuestionRequest = {
             title: doc.title.trim(),
-            questionText: doc.questionText.trim(),
+            questionText: extractPromptFromCanvas(doc.nodes).trim() || doc.title.trim() || 'Текстовое задание',
             explanation: doc.explanation || undefined,
             questionType: 'INPUT',
             difficultyLevel: 2,
@@ -370,18 +299,9 @@ export function useTaskEditorAutosave(
             expectedVersion: doc.expectedVersion,
           };
 
-          console.log('[TASK AUTOSAVE] request', {
-            mode: 'UPDATE',
-            questionId: doc.questionId,
-            versionId: doc.versionId,
-            payload: { inputs: content.inputs, title: request.title, questionText: request.questionText },
-          });
-
           const response = await questionsApi.updateVersion(doc.questionId, doc.versionId, request, {
             signal: controller.signal,
           });
-
-          console.log('[TASK AUTOSAVE] response OK', { mode: 'UPDATE', questionId: doc.questionId, versionId: doc.versionId });
 
           // Stale response: a newer save attempt has started. Silently discard.
           if (saveAttemptRef.current !== attemptId) return false;
@@ -432,21 +352,21 @@ export function useTaskEditorAutosave(
           if (!mountedRef.current) return false;
 
           if (controller.signal.aborted && err instanceof DOMException && err.name === 'AbortError') {
-            // Abort (timeout or discard) is not an error — set idle so the
-            // next user edit can re-trigger autosave via the isDirty effect.
             useTaskEditorStore.getState().setSaveState('idle');
             return false;
           }
 
+          const responseData = (err as any)?.response?.data;
+          if (err instanceof Error && 'status' in err) {
+            console.error('[AUTOSAVE UPDATE ERROR]', { status: (err as any).status, code: (err as any).code, detail: (err as any).detail, message: err.message });
+          } else {
+            console.error('[AUTOSAVE UPDATE ERROR]', responseData || err);
+          }
+          console.error('[AUTOSAVE UPDATE ERROR DETAILS]', JSON.stringify({ request: { title: doc.title.trim(), questionText: extractPromptFromCanvas(doc.nodes).trim(), questionType: 'INPUT', content }, response: responseData }, null, 2));
+
           useTaskEditorStore.getState().setSaveState('error');
           const errorKey = normalizeQuestionSaveError(err);
           const errorMessage = translate ? translate(errorKey) : err instanceof Error ? err.message : 'Save failed';
-          console.log('[TASK AUTOSAVE] SAVE ERROR', {
-            mode: 'UPDATE',
-            errorKey,
-            errorMessage,
-            rawError: err instanceof Error ? { name: err.name, message: err.message } : String(err),
-          });
           useTaskEditorStore.getState().setLastError(errorMessage);
           return false;
         }
@@ -463,33 +383,20 @@ export function useTaskEditorAutosave(
         abortRef.current = null;
       }
     }
-  }, [lessonId, activityId, translate]);
+  }, [exerciseId, translate]);
 
   const runSave = useCallback(async (): Promise<boolean> => {
-    // Deduplication: if a save is already in-flight for the same editor context
-    // AND the same revision, return its promise instead of starting a new HTTP request.
     const currentContext = useTaskEditorStore.getState().document;
     const currentRevision = useTaskEditorStore.getState().revision;
-    console.log('[TASK AUTOSAVE] runSave called', {
-      revision: currentRevision,
-      questionId: currentContext.questionId,
-      inFlight: inFlightRef.current != null,
-    });
     if (inFlightRef.current) {
       if (
-        inFlightRef.current.lessonId === lessonId &&
-        inFlightRef.current.activityId === activityId &&
+        inFlightRef.current.exerciseId === exerciseId &&
         inFlightRef.current.questionId === currentContext.questionId &&
         inFlightRef.current.versionId === currentContext.versionId &&
         inFlightRef.current.snapshotRevision === currentRevision
       ) {
-        console.log('[TASK AUTOSAVE] runSave DEDUP — reusing in-flight promise', {
-          inFlightRevision: inFlightRef.current.snapshotRevision,
-          currentRevision,
-        });
         return inFlightRef.current.promise;
       }
-      // Different editor context or different revision — discard stale in-flight reference.
       inFlightRef.current = null;
     }
 
@@ -507,8 +414,7 @@ export function useTaskEditorAutosave(
     const isNowSaving = savingRef.current;
     if (isNowSaving && !wasSaving) {
       inFlightRef.current = {
-        lessonId,
-        activityId,
+        exerciseId,
         questionId: currentContext.questionId,
         versionId: currentContext.versionId,
         snapshotRevision: currentRevision,
@@ -526,13 +432,11 @@ export function useTaskEditorAutosave(
         inFlightRef.current = null;
       }
     }
-  }, [doRunSave, lessonId, activityId]);
+  }, [doRunSave, exerciseId]);
 
   const scheduleSave = useCallback(() => {
-    console.log('[TASK AUTOSAVE] scheduleSave called');
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      console.log('[TASK AUTOSAVE] debounce fired → runSave');
       runSave();
     }, AUTOSAVE_DEBOUNCE_MS);
   }, [runSave]);
@@ -554,8 +458,7 @@ export function useTaskEditorAutosave(
     // Check if there's an in-flight save for the same editor context.
     if (inFlightRef.current) {
       const sameContext =
-        inFlightRef.current.lessonId === lessonId &&
-        inFlightRef.current.activityId === activityId &&
+        inFlightRef.current.exerciseId === exerciseId &&
         inFlightRef.current.questionId === currentContext.questionId &&
         inFlightRef.current.versionId === currentContext.versionId;
 
@@ -581,7 +484,7 @@ export function useTaskEditorAutosave(
     }
 
     return runSave();
-  }, [runSave, lessonId, activityId]);
+  }, [runSave, exerciseId]);
 
   const discardChanges = useCallback(() => {
     // 1. Cancel pending debounce timer so it doesn't send a stale snapshot.
@@ -622,26 +525,6 @@ export function useTaskEditorAutosave(
     useShallow((s) => ({ isDirty: s.isDirty, saveState: s.saveState, revision: s.revision })),
   );
 
-  // DEBUG: log when isDirty transitions false→true to identify the triggering action.
-  const prevDirtyRef = useRef(isDirty);
-  useEffect(() => {
-    if (isDirty && !prevDirtyRef.current) {
-      const st = useTaskEditorStore.getState();
-      const inputs = st.document.inputs;
-      console.log('[QG DEBUG] isDirty became TRUE', {
-        revision: st.revision,
-        selectedNodeIds: st.selectedNodeIds,
-        focusedNodeId: st.focusedNodeId,
-        inputs: inputs.map((inp) => ({
-          id: inp.id,
-          inputType: inp.inputType,
-          correctAnswers: inp.correctAnswers,
-        })),
-      });
-    }
-    prevDirtyRef.current = isDirty;
-  }, [isDirty]);
-
   const hasUnsavedChanges = isDirty && saveState !== 'saving' && saveState !== 'creating' && saveState !== 'saved';
 
   // Trigger autosave when document becomes dirty or content changes.
@@ -649,15 +532,11 @@ export function useTaskEditorAutosave(
   // autosave even when `isDirty` was already true.
   // Does NOT depend on `saveState` to prevent automatic retry loops after errors.
   useEffect(() => {
-    console.log('[TASK AUTOSAVE] effect fired', { isDirty, revision, saveState });
     if (isDirty) {
       const current = useTaskEditorStore.getState().saveState;
       if (current !== 'saving' && current !== 'creating') {
-        console.log('[TASK AUTOSAVE] scheduling save', { saveState: current, revision });
         useTaskEditorStore.getState().setSaveState('unsaved');
         scheduleSave();
-      } else {
-        console.log('[TASK AUTOSAVE] skipped — save already in progress', { saveState: current });
       }
     }
   }, [isDirty, revision, scheduleSave]);

@@ -5,7 +5,6 @@ import { Box, Typography, useTheme } from '@mui/material';
 import {
   Background,
   BackgroundVariant,
-  Controls,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -21,11 +20,14 @@ import type {
   ReactFlowState,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { AddBlockToolbar } from './AddBlockToolbar';
-import { CanvasToolbar } from './CanvasToolbar';
+import { EditorToolbar } from '../../../shared/editor/toolbar';
+import type { AddBlockTool } from '../../../shared/editor/toolbar';
+import { CanvasControls } from '../../../shared/editor/canvas';
+import { addBlockToolToLessonType } from './addBlockToolAdapter';
 import { TextNode } from './TextNode';
 import { MathNode } from './MathNode';
 import { HeadingNode } from './HeadingNode';
+import { DividerNode } from './DividerNode';
 import { StaticBlockNode } from './StaticBlockNode';
 import { DrawingNode } from './DrawingNode';
 import { PencilSurface } from './PencilSurface';
@@ -33,7 +35,7 @@ import { EraserSurface } from './EraserSurface';
 import { focusBlockEditor } from './focusBlockEditor';
 import { useLessonEditorContext } from './LessonEditorContext';
 import { useEditorBlocks, useEditorFocusedBlockId, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
-import { useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
+import { useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, useEraserSize, usePencilColor, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
 import type { LessonBlock, LessonBlockType } from '../model/types';
 import { documentBlocksToCanvasNodes } from '../model/canvasAdapter';
 import type { CanvasNodeData } from '../model/canvasAdapter';
@@ -47,6 +49,7 @@ import {
   saveBlockLayout,
 } from '../model/blockLayout';
 import { consumeTextSelectionConversion } from '../model/textSelectionSnapshot';import { clearMathInsertionAll, setMathDragging, setMathInsertionPreview, useMathInsertionStore } from '../model/mathInsertion';
+import { useViewportPersistence } from '../hooks/useViewportPersistence';
 
 /**
  * Spatial canvas surface: React Flow viewport over the canonical lesson
@@ -69,6 +72,7 @@ const nodeTypes: NodeTypes = {
   text: TextNode,
   math: MathNode,
   heading: HeadingNode,
+  divider: DividerNode,
   block: StaticBlockNode,
   drawing: DrawingNode,
 };
@@ -222,7 +226,27 @@ function CanvasContent(): ReactNode {
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
   const reactFlow = useReactFlow();
+  const { zoomIn, zoomOut, fitView } = reactFlow;
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // ── Canvas nav controls collapse state (persisted) ──────
+  const [isNavCollapsed, setIsNavCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('schoolpoint:editor:canvas_controls_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleNavCollapse = useCallback(() => {
+    setIsNavCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('schoolpoint:editor:canvas_controls_collapsed', String(next));
+      } catch { /* noop */ }
+      return next;
+    });
+  }, []);
   const { lessonId } = useLessonEditorContext();
 
   const blocks = useEditorBlocks();
@@ -230,6 +254,8 @@ function CanvasContent(): ReactNode {
   const selectedBlockIds = useEditorSelectionIds();
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
+  const pencilColor = usePencilColor();
+  const eraserSize = useEraserSize();
   const nonDraggable = tool === 'hand' || tool === 'pencil' || tool === 'eraser' || temporaryPan;
   const canSelect = tool === 'select' && !temporaryPan;
   const [layouts, setLayouts] = useState<ReadonlyMap<string, BlockLayout>>(() => loadBlockLayouts(lessonId));
@@ -329,16 +355,12 @@ function CanvasContent(): ReactNode {
    );
 
   /**
-   * Add-block menu state (Task 5.3). The menu lives in AddBlockToolbar and
-   * is anchored to the palette «+» button; `addMenuAnchor` is the single
-   * open/close switch for both triggers (palette click, A hotkey). The
-   * palette button is queried by its aria-label — the ONLY button with that
-   * label on the canvas — and used as the anchor (no click, no recursion).
+   * Imperatively open the unified add-block menu. The 'A' hotkey sets this
+   * flag to true; the toolbar consumes it and resets via `onAddMenuOpened`.
    */
-  const [addMenuAnchor, setAddMenuAnchor] = useState<HTMLElement | null>(null);
+  const [openAddMenu, setOpenAddMenu] = useState(false);
   const openAddBlockToolbar = useCallback((): void => {
-    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Добавить блок"]');
-    if (button != null) setAddMenuAnchor(button);
+    setOpenAddMenu(true);
   }, []);
 
   // Task 5.2: when a fast double click lands on a node, React Flow may
@@ -431,6 +453,18 @@ function CanvasContent(): ReactNode {
   //     objects), so the measured-dip is guaranteed in every path.
   const awaitingFreshMeasurement = useRef(false);
   const prevLessonIdRef = useRef(lessonId);
+
+  // Viewport persistence: restores the last saved viewport on mount and
+  // debounces writes on pan/zoom gestures.
+  const defaultCenteringFn = useCallback(() => {
+    void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5 });
+  }, [reactFlow]);
+  const { onMoveEnd, restoreSavedViewport } = useViewportPersistence(
+    lessonId,
+    reactFlow,
+    defaultCenteringFn,
+  );
+
   useEffect(() => {
     if (blocks.length > 0) sawDocument.current = true;
   }, [blocks]);
@@ -534,11 +568,10 @@ function CanvasContent(): ReactNode {
 
     initialFitDone.current = true;
 
-    void reactFlow.fitView({
-        padding: 0.15,
-        maxZoom: 1.5,
-      });
-  }, [containerReady, allBlocksMeasured, reactFlow, lessonId]);
+    // Restore the user's last saved viewport; fall back to fitView when
+    // there is no saved position (first visit, new lesson, or corrupted data).
+    restoreSavedViewport();
+  }, [containerReady, allBlocksMeasured, reactFlow, lessonId, restoreSavedViewport]);
 
   // Transient drag positions: only populated during an active drag gesture.
   // The projection effect overlays these onto the canonical nodes derived from
@@ -882,16 +915,25 @@ function CanvasContent(): ReactNode {
       return;
     }
 
-    // Cmd/Ctrl+Z — undo the last drawing commit (Shift redoes). Drawings ARE
-    // document blocks, but the document has no history of its own — the
-    // drawing (stroke/deletion) history is the canvas undo. Inside
-    // editors/controls the browser handles undo natively (guarded above by
-    // `editableOrInteractive`).
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+    // Cmd/Ctrl+Z — undo the last document mutation. Cmd/Ctrl+Shift+Z or
+    // Cmd/Ctrl+Y redo. Inside editors/controls the browser handles undo
+    // natively (guarded above by `editableOrInteractive`).
+    // Use e.code (physical key) so shortcuts work on ANY keyboard layout.
+    const isCmdOrCtrl = event.metaKey || event.ctrlKey;
+    const isShift = event.shiftKey;
+    const isKeyZ = event.code === 'KeyZ';
+    const isKeyY = event.code === 'KeyY';
+
+    if (isCmdOrCtrl && isKeyZ) {
       if (!store.readOnly) {
-        if (event.shiftKey) store.redoDrawing();
-        else store.undoDrawing();
+        if (isShift) store.redo();
+        else store.undo();
       }
+      event.preventDefault();
+      return;
+    }
+    if (isCmdOrCtrl && isKeyY) {
+      if (!store.readOnly) store.redo();
       event.preventDefault();
       return;
     }
@@ -998,6 +1040,7 @@ function CanvasContent(): ReactNode {
     (_, node) => {
       setDragGestureActive(true);
       dragGestureActiveRef.current = true;
+      useEditorStore.getState().beginHistoryTransaction();
       const store = useEditorStore.getState();
       const selected = store.selectedBlockIds;
       // MATH drag state must initialize on EVERY math drag start, before the
@@ -1466,6 +1509,7 @@ function CanvasContent(): ReactNode {
         }, 250);
 
         clearMathInsertionAll();
+        useEditorStore.getState().commitHistoryTransaction();
         return;
       }
 
@@ -1529,6 +1573,7 @@ function CanvasContent(): ReactNode {
       });
 
       clearMathInsertionAll();
+      useEditorStore.getState().commitHistoryTransaction();
     },
     [lessonId, reactFlow],
   );
@@ -1553,7 +1598,9 @@ function CanvasContent(): ReactNode {
   }, [applySelection]);
 
   const handleCreateBlock = useCallback(
-    (type: LessonBlockType): void => {
+    (tool: AddBlockTool): void => {
+      const type = addBlockToolToLessonType(tool);
+      if (type == null) return;
       const store = useEditorStore.getState();
       const rect = containerRef.current?.getBoundingClientRect();
       const viewportCenter = rect
@@ -1670,6 +1717,7 @@ function CanvasContent(): ReactNode {
         onNodeDragStop={handleNodeDragStop}
         onPaneClick={handlePaneClick}
         onSelectionChange={handleSelectionChange}
+        onMoveEnd={onMoveEnd}
         // Task 5.2 — standard React Flow selection machinery:
         //  - SELECT tool: pane drag draws the selection box (selectionOnDrag),
         //    clicks select nodes (elementsSelectable), Shift adds/removes
@@ -1702,7 +1750,6 @@ function CanvasContent(): ReactNode {
           color={theme.palette.divider}
           bgColor={theme.palette.background.default}
         />
-        <Controls showInteractive={false} />
         {/* Pencil tool: full-canvas gesture surface. Rendered INSIDE
             <ReactFlow> so it shares the canvas stacking context: above the
             node layer (renderer z4), below the zoom panels (z5) — the panels
@@ -1711,6 +1758,15 @@ function CanvasContent(): ReactNode {
         <PencilSurface onStrokeCommitted={handleStrokeCommitted} />
         <EraserSurface />
       </ReactFlow>
+
+      {/* ── Canvas zoom controls (outside ReactFlow to avoid viewport transform) ── */}
+      <CanvasControls
+        onZoomIn={() => void zoomIn({ duration: 200 })}
+        onZoomOut={() => void zoomOut({ duration: 200 })}
+        onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
+        isCollapsed={isNavCollapsed}
+        onToggleCollapse={handleToggleNavCollapse}
+      />
 
       {blocks.length === 0 && (
         <Box
@@ -1733,12 +1789,24 @@ function CanvasContent(): ReactNode {
         </Box>
       )}
 
-      <AddBlockToolbar
-        anchorEl={addMenuAnchor}
-        onClose={() => setAddMenuAnchor(null)}
-        onCreateBlock={handleCreateBlock}
+      <EditorToolbar
+        editorContext="LESSON"
+        activeTool={tool}
+        onToolChange={(nextTool) => setCanvasTool(nextTool as 'select' | 'hand' | 'pencil' | 'eraser')}
+        onAddBlock={handleCreateBlock}
+        pencilColor={pencilColor}
+        onPencilColorChange={(color) => {
+          const store = useCanvasToolStore.getState();
+          store.setPencilColor(color as Parameters<typeof store.setPencilColor>[0]);
+        }}
+        eraserSize={eraserSize}
+        onEraserSizeChange={(size) => {
+          const store = useCanvasToolStore.getState();
+          store.setEraserSize(size as Parameters<typeof store.setEraserSize>[0]);
+        }}
+        openAddMenu={openAddMenu}
+        onAddMenuOpened={() => setOpenAddMenu(false)}
       />
-      <CanvasToolbar onAddClick={openAddBlockToolbar} />
     </Box>
   );
 }

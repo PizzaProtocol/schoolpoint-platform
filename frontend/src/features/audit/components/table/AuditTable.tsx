@@ -131,7 +131,7 @@ export const AuditTable: React.FC<AuditTableProps> = ({
         onPageChange={(_, newPage) => onPageChange(newPage + 1)}
         rowsPerPage={pageSize}
         onRowsPerPageChange={(e) => onPageSizeChange(parseInt(e.target.value, 10))}
-        rowsPerPageOptions={[10, 25, 50]}
+        rowsPerPageOptions={[10, 20, 25, 50]}
         labelRowsPerPage={t('common.rowsPerPage' as Parameters<typeof t>[0])}
       />
     </Paper>

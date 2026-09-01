@@ -69,6 +69,12 @@ vi.mock('@xyflow/react', () => ({
   ResizeControlVariant: { Handle: 'handle', Line: 'line' },
 }));
 
+vi.mock('./EditorToolbar', () => ({
+  EditorToolbar: ({ onAddClick }: { onAddClick: () => void }) => (
+    <button aria-label="Добавить блок" onClick={onAddClick} />
+  ),
+}));
+
 const CONTEXT_VALUE: LessonEditorContextValue = {
   topicId: 1,
   lessonId: 5,

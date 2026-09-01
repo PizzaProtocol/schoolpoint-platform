@@ -6,7 +6,7 @@ import {
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { useTranslation } from '../../i18n/useTranslation';
 import type { CrudDialogMode, CrudFormField } from '../types';
 
 interface EntityDialogProps {

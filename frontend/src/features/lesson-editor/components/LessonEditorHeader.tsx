@@ -25,6 +25,8 @@ import {
   Preview as PreviewIcon,
   Publish as PublishIcon,
   Undo as UnpublishIcon,
+  Undo as UndoIcon,
+  Redo as RedoIcon,
   Archive as ArchiveIcon,
   Unarchive as RestoreIcon,
   ErrorOutline as ErrorOutlineIcon,
@@ -36,7 +38,7 @@ import { useAcademicContext } from '@/shared/context/academic/useAcademicContext
 import { useLessonEditorContext } from './LessonEditorContext';
 import { SaveStatus } from './SaveStatus';
 import { LessonDocumentRenderer } from './LessonDocumentRenderer';
-import { useEditorReadOnly } from '../model/editorStore';
+import { useEditorReadOnly, useCanUndo, useCanRedo, useEditorStore } from '../model/editorStore';
 import type { SaveState } from '../hooks/useLessonAutosave';
 
 export type LifecycleAction = 'publish' | 'unpublish' | 'archive' | 'restore';
@@ -96,6 +98,8 @@ export function LessonEditorHeader({
   const navigate = useNavigate();
   const { topicId } = useLessonEditorContext();
   const readOnly = useEditorReadOnly();
+  const canUndo = useCanUndo();
+  const canRedo = useCanRedo();
   const academic = useAcademicContext();
 
   const [confirmAction, setConfirmAction] = useState<'publish' | 'unpublish' | 'archive' | 'restore' | null>(null);
@@ -168,6 +172,35 @@ export function LessonEditorHeader({
             Предпросмотр
           </Button>
         </Tooltip>
+
+        {!readOnly && (
+          <>
+            <Tooltip title={getHistoryShortcutLabel('undo')}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Отменить"
+                  onClick={() => useEditorStore.getState().undo()}
+                  disabled={!canUndo}
+                >
+                  <UndoIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={getHistoryShortcutLabel('redo')}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Повторить"
+                  onClick={() => useEditorStore.getState().redo()}
+                  disabled={!canRedo}
+                >
+                  <RedoIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        )}
 
         {!readOnly && (
           <Button
@@ -344,6 +377,16 @@ function EditableTitle({
       }}
     />
   );
+}
+
+type HistoryAction = 'undo' | 'redo';
+
+function getHistoryShortcutLabel(action: HistoryAction): string {
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+  if (action === 'undo') {
+    return isMac ? 'Отменить (⌘Z)' : 'Отменить (Ctrl+Z)';
+  }
+  return isMac ? 'Повторить (⌘⇧Z)' : 'Повторить (Ctrl+Shift+Z)';
 }
 
 const CONFIRM_TEXT: Record<Exclude<LifecycleAction, never>, { title: string; body: string; confirm: string }> = {

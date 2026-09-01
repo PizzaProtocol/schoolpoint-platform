@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { Node } from '@xyflow/react';
 import type { TaskNode } from './types';
 
@@ -95,10 +96,20 @@ export function taskNodesToCanvasNodes(
           prev.selected === isNodeSelected
         ) {
           const effectivePosition = getPosition(textNode);
-          if (prev.position.x !== effectivePosition.x || prev.position.y !== effectivePosition.y) {
+          const prevStyle = prev.style;
+          const hasStoredSize = textNode.width != null || textNode.height != null;
+          const style: CSSProperties | undefined = hasStoredSize
+            ? { width: textNode.width, height: textNode.height }
+            : undefined;
+          if (
+            prev.position.x !== effectivePosition.x ||
+            prev.position.y !== effectivePosition.y ||
+            (style != null && (prevStyle?.width !== style.width || prevStyle?.height !== style.height))
+          ) {
             result.push({
               ...prev,
               position: effectivePosition,
+              ...(style != null ? { style } : {}),
             });
           } else {
             result.push(prev);
@@ -106,10 +117,15 @@ export function taskNodesToCanvasNodes(
           continue;
         }
 
+        const storedStyle: CSSProperties | undefined =
+          textNode.width != null || textNode.height != null
+            ? { width: textNode.width, height: textNode.height }
+            : undefined;
         result.push({
           id: textNode.id,
           type: 'text',
           position: getPosition(textNode),
+          ...(storedStyle != null ? { style: storedStyle } : {}),
           data: {
             kind: 'text',
             blockId: textNode.id,
@@ -141,10 +157,19 @@ export function taskNodesToCanvasNodes(
       const contentNodesSame =
         prevContentNodes.length === group.contentNodes.length &&
         prevContentNodes.every((n, i) => n === group.contentNodes[i]);
-      if (posChanged || !contentNodesSame) {
+      const leaderNode = group.contentNodes[0];
+      const hasStoredSize = leaderNode?.width != null || leaderNode?.height != null;
+      const style: CSSProperties | undefined = hasStoredSize
+        ? { width: leaderNode.width, height: leaderNode.height }
+        : undefined;
+      const prevStyle = prev.style;
+      const styleChanged =
+        style != null && (prevStyle?.width !== style.width || prevStyle?.height !== style.height);
+      if (posChanged || !contentNodesSame || styleChanged) {
         result.push({
           ...prev,
           position: posChanged ? { x: group.position.x, y: group.position.y } : prev.position,
+          ...(styleChanged && style != null ? { style } : {}),
           data: {
             ...prevData,
             contentNodes: group.contentNodes,
@@ -156,10 +181,16 @@ export function taskNodesToCanvasNodes(
       continue;
     }
 
+    const leaderNode = group.contentNodes[0];
+    const storedStyle: CSSProperties | undefined =
+      leaderNode?.width != null || leaderNode?.height != null
+        ? { width: leaderNode.width, height: leaderNode.height }
+        : undefined;
     result.push({
       id: group.id,
       type: 'question',
       position: group.position,
+      ...(storedStyle != null ? { style: storedStyle } : {}),
       data: {
         kind: 'question',
         blockId: group.id,

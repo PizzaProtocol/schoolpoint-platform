@@ -103,16 +103,23 @@ const RESIZE_CLASS = {
 } as const;
 
 function inlineIsEmpty(node: InlineNode): boolean {
-  if (node.type === 'text') return node.text.length === 0;
-  if (node.type === 'link') return node.children.every((child) => child.text.length === 0);
+  if (node == null || typeof node !== 'object') return true;
+  if (node.type === 'text') return typeof node.text === 'string' ? node.text.length === 0 : true;
+  if (node.type === 'link') return Array.isArray(node.children) ? node.children.every((child) => child.text.length === 0) : true;
   if (node.type === 'inline-answer') return false; // Inline answers are never empty
+  if (node.type === 'inline-highlight') return false; // Inline highlights are never empty
+  if (node.type === 'inline-icon') return false; // Inline icons are never empty
   return true;
 }
 
 function childrenAreEmpty(children: readonly BlockChildNode[]): boolean {
-  return children.every((child) =>
-    child.type === 'paragraph' ? child.children.every(inlineIsEmpty) : inlineIsEmpty(child),
-  );
+  if (!Array.isArray(children) || children.length === 0) return true;
+  return children.every((child) => {
+    if (child == null || typeof child !== 'object') return true;
+    return child.type === 'paragraph'
+      ? Array.isArray(child.children) ? child.children.every(inlineIsEmpty) : true
+      : inlineIsEmpty(child);
+  });
 }
 
 function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>): ReactNode {
@@ -256,6 +263,8 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
   );
 
   if (block == null || block.type !== 'TEXT') return null;
+
+  const blockChildren: readonly BlockChildNode[] = Array.isArray(block.data.children) ? block.data.children : [];
 
   // Hairline outlines instead of borders: `outline` never changes the node's
   // measured size, so React Flow dimensions stay identical across states.
@@ -478,11 +487,11 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
               .filter((gap) => gap.height > 0)
               .map((gap) => ({ paragraphIndex: gap.index, height: gap.height }))}
           />
-        ) : childrenAreEmpty(block.data.children) ? (
+        ) : childrenAreEmpty(blockChildren) ? (
           <Box sx={{ color: 'text.disabled' }}>Введите текст…</Box>
         ) : (
           <ParagraphNodesView
-            children={block.data.children}
+            children={blockChildren}
             gapIndex={isInsertionTarget ? insertionPreview.paragraphIndex : null}
             gapHeight={isInsertionTarget ? insertionPreview.gapHeight : 0}
             persistentGaps={persistentGaps.filter((gap) => gap.height > 0)}

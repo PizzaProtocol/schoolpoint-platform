@@ -6,6 +6,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { BrowserRouter } from 'react-router-dom';
 import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspace';
 import { activitiesApi } from '../../activities/api/activities.api';
+import { exercisesApi } from '../../exercises/api/exercises.api';
 import type { Activity } from '../../activities/types/Activity';
 
 vi.mock('../../activities/api/activities.api', () => ({
@@ -13,6 +14,26 @@ vi.mock('../../activities/api/activities.api', () => ({
     listByLesson: vi.fn(),
     create: vi.fn(),
     delete: vi.fn(),
+  },
+}));
+
+vi.mock('../../exercises/api/exercises.api', () => ({
+  exercisesApi: {
+    list: vi.fn().mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+      size: 20,
+    }),
+    getById: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    publish: vi.fn(),
+    unpublish: vi.fn(),
+    archive: vi.fn(),
+    restore: vi.fn(),
   },
 }));
 
@@ -114,11 +135,11 @@ describe('LessonActivitiesWorkspace', () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     await waitFor(() => {
-      expect(screen.getByText('Создать упражнение')).toBeInTheDocument();
+      expect(screen.getByText('Создать активность')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getByText('Создать упражнение', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
     });
     expect(screen.getAllByText('Сложность').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
@@ -129,7 +150,7 @@ describe('LessonActivitiesWorkspace', () => {
   it('sets default basePoints to 10', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
     });
@@ -140,7 +161,7 @@ describe('LessonActivitiesWorkspace', () => {
   it('allows changing basePoints', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
     });
@@ -152,26 +173,26 @@ describe('LessonActivitiesWorkspace', () => {
   it('disables save when basePoints is 0', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '0' } });
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
+    const saveButton = screen.getByRole('button', { name: /Добавить/i });
     expect(saveButton).toBeDisabled();
   });
 
   it('disables save when basePoints is negative', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '-5' } });
-    const saveButton = screen.getByRole('button', { name: /Сохранить/i });
+    const saveButton = screen.getByRole('button', { name: /Добавить/i });
     expect(saveButton).toBeDisabled();
   });
 
@@ -192,13 +213,13 @@ describe('LessonActivitiesWorkspace', () => {
       version: 1,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
     const titleInput = screen.getByRole('textbox', { name: /название/i });
     fireEvent.change(titleInput, { target: { value: 'Test' } });
-    fireEvent.click(screen.getByRole('button', { name: /Сохранить/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, {
         lessonId: 10,
@@ -231,13 +252,13 @@ describe('LessonActivitiesWorkspace', () => {
       version: 1,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
     const titleInput = screen.getByRole('textbox', { name: /название/i });
     fireEvent.change(titleInput, { target: { value: 'Test' } });
-    fireEvent.click(screen.getByRole('button', { name: /Сохранить/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         difficulty: 'MEDIUM',
@@ -260,9 +281,9 @@ describe('LessonActivitiesWorkspace', () => {
   it('displays Russian labels in activity type select dropdown', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getByText('Создать упражнение', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
     });
     const typeSelect = screen.getByLabelText('Тип');
     fireEvent.mouseDown(typeSelect);
@@ -299,7 +320,7 @@ describe('LessonActivitiesWorkspace', () => {
       version: 1,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
@@ -311,7 +332,7 @@ describe('LessonActivitiesWorkspace', () => {
       expect(screen.getAllByText('Задание').length).toBeGreaterThanOrEqual(1);
     });
     fireEvent.click(screen.getByRole('option', { name: 'Задание' }));
-    fireEvent.click(screen.getByRole('button', { name: /Сохранить/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         activityType: 'TASK',
@@ -336,7 +357,7 @@ describe('LessonActivitiesWorkspace', () => {
       version: 1,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
-    fireEvent.click(screen.getByText('Создать упражнение'));
+    fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
@@ -348,11 +369,63 @@ describe('LessonActivitiesWorkspace', () => {
       expect(screen.getAllByText('Тест').length).toBeGreaterThanOrEqual(1);
     });
     fireEvent.click(screen.getByRole('option', { name: 'Тест' }));
-    fireEvent.click(screen.getByRole('button', { name: /Сохранить/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         activityType: 'QUIZ',
       }));
     });
+  });
+
+  it('shows segmented control for creation mode', async () => {
+    vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
+    fireEvent.click(screen.getByText('Создать активность'));
+    await waitFor(() => {
+      expect(screen.getByText('Создать с нуля')).toBeInTheDocument();
+      expect(screen.getByText('Из библиотеки упражнений')).toBeInTheDocument();
+    });
+  });
+
+  it('switches to library mode and shows search field', async () => {
+    vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    vi.mocked(exercisesApi.list).mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+      size: 20,
+    });
+    render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
+    fireEvent.click(screen.getByText('Создать активность'));
+    await waitFor(() => {
+      expect(screen.getByText('Из библиотеки упражнений')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Из библиотеки упражнений'));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Поиск упражнений...')).toBeInTheDocument();
+    });
+  });
+
+  it('disables add button when no exercise is selected in library mode', async () => {
+    vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    vi.mocked(exercisesApi.list).mockResolvedValue({
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+      size: 20,
+    });
+    render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
+    fireEvent.click(screen.getByText('Создать активность'));
+    await waitFor(() => {
+      expect(screen.getByText('Из библиотеки упражнений')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Из библиотеки упражнений'));
+    await waitFor(() => {
+      expect(screen.getByText('Добавить из библиотеки')).toBeInTheDocument();
+    });
+    const addButton = screen.getByText('Добавить из библиотеки');
+    expect(addButton).toBeDisabled();
   });
 });

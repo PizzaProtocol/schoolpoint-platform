@@ -1,7 +1,8 @@
 import { memo, useCallback, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Box, IconButton, Tooltip, Typography, useTheme, alpha } from '@mui/material';
+import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import { DeleteOutline as DeleteIcon, ContentCopy as DuplicateIcon } from '@mui/icons-material';
+import { NodeResizer } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import { useTaskEditorStore, useTaskEditorSelectedIds, useTaskEditorFocusedBlockId } from '../model/editorStore';
 import { EditableRichBlock } from '../../lesson-editor/components/EditableRichBlock';
@@ -11,13 +12,13 @@ import type { BlockChildNode } from '../../lesson-editor/model/types';
 import './TaskTextNode.css';
 
 function TaskTextNodeInner({ data, id }: NodeProps<Node<TaskCanvasNodeData>>): ReactNode {
-  const theme = useTheme();
   const blockId = data.kind === 'text' ? (data.blockId ?? null) : null;
   const actualId = blockId ?? id;
   const node = useTaskEditorStore((s) => s.document.nodes.find((n) => n.id === actualId));
   const selectedIds = useTaskEditorSelectedIds();
   const selectedNodeId = useTaskEditorStore((s) => s.selectedNodeId);
   const focusedNodeId = useTaskEditorFocusedBlockId();
+  const readOnly = useTaskEditorStore((s) => s.readOnly);
   const updateChildren = useTaskEditorStore((s) => s.updateTextNodeChildren);
   const selectNode = useTaskEditorStore((s) => s.selectNode);
   const toggleSelection = useTaskEditorStore((s) => s.toggleSelection);
@@ -43,6 +44,8 @@ function TaskTextNodeInner({ data, id }: NodeProps<Node<TaskCanvasNodeData>>): R
             ? child.text.length === 0
             : false,
     );
+
+  const hasExplicitSize = node?.width != null || node?.height != null;
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -132,10 +135,10 @@ function TaskTextNodeInner({ data, id }: NodeProps<Node<TaskCanvasNodeData>>): R
       onDoubleClick={handleDoubleClick}
       sx={{
         position: 'relative',
-        display: 'inline-block',
-        width: 'auto',
-        minWidth: 180,
-        maxWidth: 600,
+        width: hasExplicitSize ? '100%' : 'auto',
+        height: hasExplicitSize ? '100%' : 'auto',
+        boxSizing: 'border-box',
+        minWidth: 90,
         minHeight: 36,
         p: 0.75,
         px: 1.25,
@@ -152,6 +155,8 @@ function TaskTextNodeInner({ data, id }: NodeProps<Node<TaskCanvasNodeData>>): R
         transition: 'all 120ms ease',
         cursor: isEditing ? 'text' : 'grab',
         userSelect: 'text',
+        wordBreak: 'break-word',
+        whiteSpace: 'pre-wrap',
         '&:hover': {
           borderColor: isEditing || isSelected ? undefined : 'rgba(255, 255, 255, 0.15)',
         },
@@ -188,6 +193,27 @@ function TaskTextNodeInner({ data, id }: NodeProps<Node<TaskCanvasNodeData>>): R
           </Box>
         )}
       </Box>
+
+      {!readOnly && !isEditing && (
+        <NodeResizer
+          isVisible={isSelected}
+          minWidth={80}
+          minHeight={36}
+          maxWidth={1200}
+          keepAspectRatio={false}
+          handleStyle={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            backgroundColor: '#22c55e',
+            border: '2px solid #ffffff',
+          }}
+          lineStyle={{
+            borderColor: '#22c55e',
+            borderWidth: 1,
+          }}
+        />
+      )}
 
       {(isSelected || !isEditing) && (
         <Box

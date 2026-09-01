@@ -4,7 +4,6 @@ import { Box, Typography, useTheme } from '@mui/material';
 import {
   Background,
   BackgroundVariant,
-  Controls,
   ReactFlow,
   ReactFlowProvider,
   applyNodeChanges,
@@ -23,11 +22,13 @@ import '@xyflow/react/dist/style.css';
 import { TaskTextNode } from './TaskTextNode';
 import { TaskMathNode } from './TaskMathNode';
 import { TaskQuestionGroupNode } from './TaskQuestionGroupNode';
-import { TaskAddBlockToolbar, type ToolMode } from './TaskAddBlockToolbar';
+import { EditorToolbar, type EditorTool } from '../../../shared/editor/toolbar';
+import { CanvasControls } from '../../../shared/editor/canvas';
 import { AnswerPropertiesPanel } from './AnswerPropertiesPanel';
 import { AlignmentGuides } from './AlignmentGuides';
 import { SelectionActionToolbar } from './SelectionActionToolbar';
 import { useCanvasHotkeys } from '../hooks/useCanvasHotkeys';
+import { useAddBlockCommand } from '../hooks/useAddBlockCommand';
 import {
   useTaskEditorBlocks,
   useTaskEditorSelectedIds,
@@ -51,7 +52,26 @@ const nodeTypes: NodeTypes = {
 function TaskCanvasContent(): ReactNode {
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
-  useReactFlow();
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+
+  // ── Canvas nav controls collapse state (persisted) ──────
+  const [isNavCollapsed, setIsNavCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('schoolpoint:editor:canvas_controls_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleNavCollapse = useCallback(() => {
+    setIsNavCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('schoolpoint:editor:canvas_controls_collapsed', String(next));
+      } catch { /* noop */ }
+      return next;
+    });
+  }, []);
 
   const blocks = useTaskEditorBlocks();
   const focusedBlockId = useTaskEditorFocusedBlockId();
@@ -65,15 +85,18 @@ function TaskCanvasContent(): ReactNode {
 
   const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuide[]>([]);
   const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
-  const [toolMode, setToolMode] = useState<ToolMode>('select');
+  const [activeTool, setActiveTool] = useState<EditorTool>('select');
 
-  const { activeToolMode, handleToolSwitch } = useCanvasHotkeys({ toolMode, setToolMode });
+  const { activeEditorTool, handleToolSwitch } = useCanvasHotkeys({ toolMode: activeTool, setToolMode: setActiveTool });
+  const addBlock = useAddBlockCommand();
 
   // Tracks initial positions of ALL selected nodes when a multi-drag begins.
   // Used to compute cumulative delta from the drag start, not frame-to-frame.
   const multiDragRef = useRef<{
     initialPositions: Map<string, { x: number; y: number }>;
   } | null>(null);
+
+  const resizeAxesRef = useRef(new Map<string, { width: boolean; height: boolean }>());
 
   const nodesFromStore: Node<TaskCanvasNodeData>[] = useMemo(() => {
     return taskNodesToCanvasNodes(
@@ -153,6 +176,7 @@ function TaskCanvasContent(): ReactNode {
       setNodes(nextNodes);
 
       const positionUpdates: { id: string; position: { x: number; y: number } }[] = [];
+      const dimensionUpdates: { id: string; width: number; height: number }[] = [];
       let currentAlignmentGuides: AlignmentGuide[] = [];
       let snapDeltaX = 0;
       let snapDeltaY = 0;
@@ -368,6 +392,20 @@ function TaskCanvasContent(): ReactNode {
               y: change.position.y + snapDeltaY,
             },
           });
+        } else if (change.type === 'dimensions' && change.dimensions) {
+          if (change.resizing === false) {
+            resizeAxesRef.current.delete(change.id);
+          } else if (change.resizing === true) {
+            const axes = resizeAxesRef.current.get(change.id) ?? { width: false, height: false };
+            if (change.setAttributes === true || change.setAttributes === 'width') axes.width = true;
+            if (change.setAttributes === true || change.setAttributes === 'height') axes.height = true;
+            resizeAxesRef.current.set(change.id, axes);
+            dimensionUpdates.push({
+              id: change.id,
+              width: change.dimensions.width,
+              height: change.dimensions.height,
+            });
+          }
         }
         // NOTE: 'select' changes from ReactFlow are intentionally ignored.
         // Selection is managed entirely by Zustand store + node onClick handlers.
@@ -379,9 +417,16 @@ function TaskCanvasContent(): ReactNode {
       if (positionUpdates.length > 0) {
         useTaskEditorStore.getState().updateNodePositions(positionUpdates);
       }
+      if (dimensionUpdates.length > 0) {
+        useTaskEditorStore.getState().updateNodeDimensions(dimensionUpdates);
+      }
     },
     [nodes, getNodeBounds],
   );
+
+  const handleNodeDragStart: OnNodeDrag = useCallback(() => {
+    useTaskEditorStore.getState().beginHistoryTransaction();
+  }, []);
 
   const handleNodeDragStop: OnNodeDrag = useCallback(
     (_, rawNode) => {
@@ -389,6 +434,7 @@ function TaskCanvasContent(): ReactNode {
       liveDragIdsRef.current.delete(node.id);
       multiDragRef.current = null;
       setAlignmentGuides([]);
+      useTaskEditorStore.getState().commitHistoryTransaction();
 
       // Re-measure the question group node after drag so ReactFlow applies
       // the correct wrapper height (including all DOM children).
@@ -411,14 +457,15 @@ function TaskCanvasContent(): ReactNode {
       <ReactFlow
         nodes={nodes}
         onNodesChange={handleNodesChange}
+        onNodeDragStart={handleNodeDragStart}
         onNodeDragStop={handleNodeDragStop}
         onPaneClick={handlePaneClick}
         onMove={handleViewportMove}
         nodeTypes={nodeTypes}
         deleteKeyCode={null}
-        panOnDrag={activeToolMode === 'pan'}
+        panOnDrag={activeEditorTool === 'hand'}
         panOnScroll
-        selectionOnDrag={activeToolMode === 'select'}
+        selectionOnDrag={activeEditorTool === 'select'}
         selectionKeyCode="Shift"
         multiSelectionKeyCode={['Shift', 'ShiftLeft', 'ShiftRight']}
         zoomOnDoubleClick={false}
@@ -432,8 +479,16 @@ function TaskCanvasContent(): ReactNode {
           color={theme.palette.divider}
           bgColor={theme.palette.background.default}
         />
-        <Controls showInteractive={false} />
       </ReactFlow>
+
+      {/* ── Canvas zoom controls (outside ReactFlow to avoid viewport transform) ── */}
+      <CanvasControls
+        onZoomIn={() => void zoomIn({ duration: 200 })}
+        onZoomOut={() => void zoomOut({ duration: 200 })}
+        onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
+        isCollapsed={isNavCollapsed}
+        onToggleCollapse={handleToggleNavCollapse}
+      />
 
       <AlignmentGuides guides={alignmentGuides} viewport={viewport} />
 
@@ -457,7 +512,12 @@ function TaskCanvasContent(): ReactNode {
         </Box>
       )}
 
-      <TaskAddBlockToolbar toolMode={activeToolMode} onToolModeChange={handleToolSwitch} />
+      <EditorToolbar
+        editorContext="TASK"
+        activeTool={activeEditorTool}
+        onToolChange={handleToolSwitch}
+        onAddBlock={addBlock}
+      />
       <SelectionActionToolbar />
       <AnswerPropertiesPanel />
     </Box>

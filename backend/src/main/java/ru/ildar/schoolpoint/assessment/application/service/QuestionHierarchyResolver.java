@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 
 @Component
@@ -16,21 +17,25 @@ public class QuestionHierarchyResolver {
     public HierarchyResult resolve(Long activityId) {
         Activity activity = activityRepository.findById(activityId)
                 .orElseThrow(() -> new BusinessException("Activity not found"));
-        return doResolve(activity);
+        return doResolveActivity(activity);
     }
 
     public HierarchyResult resolve(Activity activity) {
-        return doResolve(activity);
+        return doResolveActivity(activity);
+    }
+
+    public HierarchyResult resolve(Exercise exercise) {
+        return doResolveExercise(exercise);
     }
 
     public HierarchyResult resolve(QuestionEntity question) {
-        if (question.getActivity() != null) {
-            return doResolve(question.getActivity());
+        if (question.getExercise() != null) {
+            return doResolveExercise(question.getExercise());
         }
         return null;
     }
 
-    private static HierarchyResult doResolve(Activity activity) {
+    private static HierarchyResult doResolveActivity(Activity activity) {
         var lesson = activity.getLesson();
         var topic = lesson.getTopic();
         var pgs = topic.getProgramGradeSubject();
@@ -39,6 +44,14 @@ public class QuestionHierarchyResolver {
                 topic.getId(),
                 null
         );
+    }
+
+    private static HierarchyResult doResolveExercise(Exercise exercise) {
+        Long topicId = exercise.getTopicId();
+        if (topicId == null) {
+            return new HierarchyResult(null, null, null);
+        }
+        return new HierarchyResult(null, topicId, null);
     }
 
     public record HierarchyResult(Long subjectId, Long topicId, Long chapterId) {

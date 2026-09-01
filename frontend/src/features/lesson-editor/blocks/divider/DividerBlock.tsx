@@ -5,14 +5,29 @@ import type { DividerBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createDividerBlock } from '../../model/adapters';
 
+/**
+ * Shared visual divider line used by both the canvas node and the preview
+ * renderer. Adapts automatically to the current MUI theme (light/dark).
+ */
+export function DividerLine(): ReactNode {
+  return (
+    <Box
+      component="hr"
+      sx={{
+        border: 'none',
+        height: '1px',
+        bgcolor: 'divider',
+        m: 0,
+        width: '100%',
+      }}
+    />
+  );
+}
+
 function DividerBlockRenderer(): ReactNode {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', py: 1.5 }}>
-      <Box sx={{ flex: 1, height: 1, bgcolor: 'divider', borderRadius: 1 }} />
-      <Box sx={{ width: 40, mx: 1.5, textAlign: 'center', color: 'text.disabled', fontSize: 12 }} aria-hidden="true">
-        ● ● ●
-      </Box>
-      <Box sx={{ flex: 1, height: 1, bgcolor: 'divider', borderRadius: 1 }} />
+    <Box sx={{ width: '100%', px: 1, py: 2 }}>
+      <DividerLine />
     </Box>
   );
 }

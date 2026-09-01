@@ -16,31 +16,49 @@ import {
   Visibility as VisibilityIcon,
   Edit as EditIcon,
   CallMerge as MergeIcon,
+  Undo as UndoIcon,
+  Redo as RedoIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import {
   useTaskEditorDocument,
   useTaskEditorSaveState,
   useTaskEditorStore,
+  useTaskEditorCanUndo,
+  useTaskEditorCanRedo,
 } from '../model/editorStore';
+import { extractPromptFromCanvas } from '../model/contentAdapter';
 import { SaveStatus } from './SaveStatus';
 import { useTaskEditorContext } from './TaskEditorContext';
+import { ACTIVITY_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
+import type { ActivityType } from '../../content-studio/activities/types/Activity';
 
 interface TaskEditorHeaderProps {
   topicId: number;
   lessonId: number;
   activityTitle: string;
+  activityType: ActivityType;
 }
 
-export function TaskEditorHeader({ topicId, lessonId, activityTitle }: TaskEditorHeaderProps): ReactNode {
+type HistoryAction = 'undo' | 'redo';
+
+function getHistoryShortcutLabel(action: HistoryAction): string {
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+  if (action === 'undo') {
+    return isMac ? 'Отменить (⌘Z)' : 'Отменить (Ctrl+Z)';
+  }
+  return isMac ? 'Повторить (⌘⇧Z)' : 'Повторить (Ctrl+Shift+Z)';
+}
+
+export function TaskEditorHeader({ topicId, lessonId, activityTitle, activityType }: TaskEditorHeaderProps): ReactNode {
   const navigate = useNavigate();
   const doc = useTaskEditorDocument();
   const saveState = useTaskEditorSaveState();
   const lastError = useTaskEditorStore((s) => s.lastError);
+  const canUndo = useTaskEditorCanUndo();
+  const canRedo = useTaskEditorCanRedo();
   const { readOnly, previewMode, setPreviewMode } = useTaskEditorContext();
   const setTitle = useTaskEditorStore((s) => s.setTitle);
-  const setQuestionText = useTaskEditorStore((s) => s.setQuestionText);
-  const setExplanation = useTaskEditorStore((s) => s.setExplanation);
   const selectedNodeIds = useTaskEditorStore((s) => s.selectedNodeIds);
   const mergeSelectedTextNodes = useTaskEditorStore((s) => s.mergeSelectedTextNodes);
 
@@ -127,7 +145,15 @@ export function TaskEditorHeader({ topicId, lessonId, activityTitle }: TaskEdito
             noWrap
             sx={{ display: 'block', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis' }}
           >
-            {doc.questionText ? 'Вопрос' : 'Новый вопрос'}
+            {(() => {
+              const typeLabel = ACTIVITY_TYPE_LABELS[activityType] ?? activityType;
+              const hasQuestion = Boolean(extractPromptFromCanvas(doc.nodes));
+              const questionBased = activityType === 'TASK' || activityType === 'QUIZ' || activityType === 'ASSIGNMENT';
+              if (questionBased) {
+                return `${typeLabel} · ${hasQuestion ? 'Вопрос 1' : 'Новый вопрос'}`;
+              }
+              return typeLabel;
+            })()}
           </Typography>
         </Box>
 
@@ -142,6 +168,35 @@ export function TaskEditorHeader({ topicId, lessonId, activityTitle }: TaskEdito
             {previewMode ? <EditIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
           </IconButton>
         </Tooltip>
+
+        {!readOnly && (
+          <>
+            <Tooltip title={getHistoryShortcutLabel('undo')}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Отменить"
+                  onClick={() => useTaskEditorStore.getState().undo()}
+                  disabled={!canUndo}
+                >
+                  <UndoIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={getHistoryShortcutLabel('redo')}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Повторить"
+                  onClick={() => useTaskEditorStore.getState().redo()}
+                  disabled={!canRedo}
+                >
+                  <RedoIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        )}
 
         <Tooltip title={readOnly ? 'Настройки недоступны в режиме просмотра' : 'Настройки вопроса'}>
           <IconButton size="small" onClick={(e) => setSettingsAnchor(e.currentTarget)} disabled={readOnly}>
@@ -174,23 +229,14 @@ export function TaskEditorHeader({ topicId, lessonId, activityTitle }: TaskEdito
               Настройки вопроса
             </Typography>
             <TextField
-              label="Текст задания"
-              value={doc.questionText}
-              onChange={(e) => setQuestionText(e.target.value)}
+              label="Текст задания (редактируется на холсте)"
+              value={extractPromptFromCanvas(doc.nodes)}
               fullWidth
               multiline
               rows={2}
               size="small"
-              sx={{ mb: 1.5 }}
-            />
-            <TextField
-              label="Объяснение"
-              value={doc.explanation}
-              onChange={(e) => setExplanation(e.target.value)}
-              fullWidth
-              multiline
-              rows={2}
-              size="small"
+              slotProps={{ input: { readOnly: true } }}
+              variant="filled"
             />
           </Box>
         </Popover>

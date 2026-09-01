@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useTaskEditorStore } from '../model/editorStore';
-import type { ToolMode } from '../components/TaskAddBlockToolbar';
+import type { EditorTool } from '../../../shared/editor/toolbar/EditorToolbar';
 
 interface UseCanvasHotkeysOptions {
-  toolMode: ToolMode;
-  setToolMode: (mode: ToolMode) => void;
+  toolMode: EditorTool;
+  setEditorTool: (mode: EditorTool) => void;
 }
 
 export function useCanvasHotkeys({
   toolMode,
-  setToolMode,
+  setEditorTool,
 }: UseCanvasHotkeysOptions) {
   const [isSpacePressed, setIsSpacePressed] = useState(false);
-  const previousToolRef = useRef<ToolMode>(toolMode);
+  const previousToolRef = useRef<EditorTool>(toolMode);
   const toolSwitchedDuringSpaceRef = useRef(false);
 
   const deleteNode = useTaskEditorStore((s) => s.deleteNode);
@@ -22,15 +22,15 @@ export function useCanvasHotkeys({
   const selectAll = useTaskEditorStore((s) => s.selectAll);
   const focusedNodeId = useTaskEditorStore((s) => s.focusedNodeId);
 
-  // Stable reference to the latest setToolMode for the event listener.
-  const setToolModeRef = useRef(setToolMode);
-  setToolModeRef.current = setToolMode;
+  // Stable reference to the latest setEditorTool for the event listener.
+  const setEditorToolRef = useRef(setEditorTool);
+  setEditorToolRef.current = setEditorTool;
 
-  const handleToolSwitch = useCallback((mode: ToolMode) => {
+  const handleToolSwitch = useCallback((mode: EditorTool) => {
     if (isSpacePressed) {
       toolSwitchedDuringSpaceRef.current = true;
     }
-    setToolModeRef.current(mode);
+    setEditorToolRef.current(mode);
   }, [isSpacePressed]);
 
   useEffect(() => {
@@ -38,6 +38,7 @@ export function useCanvasHotkeys({
       if (focusedNodeId !== null) return true;
       const activeEl = document.activeElement as HTMLElement | null;
       if (!activeEl) return false;
+      if (activeEl.isContentEditable) return true;
       const tagName = activeEl.tagName.toLowerCase();
       return tagName === 'input' || tagName === 'textarea';
     };
@@ -54,6 +55,20 @@ export function useCanvasHotkeys({
             selectAll();
             return;
           }
+        }
+        if (e.code === 'KeyZ' || e.code === 'KeyY') {
+          // Text Edit Guard: while editing text (focused node / input /
+          // textarea / contenteditable) let the browser run its NATIVE
+          // inline undo/redo — do not hijack Cmd/Ctrl+Z here. Document-level
+          // undo/redo only fires when the canvas owns the focus.
+          if (isActivelyEditingText()) return;
+          const state = useTaskEditorStore.getState();
+          if (!state.readOnly) {
+            if (e.shiftKey || e.code === 'KeyY') state.redo();
+            else state.undo();
+          }
+          e.preventDefault();
+          return;
         }
         return;
       }
@@ -73,14 +88,14 @@ export function useCanvasHotkeys({
       // V — select tool
       if (e.code === 'KeyV') {
         e.preventDefault();
-        setToolModeRef.current('select');
+        setEditorToolRef.current('select');
         return;
       }
 
       // H — hand tool
       if (e.code === 'KeyH') {
         e.preventDefault();
-        setToolModeRef.current('pan');
+        setEditorToolRef.current('hand');
         return;
       }
 
@@ -98,7 +113,7 @@ export function useCanvasHotkeys({
         clearSelection();
         selectNode(null);
         selectAnswer(null);
-        setToolModeRef.current('select');
+        setEditorToolRef.current('select');
         return;
       }
 
@@ -124,7 +139,7 @@ export function useCanvasHotkeys({
         setIsSpacePressed(false);
         // Restore previous tool unless user explicitly switched while Space was held
         if (!toolSwitchedDuringSpaceRef.current) {
-          setToolModeRef.current(previousToolRef.current);
+          setEditorToolRef.current(previousToolRef.current);
         }
       }
     };
@@ -138,7 +153,7 @@ export function useCanvasHotkeys({
     };
   }, [toolMode, focusedNodeId, deleteNode, selectNode, selectAnswer, clearSelection, selectAll]);
 
-  const activeToolMode: ToolMode = isSpacePressed ? 'pan' : toolMode;
+  const activeEditorTool: EditorTool = isSpacePressed ? 'hand' : toolMode;
 
-  return { activeToolMode, isSpacePressed, handleToolSwitch };
+  return { activeEditorTool, isSpacePressed, handleToolSwitch };
 }

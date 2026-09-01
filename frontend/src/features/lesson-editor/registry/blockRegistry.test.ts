@@ -14,7 +14,7 @@ import {
   resetRegistry,
 } from './blockRegistry';
 import type { BlockDefinition, BlockEditorProps } from './BlockDefinition';
-import { REGISTERED_DEFINITIONS, registerAllBlocks } from './index';
+import { getRegisteredDefinitions, registerAllBlocks } from './index';
 import { BLOCK_VERSION } from '../model/types';
 import type {
   CalculatorBlock,
@@ -133,10 +133,10 @@ describe('blockRegistry', () => {
   it('registry boots with the nine active V1 definitions', () => {
     registerAllBlocks();
 
-    expect(REGISTERED_DEFINITIONS.map((d) => d.type)).toEqual([
+    expect(getRegisteredDefinitions().map((d) => d.type)).toEqual([
       'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE',
     ]);
-    for (const type of REGISTERED_DEFINITIONS.map((d) => d.type)) {
+    for (const type of getRegisteredDefinitions().map((d) => d.type)) {
       expect(hasBlockDefinition(type), `${type} должен быть зарегистрирован`).toBe(true);
     }
     expect(getPaletteDefinitions().length).toBe(9);
@@ -482,7 +482,7 @@ describe('blockRegistry', () => {
   it('every active definition and its render adapter exist in lockstep', () => {
     registerAllBlocks();
 
-    for (const definition of REGISTERED_DEFINITIONS) {
+    for (const definition of getRegisteredDefinitions()) {
       expect(hasBlockDefinition(definition.type)).toBe(true);
       expect(renderBlock(createBlock(definition.type))).not.toBeNull();
     }

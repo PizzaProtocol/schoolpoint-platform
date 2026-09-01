@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Node, NodeProps } from '@xyflow/react';
-import { useUpdateNodeInternals } from '@xyflow/react';
+import { NodeResizer, useUpdateNodeInternals } from '@xyflow/react';
 import {
   Box,
   Button,
@@ -340,6 +340,7 @@ function TaskQuestionGroupNodeInner({
   const blockId = data.kind === 'question' ? (data.blockId ?? null) : null;
   const actualId = blockId ?? id;
   const contentNodes = useMemo(() => data.contentNodes ?? [], [data.contentNodes]);
+  const readOnly = useTaskEditorStore((s) => s.readOnly);
 
   // Find the TEXT node containing an inline answer for the answer block
   const answerNode = useMemo(() => {
@@ -465,8 +466,11 @@ function TaskQuestionGroupNodeInner({
       onDoubleClick={handleDoubleClick}
       sx={{
         position: 'relative',
-        width: 560,
-        maxWidth: 'calc(100vw - 48px)',
+        width: '100%',
+        height: '100%',
+        boxSizing: 'border-box',
+        minWidth: 240,
+        minHeight: 60,
         borderRadius: '12px',
         border: '1px solid',
         borderColor: borderColor,
@@ -606,6 +610,27 @@ function TaskQuestionGroupNodeInner({
           </IconButton>
         </Tooltip>
       </Box>
+
+      {!readOnly && !isEditing && (
+        <NodeResizer
+          isVisible={isSelected}
+          minWidth={240}
+          minHeight={60}
+          maxWidth={1200}
+          keepAspectRatio={false}
+          handleStyle={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            backgroundColor: '#22c55e',
+            border: '2px solid #ffffff',
+          }}
+          lineStyle={{
+            borderColor: '#22c55e',
+            borderWidth: 1,
+          }}
+        />
+      )}
     </Box>
   );
 }

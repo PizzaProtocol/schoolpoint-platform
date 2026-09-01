@@ -12,7 +12,7 @@ describe('useTaskEditorAutosave - crash regression', () => {
 
   it('should mount and re-render without getSnapshot null crash', () => {
     const { result, rerender } = renderHook(
-      () => useTaskEditorAutosave(1, 1),
+      () => useTaskEditorAutosave(1),
       { wrapper: ({ children }) => <StrictMode>{children}</StrictMode> }
     );
 
@@ -30,7 +30,7 @@ describe('useTaskEditorAutosave - crash regression', () => {
 
   it('should not crash when store state changes between renders', () => {
     const { result, rerender } = renderHook(
-      () => useTaskEditorAutosave(1, 1),
+      () => useTaskEditorAutosave(1),
       { wrapper: ({ children }) => <StrictMode>{children}</StrictMode> }
     );
 
@@ -46,7 +46,7 @@ describe('useTaskEditorAutosave - crash regression', () => {
 
   it('should handle rapid store mutations without hook order corruption', () => {
     const { result } = renderHook(
-      () => useTaskEditorAutosave(1, 1),
+      () => useTaskEditorAutosave(1),
       { wrapper: ({ children }) => <StrictMode>{children}</StrictMode> }
     );
 

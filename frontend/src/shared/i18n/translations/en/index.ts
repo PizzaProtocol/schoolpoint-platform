@@ -47,6 +47,7 @@ import { context } from './context';
 import { viewScope } from './viewScope';
 import { education } from './education';
 import { gradeLevels } from './gradeLevels';
+import { topic } from './topic';
 
 export const en = {
   navigation,
@@ -98,4 +99,5 @@ export const en = {
   viewScope,
   education,
   gradeLevels,
+  topic,
 };

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { ArrowBack as ArrowBackIcon, EditNote as EditNoteIcon } from '@mui/icons-material';
-import { contentTopicRoute, contentLessonEditRoute } from '../../../../app/router/routes';
+import { contentTopicLessonsRoute, contentLessonEditRoute } from '../../../../app/router/routes';
 import { ContentLifecycleStatus } from '../../lifecycle/ContentLifecycleStatus';
 import { ContentLifecycleActions } from '../../lifecycle/ContentLifecycleActions';
 import { formatDate } from '../../../../shared/utils/date-utils';
@@ -58,11 +58,11 @@ export const LessonDetailHeader: React.FC<LessonDetailHeaderProps> = ({
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
         <Button
           component={Link}
-          to={contentTopicRoute(lesson.topicId)}
+          to={contentTopicLessonsRoute(lesson.topicId)}
           startIcon={<ArrowBackIcon sx={{ fontSize: 17 }} />}
           sx={{ textTransform: 'none', color: 'text.secondary', px: 0, mx: -1, minHeight: 28 }}
         >
-          {lesson.topicTitle || 'Тема'}
+          К урокам темы
         </Button>
         {lesson.topicId != null && (
           <Typography variant="caption" color="text.secondary" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
