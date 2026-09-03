@@ -53,6 +53,8 @@ public final class MeaningfulContentPolicy {
             case YOUTUBE -> nonBlank(data.get("url")) || nonBlank(data.get("videoId"));
             case IMAGE, FILE -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
             case DRAWING -> hasMeaningfulDrawing(data);
+            case ACTIVITY_REFERENCE -> hasMeaningfulActivityReference(data);
+            case QUESTION_REFERENCE -> hasMeaningfulQuestionReference(data);
             default -> false;
         };
     }
@@ -81,6 +83,24 @@ public final class MeaningfulContentPolicy {
             }
         }
         return false;
+    }
+
+    /**
+     * ACTIVITY_REFERENCE содержиттелен, если activityId — положительное целое число.
+     */
+    private static boolean hasMeaningfulActivityReference(JsonNode data) {
+        JsonNode activityId = data.get("activityId");
+        return activityId != null && activityId.isIntegralNumber() && activityId.asInt() >= 1;
+    }
+
+    /**
+     * QUESTION_REFERENCE содержиттелен, если activityId >= 1 и questionId непуст.
+     */
+    private static boolean hasMeaningfulQuestionReference(JsonNode data) {
+        JsonNode activityId = data.get("activityId");
+        JsonNode questionId = data.get("questionId");
+        return activityId != null && activityId.isIntegralNumber() && activityId.asInt() >= 1
+                && questionId != null && questionId.isTextual() && !questionId.asText().isBlank();
     }
 
     private static boolean nonBlank(JsonNode value) {

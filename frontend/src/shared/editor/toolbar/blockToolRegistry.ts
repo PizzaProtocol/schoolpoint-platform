@@ -177,6 +177,17 @@ export const BLOCK_TOOL_REGISTRY: readonly BlockToolDefinition[] = [
     contexts: ALL_CONTEXTS,
     keywords: ['математика', 'формула', 'latex', 'уравнение', 'символ', 'math', 'дробь', 'интеграл', 'корень'],
   },
+  {
+    key: 'QUESTION_REFERENCE',
+    labelKey: 'editor.block.questionReference.title',
+    fallbackLabel: 'Вопрос из упражнения',
+    descriptionKey: 'editor.block.questionReference.description',
+    fallbackDescription: 'Ссылка на вопрос из упражнения',
+    icon: QuestionMarkIcon,
+    category: 'INTERACTIVE',
+    contexts: ['LESSON'],
+    keywords: ['вопрос', 'упражнение', 'question', 'exercise', 'activity', 'ссылка', 'reference', 'single choice', 'выбор ответа'],
+  },
 ] as const;
 
 // ---------------------------------------------------------------------------

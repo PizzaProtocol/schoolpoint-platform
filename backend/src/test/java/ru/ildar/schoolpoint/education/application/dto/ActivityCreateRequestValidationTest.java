@@ -26,7 +26,6 @@ class ActivityCreateRequestValidationTest {
 
     private ActivityCreateRequest buildValidRequest() {
         return new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -54,7 +53,6 @@ class ActivityCreateRequestValidationTest {
     void difficultyNullFails() {
         ActivityCreateRequest request = buildValidRequest();
         request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -77,7 +75,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("difficulty=\"\" fails validation")
     void difficultyEmptyFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -100,7 +97,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("difficulty=\"   \" (whitespace) fails validation")
     void difficultyWhitespaceFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -123,7 +119,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("basePoints=null fails validation")
     void basePointsNullFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -146,7 +141,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("basePoints=0 fails validation")
     void basePointsZeroFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -169,7 +163,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("basePoints=-1 fails validation")
     void basePointsNegativeFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -192,7 +185,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("basePoints=1 passes validation")
     void basePointsOnePasses() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -213,7 +205,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("sortOrder=null passes validation (backend auto-computes)")
     void sortOrderNullPasses() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -234,7 +225,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("sortOrder=0 fails validation")
     void sortOrderZeroFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",
@@ -257,7 +247,6 @@ class ActivityCreateRequestValidationTest {
     @DisplayName("sortOrder=-1 fails validation")
     void sortOrderNegativeFails() {
         ActivityCreateRequest request = new ActivityCreateRequest(
-                1L,
                 "Test Activity",
                 "Description",
                 "QUIZ",

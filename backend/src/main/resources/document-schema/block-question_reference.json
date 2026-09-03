@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Question Reference Block",
+  "description": "Ссылка на вопрос из упражнения. Не редактируется — карточка на canvas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["activityId", "questionId"],
+  "properties": {
+    "activityId": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "ID активности (stable reference)"
+    },
+    "questionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ID вопроса (stable reference, UUID)"
+    }
+  }
+}

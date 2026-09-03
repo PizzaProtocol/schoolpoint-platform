@@ -20,6 +20,7 @@ import ru.ildar.schoolpoint.context.SchoolContextData;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -69,7 +70,7 @@ class ActivityServiceExerciseValidationTest {
 
     private ActivityCreateRequest baseRequest() {
         return new ActivityCreateRequest(
-                LESSON_ID, "Test Activity", "Description", "TASK",
+                "Test Activity", "Description", "TASK",
                 null, null, EXERCISE_ID, "MEDIUM", 10, null
         );
     }
@@ -88,9 +89,15 @@ class ActivityServiceExerciseValidationTest {
         lenient().when(editableStructureService.resolveLesson(LESSON_ID, USER_ID)).thenReturn(lesson);
     }
 
+    private ru.ildar.schoolpoint.education.domain.model.Activity createdActivity;
+    private ru.ildar.schoolpoint.education.application.dto.ActivityResponse expectedResponse;
+
     private void stubCreateAttemptSuccess() {
+        createdActivity = mock(ru.ildar.schoolpoint.education.domain.model.Activity.class);
+        expectedResponse = mock(ru.ildar.schoolpoint.education.application.dto.ActivityResponse.class);
         lenient().when(activityCreateAttemptService.createAttempt(eq(LESSON_ID), any(), eq(USER_ID)))
-                .thenReturn(mock(ru.ildar.schoolpoint.education.domain.model.Activity.class));
+                .thenReturn(createdActivity);
+        lenient().when(activityQueryService.toResponse(createdActivity)).thenReturn(expectedResponse);
     }
 
     private void stubSchoolContext(Long schoolId) {
@@ -145,6 +152,27 @@ class ActivityServiceExerciseValidationTest {
         }
 
         @Test
+        @DisplayName("Throws BusinessException when attached exercise is marked as deleted")
+        void throwsWhenExerciseIsDeleted() {
+            stubResolvedLesson();
+            stubSchoolContext(SCHOOL_ID);
+            Exercise exercise = mock(Exercise.class);
+            lenient().when(exercise.getId()).thenReturn(EXERCISE_ID);
+            lenient().when(exercise.getStatus()).thenReturn(ExerciseStatus.PUBLISHED);
+            when(exercise.isDeleted()).thenReturn(true);
+            when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID))
+                    .thenReturn(Optional.of(exercise));
+
+            ActivityCreateRequest request = baseRequest();
+
+            assertThatThrownBy(() -> activityService.create(LESSON_ID, request, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("Exercise is deleted");
+
+            verify(activityCreateAttemptService, never()).createAttempt(any(), any(), any());
+        }
+
+        @Test
         @DisplayName("Allows attachment of DRAFT exercise")
         void allowsDraftExercise() {
             stubResolvedLesson();
@@ -156,10 +184,13 @@ class ActivityServiceExerciseValidationTest {
 
             ActivityCreateRequest request = baseRequest();
 
-            activityService.create(LESSON_ID, request, USER_ID);
+            var result = activityService.create(LESSON_ID, request, USER_ID);
 
+            assertThat(result).isSameAs(expectedResponse);
             verify(exercisePersistencePort).findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID);
             verify(activityCreateAttemptService).createAttempt(eq(LESSON_ID), any(), eq(USER_ID));
+            verify(activityAuditService).recordCreated(createdActivity, USER_ID);
+            verify(activityQueryService).toResponse(createdActivity);
         }
 
         @Test
@@ -174,28 +205,13 @@ class ActivityServiceExerciseValidationTest {
 
             ActivityCreateRequest request = baseRequest();
 
-            activityService.create(LESSON_ID, request, USER_ID);
+            var result = activityService.create(LESSON_ID, request, USER_ID);
 
+            assertThat(result).isSameAs(expectedResponse);
             verify(exercisePersistencePort).findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID);
             verify(activityCreateAttemptService).createAttempt(eq(LESSON_ID), any(), eq(USER_ID));
-        }
-
-        @Test
-        @DisplayName("Allows attachment of system-wide exercise (schoolId == null)")
-        void allowsSystemExerciseAttachment() {
-            stubResolvedLesson();
-            stubSchoolContext(SCHOOL_ID);
-            stubCreateAttemptSuccess();
-            Exercise systemExercise = exerciseMock(ExerciseStatus.PUBLISHED);
-            when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID))
-                    .thenReturn(Optional.of(systemExercise));
-
-            ActivityCreateRequest request = baseRequest();
-
-            activityService.create(LESSON_ID, request, USER_ID);
-
-            verify(exercisePersistencePort).findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID);
-            verify(activityCreateAttemptService).createAttempt(eq(LESSON_ID), any(), eq(USER_ID));
+            verify(activityAuditService).recordCreated(createdActivity, USER_ID);
+            verify(activityQueryService).toResponse(createdActivity);
         }
 
         @Test
@@ -211,15 +227,17 @@ class ActivityServiceExerciseValidationTest {
 
             ActivityCreateRequest request = baseRequest();
 
-            activityService.create(LESSON_ID, request, USER_ID);
+            var result = activityService.create(LESSON_ID, request, USER_ID);
 
+            assertThat(result).isSameAs(expectedResponse);
             verify(exercisePersistencePort).findByIdAndSchoolId(EXERCISE_ID, null);
             verify(activityCreateAttemptService).createAttempt(eq(LESSON_ID), any(), eq(USER_ID));
+            verify(activityAuditService).recordCreated(createdActivity, USER_ID);
         }
 
         @Test
-        @DisplayName("Cross-tenant: school A exercise not accessible from school B context")
-        void crossTenantExerciseNotFound() {
+        @DisplayName("Exercise outside current school scope is not accessible")
+        void exerciseOutsideCurrentSchoolScope_notAccessible() {
             stubResolvedLesson();
             stubSchoolContext(SCHOOL_ID);
             when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID))
@@ -255,8 +273,9 @@ class ActivityServiceExerciseValidationTest {
 
             ActivityCreateRequest request = baseRequest();
 
-            activityService.create(LESSON_ID, request, USER_ID);
+            var result = activityService.create(LESSON_ID, request, USER_ID);
 
+            assertThat(result).isSameAs(expectedResponse);
             verify(activityCreateAttemptService).createAttempt(eq(LESSON_ID), any(), eq(USER_ID));
             verify(exercisePersistencePort, never()).incrementUsageCount(any(), any());
         }
@@ -268,12 +287,13 @@ class ActivityServiceExerciseValidationTest {
             stubCreateAttemptSuccess();
 
             ActivityCreateRequest request = new ActivityCreateRequest(
-                    LESSON_ID, "Test", "Desc", "TASK",
+                    "Test", "Desc", "TASK",
                     null, null, null, "MEDIUM", 10, null
             );
 
-            activityService.create(LESSON_ID, request, USER_ID);
+            var result = activityService.create(LESSON_ID, request, USER_ID);
 
+            assertThat(result).isSameAs(expectedResponse);
             verify(exercisePersistencePort, never()).findByIdAndSchoolId(any(), any());
             verify(activityCreateAttemptService).createAttempt(eq(LESSON_ID), any(), eq(USER_ID));
         }

@@ -121,7 +121,7 @@ class ActivityCreateAttemptTransactionIsolationTest {
 
     private ActivityCreateRequest request() {
         return new ActivityCreateRequest(
-                lessonId, "TX ISO Activity", "desc", "TASK",
+                "TX ISO Activity", "desc", "TASK",
                 null, null, null, "EASY", 10, null
         );
     }

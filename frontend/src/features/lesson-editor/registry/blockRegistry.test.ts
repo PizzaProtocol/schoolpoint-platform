@@ -26,6 +26,7 @@ import type {
   LessonBlockByType,
   LessonBlockType,
   MathBlock,
+  QuestionReferenceBlock,
   TextBlock,
   YoutubeBlock,
 } from '../model/types';
@@ -116,7 +117,7 @@ describe('blockRegistry', () => {
     defineBlock(sampleDefinition('EXCALIDRAW'));
     expect(hasBlockDefinition('TEXT')).toBe(true);
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(true);
-    expect(getPaletteDefinitions().length).toBe(10);
+    expect(getPaletteDefinitions().length).toBe(13);
 
     resetRegistry();
 
@@ -130,16 +131,16 @@ describe('blockRegistry', () => {
     expect(getEditorAny('TEXT')).toBeUndefined();
   });
 
-  it('registry boots with the nine active V1 definitions', () => {
+  it('registry boots with the twelve active V1 definitions', () => {
     registerAllBlocks();
 
     expect(getRegisteredDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
     ]);
     for (const type of getRegisteredDefinitions().map((d) => d.type)) {
       expect(hasBlockDefinition(type), `${type} должен быть зарегистрирован`).toBe(true);
     }
-    expect(getPaletteDefinitions().length).toBe(9);
+    expect(getPaletteDefinitions().length).toBe(12);
   });
 
   it('palette preserves registration order, extensions appended last', () => {
@@ -148,7 +149,7 @@ describe('blockRegistry', () => {
 
     const paletteTypes = getPaletteDefinitions().map((d) => d.type);
     expect(paletteTypes).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'EXCALIDRAW',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE', 'EXCALIDRAW',
     ]);
   });
 
@@ -159,7 +160,7 @@ describe('blockRegistry', () => {
     expect(() => registerAllBlocks()).not.toThrow();
     // Registry remains consistent: palette order untouched.
     expect(getPaletteDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
     ]);
   });
 
@@ -329,12 +330,13 @@ describe('blockRegistry', () => {
 
     expect(createBlock('HEADING')).toMatchObject({ type: 'HEADING', version: 1, data: { level: 2, children: [] } });
     expect(createBlock('QUOTE').data).toEqual({ children: [] });
-    expect(createBlock('CALLOUT').data).toEqual({ children: [] });
+    expect(createBlock('CALLOUT').data).toEqual({ variant: 'idea', children: [] });
     expect(createBlock('DIVIDER').data).toEqual({});
     expect(createBlock('MATH').data).toEqual({ latex: '' });
     expect(createBlock('YOUTUBE').data).toEqual({ url: '' });
     expect(createBlock('IMAGE').data).toEqual({ assetId: '' });
     expect(createBlock('FILE').data).toEqual({ assetId: '' });
+    expect(createBlock('ACTIVITY_REFERENCE').data).toEqual({ activityId: 0 });
 
     const head = createBlock('HEADING');
     expect(head.id).toMatch(UUID_RE);
@@ -484,8 +486,24 @@ describe('blockRegistry', () => {
 
     for (const definition of getRegisteredDefinitions()) {
       expect(hasBlockDefinition(definition.type)).toBe(true);
+      // QUESTION_REFERENCE's createDefault intentionally throws — the block
+      // can only be created through QuestionPickerModal with valid IDs.
+      if (definition.type === 'QUESTION_REFERENCE') continue;
       expect(renderBlock(createBlock(definition.type))).not.toBeNull();
     }
+  });
+
+  it('QUESTION_REFERENCE renders a valid pre-created block through the registry', () => {
+    registerAllBlocks();
+
+    const block: QuestionReferenceBlock = {
+      id: '00000000-0000-0000-0000-000000000001',
+      type: 'QUESTION_REFERENCE',
+      version: 1,
+      position: { x: 0, y: 0 },
+      data: { activityId: 1, questionId: 'q-1' },
+    };
+    expect(renderBlock(block)).not.toBeNull();
   });
 
   it('a newly registered extension renders through the registry without core changes', () => {

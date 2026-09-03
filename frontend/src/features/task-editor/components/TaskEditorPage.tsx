@@ -203,8 +203,7 @@ export function TaskEditorPage(): ReactNode {
         <TaskEditorHeader
           topicId={topicId}
           lessonId={lessonId}
-          activityTitle={activity.title ?? 'Задание'}
-          activityType={activity.activityType}
+          activity={activity}
         />
         <Box sx={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
           <TaskEditor />

@@ -18,8 +18,10 @@ import { youtubeBlockDefinition } from '../blocks/youtube/YoutubeBlock';
 import { imageBlockDefinition } from '../blocks/image/ImageBlock';
 import { fileBlockDefinition } from '../blocks/file/FileBlock';
 import { drawingBlockDefinition } from '../blocks/drawing/DrawingBlock';
+import { activityReferenceBlockDefinition } from '../blocks/activity-reference/ActivityReferenceBlock';
+import { questionReferenceBlockDefinition } from '../blocks/question-reference/QuestionReferenceBlock';
 
-let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof drawingBlockDefinition)[] | null = null;
+let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition)[] | null = null;
 
 /**
  * Lazily-built ordered definitions list. Accessing this after all block
@@ -38,6 +40,8 @@ export function getRegisteredDefinitions() {
       imageBlockDefinition,
       fileBlockDefinition,
       drawingBlockDefinition,
+      activityReferenceBlockDefinition,
+      questionReferenceBlockDefinition,
     ] as const;
   }
   return _registeredDefinitions;
@@ -59,6 +63,8 @@ export {
   imageBlockDefinition,
   fileBlockDefinition,
   drawingBlockDefinition,
+  activityReferenceBlockDefinition,
+  questionReferenceBlockDefinition,
 };
 
 /**
@@ -86,6 +92,8 @@ export function registerAllBlocks(): void {
   defineBlock(imageBlockDefinition);
   defineBlock(fileBlockDefinition);
   defineBlock(drawingBlockDefinition);
+  defineBlock(activityReferenceBlockDefinition);
+  defineBlock(questionReferenceBlockDefinition);
 }
 
 let _blocksRegistered = false;

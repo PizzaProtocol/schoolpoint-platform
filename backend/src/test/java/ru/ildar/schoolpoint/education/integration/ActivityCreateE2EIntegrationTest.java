@@ -168,7 +168,6 @@ class ActivityCreateE2EIntegrationTest {
     @DisplayName("201 CREATED with auto-computed sortOrder=1, all fields in response")
     void createActivity_returns201_withAutoSortOrder() throws Exception {
         String requestJson = objectMapper.writeValueAsString(Map.of(
-                "lessonId", lessonId,
                 "title", "Решаем уравнение",
                 "description", "Найди неизвестное число и реши уравнение",
                 "activityType", "TASK",
@@ -223,7 +222,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "title", "First",
                                 "activityType", "TASK",
                                 "difficulty", "EASY",
@@ -236,7 +234,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "title", "Second",
                                 "activityType", "QUIZ",
                                 "difficulty", "MEDIUM",
@@ -272,7 +269,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "title", "Frontend sends null sortOrder",
                                 "activityType", "TASK",
                                 "difficulty", "HARD",
@@ -303,7 +299,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "activityType", "TASK",
                                 "difficulty", "EASY",
                                 "basePoints", 10
@@ -319,7 +314,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "title", "Test",
                                 "activityType", "TASK",
                                 "difficulty", "EASY",
@@ -336,7 +330,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "title", "Test",
                                 "activityType", "TASK",
                                 "difficulty", "IMPOSSIBLE",
@@ -353,7 +346,6 @@ class ActivityCreateE2EIntegrationTest {
                         .header("Authorization", identityTestHelper.bearer(contentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "lessonId", lessonId,
                                 "title", "Решаем уравнение",
                                 "description", "Найди неизвестное число",
                                 "activityType", "TASK",
@@ -367,5 +359,37 @@ class ActivityCreateE2EIntegrationTest {
         assertFalse(body.contains("Internal Server Error"));
         assertFalse(body.contains("UnexpectedRollbackException"));
         System.out.println("=== NO INTERNAL ERRORS VERIFIED ===");
+    }
+
+    @Test
+    @Order(8)
+    @DisplayName("POST without lessonId in body → 201; lessonId comes from URL")
+    void createActivity_withoutLessonIdInBody_returns201() throws Exception {
+        String requestJson = objectMapper.writeValueAsString(Map.of(
+                "title", "Regression: no lessonId in body",
+                "description", "lessonId comes from URL only",
+                "activityType", "TASK",
+                "difficulty", "EASY",
+                "basePoints", 5
+        ));
+
+        MvcResult result = mockMvc.perform(post("/api/v1/lessons/{lessonId}/activities", lessonId)
+                        .header("Authorization", identityTestHelper.bearer(contentToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lessonId").value(lessonId))
+                .andExpect(jsonPath("$.title").value("Regression: no lessonId in body"))
+                .andReturn();
+
+        String responseBody = result.getResponse().getContentAsString();
+        Long activityId = objectMapper.readTree(responseBody).get("id").asLong();
+        assertNotNull(activityId);
+
+        var dbActivity = activityRepository.findByIdAndLessonIdAndIsDeletedFalse(activityId, lessonId);
+        assertTrue(dbActivity.isPresent(), "Activity must exist in DB with lessonId from URL");
+        assertEquals("Regression: no lessonId in body", dbActivity.get().getTitle());
+        assertEquals(lessonId, dbActivity.get().getLesson().getId());
+        System.out.println("=== REGRESSION: lessonId from URL only, no lessonId in body → 201 ===");
     }
 }

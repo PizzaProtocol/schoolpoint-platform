@@ -12,6 +12,7 @@ import {
   createFileBlock,
   createQuoteBlock,
   createCalloutBlock,
+  createActivityReferenceBlock,
   createBlockId,
   cloneBlock,
   cloneBlockData,
@@ -329,5 +330,79 @@ describe('countMeaningfulBlocks', () => {
       ],
     });
     expect(countMeaningfulBlocks(withContent)).toBe(2);
+  });
+});
+
+describe('ACTIVITY_REFERENCE block', () => {
+  it('isLessonBlockType accepts ACTIVITY_REFERENCE', () => {
+    expect(isLessonBlockType('ACTIVITY_REFERENCE')).toBe(true);
+  });
+
+  it('payloadToDocument loads a valid ACTIVITY_REFERENCE block', () => {
+    const doc = payloadToDocument(
+      validPayload([
+        {
+          id: UUID,
+          type: 'ACTIVITY_REFERENCE',
+          version: 1,
+          data: { activityId: 42 },
+        },
+      ]),
+    );
+    expect(doc?.blocks).toHaveLength(1);
+    const block = doc?.blocks[0];
+    expect(block?.type).toBe('ACTIVITY_REFERENCE');
+    if (block?.type === 'ACTIVITY_REFERENCE') {
+      expect(block.data.activityId).toBe(42);
+    }
+  });
+
+  it('payloadToDocument drops ACTIVITY_REFERENCE with invalid activityId', () => {
+    const doc = payloadToDocument(
+      validPayload([
+        { id: UUID, type: 'ACTIVITY_REFERENCE', version: 1, data: { activityId: 0 } },
+        { id: UUID, type: 'ACTIVITY_REFERENCE', version: 1, data: {} },
+        { id: UUID, type: 'ACTIVITY_REFERENCE', version: 1, data: { activityId: -1 } },
+      ]),
+    );
+    expect(doc?.blocks).toHaveLength(0);
+  });
+
+  it('documentToPayload serializes ACTIVITY_REFERENCE with only activityId', () => {
+    const block = createActivityReferenceBlock(42);
+    const doc: EditorDocument = { schemaVersion: 1, blocks: [block] };
+    const payload = documentToPayload(doc);
+    expect(payload.blocks).toHaveLength(1);
+    const serialized = payload.blocks[0];
+    expect(serialized.type).toBe('ACTIVITY_REFERENCE');
+    if (serialized.type === 'ACTIVITY_REFERENCE') {
+      expect(serialized.data.activityId).toBe(42);
+    }
+  });
+
+  it('documentRoundTrip preserves ACTIVITY_REFERENCE activityId', () => {
+    const block = createActivityReferenceBlock(99);
+    const doc: EditorDocument = { schemaVersion: 1, blocks: [block] };
+    const roundTripped = documentRoundTrip(doc);
+    expect(roundTripped.blocks).toHaveLength(1);
+    const rtBlock = roundTripped.blocks[0];
+    expect(rtBlock.type).toBe('ACTIVITY_REFERENCE');
+    if (rtBlock.type === 'ACTIVITY_REFERENCE') {
+      expect(rtBlock.data.activityId).toBe(99);
+    }
+  });
+
+  it('cloneBlockData returns independent copy for ACTIVITY_REFERENCE', () => {
+    const block = createActivityReferenceBlock(1);
+    const cloned = cloneBlockData(block);
+    expect(cloned).toEqual(block.data);
+    expect(cloned).not.toBe(block.data);
+  });
+
+  it('countMeaningfulBlocks counts ACTIVITY_REFERENCE with valid activityId', () => {
+    const block = createActivityReferenceBlock(1);
+    const emptyBlock = createActivityReferenceBlock(0);
+    const doc: EditorDocument = { schemaVersion: 1, blocks: [block, emptyBlock] };
+    expect(countMeaningfulBlocks(doc)).toBe(1);
   });
 });

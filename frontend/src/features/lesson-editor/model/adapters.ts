@@ -4,6 +4,7 @@ import {
   LESSON_BLOCK_TYPES,
 } from './types';
 import type {
+  ActivityReferenceBlock,
   BlockChildNode,
   BlockPosition,
   CalloutBlock,
@@ -22,6 +23,7 @@ import type {
   LessonDocumentPayload,
   MathBlock,
   ParagraphNode,
+  QuestionReferenceBlock,
   QuoteBlock,
   TextBlock,
   YoutubeBlock,
@@ -31,6 +33,7 @@ import { normalizeMarks } from './textMarks';
 import { drawingHasMeaningfulContent, sanitizeDrawingStrokes } from './drawing';
 import { DEFAULT_BLOCK_POSITION } from './blockLayout';
 import { isCalloutVariant, DEFAULT_CALLOUT_VARIANT } from './calloutRegistry';
+import type { CalloutVariant } from './calloutRegistry';
 import { isInlineIconId } from './inlineIconRegistry';
 
 /**
@@ -287,6 +290,34 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
       };
       return block;
     }
+    case 'ACTIVITY_REFERENCE': {
+      // Validate before clamping: 0 and negative values are invalid
+      if (typeof data.activityId !== 'number' || !Number.isFinite(data.activityId) || data.activityId < 1) return null;
+      const activityId = Math.trunc(data.activityId);
+      const block: ActivityReferenceBlock = {
+        id,
+        type,
+        version: BLOCK_VERSION,
+        position,
+        data: { activityId },
+      };
+      return block;
+    }
+    case 'QUESTION_REFERENCE': {
+      if (typeof data.activityId !== 'number' || !Number.isFinite(data.activityId) || data.activityId < 1) return null;
+      if (typeof data.questionId !== 'string' || data.questionId.trim().length === 0) return null;
+      const block: QuestionReferenceBlock = {
+        id,
+        type,
+        version: BLOCK_VERSION,
+        position,
+        data: {
+          activityId: Math.trunc(data.activityId),
+          questionId: data.questionId,
+        },
+      };
+      return block;
+    }
     // EXCALIDRAW / CALCULATOR are disabled in V1 (no backend JSON schema /
     // validator yet), so backend payloads cannot contain them — drop on load.
     case 'EXCALIDRAW':
@@ -355,6 +386,10 @@ function blockForPayload(block: LessonBlock): LessonBlock {
       return { ...block, data: { assetId: block.data.assetId, title: block.data.title } };
     case 'DRAWING':
       return { ...block, data: { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: [...stroke.points] })) } };
+    case 'ACTIVITY_REFERENCE':
+      return { ...block, data: { activityId: block.data.activityId } };
+    case 'QUESTION_REFERENCE':
+      return { ...block, data: { activityId: block.data.activityId, questionId: block.data.questionId } };
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Unreachable in practice (createBlock refuses these types); kept for
@@ -429,6 +464,26 @@ export function createFileBlock(): FileBlock {
   return { id: createBlockId(), type: 'FILE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
 }
 
+export function createActivityReferenceBlock(activityId: number): ActivityReferenceBlock {
+  return {
+    id: createBlockId(),
+    type: 'ACTIVITY_REFERENCE',
+    version: BLOCK_VERSION,
+    position: defaultBlockPosition(),
+    data: { activityId },
+  };
+}
+
+export function createQuestionReferenceBlock(activityId: number, questionId: string): QuestionReferenceBlock {
+  return {
+    id: createBlockId(),
+    type: 'QUESTION_REFERENCE',
+    version: BLOCK_VERSION,
+    position: defaultBlockPosition(),
+    data: { activityId, questionId },
+  };
+}
+
 /* ── Typed deep-clone utilities ─────────────────────────────────────────── */
 
 function cloneInlineNode(node: InlineNode): InlineNode {
@@ -495,6 +550,10 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
       return { ...block.data };
     case 'DRAWING':
       return { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => ({ ...point })) })) };
+    case 'ACTIVITY_REFERENCE':
+      return { activityId: block.data.activityId };
+    case 'QUESTION_REFERENCE':
+      return { activityId: block.data.activityId, questionId: block.data.questionId };
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Disabled types carry no data (see types.ts); unreachable via createBlock.
@@ -528,6 +587,10 @@ export function blockHasMeaningfulContent(block: LessonBlock): boolean {
       return block.data.assetId.length > 0;
     case 'DRAWING':
       return drawingHasMeaningfulContent(block.data.strokes);
+    case 'ACTIVITY_REFERENCE':
+      return block.data.activityId > 0;
+    case 'QUESTION_REFERENCE':
+      return block.data.activityId > 0 && block.data.questionId.trim().length > 0;
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Disabled V1 types never contribute meaningful content (enabled=false).

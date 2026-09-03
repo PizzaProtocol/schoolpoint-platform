@@ -116,6 +116,7 @@ interface EditorActions {
 
   insertBlock: (type: LessonBlockType, atIndex?: number) => string | null;
   insertBlockAt: (type: LessonBlockType, index: number) => string | null;
+  insertExistingBlock: (block: LessonBlock, index?: number) => void;
   updateBlock: (id: string, patch: (data: LessonBlock['data']) => LessonBlock['data']) => void;
   updateBlockData: (id: string, data: LessonBlock['data']) => void;
   /**
@@ -349,6 +350,23 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         revision: state.revision + 1,
       });
       return block.id;
+    },
+
+    insertExistingBlock: (block, index) => {
+      const state = get();
+      if (state.readOnly || state.document.blocks.length >= MAX_BLOCKS) return;
+      const blocks = [...state.document.blocks];
+      const at = Math.max(0, Math.min(index ?? blocks.length, blocks.length));
+      blocks.splice(at, 0, block);
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        selectedBlockId: block.id,
+        selectedBlockIds: [block.id],
+        isDirty: true,
+        revision: state.revision + 1,
+      });
     },
 
     updateBlock: (id, patch) => {

@@ -24,6 +24,8 @@ export function addBlockToolToLessonType(tool: AddBlockTool): LessonBlockType | 
       return 'IMAGE';
     case 'YOUTUBE':
       return 'YOUTUBE';
+    case 'QUESTION_REFERENCE':
+      return 'QUESTION_REFERENCE';
     // Not yet mapped to lesson blocks
     case 'ANSWER_INPUT':
     case 'NEW_QUESTION':

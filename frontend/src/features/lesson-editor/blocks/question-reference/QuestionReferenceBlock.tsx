@@ -1,0 +1,210 @@
+import type { ReactNode } from 'react';
+import { Box, Chip, CircularProgress, Typography } from '@mui/material';
+import { alpha, useTheme } from '@mui/material/styles';
+import { HelpOutline as QuestionIcon } from '@mui/icons-material';
+import type { QuestionReferenceBlock } from '../../model/types';
+import type { BlockDefinition } from '../../registry/blockRegistry';
+import { useQuestion } from '../../../content-studio/questions/hooks/useQuestions';
+import { QUESTION_TYPE_LABELS } from '../../../content-studio/activities/constants/activityLabels';
+import { parseExplanation } from '../../../task-editor/components/parseExplanation';
+
+/**
+ * Render question text with inline KaTeX support.
+ * Uses parseExplanation to split mixed text + LaTeX delimiters ($...$, $$...$$)
+ * into segments, rendering text as plain content and LaTeX via KaTeX.
+ */
+function QuestionText({ text }: { text: string }): ReactNode {
+  const segments = parseExplanation(text);
+
+  if (segments.length === 0) {
+    return <span>{text}</span>;
+  }
+
+  return (
+    <>
+      {segments.map((segment, i) => {
+        if (segment.type === 'text') {
+          return <span key={i}>{segment.content}</span>;
+        }
+        return (
+          <span
+            key={i}
+            dangerouslySetInnerHTML={{ __html: segment.html }}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * Question reference card — shared renderer for canvas node and preview.
+ *
+ * Fetches live Question data by questionId via useQuestion hook.
+ * Renders question text with KaTeX support for inline/display math.
+ * No answer correctness flags are rendered (data-leak prevention).
+ */
+export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock }): ReactNode {
+  const theme = useTheme();
+  const { data: question, isLoading, error } = useQuestion(block.data.questionId);
+
+  if (isLoading) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 1.5, minWidth: 260 }}>
+        <CircularProgress size={16} />
+        <Typography variant="body2" color="text.secondary">Загрузка вопроса...</Typography>
+      </Box>
+    );
+  }
+
+  if (error || !question) {
+    return (
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          px: 2,
+          py: 1.5,
+          minWidth: 260,
+          bgcolor: alpha(theme.palette.warning.main, 0.06),
+          border: '1px solid',
+          borderColor: alpha(theme.palette.warning.main, 0.3),
+          borderRadius: 1,
+        }}
+      >
+        <QuestionIcon fontSize="small" color="warning" />
+        <Typography variant="body2" color="warning.main">
+          Вопрос недоступен
+        </Typography>
+      </Box>
+    );
+  }
+
+  const version = question.currentVersion ?? question.publishedVersion;
+  const questionText = version?.questionText ?? 'Без текста';
+  const questionType = version?.questionType;
+  const points = version?.points;
+  const optionsCount = (version?.options ?? []).length;
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 1.5,
+        px: 2,
+        py: 1.5,
+        borderRadius: 1,
+        border: '1px solid',
+        borderColor: theme.palette.divider,
+        bgcolor: theme.palette.background.paper,
+        minWidth: 260,
+        maxWidth: 420,
+        transition: 'border-color 120ms ease',
+        '&:hover': {
+          borderColor: alpha(theme.palette.primary.main, 0.4),
+        },
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: 36,
+          height: 36,
+          borderRadius: 1,
+          bgcolor: alpha(theme.palette.primary.main, 0.12),
+          color: theme.palette.primary.main,
+          flexShrink: 0,
+        }}
+      >
+        <QuestionIcon fontSize="small" />
+      </Box>
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography
+          variant="subtitle1"
+          sx={{
+            fontWeight: 600,
+            color: theme.palette.text.primary,
+            lineHeight: 1.4,
+            display: '-webkit-box',
+            WebkitLineClamp: 3,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            wordBreak: 'break-word',
+            '& .katex': {
+              fontSize: '1em',
+            },
+            '& .katex-display': {
+              my: 0.5,
+            },
+          }}
+        >
+          <QuestionText text={questionText} />
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
+          {questionType != null && (
+            <Chip
+              label={QUESTION_TYPE_LABELS[questionType] ?? questionType}
+              size="small"
+              sx={{
+                height: 20,
+                fontSize: '0.7rem',
+                bgcolor: alpha(theme.palette.text.primary, 0.06),
+                color: theme.palette.text.secondary,
+              }}
+            />
+          )}
+          {points != null && points > 0 && (
+            <Chip
+              label={`${points} баллов`}
+              size="small"
+              variant="outlined"
+              sx={{
+                height: 20,
+                fontSize: '0.7rem',
+                borderColor: alpha(theme.palette.text.primary, 0.12),
+                color: theme.palette.text.secondary,
+              }}
+            />
+          )}
+          {optionsCount > 0 && (
+            <Chip
+              label={`${optionsCount} вариантов`}
+              size="small"
+              variant="outlined"
+              sx={{
+                height: 20,
+                fontSize: '0.7rem',
+                borderColor: alpha(theme.palette.text.primary, 0.12),
+                color: theme.palette.text.secondary,
+              }}
+            />
+          )}
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+/**
+ * QUESTION_REFERENCE block definition.
+ *
+ * Pointer to an existing question inside an exercise.
+ * Cannot be created standalone — requires QuestionPickerModal.
+ */
+export const questionReferenceBlockDefinition: BlockDefinition<QuestionReferenceBlock> = {
+  type: 'QUESTION_REFERENCE',
+  label: 'Вопрос из упражнения',
+  description: 'Ссылка на вопрос из упражнения',
+  icon: <QuestionIcon fontSize="small" />,
+  createDefault: () => {
+    throw new Error(
+      'QUESTION_REFERENCE requires explicit activityId and questionId; use QuestionPickerModal instead.',
+    );
+  },
+  render: (block) => <QuestionReferenceCard block={block} key={block.id} />,
+  editor: undefined,
+};

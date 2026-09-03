@@ -74,14 +74,14 @@ class ActivityCreateRetryTest {
 
     private ActivityCreateRequest requestWithoutSortOrder() {
         return new ActivityCreateRequest(
-                LESSON_ID, "Test Activity", "Description", "TASK",
+                "Test Activity", "Description", "TASK",
                 null, null, null, "EASY", 10, null
         );
     }
 
     private ActivityCreateRequest requestWithSortOrder(int sortOrder) {
         return new ActivityCreateRequest(
-                LESSON_ID, "Test Activity", "Description", "TASK",
+                "Test Activity", "Description", "TASK",
                 null, null, null, "EASY", 10, sortOrder
         );
     }

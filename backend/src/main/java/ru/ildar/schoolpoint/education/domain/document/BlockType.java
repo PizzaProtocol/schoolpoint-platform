@@ -21,5 +21,9 @@ public enum BlockType {
     /** Зарегистрирован, но disabled в V1 (валидатор появится позже). */
     EXCALIDRAW,
     /** Зарегистрирован, но disabled в V1 (валидатор появится позже). */
-    CALCULATOR
+    CALCULATOR,
+    /** Ссылка на активность урока (CAR-3):非редактируемая карточка на canvas. */
+    ACTIVITY_REFERENCE,
+    /** Ссылка на вопрос из упражнения: карточка вопроса на canvas. */
+    QUESTION_REFERENCE
 }

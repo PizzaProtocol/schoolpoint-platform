@@ -39,7 +39,11 @@ public final class BlockRegistry {
             Map.entry(BlockType.DRAWING, new BlockDefinition(BlockType.DRAWING, 1, true, true, true,
                     new DrawingBlockValidator())),
             Map.entry(BlockType.EXCALIDRAW, new BlockDefinition(BlockType.EXCALIDRAW, 1, false, false, true, null)),
-            Map.entry(BlockType.CALCULATOR, new BlockDefinition(BlockType.CALCULATOR, 1, false, false, true, null)));
+            Map.entry(BlockType.CALCULATOR, new BlockDefinition(BlockType.CALCULATOR, 1, false, false, true, null)),
+            Map.entry(BlockType.ACTIVITY_REFERENCE, new BlockDefinition(BlockType.ACTIVITY_REFERENCE, 1, true, true, true,
+                    new ActivityReferenceBlockValidator())),
+            Map.entry(BlockType.QUESTION_REFERENCE, new BlockDefinition(BlockType.QUESTION_REFERENCE, 1, true, true, true,
+                    new QuestionReferenceBlockValidator())));
 
     private BlockRegistry() {
     }

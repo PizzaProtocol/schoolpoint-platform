@@ -123,7 +123,7 @@ class ActivityCreateRetryIntegrationTest {
 
     private ActivityCreateRequest request() {
         return new ActivityCreateRequest(
-                lessonId, "Retry INT Activity", "desc", "TASK",
+                "Retry INT Activity", "desc", "TASK",
                 null, null, null, "EASY", 10, null
         );
     }
@@ -169,5 +169,37 @@ class ActivityCreateRetryIntegrationTest {
                 "SELECT COUNT(*) FROM activity WHERE lesson_id = ? AND is_deleted = false",
                 Long.class, lessonId);
         assertTrue(count >= 2, "At least 2 activities must exist after successful retries");
+    }
+
+    @Test
+    @DisplayName("Retry: audit created exactly once, both activities have unique codes, 2 rows in DB")
+    void retryAuditExactlyOnceAndUniqueCodes() {
+        Long auditBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_events WHERE event_type = 'ACTIVITY_CREATED'",
+                Long.class);
+
+        ActivityResponse first = activityService.create(lessonId, request(), userId);
+        ActivityResponse second = activityService.create(lessonId, request(), userId);
+
+        assertNotNull(first.getId());
+        assertNotNull(second.getId());
+        assertNotEquals(first.getId(), second.getId(), "Two distinct activities must be created");
+
+        Long auditAfter = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_events WHERE event_type = 'ACTIVITY_CREATED'",
+                Long.class);
+        assertEquals(auditBefore + 2, auditAfter,
+                "Exactly 2 ACTIVITY_CREATED audit events must exist (one per successful create)");
+
+        Long activityCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM activity WHERE lesson_id = ? AND is_deleted = false",
+                Long.class, lessonId);
+        assertEquals(2L, activityCount, "Exactly 2 active activities must exist in DB");
+
+        String code1 = jdbc.queryForObject(
+                "SELECT code FROM activity WHERE id = ?", String.class, first.getId());
+        String code2 = jdbc.queryForObject(
+                "SELECT code FROM activity WHERE id = ?", String.class, second.getId());
+        assertNotEquals(code1, code2, "Each activity must have a unique code from sequence");
     }
 }

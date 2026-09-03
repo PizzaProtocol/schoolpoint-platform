@@ -1,4 +1,3 @@
-// TODO: clean up diagnostic audit blocks
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Box, Typography, useTheme } from '@mui/material';
@@ -9,6 +8,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
   useStore,
+  useStoreApi,
 } from '@xyflow/react';
 import type {
   Node,
@@ -30,15 +30,21 @@ import { HeadingNode } from './HeadingNode';
 import { DividerNode } from './DividerNode';
 import { StaticBlockNode } from './StaticBlockNode';
 import { DrawingNode } from './DrawingNode';
+import { QuestionReferenceNode } from './QuestionReferenceNode';
+import { QuestionPickerModal } from './QuestionPickerModal';
 import { PencilSurface } from './PencilSurface';
 import { EraserSurface } from './EraserSurface';
 import { focusBlockEditor } from './focusBlockEditor';
 import { useLessonEditorContext } from './LessonEditorContext';
 import { useEditorBlocks, useEditorFocusedBlockId, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
 import { useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, useEraserSize, usePencilColor, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
-import type { LessonBlock, LessonBlockType } from '../model/types';
+import type { LessonBlock } from '../model/types';
 import { documentBlocksToCanvasNodes } from '../model/canvasAdapter';
 import type { CanvasNodeData } from '../model/canvasAdapter';
+import { createQuestionReferenceBlock } from '../model/adapters';
+import { getSnappedPosition } from '../utils/alignmentGuides';
+import type { GuideLine } from '../utils/alignmentGuides';
+import { AlignmentGuidesLayer } from './AlignmentGuidesLayer';
 import type { BlockLayout } from '../model/blockLayout';
 import {
   DEFAULT_BLOCK_POSITION,
@@ -75,6 +81,7 @@ const nodeTypes: NodeTypes = {
   divider: DividerNode,
   block: StaticBlockNode,
   drawing: DrawingNode,
+  question_reference: QuestionReferenceNode,
 };
 
 /**
@@ -226,6 +233,7 @@ function CanvasContent(): ReactNode {
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
   const reactFlow = useReactFlow();
+  const storeApi = useStoreApi();
   const { zoomIn, zoomOut, fitView } = reactFlow;
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -271,28 +279,7 @@ function CanvasContent(): ReactNode {
   // legacy localStorage overlay is only read for the one-way migration
   // (LessonEditorPage → mergeLegacyDrawings).
 
-  // ── [RUNTIME AUDIT] Node identity + drag lifecycle tracking ──
-  const auditUserNodeIdsRef = useRef(new Map<string, object | null>());
-  const auditInternalNodeIdsRef = useRef(new Map<string, object | undefined>());
-  const auditInternalUserNodeIdsRef = useRef(new Map<string, object | null>());
-  const auditDragCountersRef = useRef<{
-    mathId: string | null;
-    startTime: number;
-    frames: number;
-    nodeObjectRecreatedCount: number;
-    internalNodeRecreatedCount: number;
-    dragStartCount: number;
-    dragStopCount: number;
-    positionChangeCount: number;
-    previewChangeCount: number;
-  } | null>(null);
-  // Per-frame console spam is suppressed: the consolidated [DRAG FRAME] log
-  // fires only when the preview target state actually changes.
-  const auditPreviewStateRef = useRef<{
-    active: boolean;
-    textBlockId: string | null;
-    paragraphIndex: number;
-  }>({ active: false, textBlockId: null, paragraphIndex: -1 });
+
 
   /**
    * Stable insertion boundary cache (keyed by TEXT block + paragraph index).
@@ -363,6 +350,9 @@ function CanvasContent(): ReactNode {
     setOpenAddMenu(true);
   }, []);
 
+  // Activity picker modal state
+  const [questionPickerOpen, setQuestionPickerOpen] = useState(false);
+
   // Task 5.2: when a fast double click lands on a node, React Flow may
   // re-seed the node between the two presses; the second press then hits the
   // pane and the browser's dblclick event never reaches the node. The second
@@ -408,15 +398,6 @@ function CanvasContent(): ReactNode {
 
   useEffect(() => {
     setLayouts(loadBlockLayouts(lessonId));
-  }, [lessonId]);
-
-  // ── [RUNTIME AUDIT] RELOAD INSERTION (transition-only, on hydration) ──
-  useEffect(() => {
-    const loaded = loadBlockLayouts(lessonId);
-    for (const [blockId, layout] of loaded) {
-      if (layout.insertion != null) {
-      }
-    }
   }, [lessonId]);
 
   /**
@@ -468,6 +449,28 @@ function CanvasContent(): ReactNode {
   useEffect(() => {
     if (blocks.length > 0) sawDocument.current = true;
   }, [blocks]);
+
+  const [containerReady, setContainerReady] = useState(false);
+  // ResizeObserver on the container — detects when the flex layout gives it
+  // non-zero dimensions (happens after mount when flex parents settle).
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el == null) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        if (width > 0 && height > 0) {
+          setContainerReady(true);
+        }
+      }
+    });
+    ro.observe(el);
+    // Also check immediately in case it's already sized.
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) setContainerReady(true);
+    return () => ro.disconnect();
+  }, []);
+
   // Reset per-lesson lifecycle refs when lessonId changes so that:
   //  - fitView runs for the new lesson (initialFitDone)
   //  - orphan pruning guard protects the new lesson's layouts (sawDocument)
@@ -515,26 +518,6 @@ function CanvasContent(): ReactNode {
    * writes measured into nodeLookup and ends with set({}), which re-runs this
    * selector — an event-driven one-shot trigger, no polling.
    */
-  const [containerReady, setContainerReady] = useState(false);
-  // ResizeObserver on the container — detects when the flex layout gives it
-  // non-zero dimensions (happens after mount when flex parents settle).
-  useEffect(() => {
-    const el = containerRef.current;
-    if (el == null) return;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        if (width > 0 && height > 0) {
-          setContainerReady(true);
-        }
-      }
-    });
-    ro.observe(el);
-    // Also check immediately in case it's already sized.
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) setContainerReady(true);
-    return () => ro.disconnect();
-  }, []);
   const allBlocksMeasured = useStore(
     useCallback(
       (s: ReactFlowState) =>
@@ -590,6 +573,22 @@ function CanvasContent(): ReactNode {
   const [dragGestureActive, setDragGestureActive] = useState(false);
   const dragGestureActiveRef = useRef(false);
 
+  // Alignment guide lines active during a drag gesture. Cleared on drag stop.
+  const [activeGuides, setActiveGuides] = useState<{
+    vertical: GuideLine | null;
+    horizontal: GuideLine | null;
+  }>({ vertical: null, horizontal: null });
+
+  // --- Alignment guides: snap offset tracking ---
+  // Previous frame's snap delta. In handleNodesChange, incoming change.position
+  // is (rawPointer + prevSnap) because React Flow feeds back the nodes prop.
+  // We subtract prevSnap to recover the true raw pointer position, compute the
+  // new snap, and write (raw + newSnap) to transientPositions (state). This
+  // single reactive pipeline prevents jitter: the projection effect re-runs
+  // from setTransientPositions, and the feedback loop is broken by the
+  // prevSnap subtraction.
+  const prevSnapOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
   /**
    * Single-source projection: canonical nodes are derived from editorStore
    * blocks + layouts via deriveStableNodes. Transient drag positions are
@@ -618,11 +617,21 @@ function CanvasContent(): ReactNode {
     );
 
     // Overlay transient drag positions onto the canonical nodes.
+    // transientPositions now contains SNAPPED coordinates — computed once
+    // in handleNodesChange by subtracting the previous snap offset from
+    // the raw pointer position, applying getSnappedPosition, and writing
+    // the result to state. The reactive pipeline guarantees this effect
+    // re-runs whenever transientPositions changes.
     let next: Node[];
     if (transientPositions.size > 0) {
       next = canonical.map((n) => {
         const tp = transientPositions.get(n.id);
-        return tp != null ? { ...n, position: { x: tp.x, y: tp.y } } : n;
+        if (tp == null) return n;
+        // Stability: if the snapped position matches the canonical position,
+        // return the original reference to prevent unnecessary node object
+        // churn and protect React Flow's internal drag state (error #015).
+        if (n.position.x === tp.x && n.position.y === tp.y) return n;
+        return { ...n, position: { x: tp.x, y: tp.y } };
       });
     } else {
       next = canonical;
@@ -682,20 +691,13 @@ function CanvasContent(): ReactNode {
       const dimensionChanges: NodeDimensionChange[] = [];
       let selectionChanged = false;
       const nextSelected = new Set(useEditorStore.getState().selectedBlockIds);
+      const dragPositions: { id: string; x: number; y: number }[] = [];
       for (const change of changes) {
         if (change.type === 'position' && change.position) {
           if (dragGestureActiveRef.current) {
-            // During a live drag gesture, update ONLY the transient position
-            // overlay so the controlled ReactFlow prop reflects the pointer
-            // position immediately.  This avoids the expensive setLayouts →
-            // projection → documentBlocksToCanvasNodes chain.  The canonical
-            // block.position is committed once in handleNodeDragStop.
-            const pos = change.position;
-            setTransientPositions((prev) => {
-              const next = new Map(prev);
-              next.set(change.id, { x: pos.x, y: pos.y });
-              return next;
-            });
+            // Collect all position changes during drag; snap is computed
+            // AFTER the loop so the group bounding box is complete.
+            dragPositions.push({ id: change.id, x: change.position.x, y: change.position.y });
             continue;
           }
           const preview = useMathInsertionStore.getState().preview;
@@ -737,6 +739,66 @@ function CanvasContent(): ReactNode {
           selectionChanged = true;
         }
       }
+
+      // --- Alignment snap: compute inline, write SNAPPED to transientPositions ---
+      // change.position from React Flow is (rawPointer + prevSnap) because
+      // React Flow feeds back the nodes prop. Subtract prevSnap to recover
+      // the true raw pointer position, compute new snap, and write the
+      // snapped result directly to transientPositions (state). The reactive
+      // pipeline guarantees the projection re-renders with snapped positions.
+      //
+      // Dimensions are read from nodeLookup (React Flow's internal measurement
+      // store), NOT from reactFlow.getNodes() which never carries `measured`.
+      if (dragPositions.length > 0) {
+        const prevSnap = prevSnapOffsetRef.current;
+        const lookup = storeApi.getState().nodeLookup;
+        const dragPositionIds = new Set(dragPositions.map((p) => p.id));
+
+        // Recover raw pointer positions by subtracting previous snap.
+        // Use nodeLookup for accurate measured dimensions of dragged nodes.
+        const rawPositions = dragPositions.map((p) => {
+          const internal = lookup.get(p.id);
+          return {
+            id: p.id,
+            x: p.x - prevSnap.x,
+            y: p.y - prevSnap.y,
+            width: internal?.measured?.width ?? 0,
+            height: internal?.measured?.height ?? 0,
+          };
+        });
+
+        // Build static node bounds from nodeLookup — the only reliable
+        // source of measured DOM dimensions. Nodes with zero dimensions
+        // (not yet measured) are silently excluded.
+        const staticBounds = new Map<string, { x: number; y: number; width: number; height: number }>();
+        for (const [id, internal] of lookup) {
+          if (dragPositionIds.has(id)) continue;
+          const w = internal.measured?.width ?? 0;
+          const h = internal.measured?.height ?? 0;
+          if (w === 0 || h === 0) continue;
+          staticBounds.set(id, { x: internal.position.x, y: internal.position.y, width: w, height: h });
+        }
+
+        // Compute snap from raw pointer positions against measured static nodes.
+        const result = getSnappedPosition(rawPositions, staticBounds);
+
+        // Build snapped positions map — written to state for reactivity.
+        const snappedMap = new Map<string, { x: number; y: number }>();
+        for (const rp of rawPositions) {
+          snappedMap.set(rp.id, {
+            x: rp.x + result.snappedDeltaX,
+            y: rp.y + result.snappedDeltaY,
+          });
+        }
+        setTransientPositions(snappedMap);
+
+        // Guides as state — AlignmentGuidesLayer re-renders.
+        setActiveGuides({ vertical: result.verticalGuide, horizontal: result.horizontalGuide });
+
+        // Track for next frame's prevSnap subtraction.
+        prevSnapOffsetRef.current = { x: result.snappedDeltaX, y: result.snappedDeltaY };
+      }
+
       if (positionChanges.length > 0 || dimensionChanges.length > 0) {
         setLayouts((prev) => {
           const next = new Map(prev);
@@ -791,7 +853,7 @@ function CanvasContent(): ReactNode {
         useEditorStore.getState().selectManyBlocks([...nextSelected]);
       }
     },
-    [lessonId, reactFlow],
+    [lessonId, reactFlow, storeApi],
   );
 
   /**
@@ -1038,6 +1100,10 @@ function CanvasContent(): ReactNode {
    */
   const handleNodeDragStart: OnNodeDrag = useCallback(
     (_, node) => {
+      // Absolute invariant: every drag gesture starts with zero snap offset.
+      // This prevents stale offsets from a previous (possibly interrupted)
+      // gesture from distorting the first frame of the next drag.
+      prevSnapOffsetRef.current = { x: 0, y: 0 };
       setDragGestureActive(true);
       dragGestureActiveRef.current = true;
       useEditorStore.getState().beginHistoryTransaction();
@@ -1045,41 +1111,32 @@ function CanvasContent(): ReactNode {
       const selected = store.selectedBlockIds;
       // MATH drag state must initialize on EVERY math drag start, before the
       // selection early-returns below (a re-drag of an already-selected node
-      // would otherwise skip the tracking and leave the audit counters unset).
+      // would otherwise skip the tracking).
       if (node.type === 'math') {
         setMathDragging(true, node.id);
-        // ── [DRAG LIFECYCLE] Start ──
-        auditDragCountersRef.current = {
-          mathId: node.id,
-          startTime: performance.now(),
-          frames: 0,
-          nodeObjectRecreatedCount: 0,
-          internalNodeRecreatedCount: 0,
-          dragStartCount: 1,
-          dragStopCount: 0,
-          positionChangeCount: 0,
-          previewChangeCount: 0,
-        };
-        const internalNode = reactFlow.getInternalNode(node.id);
-        const posAbs = (internalNode as unknown as { internals?: { positionAbsolute?: { x: number; y: number } } })?.internals?.positionAbsolute;
       }
-      if (selected.includes(node.id) && selected.length > 1) return;
-      if (selected.length === 1 && selected[0] === node.id) return;
+      if (selected.includes(node.id) && selected.length > 1) {
+        // Multi-drag: React Flow handles group movement internally.
+        return;
+      }
+      if (selected.length === 1 && selected[0] === node.id) {
+        // Single re-drag: nothing to capture — snap is computed in
+        // handleNodesChange from the raw pointer positions.
+        return;
+      }
+      // New selection: select the grabbed node.
       store.selectManyBlocks([node.id]);
     },
-    [reactFlow],
+    [],
   );
 
   /**
-   * MATH insertion detection: on every drag move, check if the cursor is
-   * over a TEXT node and find the nearest paragraph insertion point.
-   * Only updates the preview state — does NOT write to layouts. React Flow's
-   * internal drag controls MATH's visual position. On drop, the final position
-   * is calculated from the gap geometry and saved to layouts.
+   * MATH insertion detection only. Alignment snap is computed in
+   * handleNodesChange (single reactive pipeline).
    */
   const handleNodeDrag: OnNodeDrag = useCallback(
     (event, node) => {
-      // Only MATH nodes can be inserted into TEXT
+      // --- MATH insertion detection (MATH-only) ---
       if (node.type !== 'math') return;
 
       const clientX = 'touches' in event ? event.changedTouches[0]?.clientX ?? 0 : event.clientX;
@@ -1133,49 +1190,9 @@ function CanvasContent(): ReactNode {
         }
       }
 
-      // ── [RUNTIME AUDIT] Node identity tracking — EVERY frame, preview or not.
-      // NOTE: the `node` param of onNodeDrag is spread fresh by React Flow on
-      // EVERY frame (getEventHandlerParams), so comparing it directly is
-      // meaningless. The truthful identity lives in the store: the user node
-      // object (our controlled nodes array), its `internals.userNode`
-      // reference, and the internal node entry created by adoptUserNodes.
-      const internalNodeNow = reactFlow.getInternalNode(node.id);
-      const userNodeNow = (internalNodeNow as unknown as { internals?: { userNode?: object } } | null)?.internals?.userNode ?? null;
-      const internalUserNodeNow = (internalNodeNow as unknown as { internals?: { userNode?: object } } | null)?.internals?.userNode ?? null;
-      const prevUserNodeObj = auditUserNodeIdsRef.current.get(node.id);
-      const prevInternalNodeObj = auditInternalNodeIdsRef.current.get(node.id);
-      const prevInternalUserNodeObj = auditInternalUserNodeIdsRef.current.get(node.id);
-      const userNodeSelectedNow = (userNodeNow as { selected?: boolean } | null)?.selected ?? false;
-      const userNodeSelectedBefore = (prevUserNodeObj as { selected?: boolean } | null)?.selected ?? false;
-      const counters = auditDragCountersRef.current;
-      const userNodeRecreated = prevUserNodeObj != null && userNodeNow != null && prevUserNodeObj !== userNodeNow;
-      const internalNodeRecreated = prevInternalNodeObj != null && internalNodeNow != null && prevInternalNodeObj !== internalNodeNow;
-      const internalUserNodeRecreated = prevInternalUserNodeObj != null && internalUserNodeNow != null && prevInternalUserNodeObj !== internalUserNodeNow;
-      if (userNodeRecreated && counters != null) counters.nodeObjectRecreatedCount++;
-      if (internalNodeRecreated && counters != null) counters.internalNodeRecreatedCount++;
-      auditUserNodeIdsRef.current.set(node.id, userNodeNow);
-      auditInternalNodeIdsRef.current.set(node.id, internalNodeNow);
-      auditInternalUserNodeIdsRef.current.set(node.id, internalUserNodeNow);
-      if (counters != null) counters.frames++;
-
-      // Transition-based identity events: logged ONLY at the moment of change.
-      if (userNodeRecreated) {
-      }
-      if (internalNodeRecreated) {
-      }
-
-      const logDragFrame = (payload: Record<string, unknown>): void => {
-        if (counters != null) counters.previewChangeCount++;
-      };
-
       if (textBlockId == null || textWrapperEl == null) {
         setMathInsertionPreview(null);
         gapScreenYCacheRef.current = null;
-        const prevPreview = auditPreviewStateRef.current;
-        if (prevPreview.active) {
-          auditPreviewStateRef.current = { active: false, textBlockId: null, paragraphIndex: -1 };
-          logDragFrame({ previewActive: false, textBlockId: null, paragraphIndex: null });
-        }
         return;
       }
 
@@ -1189,11 +1206,6 @@ function CanvasContent(): ReactNode {
       if (paragraphs.length === 0) {
         setMathInsertionPreview(null);
         gapScreenYCacheRef.current = null;
-        const prevPreview = auditPreviewStateRef.current;
-        if (prevPreview.active) {
-          auditPreviewStateRef.current = { active: false, textBlockId: null, paragraphIndex: -1 };
-          logDragFrame({ previewActive: false, textBlockId: null, paragraphIndex: null });
-        }
         return;
       }
 
@@ -1302,40 +1314,6 @@ function CanvasContent(): ReactNode {
       // entry (error #015).
       const gapFlowPos = reactFlow.screenToFlowPosition({ x: gapRect.left, y: gapRect.top });
 
-      // ── [RUNTIME AUDIT] Consolidated per-transition state (was per-frame spam) ──
-      const prevPreview = auditPreviewStateRef.current;
-      const previewChanged =
-        !prevPreview.active ||
-        textBlockId !== prevPreview.textBlockId ||
-        insertionIndex !== prevPreview.paragraphIndex;
-      if (previewChanged) {
-        auditPreviewStateRef.current = { active: true, textBlockId, paragraphIndex: insertionIndex };
-
-        const gapDomEl = textWrapperEl.querySelector('[data-insertion-gap]');
-        const gapDomRect = gapDomEl?.getBoundingClientRect() ?? null;
-        const mathDomEl = document.querySelector(`[data-block-id="${node.id}"]`);
-        const mathDomRect = mathDomEl?.getBoundingClientRect() ?? null;
-        const viewport = reactFlow.getViewport();
-        const mathInsideGap =
-          mathDomRect != null &&
-          gapDomRect != null &&
-          mathDomRect.left >= gapDomRect.left &&
-          mathDomRect.right <= gapDomRect.right &&
-          mathDomRect.top >= gapDomRect.top &&
-          mathDomRect.bottom <= gapDomRect.bottom;
-
-        logDragFrame({
-          previewActive: true,
-          textBlockId,
-          paragraphIndex: insertionIndex,
-          gapRect,
-          gapDomRect: gapDomRect ? { left: gapDomRect.left, top: gapDomRect.top, width: gapDomRect.width, height: gapDomRect.height } : null,
-          mathRect: mathDomRect ? { left: mathDomRect.left, top: mathDomRect.top, width: mathDomRect.width, height: mathDomRect.height } : null,
-          mathInsideGap,
-          viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom },
-        });
-      }
-
       setMathInsertionPreview({
         textBlockId,
         paragraphIndex: insertionIndex,
@@ -1363,17 +1341,10 @@ function CanvasContent(): ReactNode {
       setDragGestureActive(false);
       dragGestureActiveRef.current = false;
       setTransientPositions(new Map());
+      setActiveGuides({ vertical: null, horizontal: null });
       const preview = useMathInsertionStore.getState().preview;
 
       if (preview != null && preview.mathBlockId === node.id) {
-        // ── [RUNTIME AUDIT] DROP GEOMETRY — before clear ──
-        const mathDomEl = document.querySelector(`[data-block-id="${node.id}"]`);
-        const mathRectBefore = mathDomEl?.getBoundingClientRect() ?? null;
-        const gapDomElBefore = document.querySelector('[data-insertion-gap]');
-        const gapRectBefore = gapDomElBefore?.getBoundingClientRect() ?? null;
-        const textWrapperEl = document.querySelector(`[data-block-id="${preview.textBlockId}"]`);
-        const textRectBefore = textWrapperEl?.getBoundingClientRect() ?? null;
-
         // Insertion drop: use the position of the RENDERED gap element.
         //
         // The pre-render `preview.gapFlowPos` (from `gapScreenY`) is NOT a
@@ -1450,128 +1421,63 @@ function CanvasContent(): ReactNode {
         // the user dropped it instead of snapping back to the old position.
         useEditorStore.getState().setBlockPositions([{ id: node.id, x: flowPos.x, y: flowPos.y }]);
 
-        // ── [RUNTIME AUDIT] INSERTION PERSISTENCE (transition-only) ──
-
-        // ── [RUNTIME AUDIT] DRAG SUMMARY ──
-        const counters = auditDragCountersRef.current;
-        if (counters != null) {
-        }
-
-        // ── [RUNTIME AUDIT] DROP GEOMETRY — after clear (async) ──
-        // NOTE: reads 250ms after the drop, AFTER React committed the
-        // persistent spacer (a same-frame rAF would measure the TEXT node
-        // before the insertions data propagated to TextNode).
-        window.setTimeout(() => {
-          const mathDomElAfter = document.querySelector(`[data-block-id="${node.id}"]`);
-          const mathRectAfter = mathDomElAfter?.getBoundingClientRect() ?? null;
-          const gapDomElAfter = document.querySelector('[data-insertion-gap]');
-          const textWrapperAfter = document.querySelector(`[data-block-id="${preview.textBlockId}"]`);
-          const textRectAfter = textWrapperAfter?.getBoundingClientRect() ?? null;
-          const paragraphRectsAfter = textWrapperAfter
-            ? Array.from(textWrapperAfter.querySelectorAll('p')).map((p, i) => ({
-                index: i,
-                rect: p.getBoundingClientRect(),
-              }))
-            : [];
-
-
-          // ── [RUNTIME AUDIT] TEXT MATH OVERLAP ──
-          if (mathRectAfter && paragraphRectsAfter.length > 0) {
-            const overlaps = paragraphRectsAfter.map(({ index, rect }) => {
-              const overlapX = mathRectAfter.left < rect.right && mathRectAfter.right > rect.left;
-              const overlapY = mathRectAfter.top < rect.bottom && mathRectAfter.bottom > rect.top;
-              return {
-                index,
-                rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-                overlapX,
-                overlapY,
-                overlaps: overlapX && overlapY,
-              };
-            });
-          }
-
-          // ── [RUNTIME AUDIT] POST DROP INSERTION (transition-only) ──
-          const persistentLayout = layoutsRef.current.get(node.id);
-          const persistentGapEl = textWrapperAfter?.querySelector('[data-persistent-gap]');
-          const gapDomRectAfter = persistentGapEl?.getBoundingClientRect() ?? null;
-          const mathInGap =
-            mathRectAfter != null &&
-            gapDomRectAfter != null &&
-            mathRectAfter.top >= gapDomRectAfter.top - 2 &&
-            mathRectAfter.bottom <= gapDomRectAfter.bottom + 2;
-          const overlapsAfter = paragraphRectsAfter.some(({ rect }) =>
-            mathRectAfter != null &&
-            mathRectAfter.left < rect.right &&
-            mathRectAfter.right > rect.left &&
-            mathRectAfter.top < rect.bottom &&
-            mathRectAfter.bottom > rect.top,
-          );
-        }, 250);
-
         clearMathInsertionAll();
+        prevSnapOffsetRef.current = { x: 0, y: 0 };
         useEditorStore.getState().commitHistoryTransaction();
         return;
       }
 
       // Normal drag stop (no insertion preview): persist the final positions.
-      // If the dragged MATH had a persistent insertion relation (it was
-      // dropped between paragraphs before), the relation is REMOVED — the MATH
-      // left the TEXT flow, so the TEXT spacer must disappear with it. This
-      // applies to the dragged node and every member of the selection group.
-      //
-      // Positions come from the transient overlay (source of truth during the
-      // gesture), falling back to the last known layout when a node was not
-      // part of the transient overlay (e.g. multi-select group drag where only
-      // the primary node's position is in transientPositions).
+      // transientPositions already contains SNAPPED coordinates (written by
+      // handleNodesChange via setTransientPositions). Read them directly —
+      // no recomputation needed.
       const store = useEditorStore.getState();
       const selectedIds = [node.id, ...store.selectedBlockIds];
       const tpRef = transientPositionsRef.current;
 
-      for (const id of selectedIds) {
-        const tp = tpRef.get(id);
-        const existing = layoutsRef.current.get(id);
-        const { insertion: _droppedInsertion, ...rest } = existing ?? {};
-        void _droppedInsertion;
-        const saved: BlockLayout = {
-          x: tp?.x ?? rest.x ?? 0,
-          y: tp?.y ?? rest.y ?? 0,
-          ...(rest.width !== undefined && { width: rest.width }),
-          ...(rest.height !== undefined && { height: rest.height }),
-        };
-        saveBlockLayout(lessonId, id, saved);
-      }
-
-      // Commit the final positions to the canonical store so the canvas
-      // adapter (which reads block.position at rest) keeps nodes where the
-      // user dropped them instead of snapping back to old positions.
-      const positionsToCommit: { id: string; x: number; y: number }[] = [];
+      const finalPositions: { id: string; x: number; y: number }[] = [];
       for (const id of selectedIds) {
         const tp = tpRef.get(id);
         if (tp != null) {
-          positionsToCommit.push({ id, x: tp.x, y: tp.y });
+          finalPositions.push({ id, x: tp.x, y: tp.y });
         }
       }
-      if (positionsToCommit.length > 0) {
-        useEditorStore.getState().setBlockPositions(positionsToCommit);
+
+      // Persist to localStorage.
+      for (const fp of finalPositions) {
+        const existing = layoutsRef.current.get(fp.id);
+        saveBlockLayout(lessonId, fp.id, {
+          x: fp.x,
+          y: fp.y,
+          ...(existing?.width !== undefined && { width: existing.width }),
+          ...(existing?.height !== undefined && { height: existing.height }),
+        });
       }
 
+      // Commit the final positions to the canonical store.
+      if (finalPositions.length > 0) {
+        useEditorStore.getState().setBlockPositions(finalPositions);
+      }
+
+      // Update layouts state to match.
       setLayouts((prev) => {
         const next = new Map(prev);
-        for (const id of selectedIds) {
-          const tp = tpRef.get(id);
-          const existing = next.get(id);
-          const { insertion: _droppedInsertion, ...rest } = existing ?? {};
-          void _droppedInsertion;
-          next.set(id, {
-            x: tp?.x ?? rest.x ?? 0,
-            y: tp?.y ?? rest.y ?? 0,
-            ...(rest.width !== undefined && { width: rest.width }),
-            ...(rest.height !== undefined && { height: rest.height }),
+        for (const fp of finalPositions) {
+          const existing = next.get(fp.id);
+          next.set(fp.id, {
+            x: fp.x,
+            y: fp.y,
+            ...(existing?.width !== undefined && { width: existing.width }),
+            ...(existing?.height !== undefined && { height: existing.height }),
           });
         }
         return next;
       });
 
+      // Clear ALL drag-related state.
+      setTransientPositions(new Map());
+      setActiveGuides({ vertical: null, horizontal: null });
+      prevSnapOffsetRef.current = { x: 0, y: 0 };
       clearMathInsertionAll();
       useEditorStore.getState().commitHistoryTransaction();
     },
@@ -1599,6 +1505,11 @@ function CanvasContent(): ReactNode {
 
   const handleCreateBlock = useCallback(
     (tool: AddBlockTool): void => {
+      // QUESTION_REFERENCE requires a 2-step picker modal (Activity → Question)
+      if (tool === 'QUESTION_REFERENCE') {
+        setQuestionPickerOpen(true);
+        return;
+      }
       const type = addBlockToolToLessonType(tool);
       if (type == null) return;
       const store = useEditorStore.getState();
@@ -1703,6 +1614,36 @@ function CanvasContent(): ReactNode {
     [lessonId],
   );
 
+  // Handle question selection from the QuestionPickerModal
+  const handleQuestionSelected = useCallback(
+    (activityId: number, questionId: string) => {
+      const store = useEditorStore.getState();
+      const rect = containerRef.current?.getBoundingClientRect();
+      const viewportCenter = rect
+        ? reactFlow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+        : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
+
+      // QUESTION_REFERENCE is created directly — createDefault intentionally
+      // throws because the block cannot exist without valid IDs. The picker
+      // modal guarantees both activityId and questionId are present.
+      const block = createQuestionReferenceBlock(activityId, questionId);
+      const position = findFreeBlockPlacement(layoutsRef.current, viewportCenter);
+      block.position = { x: position.x, y: position.y };
+
+      store.insertExistingBlock(block);
+
+      saveBlockLayout(lessonId, block.id, position);
+      setLayouts((prev) => {
+        const next = new Map(prev);
+        next.set(block.id, position);
+        return next;
+      });
+      setQuestionPickerOpen(false);
+      setCanvasTool('select');
+    },
+    [reactFlow, lessonId],
+  );
+
   return (
     <Box ref={containerRef} tabIndex={-1} sx={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', outline: 'none' }}>
       <ReactFlow
@@ -1757,6 +1698,13 @@ function CanvasContent(): ReactNode {
             must not render its own overlay chrome. */}
         <PencilSurface onStrokeCommitted={handleStrokeCommitted} />
         <EraserSurface />
+        {/* Alignment guides — AlignmentGuidesLayer uses ViewportPortal
+            internally to render inside the viewport transform, so SVG
+            coordinates are flow coordinates (pan/zoom safe). */}
+        <AlignmentGuidesLayer
+          verticalGuide={activeGuides.vertical}
+          horizontalGuide={activeGuides.horizontal}
+        />
       </ReactFlow>
 
       {/* ── Canvas zoom controls (outside ReactFlow to avoid viewport transform) ── */}
@@ -1806,6 +1754,13 @@ function CanvasContent(): ReactNode {
         }}
         openAddMenu={openAddMenu}
         onAddMenuOpened={() => setOpenAddMenu(false)}
+      />
+
+      <QuestionPickerModal
+        open={questionPickerOpen}
+        lessonId={lessonId}
+        onClose={() => setQuestionPickerOpen(false)}
+        onSelect={handleQuestionSelected}
       />
     </Box>
   );

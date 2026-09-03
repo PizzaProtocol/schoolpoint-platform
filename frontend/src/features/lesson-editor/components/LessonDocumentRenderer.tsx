@@ -7,6 +7,7 @@ import { InlineNodesView, ParagraphNodesView } from './InlineNodesView';
 import { useAssetObjectUrl } from '../hooks/useLessonAsset';
 import { CALLOUT_DEFINITIONS } from '../model/calloutRegistry';
 import { DividerLine } from '../blocks/divider/DividerBlock';
+import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
 import katex from 'katex';
 import type { KatexOptions } from 'katex';
 
@@ -156,6 +157,8 @@ export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
       return <ImageView assetId={block.data.assetId} alt={block.data.alt ?? ''} caption={block.data.caption} />;
     case 'FILE':
       return <FileView title={block.data.title} />;
+    case 'QUESTION_REFERENCE':
+      return <QuestionReferenceCard block={block} />;
     default:
       return null;
   }

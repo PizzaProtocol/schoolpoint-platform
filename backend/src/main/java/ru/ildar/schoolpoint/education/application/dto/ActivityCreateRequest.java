@@ -15,9 +15,6 @@ import java.util.UUID;
 @AllArgsConstructor
 public class ActivityCreateRequest {
 
-    @NotNull(message = "Lesson ID must not be null")
-    private Long lessonId;
-
     @NotBlank(message = "Title must not be blank")
     @Size(max = 255, message = "Title must not exceed 255 characters")
     private String title;
@@ -47,7 +44,7 @@ public class ActivityCreateRequest {
 
     public ActivityCreateRequest withSortOrder(Integer sortOrder) {
         return new ActivityCreateRequest(
-                this.lessonId, this.title, this.description, this.activityType,
+                this.title, this.description, this.activityType,
                 this.quizId, this.mediaId, this.exerciseId, this.difficulty, this.basePoints, sortOrder
         );
     }

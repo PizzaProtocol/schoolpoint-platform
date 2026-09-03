@@ -301,6 +301,101 @@ class BlockValidationTest {
                 .hasMessageContaining(messagePart);
     }
 
+    // ── ACTIVITY_REFERENCE tests ────────────────────────────────────────
+
+    @Test
+    @DisplayName("Валидный ACTIVITY_REFERENCE блок проходит")
+    void validActivityReferenceBlockPasses() {
+        JsonNode document = json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 542}}]}
+                """);
+        assertThatCode(() -> validate(document)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE с полными данными проходит")
+    void activityReferenceWithFullDataPasses() {
+        JsonNode document = json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {
+                  "activityId": 542, "title": "Решение уравнения", "activityType": "TASK",
+                  "difficulty": "MEDIUM", "basePoints": 100, "questionCount": 5}}]}
+                """);
+        assertThatCode(() -> validate(document)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE без activityId отклоняется")
+    void activityReferenceWithoutActivityIdRejected() {
+        JsonNode document = json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {}}]}
+                """);
+        assertThatThrownBy(() -> validate(document))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("activityId");
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE с activityId=0 отклоняется")
+    void activityReferenceWithZeroActivityIdRejected() {
+        JsonNode block = json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 0}}
+                """);
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(block))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("activityId must be >= 1");
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE с невалидным activityType отклоняется")
+    void activityReferenceWithInvalidActivityTypeRejected() {
+        JsonNode block = json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 1, "activityType": "INVALID"}}
+                """);
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(block))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("invalid activityType");
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE с невалидным difficulty отклоняется")
+    void activityReferenceWithInvalidDifficultyRejected() {
+        JsonNode block = json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 1, "difficulty": "IMPOSSIBLE"}}
+                """);
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(block))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("invalid difficulty");
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE с basePoints > 10000 отклоняется")
+    void activityReferenceWithBasePointsOutOfRangeRejected() {
+        JsonNode block = json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 1, "basePoints": 99999}}
+                """);
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(block))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("basePoints must be in");
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE является meaningful")
+    void activityReferenceIsMeaningful() {
+        JsonNode block = json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 542}}
+                """);
+        assertThat(MeaningfulContentPolicy.isMeaningful(block)).isTrue();
+    }
+
+    @Test
+    @DisplayName("ACTIVITY_REFERENCE с activityId=0 не является meaningful")
+    void activityReferenceWithZeroActivityIdNotMeaningful() {
+        JsonNode block = json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "ACTIVITY_REFERENCE", "version": 1, "data": {"activityId": 0}}
+                """);
+        assertThat(MeaningfulContentPolicy.isMeaningful(block)).isFalse();
+    }
+
     private static void validateYoutubeUrl(String url) {
         BlockRegistry.validateBlock(json("""
                 {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {"url": "%s"}}

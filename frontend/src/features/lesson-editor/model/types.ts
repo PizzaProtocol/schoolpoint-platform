@@ -10,6 +10,7 @@
  */
 
 import type { InputType } from '../../content-studio/questions/types/Question';
+
 import type { CalloutVariant } from './calloutRegistry';
 import type { InlineIconDefinition } from './inlineIconRegistry';
 
@@ -39,6 +40,8 @@ export const LESSON_BLOCK_TYPES = [
   'DRAWING',
   'EXCALIDRAW',
   'CALCULATOR',
+  'ACTIVITY_REFERENCE',
+  'QUESTION_REFERENCE',
 ] as const;
 
 export type LessonBlockType = (typeof LESSON_BLOCK_TYPES)[number];
@@ -232,6 +235,28 @@ export type ExcalidrawBlockData = Record<string, never>;
 /** CALCULATOR — disabled in V1 (see EXCALIDRAW note). */
 export type CalculatorBlockData = Record<string, never>;
 
+/**
+ * Activity Reference block data — an embed of an Activity card into the
+ * lesson canvas. The block stores only the activity ID; the renderer
+ * fetches/display metadata from the Activity object passed via context.
+ */
+export interface ActivityReferenceBlockData {
+  /** Activity ID (stable reference to the Activity entity — source of truth). */
+  activityId: number;
+}
+
+/**
+ * Question Reference block data — an embed of a single Question card into the
+ * lesson canvas. The block stores only the activity and question IDs; the
+ * renderer fetches/display metadata from the Question object via the API.
+ */
+export interface QuestionReferenceBlockData {
+  /** Activity ID (stable reference to the Activity entity). */
+  activityId: number;
+  /** Question ID (stable reference to the Question entity — source of truth). */
+  questionId: string;
+}
+
 export type EditorBlockData =
   | TextBlockData
   | HeadingBlockData
@@ -244,7 +269,9 @@ export type EditorBlockData =
   | FileBlockData
   | DrawingBlockData
   | ExcalidrawBlockData
-  | CalculatorBlockData;
+  | CalculatorBlockData
+  | ActivityReferenceBlockData
+  | QuestionReferenceBlockData;
 
 /* ── Blocks (discriminated union) ───────────────────────────────────────── */
 
@@ -325,6 +352,16 @@ export interface CalculatorBlock extends BaseBlock {
   data: CalculatorBlockData;
 }
 
+export interface ActivityReferenceBlock extends BaseBlock {
+  type: 'ACTIVITY_REFERENCE';
+  data: ActivityReferenceBlockData;
+}
+
+export interface QuestionReferenceBlock extends BaseBlock {
+  type: 'QUESTION_REFERENCE';
+  data: QuestionReferenceBlockData;
+}
+
 export type LessonBlock =
   | TextBlock
   | HeadingBlock
@@ -337,7 +374,9 @@ export type LessonBlock =
   | FileBlock
   | DrawingBlock
   | ExcalidrawBlock
-  | CalculatorBlock;
+  | CalculatorBlock
+  | ActivityReferenceBlock
+  | QuestionReferenceBlock;
 
 /**
  * Links each LessonBlockType literal to its concrete block shape.
@@ -357,6 +396,8 @@ export type LessonBlockByType = {
   DRAWING: DrawingBlock;
   EXCALIDRAW: ExcalidrawBlock;
   CALCULATOR: CalculatorBlock;
+  ACTIVITY_REFERENCE: ActivityReferenceBlock;
+  QUESTION_REFERENCE: QuestionReferenceBlock;
 };
 
 /** Editor document state (single source of truth inside the editor). */

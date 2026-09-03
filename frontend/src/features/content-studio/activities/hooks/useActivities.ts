@@ -4,11 +4,11 @@ import { activityKeys } from './activityKeys';
 import type { CreateActivityRequest, UpdateActivityRequest, ActivityPatchRequest } from '../types/Activity';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
-export function useActivities(lessonId: number | null, params?: { search?: string }) {
+export function useActivities(lessonId: number | null, params?: { search?: string; enabled?: boolean }) {
   return useQuery({
     queryKey: activityKeys.list(lessonId!, params),
     queryFn: () => activitiesApi.listByLesson(lessonId!, params),
-    enabled: lessonId != null,
+    enabled: lessonId != null && (params?.enabled ?? true),
   });
 }
 

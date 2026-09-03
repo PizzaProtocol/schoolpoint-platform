@@ -33,7 +33,9 @@ export type AddBlockTool =
   | 'IMAGE'
   | 'YOUTUBE'
   | 'ANSWER_INPUT'
-  | 'NEW_QUESTION';
+  | 'NEW_QUESTION'
+  | 'ACTIVITY_REFERENCE'
+  | 'QUESTION_REFERENCE';
 
 /**
  * Single definition of a block tool in the registry.

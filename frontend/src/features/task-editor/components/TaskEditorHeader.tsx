@@ -9,6 +9,9 @@ import {
   Tooltip,
   Popover,
   Box,
+  Breadcrumbs,
+  Link,
+  Chip,
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
@@ -30,14 +33,19 @@ import {
 import { extractPromptFromCanvas } from '../model/contentAdapter';
 import { SaveStatus } from './SaveStatus';
 import { useTaskEditorContext } from './TaskEditorContext';
-import { ACTIVITY_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
-import type { ActivityType } from '../../content-studio/activities/types/Activity';
+import {
+  ACTIVITY_TYPE_LABELS,
+  DIFFICULTY_LABELS,
+} from '../../content-studio/activities/constants/activityLabels';
+import type { Activity } from '../../content-studio/activities/types/Activity';
+import { useTopicDetail, useTopicContext } from '../../content-studio/topics/hooks/useTopics';
+import { useLesson } from '../../content-studio/lessons/hooks/useLessons';
+import { contentTopicRoute } from '../../../app/router/routes';
 
 interface TaskEditorHeaderProps {
   topicId: number;
   lessonId: number;
-  activityTitle: string;
-  activityType: ActivityType;
+  activity: Activity;
 }
 
 type HistoryAction = 'undo' | 'redo';
@@ -50,7 +58,7 @@ function getHistoryShortcutLabel(action: HistoryAction): string {
   return isMac ? 'Повторить (⌘⇧Z)' : 'Повторить (Ctrl+Shift+Z)';
 }
 
-export function TaskEditorHeader({ topicId, lessonId, activityTitle, activityType }: TaskEditorHeaderProps): ReactNode {
+export function TaskEditorHeader({ topicId, lessonId, activity }: TaskEditorHeaderProps): ReactNode {
   const navigate = useNavigate();
   const doc = useTaskEditorDocument();
   const saveState = useTaskEditorSaveState();
@@ -62,12 +70,20 @@ export function TaskEditorHeader({ topicId, lessonId, activityTitle, activityTyp
   const selectedNodeIds = useTaskEditorStore((s) => s.selectedNodeIds);
   const mergeSelectedTextNodes = useTaskEditorStore((s) => s.mergeSelectedTextNodes);
 
+  const topicContext = useTopicContext();
+  const { data: topic } = useTopicDetail(topicContext, topicId);
+  const { data: lesson } = useLesson(topicId, lessonId);
+
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(doc.title);
   const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(null);
 
   const handleBack = useCallback(() => {
-    navigate(`/content/topics/${topicId}/lessons/${lessonId}`);
+    navigate(`/content/topics/${topicId}/lessons/${lessonId}?tab=practice`);
+  }, [navigate, topicId, lessonId]);
+
+  const handleLessonClick = useCallback(() => {
+    navigate(`/content/topics/${topicId}/lessons/${lessonId}?tab=practice`);
   }, [navigate, topicId, lessonId]);
 
   const handleTitleBlur = useCallback(() => {
@@ -102,6 +118,33 @@ export function TaskEditorHeader({ topicId, lessonId, activityTitle, activityTyp
         </IconButton>
 
         <Box sx={{ minWidth: 0, flex: '1 1 auto', pr: 1 }}>
+          <Breadcrumbs separator=">" sx={{ mb: 0.25 }}>
+            {topic && (
+              <Link
+                component="button"
+                variant="caption"
+                onClick={() => navigate(contentTopicRoute(topicId))}
+                sx={{ textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+              >
+                {topic.title}
+              </Link>
+            )}
+            <Link
+              component="button"
+              variant="caption"
+              onClick={handleLessonClick}
+              sx={{ textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+            >
+              Урок: {lesson?.title ?? '...'}
+            </Link>
+            <Typography variant="caption" color="text.secondary">
+              Упражнение: {activity.title}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Вопросы
+            </Typography>
+          </Breadcrumbs>
+
           {editingTitle && !readOnly ? (
             <TextField
               value={titleValue}
@@ -136,25 +179,30 @@ export function TaskEditorHeader({ topicId, lessonId, activityTitle, activityTyp
                 setEditingTitle(true);
               }}
             >
-              {doc.title || activityTitle}
+              {doc.title || activity.title}
             </Typography>
           )}
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            noWrap
-            sx={{ display: 'block', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis' }}
-          >
-            {(() => {
-              const typeLabel = ACTIVITY_TYPE_LABELS[activityType] ?? activityType;
-              const hasQuestion = Boolean(extractPromptFromCanvas(doc.nodes));
-              const questionBased = activityType === 'TASK' || activityType === 'QUIZ' || activityType === 'ASSIGNMENT';
-              if (questionBased) {
-                return `${typeLabel} · ${hasQuestion ? 'Вопрос 1' : 'Новый вопрос'}`;
-              }
-              return typeLabel;
-            })()}
-          </Typography>
+          <Box sx={{ display: 'flex', gap: 0.5, mt: 0.25, alignItems: 'center' }}>
+            <Chip
+              label={ACTIVITY_TYPE_LABELS[activity.activityType] ?? activity.activityType}
+              size="small"
+              variant="outlined"
+              sx={{ height: 20, fontSize: '0.7rem' }}
+            />
+            {activity.difficulty != null && (
+              <Chip
+                label={DIFFICULTY_LABELS[activity.difficulty]}
+                size="small"
+                variant="outlined"
+                sx={{ height: 20, fontSize: '0.7rem' }}
+              />
+            )}
+            {activity.basePoints != null && (
+              <Typography variant="caption" color="text.secondary">
+                {activity.basePoints} баллов
+              </Typography>
+            )}
+          </Box>
         </Box>
 
         <SaveStatus state={saveState} lastError={lastError} />

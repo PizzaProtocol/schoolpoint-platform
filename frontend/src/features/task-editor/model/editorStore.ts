@@ -2,7 +2,7 @@ import { createWithEqualityFn } from 'zustand/traditional';
 import { useShallow } from 'zustand/react/shallow';
 import { HistoryManager } from '../../../shared/history/HistoryManager';
 import type { HistoryState } from '../../../shared/history/historyTypes';
-import type { BlockChildNode } from '../../lesson-editor/model/types';
+import type { BlockChildNode, InlineNode } from '../../lesson-editor/model/types';
 import type { TaskEditorDocument, TaskNode, TaskTextNode, TaskMathNode, TaskInputDefinition } from './types';
 import { createEmptyDocument } from './types';
 import { cloneBlockChildren } from '../../lesson-editor/model/adapters';
@@ -544,7 +544,7 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
       if (selectedIds.length < 2) return {};
 
       const textNodesToMerge = state.document.nodes.filter(
-        (n) => selectedIds.includes(n.id) && n.type === 'TEXT',
+        (n): n is TaskTextNode => selectedIds.includes(n.id) && n.type === 'TEXT',
       );
       if (textNodesToMerge.length < 2) return {};
 
@@ -557,10 +557,9 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
         return leftA - leftB;
       });
 
-      const mergedInlineChildren: BlockChildNode[] = [];
+      const mergedInlineChildren: InlineNode[] = [];
       textNodesToMerge.forEach((node, index) => {
-        const children = node.data.children;
-        for (const child of children) {
+        for (const child of node.data.children) {
           if (child.type === 'paragraph') {
             mergedInlineChildren.push(...child.children);
           } else {

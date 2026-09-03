@@ -70,14 +70,14 @@ class ActivityServiceCreateRetryTest {
 
     private ActivityCreateRequest requestWithoutSortOrder() {
         return new ActivityCreateRequest(
-                LESSON_ID, "Test Activity", "Description", "TASK",
+                "Test Activity", "Description", "TASK",
                 null, null, null, "EASY", 10, null
         );
     }
 
     private ActivityCreateRequest requestWithSortOrder(int sortOrder) {
         return new ActivityCreateRequest(
-                LESSON_ID, "Test Activity", "Description", "TASK",
+                "Test Activity", "Description", "TASK",
                 null, null, null, "EASY", 10, sortOrder
         );
     }
@@ -224,8 +224,8 @@ class ActivityServiceCreateRetryTest {
     }
 
     @Test
-    @DisplayName("Each retry creates fresh Activity entity (no reuse)")
-    void eachRetryCreatesFreshEntity() {
+    @DisplayName("Retry uses result from successful attempt, not failed one")
+    void retryUsesResultFromSuccessfulAttempt() {
         stubLessonResolution();
         Activity activity2 = createMockActivity(2L);
         ActivityResponse response2 = createMockResponse(2L);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, Typography, useTheme } from '@mui/material';
+import { Box, Button, Typography, useTheme } from '@mui/material';
+import { Add as AddIcon } from '@mui/icons-material';
 import {
   Background,
   BackgroundVariant,
@@ -500,15 +501,26 @@ function TaskCanvasContent(): ReactNode {
             left: '50%',
             transform: 'translate(-50%, -50%)',
             textAlign: 'center',
-            pointerEvents: 'none',
+            pointerEvents: 'auto',
+            maxWidth: 400,
           }}
         >
-          <Typography variant="h6" color="text.secondary" sx={{ mb: 0.5 }}>
-            Создайте задание на холсте
+          <Typography variant="h6" color="text.secondary" sx={{ mb: 0.5, fontWeight: 600 }}>
+            Вопросы упражнения
           </Typography>
-          <Typography variant="body2" color="text.disabled">
-            Нажмите + чтобы добавить блок
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+            В упражнении пока нет вопросов
           </Typography>
+          <Typography variant="body2" color="text.disabled" sx={{ mb: 2, lineHeight: 1.5 }}>
+            Добавьте первый вопрос, выбрав нужный формат: тестовый выбор, ввод числового значения или сопоставление.
+          </Typography>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => addBlock('NEW_QUESTION')}
+          >
+            Добавить вопрос
+          </Button>
         </Box>
       )}
 

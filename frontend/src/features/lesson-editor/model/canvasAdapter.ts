@@ -68,7 +68,7 @@ export interface ConversionResult {
 }
 
 export interface CanvasNodeData extends Record<string, unknown> {
-  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing';
+  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing' | 'activity_reference' | 'question_reference';
   blockId?: string;
   block?: LessonBlock;
   onConversionComplete?: (result: ConversionResult) => void;
@@ -172,7 +172,11 @@ export function documentBlocksToCanvasNodes(
               ? 'divider'
               : block.type === 'DRAWING'
                 ? 'drawing'
-                : 'block';
+                : block.type === 'ACTIVITY_REFERENCE'
+                  ? 'activity_reference'
+                  : block.type === 'QUESTION_REFERENCE'
+                    ? 'question_reference'
+                    : 'block';
     const node: Node<CanvasNodeData> = {
       id: block.id,
       type: canvasKind,

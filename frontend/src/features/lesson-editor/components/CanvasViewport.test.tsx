@@ -75,6 +75,10 @@ vi.mock('./EditorToolbar', () => ({
   ),
 }));
 
+vi.mock('../../content-studio/activities/hooks/useActivities', () => ({
+  useActivities: () => ({ data: { content: [] }, isLoading: false, error: null }),
+}));
+
 const CONTEXT_VALUE: LessonEditorContextValue = {
   topicId: 1,
   lessonId: 5,

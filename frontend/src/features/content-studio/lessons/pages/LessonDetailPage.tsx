@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Box, Alert, Skeleton, Typography, Button, Tabs, Tab } from '@mui/material';
 import { useAcademicContext, useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
@@ -13,25 +13,19 @@ import { LessonPublishFooter } from '../components/LessonPublishFooter';
 import { LessonDialog } from '../components/LessonDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
-import { contentTopicRoute, contentTopicLessonsRoute } from '../../../../app/router/routes';
+import { contentTopicRoute, contentTopicLessonsRoute, contentLessonEditRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb, type ContentCrumb } from '../../layout/ContentStudioLayout';
 import { buildLessonContentViewModel } from '../lifecycle';
 import { buildTopicContentViewModel } from '../../topics/lifecycle';
+import { useActivities } from '../../activities/hooks/useActivities';
 import type { TopicContext } from '../../topics/types/Topic';
 
 /**
  * Вторичная навигация страницы урока: разделы рабочего пространства.
- * Урок сам является подразделом темы (десятичные) — поэтому «Уроки» здесь
- * не дублируются, а сразу открывается рабочий раздел «Активности».
- * Ещё не реализованные разделы показаны как обычные disabled-вкладки.
+ * Theory tab opens the Lesson Editor canvas (LessonEditorPage).
+ * Practice tab shows activities list (LessonActivitiesWorkspace).
  */
-const LESSON_TABS: ReadonlyArray<{ label: string; disabled?: boolean }> = [
-  { label: 'Активности' },
-  { label: 'Домашнее задание' },
-  { label: 'Тесты', disabled: true },
-  { label: 'Материалы', disabled: true },
-  { label: 'История', disabled: true },
-];
+type LessonTab = 'theory' | 'practice' | 'homework';
 
 /**
  * Внешняя оболочка: выводит стабильный TopicContext из AcademicContext
@@ -110,9 +104,15 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
     parentStatus: topic?.status ?? 'DRAFT',
   }) : null;
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab: LessonTab = rawTab === 'practice' || rawTab === 'homework' ? rawTab : 'theory';
+
+  const { data: activitiesData } = useActivities(lid ?? -1);
+  const activitiesCount = activitiesData?.length ?? 0;
+
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('Активности');
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formMinutes, setFormMinutes] = useState('');
@@ -177,38 +177,79 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
           <Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
             <Tabs
               value={activeTab}
-              onChange={(_e, v: string) => setActiveTab(v)}
+              onChange={(_e, v: LessonTab) => setSearchParams({ tab: v }, { replace: true })}
               sx={{
                 minHeight: 40,
                 '& .MuiTabs-indicator': { height: 2, borderRadius: 1 },
               }}
             >
-              {LESSON_TABS.map((tab) => (
-                <Tab
-                  key={tab.label}
-                  value={tab.label}
-                  label={tab.label}
-                  disabled={tab.disabled}
-                  sx={{
-                    textTransform: 'none',
-                    fontWeight: 600,
-                    minHeight: 40,
-                    px: 2.5,
-                    color: 'text.secondary',
-                    borderRadius: 1,
-                    '&.Mui-selected': { color: 'text.primary', fontWeight: 700 },
-                    '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
-                  }}
-                />
-              ))}
+              <Tab
+                value="theory"
+                label="Теория и материалы"
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  minHeight: 40,
+                  px: 2.5,
+                  color: 'text.secondary',
+                  borderRadius: 1,
+                  '&.Mui-selected': { color: 'text.primary', fontWeight: 700 },
+                  '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
+                }}
+              />
+              <Tab
+                value="practice"
+                label={`Практика и задания (${activitiesCount})`}
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  minHeight: 40,
+                  px: 2.5,
+                  color: 'text.secondary',
+                  borderRadius: 1,
+                  '&.Mui-selected': { color: 'text.primary', fontWeight: 700 },
+                  '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
+                }}
+              />
+              <Tab
+                value="homework"
+                label="Домашнее задание"
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  minHeight: 40,
+                  px: 2.5,
+                  color: 'text.secondary',
+                  borderRadius: 1,
+                  '&.Mui-selected': { color: 'text.primary', fontWeight: 700 },
+                  '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
+                }}
+              />
             </Tabs>
           </Box>
 
-          {activeTab === 'Активности' && (
+          {activeTab === 'theory' && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 4 }}>
+              <Typography variant="h6" color="text.secondary">
+                Теоретический материал урока
+              </Typography>
+              <Typography variant="body2" color="text.disabled">
+                Создайте и отредактируйте содержание урока в редакторе
+              </Typography>
+              <Button
+                variant="contained"
+                onClick={() => navigate(contentLessonEditRoute(topicId, lid ?? lesson.id))}
+              >
+                Открыть редактор урока
+              </Button>
+            </Box>
+          )}
+
+          {activeTab === 'practice' && (
             <LessonActivitiesWorkspace lessonId={lesson.id} readOnly={readOnly} />
           )}
 
-          {activeTab === 'Домашнее задание' && (
+          {activeTab === 'homework' && (
             <LessonHomeworkWorkspace lessonId={lesson.id} readOnly={readOnly} />
           )}
 

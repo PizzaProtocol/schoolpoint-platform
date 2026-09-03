@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Activity Reference Block",
+  "description": "Ссылка на активность урока (CAR-3). Не редактируется — карточка на canvas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["activityId"],
+  "properties": {
+    "activityId": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "ID активности (stable reference)"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Снапшот названия активности (для отображения на карточке)"
+    },
+    "activityType": {
+      "type": "string",
+      "enum": ["QUIZ", "MEDIA", "TASK", "ASSIGNMENT", "VIDEO", "DOCUMENT", "FLASHCARDS", "GAME", "SIMULATION"],
+      "description": "Снапшот типа активности"
+    },
+    "difficulty": {
+      "type": "string",
+      "enum": ["EASY", "MEDIUM", "HARD"],
+      "description": "Снапшот сложности (опционально)"
+    },
+    "basePoints": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "description": "Снапшот базовых баллов"
+    },
+    "questionCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "description": "Снапшот количества вопросов"
+    }
+  }
+}
