@@ -25,6 +25,7 @@ public class ActivityResponse {
     private UUID quizId;
     private Long mediaId;
     private Long exerciseId;
+    private Long exerciseReferenceId;
     private String exerciseTitle;
     private String exerciseCode;
     private Integer sortOrder;

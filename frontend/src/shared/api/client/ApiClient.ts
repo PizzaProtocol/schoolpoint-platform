@@ -29,7 +29,7 @@ const CONTEXT_FREE_ENDPOINTS: readonly string[] = [
   API_ENDPOINTS.context.get,
 ];
 
-function parseErrorData(data: unknown, httpStatus?: number): ValidationErrorResponse {
+export function parseErrorData(data: unknown, httpStatus?: number): ValidationErrorResponse {
   if (data && typeof data === 'object') {
     const obj = data as Record<string, unknown>;
     return {
@@ -40,6 +40,7 @@ function parseErrorData(data: unknown, httpStatus?: number): ValidationErrorResp
       timestamp: typeof obj.timestamp === 'string' ? obj.timestamp : new Date().toISOString(),
       path: typeof obj.path === 'string' ? obj.path : undefined,
       fieldErrors: Array.isArray(obj.fieldErrors) ? obj.fieldErrors : undefined,
+      existingDraftId: typeof obj.existingDraftId === 'number' ? obj.existingDraftId : undefined,
     };
   }
   return {
@@ -50,7 +51,7 @@ function parseErrorData(data: unknown, httpStatus?: number): ValidationErrorResp
   };
 }
 
-function createTypedError(error: unknown): ApiError {
+export function createTypedError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
 
   if (axios.isAxiosError(error)) {
@@ -61,7 +62,7 @@ function createTypedError(error: unknown): ApiError {
     if (status === 401) return new UnauthorizedError(parsed.message);
     if (status === 403) return new ForbiddenError(parsed);
     if (status === 404) return new NotFoundError(parsed.message);
-    if (status === 409) return new ConflictError(parsed.message, parsed.code);
+    if (status === 409) return new ConflictError(parsed.message, parsed.code, parsed.existingDraftId);
     if (status === 422) {
       const validationData = parsed as ValidationErrorResponse;
       return new ValidationError(parsed.message, validationData.fieldErrors ?? []);

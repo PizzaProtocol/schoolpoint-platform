@@ -11,6 +11,7 @@ import ru.ildar.schoolpoint.content.context.mapper.ContextMapper;
 import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
 import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
 import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
@@ -24,6 +25,7 @@ import java.util.List;
 public class AcademicContextQueryService {
 
     private final EducationProgramRepository programRepository;
+    private final ProgramGradeRepository programGradeRepository;
     private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final SubjectRepository subjectRepository;
     private final GradeLevelRepository gradeLevelRepository;
@@ -55,7 +57,7 @@ public class AcademicContextQueryService {
 
     public List<GradeContextResponse> findGradesByProgram(Long programId) {
         requireProgram(programId);
-        return programGradeSubjectRepository.findDistinctGradesByProgramId(programId)
+        return programGradeRepository.findDistinctGradeLevelsByProgramId(programId)
                 .stream()
                 .map(p -> new GradeContextResponse(p.getId(), p.getName()))
                 .toList();

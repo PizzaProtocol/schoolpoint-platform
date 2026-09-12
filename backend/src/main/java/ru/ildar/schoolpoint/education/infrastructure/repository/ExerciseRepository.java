@@ -3,12 +3,14 @@ package ru.ildar.schoolpoint.education.infrastructure.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseType;
@@ -158,6 +160,15 @@ interface ExerciseRepository extends JpaRepository<Exercise, Long>, ExercisePers
            "AND (e.schoolId = :schoolId OR e.schoolId IS NULL)")
     Optional<Exercise> findByIdAndSchoolId(@Param("id") Long id, @Param("schoolId") Long schoolId);
 
+    /**
+     * School-scoped exercise lookup with eagerly loaded questions.
+     * Used by ExerciseSnapshotFactory to build immutable snapshots.
+     */
+    @EntityGraph(attributePaths = {"questions"})
+    @Query("SELECT e FROM Exercise e WHERE e.isDeleted = false AND e.id = :id " +
+           "AND (e.schoolId = :schoolId OR e.schoolId IS NULL)")
+    Optional<Exercise> findByIdAndSchoolIdWithQuestions(@Param("id") Long id, @Param("schoolId") Long schoolId);
+
     @Query("SELECT e FROM Exercise e WHERE e.isDeleted = true AND e.id = :id " +
            "AND (e.schoolId = :schoolId OR e.schoolId IS NULL)")
     Optional<Exercise> findDeletedByIdAndSchoolId(@Param("id") Long id, @Param("schoolId") Long schoolId);
@@ -188,7 +199,7 @@ interface ExerciseRepository extends JpaRepository<Exercise, Long>, ExercisePers
            "AND (e.schoolId = :schoolId OR e.schoolId IS NULL) " +
            "AND (:type IS NULL OR e.exerciseType = :type) " +
            "AND (:status IS NULL OR e.status = :status) " +
-           "AND (:topicId IS NULL OR e.topicId = :topicId)")
+           "AND (:topicId IS NULL OR e.id IN (SELECT et.exerciseId FROM ru.ildar.schoolpoint.education.domain.model.ExerciseTopic et WHERE et.topicId = :topicId))")
     Page<Exercise> findBySchoolIdAndFilters(
             @Param("schoolId") Long schoolId,
             @Param("type") ExerciseType type,
@@ -201,10 +212,24 @@ interface ExerciseRepository extends JpaRepository<Exercise, Long>, ExercisePers
            "AND (:search IS NULL OR LOWER(e.title) LIKE :search OR LOWER(e.code) LIKE :search) " +
            "AND (:type IS NULL OR e.exerciseType = :type) " +
            "AND (:status IS NULL OR e.status = :status) " +
-           "AND (:topicId IS NULL OR e.topicId = :topicId)")
+           "AND (:topicId IS NULL OR e.id IN (SELECT et.exerciseId FROM ru.ildar.schoolpoint.education.domain.model.ExerciseTopic et WHERE et.topicId = :topicId)) " +
+           "AND (:subjectId IS NULL OR e.subjectId = :subjectId)")
     Page<Exercise> findBySchoolIdAndFiltersWithSearch(
             @Param("schoolId") Long schoolId,
             @Param("search") String search,
+            @Param("type") ExerciseType type,
+            @Param("status") ExerciseStatus status,
+            @Param("topicId") Long topicId,
+            @Param("subjectId") Long subjectId,
+            Pageable pageable);
+
+    @Query("SELECT e FROM Exercise e WHERE e.isDeleted = false " +
+           "AND (e.schoolId = :schoolId OR e.schoolId IS NULL) " +
+           "AND (:type IS NULL OR e.exerciseType = :type) " +
+           "AND (:status IS NULL OR e.status = :status) " +
+           "AND (:topicId IS NULL OR e.id IN (SELECT et.exerciseId FROM ru.ildar.schoolpoint.education.domain.model.ExerciseTopic et WHERE et.topicId = :topicId))")
+    Page<Exercise> findBySchoolIdAndFiltersWithoutSubject(
+            @Param("schoolId") Long schoolId,
             @Param("type") ExerciseType type,
             @Param("status") ExerciseStatus status,
             @Param("topicId") Long topicId,
@@ -230,7 +255,64 @@ interface ExerciseRepository extends JpaRepository<Exercise, Long>, ExercisePers
     int decrementUsageCount(@Param("id") Long id, @Param("schoolId") Long schoolId);
 
     @Modifying
-    @Query("UPDATE Exercise e SET e.isDeleted = true, e.deletedAt = CURRENT_TIMESTAMP " +
+    @Query("UPDATE Exercise e SET e.isDeleted = true, e.deletedAt = :deletedAt " +
            "WHERE e.id IN :ids AND e.schoolId = :schoolId AND e.isDeleted = false")
-    int softDeleteByIdsAndSchoolId(@Param("ids") List<Long> ids, @Param("schoolId") Long schoolId);
+    int softDeleteByIdsAndSchoolId(@Param("ids") List<Long> ids, @Param("schoolId") Long schoolId,
+                                   @Param("deletedAt") java.time.Instant deletedAt);
+
+    @Query("SELECT COUNT(a) FROM Activity a WHERE a.isDeleted = false AND a.exerciseId = :exerciseId")
+    long countActiveActivitiesByExerciseId(@Param("exerciseId") Long exerciseId);
+
+    // ── Visibility-aware queries ────────────────────────────────────────
+
+    String VISIBILITY_PREDICATE =
+        "AND ((e.status = ru.ildar.schoolpoint.education.domain.model.ExerciseStatus.DRAFT " +
+        "AND e.createdBy = :currentUserId) " +
+        "OR (e.status <> ru.ildar.schoolpoint.education.domain.model.ExerciseStatus.DRAFT " +
+        "AND (e.visibilityScope <> ru.ildar.schoolpoint.cmf.domain.enums.VisibilityScope.PRIVATE " +
+        "OR e.createdBy = :currentUserId)))";
+
+    @Query("SELECT e FROM Exercise e WHERE e.isDeleted = false " +
+           "AND (e.schoolId = :schoolId OR e.schoolId IS NULL) " +
+           VISIBILITY_PREDICATE +
+           " AND e.id = :id")
+    Optional<Exercise> findByIdAndSchoolIdVisible(@Param("id") Long id, @Param("schoolId") Long schoolId,
+                                                  @Param("currentUserId") Long currentUserId);
+
+    @Query("SELECT e FROM Exercise e WHERE e.isDeleted = false " +
+           "AND (e.schoolId = :schoolId OR e.schoolId IS NULL) " +
+           VISIBILITY_PREDICATE +
+           " ORDER BY e.createdAt DESC")
+    Page<Exercise> findVisibleBySchoolIdOrderByCreatedAtDesc(@Param("schoolId") Long schoolId,
+                                                             @Param("currentUserId") Long currentUserId,
+                                                             Pageable pageable);
+
+    @Query("SELECT e FROM Exercise e WHERE e.isDeleted = false " +
+           "AND (e.schoolId = :schoolId OR e.schoolId IS NULL) " +
+           "AND (LOWER(e.title) LIKE :search OR LOWER(e.code) LIKE :search) " +
+           VISIBILITY_PREDICATE)
+    Page<Exercise> searchVisibleBySchoolIdAndTitleOrCode(@Param("schoolId") Long schoolId,
+                                                         @Param("currentUserId") Long currentUserId,
+                                                         @Param("search") String search,
+                                                         Pageable pageable);
+
+    @Query("SELECT e FROM Exercise e WHERE e.isDeleted = false " +
+           "AND (e.schoolId = :schoolId OR e.schoolId IS NULL) " +
+           "AND (:search IS NULL OR LOWER(e.title) LIKE :search OR LOWER(e.code) LIKE :search) " +
+           "AND (:type IS NULL OR e.exerciseType = :type) " +
+           "AND (:status IS NULL OR e.status = :status) " +
+           "AND (:topicId IS NULL OR e.id IN (SELECT et.exerciseId FROM ru.ildar.schoolpoint.education.domain.model.ExerciseTopic et WHERE et.topicId = :topicId)) " +
+           "AND (:subjectId IS NULL OR e.subjectId = :subjectId) " +
+           "AND (:gradeId IS NULL OR e.id IN (SELECT eg.exerciseId FROM ru.ildar.schoolpoint.education.domain.model.ExerciseGrade eg WHERE eg.programGradeId = :gradeId)) " +
+           VISIBILITY_PREDICATE)
+    Page<Exercise> findVisibleBySchoolIdAndFiltersWithSearch(
+            @Param("schoolId") Long schoolId,
+            @Param("currentUserId") Long currentUserId,
+            @Param("search") String search,
+            @Param("type") ExerciseType type,
+            @Param("status") ExerciseStatus status,
+            @Param("topicId") Long topicId,
+            @Param("subjectId") Long subjectId,
+            @Param("gradeId") Long gradeId,
+            Pageable pageable);
 }

@@ -8,6 +8,9 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+import java.util.UUID;
+
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
@@ -30,4 +33,21 @@ public class ExerciseCreateRequest {
     private Integer estimatedTimeMinutes;
 
     private Long topicId;
+
+    private Long subjectId;
+
+    @Size(max = 50, message = "Purpose must not exceed 50 characters")
+    private String purpose;
+
+    @Size(max = 20, message = "Language must not exceed 20 characters")
+    private String language;
+
+    @Size(max = 30, message = "Visibility scope must not exceed 30 characters")
+    private String visibilityScope;
+
+    private List<Long> gradeIds;
+
+    private List<Long> topicIds;
+
+    private List<UUID> tagIds;
 }

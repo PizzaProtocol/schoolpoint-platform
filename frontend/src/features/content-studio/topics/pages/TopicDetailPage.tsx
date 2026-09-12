@@ -11,7 +11,6 @@ import { TopicPublishPanel } from '../components/TopicPublishPanel';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { LessonSection } from '../../lessons/components/LessonSection';
-import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { topicHasContent } from '../components/topicMeta';
 import { CONTENT_ROUTES, contentTopicRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
@@ -220,8 +219,6 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {readOnly && ctx.programId != null && <PublishedProgramBanner programId={ctx.programId} />}
-
       {topicLoading ? (
         <Skeleton variant="rounded" height={220} />
       ) : topicError ? (

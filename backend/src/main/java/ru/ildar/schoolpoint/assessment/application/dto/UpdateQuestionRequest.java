@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
+import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
 import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 
 import java.util.List;
@@ -34,6 +35,7 @@ public record UpdateQuestionRequest(
         @Valid List<UpdateOptionRequest> options,
         @Size(max = 500) String correctAnswer,
         @Valid InputQuestionContent content,
+        AnswerFeedbackMode answerFeedbackMode,
         @PositiveOrZero long expectedVersion
 ) {
 }

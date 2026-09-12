@@ -179,6 +179,15 @@ public class QuestionEntity implements AuditableEntity {
                                                 int points, Integer xpReward,
                                                 Long subjectId, Long topicId, Long chapterId,
                                                 ContentScope contentScope) {
+        return addNewVersion(title, questionText, explanation, questionType, difficultyLevel,
+                points, xpReward, subjectId, topicId, chapterId, contentScope, AnswerFeedbackMode.IMMEDIATE);
+    }
+
+    public QuestionVersionEntity addNewVersion(String title, String questionText, String explanation,
+                                                QuestionType questionType, int difficultyLevel,
+                                                int points, Integer xpReward,
+                                                Long subjectId, Long topicId, Long chapterId,
+                                                ContentScope contentScope, AnswerFeedbackMode answerFeedbackMode) {
         Objects.requireNonNull(questionType, "questionType must not be null");
         Objects.requireNonNull(contentScope, "contentScope must not be null");
 
@@ -190,7 +199,7 @@ public class QuestionEntity implements AuditableEntity {
                 this, nextVersionNumber, title, questionText, explanation,
                 questionType, difficultyLevel, points, xpReward,
                 subjectId, topicId, chapterId,
-                QuestionStatus.DRAFT, contentScope);
+                QuestionStatus.DRAFT, contentScope, answerFeedbackMode);
         versions.add(questionVersion);
         return questionVersion;
     }

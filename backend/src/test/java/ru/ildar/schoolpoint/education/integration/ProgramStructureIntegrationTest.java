@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
@@ -449,7 +450,7 @@ class ProgramStructureIntegrationTest {
             structureService.addSubjectToGrade(programId, g1, s2, userId);
             em.flush();
 
-            ProgramStructureResponse structure = structureService.getStructure(programId);
+            ProgramStructureResponse structure = structureService.getStructure(programId, userId);
 
             assertThat(structure.programId()).isEqualTo(programId);
             assertThat(structure.grades()).hasSize(1);
@@ -467,7 +468,7 @@ class ProgramStructureIntegrationTest {
             structureService.addSubjectToGrade(programId, g1, s2, userId);
             em.flush();
 
-            ProgramGradeStructureResponse grade = gradeByLevelId(structureService.getStructure(programId), g1);
+            ProgramGradeStructureResponse grade = gradeByLevelId(structureService.getStructure(programId, userId), g1);
             assertThat(grade.subjects()).hasSize(2);
 
             List<Long> ids = grade.subjects().stream().map(s -> s.getId()).toList();
@@ -477,7 +478,7 @@ class ProgramStructureIntegrationTest {
             structureService.reorderSubjects(programId, g1, request, userId);
             em.flush();
 
-            List<Long> newIds = gradeByLevelId(structureService.getStructure(programId), g1)
+            List<Long> newIds = gradeByLevelId(structureService.getStructure(programId, userId), g1)
                     .subjects().stream().map(s -> s.getId()).toList();
             assertThat(newIds).isEqualTo(List.of(ids.get(1), ids.get(0)));
         }
@@ -507,7 +508,7 @@ class ProgramStructureIntegrationTest {
             assertThat(result.copiedCount()).isEqualTo(2);
             assertThat(result.skippedDuplicateCount()).isZero();
 
-            ProgramGradeStructureResponse grade2 = gradeByLevelId(structureService.getStructure(programId), g2);
+            ProgramGradeStructureResponse grade2 = gradeByLevelId(structureService.getStructure(programId, userId), g2);
             assertThat(grade2.subjects()).hasSize(2);
             assertThat(grade2.subjects().stream().map(s -> s.getSubjectId()).toList())
                     .containsExactlyInAnyOrder(s1, s2);
@@ -536,8 +537,8 @@ class ProgramStructureIntegrationTest {
             assertThat(result.copiedCount()).isEqualTo(4);
             assertThat(result.skippedDuplicateCount()).isZero();
 
-            assertThat(gradeByLevelId(structureService.getStructure(programId), g2).subjects()).hasSize(2);
-            assertThat(gradeByLevelId(structureService.getStructure(programId), g3).subjects()).hasSize(2);
+            assertThat(gradeByLevelId(structureService.getStructure(programId, userId), g2).subjects()).hasSize(2);
+            assertThat(gradeByLevelId(structureService.getStructure(programId, userId), g3).subjects()).hasSize(2);
         }
 
         @Test
@@ -562,7 +563,7 @@ class ProgramStructureIntegrationTest {
             assertThat(result.copiedCount()).isEqualTo(1);
             assertThat(result.skippedDuplicateCount()).isEqualTo(1);
 
-            assertThat(gradeByLevelId(structureService.getStructure(programId), g2).subjects()).hasSize(2);
+            assertThat(gradeByLevelId(structureService.getStructure(programId, userId), g2).subjects()).hasSize(2);
         }
 
         @Test
@@ -632,7 +633,7 @@ class ProgramStructureIntegrationTest {
                     new CopySubjectsRequest(g1, List.of(g2)), userId);
             em.flush();
 
-            ProgramGradeStructureResponse grade2 = gradeByLevelId(structureService.getStructure(programId), g2);
+            ProgramGradeStructureResponse grade2 = gradeByLevelId(structureService.getStructure(programId, userId), g2);
             List<Integer> sortOrders = grade2.subjects().stream()
                     .map(s -> s.getSortOrder())
                     .toList();
@@ -688,6 +689,109 @@ class ProgramStructureIntegrationTest {
             assertThat(countRows("program_grade",
                     "program_id = " + programId + " AND is_deleted = false")).isEqualTo(gradesBefore);
             assertThat(activeProgramGradeSubjectCount()).isEqualTo(subjectsBefore);
+        }
+    }
+
+    @Nested
+    class Adr014Consistency {
+
+        @Test
+        void getStructure_resolvesToDraftForPublishedProgram() {
+            Long g1 = insertGradeLevel();
+            Long s1 = insertSubject();
+            em.flush();
+
+            structureService.addGrade(programId, g1, userId);
+            structureService.addSubjectToGrade(programId, g1, s1, userId);
+            em.flush();
+
+            Long sourcePgsId = getProgramGradeSubjectId(s1);
+
+            em.createNativeQuery("""
+                UPDATE education_program SET published_version = current_version WHERE id = :programId
+                """).setParameter("programId", programId).executeUpdate();
+            em.flush();
+            TestTransaction.flagForCommit();
+            TestTransaction.end();
+            TestTransaction.start();
+            em.clear();
+
+            ProgramStructureResponse structure = structureService.getStructure(programId, userId);
+
+            assertThat(structure.programId()).isNotEqualTo(programId);
+
+            Long draftPgsId = ((Number) em.createNativeQuery(
+                    "SELECT id FROM program_grade_subject WHERE program_grade_id IN " +
+                    "(SELECT id FROM program_grade WHERE program_id = :draftProgramId) " +
+                    "AND is_deleted = false")
+                    .setParameter("draftProgramId", structure.programId())
+                    .getSingleResult()).longValue();
+            assertThat(draftPgsId).isNotEqualTo(sourcePgsId);
+        }
+
+        @Test
+        void getStructure_afterAddGrade_returnsDraftStructure() {
+            Long g1 = insertGradeLevel();
+            Long s1 = insertSubject();
+            em.flush();
+
+            structureService.addGrade(programId, g1, userId);
+            structureService.addSubjectToGrade(programId, g1, s1, userId);
+            em.flush();
+
+            em.createNativeQuery("""
+                UPDATE education_program SET published_version = current_version WHERE id = :programId
+                """).setParameter("programId", programId).executeUpdate();
+            em.flush();
+            TestTransaction.flagForCommit();
+            TestTransaction.end();
+            TestTransaction.start();
+            em.clear();
+
+            Long g2 = insertGradeLevel();
+            em.flush();
+            ProgramStructureResponse afterAdd = structureService.addGrade(programId, g2, userId);
+
+            assertThat(afterAdd.programId()).isNotEqualTo(programId);
+            assertThat(afterAdd.grades()).hasSize(2);
+        }
+
+        @Test
+        void createTopic_throughPublishedProgram_resolvesToDraftPGS() {
+            Long g1 = insertGradeLevel();
+            Long s1 = insertSubject();
+            em.flush();
+
+            structureService.addGrade(programId, g1, userId);
+            structureService.addSubjectToGrade(programId, g1, s1, userId);
+            em.flush();
+
+            Long sourcePgsId = getProgramGradeSubjectId(s1);
+
+            em.createNativeQuery("""
+                UPDATE education_program SET published_version = current_version WHERE id = :programId
+                """).setParameter("programId", programId).executeUpdate();
+            em.flush();
+            TestTransaction.flagForCommit();
+            TestTransaction.end();
+            TestTransaction.start();
+            em.clear();
+
+            ProgramStructureResponse structure = structureService.getStructure(programId, userId);
+            Long effectiveProgramId = structure.programId();
+
+            Long draftPgsId = ((Number) em.createNativeQuery(
+                    "SELECT id FROM program_grade_subject WHERE program_grade_id IN " +
+                    "(SELECT id FROM program_grade WHERE program_id = :draftProgramId) " +
+                    "AND is_deleted = false")
+                    .setParameter("draftProgramId", effectiveProgramId)
+                    .getSingleResult()).longValue();
+
+            assertThat(draftPgsId).isNotEqualTo(sourcePgsId);
+
+            assertThat(structure.grades()).hasSize(1);
+            assertThat(structure.grades().get(0).subjects()).hasSize(1);
+            assertThat(structure.grades().get(0).subjects().get(0).getId()).isEqualTo(draftPgsId);
         }
     }
 }

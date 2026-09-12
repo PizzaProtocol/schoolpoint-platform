@@ -12,6 +12,7 @@ import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +31,8 @@ class TopicServiceDeleteTest {
     private TopicQueryService topicQueryService;
     @Mock
     private Audit audit;
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
 
     private TopicService service;
 
@@ -45,7 +48,7 @@ class TopicServiceDeleteTest {
     void setUp() {
         service = new TopicService(
                 editableStructureService, topicCommandService, topicQueryService,
-                new TopicAuditService(audit)
+                new TopicAuditService(audit), programGradeSubjectRepository
         );
 
         auditDsl = mock(AuditDsl.class);

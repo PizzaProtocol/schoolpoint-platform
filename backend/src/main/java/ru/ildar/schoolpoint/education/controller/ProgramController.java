@@ -24,8 +24,14 @@ import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.education.application.dto.ProgramCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ProgramResponse;
 import ru.ildar.schoolpoint.education.application.dto.ProgramUpdateRequest;
+import ru.ildar.schoolpoint.education.application.dto.TopicResponse;
 import ru.ildar.schoolpoint.education.application.service.ProgramContentReadinessService;
 import ru.ildar.schoolpoint.education.application.service.ProgramService;
+import ru.ildar.schoolpoint.education.application.service.TopicQueryService;
+import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/programs")
@@ -138,6 +144,16 @@ public class ProgramController {
             CurrentUser currentUser
     ) {
         return programService.createDraft(id, currentUser.userId());
+    }
+
+    @GetMapping("/{programId}/subjects/{subjectId}/topics")
+    @Operation(summary = "Get topics by program and subject", description = "Returns topics belonging to the specified program context and subject")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
+    public List<TopicResponse> getTopicsByProgramAndSubject(
+            @Parameter(description = "Program identifier") @PathVariable Long programId,
+            @Parameter(description = "Subject identifier") @PathVariable Long subjectId
+    ) {
+        return programService.getTopicsByProgramAndSubject(programId, subjectId);
     }
 
 }

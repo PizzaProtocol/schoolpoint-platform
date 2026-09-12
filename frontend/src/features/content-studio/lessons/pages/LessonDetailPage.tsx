@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Box, Alert, Skeleton, Typography, Button, Tabs, Tab } from '@mui/material';
-import { useAcademicContext, useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
+import { useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
 import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectId';
 import { useTopicDetail, useTopicContext } from '../../topics/hooks/useTopics';
@@ -12,7 +12,6 @@ import { LessonHomeworkWorkspace } from '../../homework/components/LessonHomewor
 import { LessonPublishFooter } from '../components/LessonPublishFooter';
 import { LessonDialog } from '../components/LessonDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
-import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { contentTopicRoute, contentTopicLessonsRoute, contentLessonEditRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb, type ContentCrumb } from '../../layout/ContentStudioLayout';
 import { buildLessonContentViewModel } from '../lifecycle';
@@ -70,7 +69,6 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
   const navigate = useNavigate();
   const setCrumb = useContentStudioCrumb();
 
-  const ctx = useAcademicContext();
   const readOnly = useIsAcademicContextReadOnly();
   const { data: programGradeSubjectId, isLoading: pgsLoading } = useProgramGradeSubjectId(
     context.programId,
@@ -158,8 +156,6 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {readOnly && ctx.programId != null && <PublishedProgramBanner programId={ctx.programId} />}
-
       {lessonLoading || topicLoading || !topicModel || !lessonModel ? (
         <Skeleton variant="rounded" height={220} />
       ) : !lesson ? (

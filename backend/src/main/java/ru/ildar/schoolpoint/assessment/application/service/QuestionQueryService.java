@@ -70,8 +70,14 @@ public class QuestionQueryService {
 
     @Transactional(readOnly = true)
     public Page<QuestionResponse> findByExerciseId(Long exerciseId, Pageable pageable) {
+        List<QuestionResponse> responses = findAllByExerciseId(exerciseId);
+        return new org.springframework.data.domain.PageImpl<>(responses, pageable, responses.size());
+    }
+
+    @Transactional(readOnly = true)
+    public List<QuestionResponse> findAllByExerciseId(Long exerciseId) {
         List<QuestionEntity> questions = questionRepository.findByExerciseIdAndIsDeletedFalse(exerciseId);
-        List<QuestionResponse> responses = questions.stream()
+        return questions.stream()
                 .map(q -> {
                     QuestionVersionEntity v = q.getCurrentVersion()
                             .orElseThrow(() -> new IllegalStateException(
@@ -79,7 +85,6 @@ public class QuestionQueryService {
                     return questionMapper.toResponse(q, v);
                 })
                 .toList();
-        return new org.springframework.data.domain.PageImpl<>(responses, pageable, responses.size());
     }
 
     private QuestionEntity findQuestion(UUID id) {

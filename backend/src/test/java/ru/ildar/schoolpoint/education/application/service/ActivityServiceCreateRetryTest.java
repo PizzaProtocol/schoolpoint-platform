@@ -46,6 +46,9 @@ class ActivityServiceCreateRetryTest {
     @Mock
     private ru.ildar.schoolpoint.context.SchoolContext schoolContext;
 
+    @Mock
+    private ExerciseCommandService exerciseCommandService;
+
     private ActivityService activityService;
 
     private static final Long LESSON_ID = 100L;
@@ -64,7 +67,8 @@ class ActivityServiceCreateRetryTest {
                 activityAuditService,
                 exerciseRepository,
                 educationActivityRepository,
-                schoolContext
+                schoolContext,
+                exerciseCommandService
         );
     }
 

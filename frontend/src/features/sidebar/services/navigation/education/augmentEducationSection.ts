@@ -28,6 +28,7 @@ const EDUCATION_SECTIONS: EducationSectionConfig[] = [
       { target: 'REFERENCE_LEARNING_AREAS' },
       { target: 'REFERENCE_SUBJECTS' },
       { target: 'REFERENCE_SUBJECT_TYPES', icon: 'category', titleKey: 'navigation.subjectTypes', nodeType: 'menu' },
+      { target: 'REFERENCE_TAGS', icon: 'label', titleKey: 'navigation.tags', nodeType: 'menu' },
       { target: 'PROGRAMS', icon: 'auto_stories', titleKey: 'navigation.programs', nodeType: 'menu' },
     ],
   },
@@ -39,6 +40,7 @@ const REFERENCE_TARGETS = new Set([
   'REFERENCE_SUBJECTS',
   'REFERENCE_LEARNING_AREAS',
   'REFERENCE_EDUCATION_SYSTEMS',
+  'REFERENCE_TAGS',
 ]);
 
 /**

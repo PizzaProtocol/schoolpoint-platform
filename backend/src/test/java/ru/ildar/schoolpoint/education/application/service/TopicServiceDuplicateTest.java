@@ -13,8 +13,13 @@ import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.education.application.dto.TopicResponse;
+import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +38,8 @@ class TopicServiceDuplicateTest {
     private TopicQueryService topicQueryService;
     @Mock
     private Audit audit;
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
 
     private TopicService service;
 
@@ -47,7 +54,7 @@ class TopicServiceDuplicateTest {
     void setUp() {
         service = new TopicService(
                 editableStructureService, topicCommandService, topicQueryService,
-                new TopicAuditService(audit)
+                new TopicAuditService(audit), programGradeSubjectRepository
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -59,6 +66,12 @@ class TopicServiceDuplicateTest {
     private ProgramGradeSubject activePgs() {
         ProgramGradeSubject pgs = mock(ProgramGradeSubject.class);
         lenient().when(pgs.getId()).thenReturn(SUBJECT_ID);
+        Program program = mock(Program.class);
+        lenient().when(program.isPublished()).thenReturn(false);
+        ProgramGrade programGrade = mock(ProgramGrade.class);
+        lenient().when(programGrade.getProgram()).thenReturn(program);
+        lenient().when(pgs.getProgramGrade()).thenReturn(programGrade);
+        lenient().when(programGradeSubjectRepository.findById(SUBJECT_ID)).thenReturn(Optional.of(pgs));
         return pgs;
     }
 

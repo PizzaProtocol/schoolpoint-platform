@@ -99,6 +99,8 @@ public class QuestionBankController {
     @PostMapping
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).QUESTION_CREATE)")
     public ResponseEntity<QuestionResponse> createQuestion(@Valid @RequestBody CreateQuestionRequest request) {
+        log.info("[DIAGNOSTIC] createQuestion: questionType={} exerciseId={} contentPresent={}",
+                request.questionType(), request.exerciseId(), request.content() != null);
         return ResponseEntity.status(HttpStatus.CREATED).body(questionBankService.createQuestion(request));
     }
 
@@ -108,6 +110,8 @@ public class QuestionBankController {
             @PathVariable UUID questionId,
             @PathVariable UUID versionId,
             @Valid @RequestBody UpdateQuestionRequest request) {
+        log.info("[DIAGNOSTIC] updateQuestionVersion: questionId={} versionId={} questionType={} contentPresent={}",
+                questionId, versionId, request.questionType(), request.content() != null);
         return ResponseEntity.ok(questionBankService.updateQuestionVersion(questionId, versionId, request));
     }
 

@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
+import ru.ildar.schoolpoint.cmf.domain.enums.VisibilityScope;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -58,6 +59,19 @@ public class Exercise extends ContentBaseEntity {
     @Column(name = "school_id")
     private Long schoolId;
 
+    @Column(name = "subject_id")
+    private Long subjectId;
+
+    @Column(name = "purpose", length = 50)
+    private String purpose;
+
+    @Column(name = "language", length = 20)
+    private String language;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility_scope", nullable = false, length = 30)
+    private VisibilityScope visibilityScope = VisibilityScope.PRIVATE;
+
     @OneToMany(mappedBy = "exercise", fetch = FetchType.LAZY)
     @OrderBy("sortOrder ASC, createdAt ASC")
     private List<QuestionEntity> questions = new ArrayList<>();
@@ -75,6 +89,7 @@ public class Exercise extends ContentBaseEntity {
         this.schoolId = schoolId;
         this.status = ExerciseStatus.DRAFT;
         this.usageCount = 0;
+        this.visibilityScope = VisibilityScope.PRIVATE;
         this.createdBy = createdBy;
         this.updatedBy = createdBy;
     }
@@ -89,6 +104,16 @@ public class Exercise extends ContentBaseEntity {
         this.estimatedTimeMinutes = estimatedTimeMinutes;
         this.topicId = topicId;
         this.updatedBy = updatedBy;
+    }
+
+    public void updateLibraryFields(Long subjectId, String purpose, String language,
+                                    VisibilityScope visibilityScope) {
+        this.subjectId = subjectId;
+        this.purpose = purpose;
+        this.language = language;
+        if (visibilityScope != null) {
+            this.visibilityScope = visibilityScope;
+        }
     }
 
     public void publish(Long userId) {

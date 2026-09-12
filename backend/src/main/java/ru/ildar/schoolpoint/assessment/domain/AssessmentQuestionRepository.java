@@ -61,4 +61,30 @@ public interface AssessmentQuestionRepository extends JpaRepository<QuestionEnti
         GROUP BY q.exercise.id
     """)
     Optional<ExerciseStatsProjection> findStatsByExerciseId(@Param("exerciseId") Long exerciseId);
+
+    @Query("""
+        SELECT COUNT(q.id) FROM AssessmentQuestionEntity q
+        JOIN q.versions qv
+        WHERE q.isDeleted = false
+          AND q.exercise.id = :exerciseId
+          AND qv.versionNumber = q.currentVersion
+          AND qv.questionType = :questionType
+    """)
+    long countActiveByExerciseIdAndQuestionType(
+            @Param("exerciseId") Long exerciseId,
+            @Param("questionType") QuestionType questionType);
+
+    @Query("""
+        SELECT COUNT(q.id) FROM AssessmentQuestionEntity q
+        JOIN q.versions qv
+        WHERE q.isDeleted = false
+          AND q.exercise.id = :exerciseId
+          AND qv.versionNumber = q.currentVersion
+          AND qv.questionType = :questionType
+          AND q.id <> :excludeQuestionId
+    """)
+    long countActiveByExerciseIdAndQuestionTypeExclude(
+            @Param("exerciseId") Long exerciseId,
+            @Param("questionType") QuestionType questionType,
+            @Param("excludeQuestionId") UUID excludeQuestionId);
 }

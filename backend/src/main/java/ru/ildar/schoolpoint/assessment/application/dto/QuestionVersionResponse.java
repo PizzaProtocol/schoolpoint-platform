@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
+import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
 
 public record QuestionVersionResponse(
         UUID id,
@@ -24,6 +25,7 @@ public record QuestionVersionResponse(
         List<TagResponse> tags,
         List<QuestionOptionResponse> options,
         InputQuestionContent content,
+        AnswerFeedbackMode answerFeedbackMode,
         Instant createdAt
 ) {
 }

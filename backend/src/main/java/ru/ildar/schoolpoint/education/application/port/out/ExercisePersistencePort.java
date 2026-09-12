@@ -27,6 +27,12 @@ public interface ExercisePersistencePort {
     Optional<Exercise> findByIdAndSchoolId(Long id, Long schoolId);
 
     /**
+     * School-scoped exercise lookup with eagerly loaded questions.
+     * Used by ExerciseSnapshotFactory to build immutable snapshots.
+     */
+    Optional<Exercise> findByIdAndSchoolIdWithQuestions(Long id, Long schoolId);
+
+    /**
      * School-scoped lookup for soft-deleted exercises only.
      * Returns the exercise if it exists, is deleted, and belongs to the given school or is system-wide.
      */
@@ -44,12 +50,12 @@ public interface ExercisePersistencePort {
     Page<Exercise> searchBySchoolIdAndTitleOrCode(Long schoolId, String search, Pageable pageable);
 
     /**
-     * School-scoped filtered search with optional type, status, topic filters.
+     * School-scoped filtered search with optional type, status, topic, subject filters.
      */
     Page<Exercise> findBySchoolIdAndFiltersWithSearch(
             Long schoolId, String search,
             ExerciseType type, ExerciseStatus status,
-            Long topicId, Pageable pageable);
+            Long topicId, Long subjectId, Pageable pageable);
 
     /**
      * Persists the exercise entity.
@@ -79,4 +85,39 @@ public interface ExercisePersistencePort {
      * Returns the next value from the global exercise code sequence.
      */
     Long getNextExerciseCodeSequenceValue();
+
+    /**
+     * Counts non-deleted activities that reference the given exercise.
+     * This is the authoritative check for hard-delete safety.
+     */
+    long countActiveActivitiesByExerciseId(Long exerciseId);
+
+    // ── Visibility-aware queries ────────────────────────────────────────
+
+    /**
+     * Visibility-aware school-scoped lookup. Returns the exercise only if it
+     * passes the visibility predicate: DRAFT exercises are owner-only,
+     * PRIVATE non-DRAFT exercises are owner-only, all other visibility
+     * scopes are visible within the school.
+     */
+    Optional<Exercise> findByIdAndSchoolIdVisible(Long id, Long schoolId, Long currentUserId);
+
+    /**
+     * Visibility-aware paginated listing ordered by creation date descending.
+     * Excludes exercises that fail the visibility predicate for the given user.
+     */
+    Page<Exercise> findVisibleBySchoolIdOrderByCreatedAtDesc(Long schoolId, Long currentUserId, Pageable pageable);
+
+    /**
+     * Visibility-aware full-text search by title or code.
+     */
+    Page<Exercise> searchVisibleBySchoolIdAndTitleOrCode(Long schoolId, Long currentUserId, String search, Pageable pageable);
+
+    /**
+     * Visibility-aware filtered search with optional type, status, topic, subject, grade filters.
+     */
+    Page<Exercise> findVisibleBySchoolIdAndFiltersWithSearch(
+            Long schoolId, Long currentUserId, String search,
+            ExerciseType type, ExerciseStatus status,
+            Long topicId, Long subjectId, Long gradeId, Pageable pageable);
 }

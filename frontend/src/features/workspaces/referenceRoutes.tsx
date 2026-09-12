@@ -6,6 +6,7 @@ import { SubjectListPage } from '../reference/subjects/pages/SubjectListPage';
 import { SubjectTypeListPage } from '../reference/subject-types/pages/SubjectTypeListPage';
 import { LearningAreaListPage } from '../reference/learning-areas/pages/LearningAreaListPage';
 import { EducationSystemListPage } from '../reference/education-systems/pages/EducationSystemListPage';
+import { TagListPage } from '../reference/tags/pages/TagListPage';
 
 export const referenceRoutes: RouteObject[] = [
   {
@@ -26,6 +27,10 @@ export const referenceRoutes: RouteObject[] = [
       {
         path: REFERENCE_ROUTE_SEGMENTS.educationSystems,
         element: <GuardedRoute permission={PermissionCode.EDUCATION_SYSTEM_VIEW}><EducationSystemListPage /></GuardedRoute>,
+      },
+      {
+        path: REFERENCE_ROUTE_SEGMENTS.tags,
+        element: <GuardedRoute permission={PermissionCode.TAG_VIEW}><TagListPage /></GuardedRoute>,
       },
       {
         path: REFERENCE_ROUTE_SEGMENTS.programs,

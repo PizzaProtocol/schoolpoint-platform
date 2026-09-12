@@ -76,7 +76,7 @@ export const ContentStudioLayout: React.FC = () => {
   const isContextFreeSection = section === 'exercises';
 
   return (
-    <Box component="section" sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+    <Box component="section" sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
       <Box
         sx={{
           px: 3,
@@ -190,7 +190,7 @@ export const ContentStudioLayout: React.FC = () => {
         )}
       </Box>
       {!isContextFreeSection && <AcademicContextBar />}
-      <Box sx={{ flex: 1, overflow: 'auto' }}>
+      <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', maxWidth: '100%', boxSizing: 'border-box' }}>
         <ContentStudioCrumbContext.Provider value={setCrumbLabel}>
           <motion.div
             key={location.pathname}

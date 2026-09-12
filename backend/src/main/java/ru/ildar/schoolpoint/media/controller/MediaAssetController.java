@@ -48,14 +48,20 @@ public class MediaAssetController {
         return mediaUploadService.upload(lessonId, file, currentUser.userId());
     }
 
-    @GetMapping("/assets/{assetId}/download")
+    @GetMapping("/topics/{topicId}/lessons/{lessonId}/assets/{assetId}/download")
     @Operation(summary = "Download lesson asset (private)",
             description = "Streams the stored file with its detected MIME type. Authorization is "
-                    + "granted by LESSON_VIEW on the owning lesson.")
+                    + "enforced via LessonAccessGuard: user must have read access to the parent lesson.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
-    public ResponseEntity<Resource> download(@PathVariable Long assetId) {
-        MediaAsset asset = mediaDownloadService.requireAsset(assetId);
-        InputStream content = mediaDownloadService.open(assetId);
+    public ResponseEntity<Resource> download(
+            @PathVariable Long topicId,
+            @PathVariable Long lessonId,
+            @PathVariable Long assetId,
+            CurrentUser currentUser
+    ) {
+        MediaAsset asset = mediaDownloadService.requireAccessibleAsset(
+                assetId, lessonId, topicId, currentUser.userId());
+        InputStream content = mediaDownloadService.open(asset.getStorageKey());
         Resource resource = new InputStreamResource(content);
 
         HttpHeaders headers = new HttpHeaders();

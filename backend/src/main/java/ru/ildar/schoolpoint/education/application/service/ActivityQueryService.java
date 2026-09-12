@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.education.application.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -11,16 +12,16 @@ import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.mapper.ActivityMapper;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
-import ru.ildar.schoolpoint.education.domain.model.Exercise;
+import ru.ildar.schoolpoint.education.domain.model.ExerciseReference;
+import ru.ildar.schoolpoint.education.domain.model.ExerciseSnapshotV1;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseReferenceRepository;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.context.SchoolContext;
 import ru.ildar.schoolpoint.context.SchoolContextData;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -38,6 +39,8 @@ public class ActivityQueryService {
     private final ActivityMapper activityMapper;
     private final AssessmentQuestionRepository questionRepository;
     private final ExercisePersistencePort exerciseRepository;
+    private final ExerciseReferenceRepository exerciseReferenceRepository;
+    private final ObjectMapper objectMapper;
     private final SchoolContext schoolContext;
 
     public Page<ActivityResponse> findByLesson(Long lessonId, String search, Pageable pageable) {
@@ -78,6 +81,59 @@ public class ActivityQueryService {
     private ActivityResponse enrichWithData(Activity activity) {
         ActivityResponse response = activityMapper.toResponse(activity);
 
+        Long exerciseReferenceId = activity.getExerciseReferenceId();
+        if (exerciseReferenceId != null) {
+            enrichFromSnapshot(activity, response);
+        } else {
+            enrichFromLiveExercise(activity, response);
+        }
+
+        return response;
+    }
+
+    /**
+     * Snapshot-backed path: all runtime data comes from the immutable ExerciseReference snapshot.
+     * The live Exercise and Question tables are NEVER queried for this path.
+     */
+    private void enrichFromSnapshot(Activity activity, ActivityResponse response) {
+        ExerciseReference reference = exerciseReferenceRepository
+                .findActiveByActivityId(activity.getId())
+                .orElseThrow(() -> new NotFoundException(
+                        "ExerciseReference not found for activity: " + activity.getId()));
+
+        ExerciseSnapshotV1 snapshot;
+        try {
+            snapshot = objectMapper.readValue(reference.getSnapshot(), ExerciseSnapshotV1.class);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Failed to deserialize ExerciseSnapshotV1 for activity: " + activity.getId(), e);
+        }
+
+        response.setExerciseTitle(snapshot.title());
+        response.setExerciseCode(snapshot.code());
+
+        if (snapshot.stats() != null) {
+            response.setQuestionCount((int) snapshot.stats().questionsCount());
+        } else {
+            response.setQuestionCount(0);
+        }
+
+        if (snapshot.questions() != null) {
+            response.setQuestionTypes(snapshot.questions().stream()
+                    .map(ExerciseSnapshotV1.QuestionSnapshot::questionType)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .toList());
+        } else {
+            response.setQuestionTypes(List.of());
+        }
+    }
+
+    /**
+     * Legacy path for Activities created before ExerciseReference was introduced.
+     * Reads from the live Exercise and Question tables.
+     */
+    private void enrichFromLiveExercise(Activity activity, ActivityResponse response) {
         Long exerciseId = activity.getExerciseId();
         if (exerciseId != null) {
             List<QuestionEntity> questions = questionRepository
@@ -99,8 +155,6 @@ public class ActivityQueryService {
             response.setQuestionCount(0);
             response.setQuestionTypes(List.of());
         }
-
-        return response;
     }
 
     private Activity requireActivity(Long lessonId, Long id) {

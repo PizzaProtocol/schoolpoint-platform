@@ -26,4 +26,12 @@ public interface QuestionVersionRepository extends JpaRepository<QuestionVersion
             WHERE v.id IN :ids
             """)
     List<QuestionVersionEntity> findAllByIdWithOptions(@Param("ids") List<UUID> ids);
+
+    @Query("""
+            SELECT v
+            FROM QuestionVersionEntity v
+            JOIN FETCH v.question
+            WHERE v.id = :id
+            """)
+    Optional<QuestionVersionEntity> findByIdWithQuestion(@Param("id") UUID id);
 }

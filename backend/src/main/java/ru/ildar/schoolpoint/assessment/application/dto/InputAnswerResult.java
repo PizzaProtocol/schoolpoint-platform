@@ -2,21 +2,25 @@ package ru.ildar.schoolpoint.assessment.application.dto;
 
 import java.util.Map;
 import java.util.UUID;
+import ru.ildar.schoolpoint.assessment.domain.InputEvaluationStatus;
+import ru.ildar.schoolpoint.assessment.domain.QuestionEvaluationStatus;
 
 /**
  * Результат проверки ответа на INPUT-вопрос.
  *
- * @param questionVersionId версия вопроса, на которую был дан ответ
- * @param inputResults      результат по каждому полю: {@code {"input_1": true, "input_2": false}}
- * @param correct           true, если все поля верны
- * @param earnedPoints      начисленные баллы: round(points * correctInputs / totalInputs)
- * @param maxPoints         максимальный балл вопроса
+ * @param questionVersionId  версия вопроса, на которую был дан ответ
+ * @param evaluationStatus   агрегированный статус: EVALUATED / PENDING / NOT_EVALUATED
+ * @param inputStatuses      статус по каждому полю: {@code CORRECT / INCORRECT / HIDDEN / NOT_EVALUATED}
+ * @param correct            true, если все IMMEDIATE-поля верны; null если PENDING или NOT_EVALUATED
+ * @param earnedPoints       начисленные баллы; null если PENDING или NOT_EVALUATED
+ * @param maxPoints          максимальный балл вопроса
  */
 public record InputAnswerResult(
         UUID questionVersionId,
-        Map<String, Boolean> inputResults,
-        boolean correct,
-        int earnedPoints,
+        QuestionEvaluationStatus evaluationStatus,
+        Map<String, InputEvaluationStatus> inputStatuses,
+        Boolean correct,
+        Integer earnedPoints,
         int maxPoints
 ) {
 }

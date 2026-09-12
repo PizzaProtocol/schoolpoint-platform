@@ -134,6 +134,26 @@ public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
      */
     @EntityGraph(attributePaths = {"programGradeSubject"})
     @Query("SELECT t FROM Topic t " +
-           "WHERE t.id = :topicId AND t.isDeleted = false")
+            "WHERE t.id = :topicId AND t.isDeleted = false")
     Optional<Topic> findSystemTopicById(@Param("topicId") Long topicId);
+
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t " +
+            "JOIN t.programGradeSubject pgs " +
+            "JOIN pgs.programGrade pg " +
+            "WHERE t.isDeleted = false AND pgs.isDeleted = false AND pg.isDeleted = false " +
+            "AND t.status = ru.ildar.schoolpoint.education.domain.model.TopicStatus.PUBLISHED " +
+            "AND pg.program.id = :programId AND pgs.subject.id = :subjectId " +
+            "ORDER BY t.sortOrder ASC")
+    List<Topic> findByProgramIdAndSubjectId(@Param("programId") Long programId,
+                                            @Param("subjectId") Long subjectId);
+
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t " +
+            "JOIN t.programGradeSubject pgs " +
+            "JOIN pgs.programGrade pg " +
+            "WHERE t.isDeleted = false AND pgs.isDeleted = false AND pg.isDeleted = false " +
+            "AND pg.program.id = :programId " +
+            "ORDER BY t.sortOrder ASC")
+    List<Topic> findByProgramId(@Param("programId") Long programId);
 }

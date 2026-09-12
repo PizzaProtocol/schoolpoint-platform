@@ -83,4 +83,12 @@ public interface EducationProgramRepository extends JpaRepository<Program, Long>
     @Query("SELECT p FROM Program p WHERE p.copiedFromProgramId = :sourceId " +
            "AND p.publishedVersion IS NULL AND p.isDeleted = false AND p.isArchived = false")
     Optional<Program> findActiveDraftForUpdate(@Param("sourceId") Long sourceId);
+
+    /**
+     * Поиск активного черновика (Draft) для опубликованной программы
+     * без блокировки (read-only проверка перед созданием нового черновика).
+     */
+    @Query("SELECT p FROM Program p WHERE p.copiedFromProgramId = :sourceId " +
+           "AND p.publishedVersion IS NULL AND p.isDeleted = false AND p.isArchived = false")
+    Optional<Program> findActiveDraftForRead(@Param("sourceId") Long sourceId);
 }

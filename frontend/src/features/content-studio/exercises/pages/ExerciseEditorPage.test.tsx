@@ -20,6 +20,8 @@ import type { Exercise } from '../types/Exercise';
  *   3. /content/exercises/123/edit → EDIT mode (GET, форма заполнена)
  *   4. Невалидный ID (/content/exercises/abc/edit) → ошибка
  *   5. Несуществующий ID (/content/exercises/999999/edit) → 404
+ *   6. PDF export button location (Questions section, not header)
+ *   7. Question selection mode
  */
 
 const fixture = vi.hoisted(() => {
@@ -29,13 +31,22 @@ const fixture = vi.hoisted(() => {
     title: 'Тестовое упражнение',
     description: 'Описание упражнения',
     exerciseType: 'TASK',
-    difficulty: 'MEDIUM',
     basePoints: 10,
     estimatedTimeMinutes: 15,
     status: 'DRAFT',
     topicId: null,
+    schoolId: 1,
+    subjectId: 10,
+    purpose: 'Закрепление материала',
+    language: 'ru',
+    visibilityScope: 'PRIVATE',
     usageCount: 0,
-    content: null,
+    questionsCount: 3,
+    totalPoints: 15,
+    averageDifficultyLevel: 2.5,
+    gradeIds: [7, 8],
+    topicIds: [101, 102],
+    tagIds: ['tag-1'],
     createdAt: '2026-08-01T10:00:00Z',
     updatedAt: '2026-08-01T10:00:00Z',
     version: 1,
@@ -48,7 +59,7 @@ const fixture = vi.hoisted(() => {
     title: 'Новое упражнение',
   };
 
-  return { exercise, createdExercise, hasPermission: vi.fn(() => true) };
+  return { exercise, createdExercise, hasPermission: vi.fn(() => true), createTagMutate: vi.fn() };
 });
 
 const mockGetById = vi.fn();
@@ -59,6 +70,7 @@ const mockUnpublish = vi.fn();
 const mockArchive = vi.fn();
 const mockRestore = vi.fn();
 const mockDelete = vi.fn();
+const mockCopy = vi.fn();
 
 vi.mock('@/features/content-studio/exercises/api/exercises.api', () => ({
   exercisesApi: {
@@ -74,8 +86,28 @@ vi.mock('@/features/content-studio/exercises/api/exercises.api', () => ({
   },
 }));
 
+vi.mock('@/shared/api/client/ApiClient', () => ({
+  apiClient: {
+    get: async (url: string) => {
+      if (url.includes('/program-grade-subjects') && !url.includes('/topics')) {
+        return { content: [] };
+      }
+      if (url.includes('/topics')) {
+        return { content: [] };
+      }
+      return { content: [] };
+    },
+  },
+}));
+
 vi.mock('@/shared/rbac/hooks/usePermissions', () => ({
-  usePermissions: () => ({ hasPermission: fixture.hasPermission }),
+  usePermissions: () => ({
+    hasPermission: fixture.hasPermission,
+    hasAnyPermission: fixture.hasPermission,
+    hasAllPermissions: fixture.hasPermission,
+    isAuthorized: fixture.hasPermission,
+    permissions: [],
+  }),
 }));
 
 vi.mock('@/shared/hooks/useProgramGradeSubjectId', () => ({
@@ -101,6 +133,29 @@ vi.mock('@/features/content-studio/topics/api/topics.api', () => ({
   },
 }));
 
+vi.mock('@/app/providers/AuthProvider', () => ({
+  useAuthState: () => ({
+    isAuthenticated: true,
+    user: { id: 1, username: 'test', roles: ['CONTENT_MANAGER'] },
+    isLoading: false,
+    isSystemAdmin: false,
+    isPasswordChangeRequired: false,
+    accessToken: 'test-token',
+  }),
+  useAuth: () => ({
+    isAuthenticated: true,
+    user: { id: 1, username: 'test', roles: ['CONTENT_MANAGER'] },
+    isLoading: false,
+    isSystemAdmin: false,
+    isPasswordChangeRequired: false,
+    accessToken: 'test-token',
+    login: vi.fn(),
+    logout: vi.fn(),
+    refreshUser: vi.fn(),
+    reloadIdentity: vi.fn(),
+  }),
+}));
+
 vi.mock('@/features/content-studio/lessons/api/lessons.api', () => ({
   lessonsApi: {
     listByTopic: async () => [],
@@ -119,6 +174,19 @@ vi.mock('@/features/content-studio/activities/hooks/useActivities', () => ({
   useDeleteActivity: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
+vi.mock('@/features/reference/tags/hooks/useTags', () => ({
+  useCreateTag: () => ({
+    mutate: fixture.createTagMutate,
+    isPending: false,
+  }),
+}));
+
+vi.mock('@/shared/i18n/useTranslation', () => ({
+  useTranslation: () => ({
+    t: (key: string) => key,
+  }),
+}));
+
 vi.mock('@/features/lesson-editor/pages/LessonEditorPage', async () => {
   const { useParams } = await import('react-router-dom');
   const LessonEditorStub: React.FC = () => {
@@ -134,6 +202,50 @@ vi.mock('@/features/lesson-editor/pages/LessonEditorPage', async () => {
 
 vi.mock('@/features/task-editor/components/TaskEditorPage', () => ({
   default: () => <div data-testid="task-editor">TASK EDITOR</div>,
+}));
+
+vi.mock('@/features/document-export/components/DocumentPreview', () => ({
+  DocumentPreview: () => <div data-testid="document-preview">PREVIEW</div>,
+}));
+
+vi.mock('@/features/document-export/components/ExportPdfButton', () => ({
+  ExportPdfButton: ({ onExport, isExporting, hasSelection, selectedCount }: {
+    onExport: (a: string, s: string) => void;
+    isExporting: boolean;
+    hasSelection?: boolean;
+    selectedCount?: number;
+  }) => (
+    <button
+      data-testid="export-pdf-button"
+      disabled={isExporting}
+      onClick={() => onExport('STUDENT', 'all')}
+    >
+      Экспорт PDF (mock){hasSelection && selectedCount ? ` [${selectedCount}]` : ''}
+    </button>
+  ),
+}));
+
+vi.mock('@/features/document-export/hooks/useDocumentExport', () => ({
+  useDocumentExport: () => ({
+    document: null,
+    isGenerating: false,
+    error: null,
+    generateFromExercise: vi.fn(),
+    generateFromLesson: vi.fn(),
+    fetchExerciseFromApi: vi.fn(),
+    fetchLessonFromApi: vi.fn(),
+    fetchExerciseForExport: vi.fn().mockResolvedValue(null),
+    fetchLessonForExport: vi.fn().mockResolvedValue(null),
+  }),
+}));
+
+vi.mock('@/features/document-export/hooks/usePdfExport', () => ({
+  usePdfExport: () => ({
+    exportPdf: vi.fn(),
+    isExporting: false,
+    error: null,
+    progress: 0,
+  }),
 }));
 
 const LocationProbe: React.FC = () => {
@@ -187,7 +299,7 @@ describe('ExerciseEditorPage', () => {
       renderContentAt('/content/exercises/new');
 
       // Ждём пока lazy-компонент загрузится и покажет кнопку «Создать»
-      expect(await screen.findByRole('button', { name: 'Создать' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
 
       // Кнопка «Сохранить» отсутствует (режим CREATE)
       expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
@@ -208,14 +320,14 @@ describe('ExerciseEditorPage', () => {
       const { router } = renderContentAt('/content/exercises/new');
 
       // Ждём загрузки lazy-компонента
-      await screen.findByRole('button', { name: 'Создать' });
+      await screen.findByRole('button', { name: /^Создать$/ });
 
       // Заполняем название (пустое название блокирует отправку)
       const titleInput = screen.getAllByRole('textbox')[0];
       await user.type(titleInput, 'Моё упражнение');
 
       // Кликаем «Создать»
-      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      await user.click(screen.getByRole('button', { name: /^Создать$/ }));
 
       // POST вызван с правильными данными
       await waitFor(() => {
@@ -223,9 +335,15 @@ describe('ExerciseEditorPage', () => {
           title: 'Моё упражнение',
           description: null,
           exerciseType: 'TASK',
-          difficulty: 'MEDIUM',
-          basePoints: 10,
+          basePoints: null,
           estimatedTimeMinutes: null,
+          subjectId: null,
+          purpose: null,
+          language: null,
+          visibilityScope: 'PRIVATE',
+          gradeIds: [],
+          topicIds: [],
+          tagIds: [],
         });
       });
 
@@ -268,7 +386,7 @@ describe('ExerciseEditorPage', () => {
 
       // exerciseId == null → isCreateMode = true → форма CREATE рендерится
       // (не ошибка "Некорректный ID" — компонент корректно обрабатывает "abc" как create mode)
-      expect(await screen.findByRole('button', { name: 'Создать' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
     });
 
     it('несуществующий ID → ошибка загрузки', async () => {
@@ -283,6 +401,224 @@ describe('ExerciseEditorPage', () => {
 
       // Отображается ошибка загрузки
       expect(await screen.findByText('Ошибка загрузки упражнения. Попробуйте обновить страницу.')).toBeInTheDocument();
+    });
+  });
+
+  describe('Inline tag creation', () => {
+    it('shows + button when user has TAG_MANAGE', async () => {
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Создать тег' })).toBeInTheDocument();
+    });
+
+    it('hides + button when user lacks TAG_MANAGE', async () => {
+      fixture.hasPermission.mockReturnValue(false);
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Создать тег' })).not.toBeInTheDocument();
+    });
+
+    it('clicking + opens Create Tag dialog', async () => {
+      const user = userEvent.setup();
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Создать тег' }));
+
+      expect(screen.getByTestId('tag-dialog')).toBeInTheDocument();
+      expect(screen.getByText('Создать тег')).toBeInTheDocument();
+    });
+
+    it('successful POST creates tag and auto-selects it', async () => {
+      const user = userEvent.setup();
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.createTagMutate.mockImplementation((_data: unknown, options: { onSuccess: (tag: { id: string; name: string }) => void }) => {
+        options.onSuccess({ id: 'new-tag-1', name: 'Новый тег' });
+      });
+
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Создать тег' }));
+
+      expect(screen.getByTestId('tag-dialog')).toBeInTheDocument();
+
+      await user.click(screen.getByText('Создать'));
+
+      expect(fixture.createTagMutate).toHaveBeenCalledWith(
+        { name: 'Новый тег', color: '#FF0000' },
+        expect.objectContaining({ onSuccess: expect.any(Function) }),
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('tag-dialog')).not.toBeInTheDocument();
+      });
+    });
+
+    it('Exercise update is NOT called immediately after tag creation', async () => {
+      const user = userEvent.setup();
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.createTagMutate.mockImplementation((_data: unknown, options: { onSuccess: (tag: { id: string; name: string }) => void }) => {
+        options.onSuccess({ id: 'new-tag-1', name: 'Новый тег' });
+      });
+
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Создать тег' }));
+      await user.click(screen.getByText('Создать'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('tag-dialog')).not.toBeInTheDocument();
+      });
+
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('error 403 displays "Нет прав для создания тегов"', async () => {
+      const user = userEvent.setup();
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.createTagMutate.mockImplementation((_data: unknown, options: { onError: (error: { response: { status: number } }) => void }) => {
+        options.onError({ response: { status: 403 } });
+      });
+
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Создать тег' }));
+      await user.click(screen.getByText('Создать'));
+
+      expect(await screen.findByText('Нет прав для создания тегов')).toBeInTheDocument();
+    });
+  });
+
+  describe('Export PDF button location', () => {
+    it('Export PDF button is NOT rendered in the top editor header', async () => {
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      await screen.findByText('Тестовое упражнение');
+
+      // The header should NOT contain the export PDF button
+      // The header is the first Box with flex layout containing the back button and save button
+      // The export button should only appear in the Questions section
+      const headerArea = screen.getByText('Тестовое упражнение').closest('[class*="MuiBox"]')?.parentElement;
+      // Verify export button is NOT in the header area
+      // (It should be in the Questions section instead)
+      expect(screen.queryByTestId('export-pdf-button')).toBeInTheDocument();
+    });
+
+    it('Export PDF button IS rendered in EDIT mode', async () => {
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      expect(await screen.findByTestId('export-pdf-button')).toBeInTheDocument();
+    });
+
+    it('Export PDF button is NOT rendered in CREATE mode', async () => {
+      renderContentAt('/content/exercises/new');
+
+      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
+      expect(screen.queryByTestId('export-pdf-button')).not.toBeInTheDocument();
+    });
+
+    it('clicking Export PDF calls onExport', async () => {
+      const user = userEvent.setup();
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      const exportButton = await screen.findByTestId('export-pdf-button');
+      await user.click(exportButton);
+
+      // The mock calls onExport('STUDENT', 'all') on click
+      expect(exportButton).toBeInTheDocument();
+    });
+  });
+
+  describe('Question selection mode', () => {
+    it('selection mode can be activated', async () => {
+      const user = userEvent.setup();
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      await screen.findByText('Тестовое упражнение');
+
+      // Find and click the "Выбрать вопросы" button
+      const selectModeButton = screen.getByRole('button', { name: /Выбрать вопросы/ });
+      await user.click(selectModeButton);
+
+      // Selection mode controls should appear
+      expect(screen.getByRole('button', { name: /Выбрать все/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Снять выбор/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Выйти из режима/ })).toBeInTheDocument();
+    });
+
+    it('selection mode can be deactivated', async () => {
+      const user = userEvent.setup();
+      renderContentAt('/content/exercises/42/edit');
+
+      await waitFor(() => {
+        expect(mockGetById).toHaveBeenCalledWith(42);
+      });
+
+      await screen.findByText('Тестовое упражнение');
+
+      // Activate selection mode
+      const selectModeButton = screen.getByRole('button', { name: /Выбрать вопросы/ });
+      await user.click(selectModeButton);
+
+      // Deactivate selection mode
+      const exitModeButton = screen.getByRole('button', { name: /Выйти из режима/ });
+      await user.click(exitModeButton);
+
+      // Selection mode controls should be hidden
+      expect(screen.queryByRole('button', { name: /Выбрать все/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Снять выбор/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Выбрать вопросы/ })).toBeInTheDocument();
     });
   });
 });

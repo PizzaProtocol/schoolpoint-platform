@@ -45,11 +45,19 @@ public class QuestionAttemptEntity {
     @Column(name = "snapshot_json", nullable = false, columnDefinition = "JSONB")
     private String snapshotJson;
 
-    @Column(nullable = false)
-    private boolean correct;
+    /**
+     * Результат проверки: true = все поля верны, false = есть ошибки.
+     * null если все пола имеют режим NO_EVALUATION (оценка не проводилась).
+     */
+    @Column(nullable = true)
+    private Boolean correct;
 
-    @Column(name = "earned_points", nullable = false)
-    private int earnedPoints;
+    /**
+     * Начисленные баллы.
+     * null если все поля имеют режим NO_EVALUATION (оценка не проводилась).
+     */
+    @Column(name = "earned_points", nullable = true)
+    private Integer earnedPoints;
 
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -64,7 +72,7 @@ public class QuestionAttemptEntity {
 
     public QuestionAttemptEntity(Long studentId, UUID questionVersionId,
                                  String answerJson, String snapshotJson,
-                                 boolean correct, int earnedPoints) {
+                                 Boolean correct, Integer earnedPoints) {
         Objects.requireNonNull(studentId, "studentId must not be null");
         Objects.requireNonNull(questionVersionId, "questionVersionId must not be null");
         Objects.requireNonNull(answerJson, "answerJson must not be null");
@@ -76,7 +84,7 @@ public class QuestionAttemptEntity {
         if (snapshotJson.isBlank()) {
             throw new IllegalArgumentException("snapshotJson must not be blank");
         }
-        if (earnedPoints < 0) {
+        if (earnedPoints != null && earnedPoints < 0) {
             throw new IllegalArgumentException(
                     "earnedPoints must be >= 0, but was: " + earnedPoints);
         }
@@ -110,11 +118,11 @@ public class QuestionAttemptEntity {
         return snapshotJson;
     }
 
-    public boolean isCorrect() {
+    public Boolean getCorrect() {
         return correct;
     }
 
-    public int getEarnedPoints() {
+    public Integer getEarnedPoints() {
         return earnedPoints;
     }
 

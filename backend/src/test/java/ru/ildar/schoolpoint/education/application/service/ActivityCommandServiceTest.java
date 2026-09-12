@@ -19,6 +19,7 @@ import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.domain.model.ContentDifficulty;
 import ru.ildar.schoolpoint.education.infrastructure.logging.ActivityOperationLogger;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseReferenceRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,7 +48,11 @@ class ActivityCommandServiceTest {
         ActivityOperationLogger logger = new ActivityOperationLogger();
         command = new ActivityCommandService(
                 validation, factory, persistence,
-                mock(ActivityReorderService.class), logger, exerciseCommandService);
+                mock(ActivityReorderService.class), logger, exerciseCommandService,
+                mock(ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort.class),
+                mock(ru.ildar.schoolpoint.context.SchoolContext.class),
+                mock(ExerciseSnapshotFactory.class),
+                mock(ExerciseReferenceRepository.class));
     }
 
     @AfterEach

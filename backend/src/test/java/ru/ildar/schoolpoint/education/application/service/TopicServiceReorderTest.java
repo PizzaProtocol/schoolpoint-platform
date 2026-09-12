@@ -16,6 +16,7 @@ import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 
 import java.util.ArrayList;
@@ -37,6 +38,8 @@ class TopicServiceReorderTest {
     private TopicQueryService topicQueryService;
     @Mock
     private Audit audit;
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
 
     private TopicService service;
 
@@ -49,7 +52,7 @@ class TopicServiceReorderTest {
     void setUp() {
         service = new TopicService(
                 editableStructureService, topicCommandService, topicQueryService,
-                new TopicAuditService(audit)
+                new TopicAuditService(audit), programGradeSubjectRepository
         );
 
         auditDsl = mock(AuditDsl.class);

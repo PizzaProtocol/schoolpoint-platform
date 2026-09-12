@@ -47,6 +47,9 @@ class ActivityCreateRetryTest {
     private ru.ildar.schoolpoint.context.SchoolContext schoolContext;
 
     @Mock
+    private ExerciseCommandService exerciseCommandService;
+
+    @Mock
     private Lesson lesson;
 
     private ActivityService activityService;
@@ -67,7 +70,8 @@ class ActivityCreateRetryTest {
                 activityAuditService,
                 exerciseRepository,
                 educationActivityRepository,
-                schoolContext);
+                schoolContext,
+                exerciseCommandService);
         lenient().when(lesson.getId()).thenReturn(LESSON_ID);
         lenient().when(editableStructureService.resolveLesson(LESSON_ID, USER_ID)).thenReturn(lesson);
     }

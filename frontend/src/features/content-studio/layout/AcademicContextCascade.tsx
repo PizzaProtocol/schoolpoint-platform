@@ -19,7 +19,6 @@ import { useEducationSystemsList } from '@/features/reference/education-systems/
 import { useUpdateContextSelection } from '@/shared/context/academic/useAcademicContext';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { tokens } from '../../../shared/design-system/tokens';
-import { PublishedProgramBanner } from '../components/PublishedProgramBanner';
 import type { AcademicContext } from '@/shared/context/academic/academic-context.types';
 
 const LEVEL_HEIGHT = 56;
@@ -201,9 +200,6 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
   const { data: gradesLocal, isLoading: gradesLocalLoading, error: gradesLocalError } = useContextGradesByProgram(editing.programId);
 
   const filteredPrograms = programs?.filter((p) => p.educationSystemId === editing.educationSystemId);
-  const selectedPublishedProgram = filteredPrograms?.find(
-    (p) => p.id === editing.programId && p.status === 'PUBLISHED',
-  );
 
   const sysLoading = esysLoading && educationSystems.length === 0;
   const progDisabled = editing.educationSystemId == null;
@@ -263,9 +259,6 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {cascade}
-        {selectedPublishedProgram && (
-          <PublishedProgramBanner programId={selectedPublishedProgram.id} />
-        )}
         {!hideButtons && (
           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', mt: 0.5 }}>
             <Button size="small" onClick={onCancel} sx={{ fontSize: '0.75rem' }}>Отмена</Button>
@@ -294,11 +287,6 @@ export const AcademicContextCascade: React.FC<AcademicContextCascadeProps> = ({
           </Button>
         )}
       </Box>
-      {selectedPublishedProgram && (
-        <Box sx={{ mt: 1 }}>
-          <PublishedProgramBanner programId={selectedPublishedProgram.id} />
-        </Box>
-      )}
     </Box>
   );
 };

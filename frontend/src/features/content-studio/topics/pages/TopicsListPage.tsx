@@ -15,7 +15,6 @@ import { TopicDialog } from '../components/TopicDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { ConflictError } from '../../../../shared/api/errors/ConflictError';
-import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import type { Topic, TopicContext, TopicStatus } from '../types/Topic';
@@ -365,7 +364,6 @@ export const TopicsListPage: React.FC<{ createMode?: boolean }> = ({ createMode 
 
   return (
     <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {readOnly && ctx.programId != null && <PublishedProgramBanner programId={ctx.programId} />}
       <TopicsListView
         context={context}
         readOnly={readOnly}

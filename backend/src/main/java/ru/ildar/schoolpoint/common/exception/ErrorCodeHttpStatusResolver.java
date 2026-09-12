@@ -15,6 +15,7 @@ public class ErrorCodeHttpStatusResolver {
         Map<String, HttpStatus> map = new HashMap<>();
         map.put("NOT_FOUND", HttpStatus.NOT_FOUND);
         map.put("FORBIDDEN", HttpStatus.FORBIDDEN);
+        map.put("ACCESS_DENIED", HttpStatus.FORBIDDEN);
         map.put("UNAUTHORIZED", HttpStatus.UNAUTHORIZED);
         map.put("BUSINESS_ERROR", HttpStatus.BAD_REQUEST);
         map.put("BUSINESS_CONFLICT", HttpStatus.CONFLICT);
@@ -38,6 +39,7 @@ public class ErrorCodeHttpStatusResolver {
         map.put("APPROVAL_DUPLICATE_REQUEST", HttpStatus.CONFLICT);
         map.put("VERSION_NOT_PUBLISHED", HttpStatus.CONFLICT);
         map.put("DRAFT_REQUIRED", HttpStatus.CONFLICT);
+        map.put("PROGRAM_DRAFT_ALREADY_EXISTS", HttpStatus.CONFLICT);
         this.mappings = Map.copyOf(map);
     }
 

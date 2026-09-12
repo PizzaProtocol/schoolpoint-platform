@@ -11,7 +11,6 @@ import { LoadErrorState } from '../../../../shared/design-system/components/Load
 import { AuditTimeline } from '../../../../shared/audit/AuditTimeline';
 import { ResourceType } from '../../../../shared/audit/generated/ResourceType';
 import { PermissionGuard, usePermissions, PermissionCode } from '@/shared/rbac';
-import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import {
   useHasAcademicContext,
   ContextRequirement,
@@ -62,7 +61,6 @@ const DashboardContent: React.FC = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      {readOnly && ctx.programId != null && <PublishedProgramBanner programId={ctx.programId} />}
       <ContentSectionsNav />
       <QuickActions />
       <DashboardStats context={context} readOnly={readOnly} />

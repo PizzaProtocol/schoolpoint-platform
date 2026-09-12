@@ -15,6 +15,7 @@ import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.education.application.service.ExerciseCommandService;
 import ru.ildar.schoolpoint.context.SchoolContext;
 import ru.ildar.schoolpoint.context.SchoolContextData;
 
@@ -46,6 +47,8 @@ class ActivityServiceExerciseValidationTest {
     private EducationActivityRepository activityPersistenceRepository;
     @Mock
     private SchoolContext schoolContext;
+    @Mock
+    private ExerciseCommandService exerciseCommandService;
 
     private ActivityService activityService;
 
@@ -64,7 +67,8 @@ class ActivityServiceExerciseValidationTest {
                 activityAuditService,
                 exercisePersistencePort,
                 activityPersistenceRepository,
-                schoolContext
+                schoolContext,
+                exerciseCommandService
         );
     }
 

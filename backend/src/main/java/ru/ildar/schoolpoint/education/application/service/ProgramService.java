@@ -11,6 +11,7 @@ import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
+import ru.ildar.schoolpoint.common.exception.DraftAlreadyExistsException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
 import ru.ildar.schoolpoint.dictionary.educationsystem.entity.EducationSystemEntity;
@@ -23,6 +24,7 @@ import ru.ildar.schoolpoint.education.application.mapper.ProgramMapper;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
+import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.repository.*;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
@@ -31,6 +33,7 @@ import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -198,6 +201,13 @@ public class ProgramService {
                     "Cannot create a draft from program " + id + ": it is not published.",
                     "PROGRAM_NOT_PUBLISHED"
             );
+        }
+
+        Optional<Program> existingDraft = programRepository.findActiveDraftForRead(id);
+        if (existingDraft.isPresent()) {
+            throw new DraftAlreadyExistsException(
+                    existingDraft.get().getId(),
+                    "Рабочий черновик уже существует для программы " + id);
         }
 
         Program draft = programDraftFactory.createDraft(source, userId);
@@ -391,6 +401,32 @@ public class ProgramService {
 
         pgs.markDeleted(userId);
         programGradeSubjectRepository.save(pgs);
+    }
+
+    public List<TopicResponse> getTopicsByProgramAndSubject(Long programId, Long subjectId) {
+        getActiveProgram(programId);
+        List<Topic> topics = topicRepository.findByProgramIdAndSubjectId(programId, subjectId);
+        return topics.stream()
+                .map(t -> {
+                    TopicResponse response = new TopicResponse();
+                    response.setId(t.getId());
+                    response.setProgramGradeSubjectId(t.getProgramGradeSubject().getId());
+                    response.setSubjectName(t.getProgramGradeSubject().getSubject().getName());
+                    response.setCode(t.getCode());
+                    response.setTitle(t.getTitle());
+                    response.setDescription(t.getDescription());
+                    response.setSortOrder(t.getSortOrder());
+                    response.setEstimatedHours(t.getEstimatedHours());
+                    response.setStatus(t.getStatus());
+                    response.setVisibilityScope(t.getVisibilityScope());
+                    response.setCurrentVersion(t.getCurrentVersion());
+                    response.setPublishedVersion(t.getPublishedVersion());
+                    response.setSnapshotId(t.getSnapshotId());
+                    response.setCreatedAt(t.getCreatedAt());
+                    response.setUpdatedAt(t.getUpdatedAt());
+                    return response;
+                })
+                .toList();
     }
 
     private ProgramResponse toResponseWithCounts(Program program) {

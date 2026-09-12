@@ -17,6 +17,13 @@ import ru.ildar.schoolpoint.education.application.mapper.ExerciseMapper;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.TopicPersistencePort;
 import ru.ildar.schoolpoint.education.application.service.ExerciseCommandService;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseGradeRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTagRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
+import ru.ildar.schoolpoint.assessment.domain.TagRepository;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 
@@ -47,11 +54,25 @@ class ExerciseRestoreLifecycleIntegrationTest {
     @Mock
     private TopicPersistencePort topicPersistencePort;
     @Mock
+    private SubjectRepository subjectRepository;
+    @Mock
     private ExerciseMapper exerciseMapper;
     @Mock
     private SchoolContext schoolContext;
     @Mock
     private PermissionResolver permissionResolver;
+    @Mock
+    private ExerciseGradeRepository exerciseGradeRepository;
+    @Mock
+    private ExerciseTopicRepository exerciseTopicRepository;
+    @Mock
+    private ExerciseTagRepository exerciseTagRepository;
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
+    @Mock
+    private ProgramGradeRepository programGradeRepository;
+    @Mock
+    private TagRepository tagRepository;
 
     private ExerciseCommandService commandService;
 
@@ -69,7 +90,9 @@ class ExerciseRestoreLifecycleIntegrationTest {
     void setUp() {
         commandService = new ExerciseCommandService(
                 exercisePersistencePort, topicPersistencePort,
-                exerciseMapper, schoolContext, permissionResolver);
+                subjectRepository, exerciseMapper, schoolContext, permissionResolver,
+                exerciseGradeRepository, exerciseTopicRepository, exerciseTagRepository,
+                programGradeSubjectRepository, programGradeRepository, tagRepository);
     }
 
     // ─── Helper methods ──────────────────────────────────────────────────

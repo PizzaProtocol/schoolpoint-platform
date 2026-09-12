@@ -64,6 +64,7 @@ public interface QuestionMapper {
     @Mapping(source = "tags", target = "tags")
     @Mapping(source = "options", target = "options")
     @Mapping(source = "contentJson", target = "content")
+    @Mapping(source = "answerFeedbackMode", target = "answerFeedbackMode")
     @Mapping(source = "createdAt", target = "createdAt")
     QuestionVersionResponse toVersionResponse(QuestionVersionEntity version);
 

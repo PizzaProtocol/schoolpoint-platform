@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
 import { Box, Typography, Alert, Button, Skeleton } from '@mui/material';
-import { useAcademicContext, useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
+import { useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
 import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectId';
 import { useTopicContext } from '../topics/hooks/useTopics';
 import { LessonSection } from '../lessons/components/LessonSection';
-import { PublishedProgramBanner } from '../components/PublishedProgramBanner';
 import { useContentStudioCrumb } from '../layout/ContentStudioLayout';
 
 interface ContentStudioLessonsPageProps {
@@ -52,7 +51,6 @@ interface ContentLessonSectionProps {
 }
 
 const ContentLessonSection: React.FC<ContentLessonSectionProps> = ({ context, readOnly }) => {
-  const ctx = useAcademicContext();
   const { data: programGradeSubjectId, isLoading: pgsLoading } = useProgramGradeSubjectId(
     context.programId,
     context.gradeId,
@@ -73,7 +71,6 @@ const ContentLessonSection: React.FC<ContentLessonSectionProps> = ({ context, re
 
   return (
     <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {readOnly && ctx.programId != null && <PublishedProgramBanner programId={ctx.programId} />}
       <LessonSection context={context} readOnly={readOnly} />
     </Box>
   );

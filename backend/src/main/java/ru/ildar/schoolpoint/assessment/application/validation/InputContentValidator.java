@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputContentElement;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputDefinition;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
+import ru.ildar.schoolpoint.assessment.domain.EvaluationMode;
 import ru.ildar.schoolpoint.assessment.domain.InputType;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
@@ -183,21 +184,37 @@ public class InputContentValidator {
             if (definition.inputType() == null) {
                 throw new BusinessException("Input definition must have an inputType: " + definition.id());
             }
-            validateCorrectAnswers(definition);
             if (definition.caseSensitive() && definition.inputType() != InputType.TEXT) {
                 throw new BusinessException(
                         "caseSensitive is only applicable to TEXT inputs, but input '" + definition.id()
                                 + "' has inputType " + definition.inputType());
             }
+            validateCorrectAnswers(definition);
         }
         return ids;
     }
 
     private void validateCorrectAnswers(InputDefinition definition) {
+        EvaluationMode mode = definition.effectiveEvaluationMode();
+
+        // NO_EVALUATION: correctAnswers is optional (data capture only, no validation needed)
+        if (mode == EvaluationMode.NO_EVALUATION) {
+            if (definition.correctAnswers() != null && !definition.correctAnswers().isEmpty()) {
+                // If answers are provided, validate their format anyway
+                validateAnswerFormats(definition);
+            }
+            return;
+        }
+
+        // IMMEDIATE / DEFERRED: correctAnswers is required
         if (definition.correctAnswers() == null || definition.correctAnswers().isEmpty()) {
             throw new BusinessException(
                     "Input '" + definition.id() + "' must have at least one correct answer");
         }
+        validateAnswerFormats(definition);
+    }
+
+    private void validateAnswerFormats(InputDefinition definition) {
         for (String answer : definition.correctAnswers()) {
             if (answer == null || answer.isBlank()) {
                 throw new BusinessException(

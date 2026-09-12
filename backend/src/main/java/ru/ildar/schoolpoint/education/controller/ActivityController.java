@@ -174,7 +174,8 @@ public class ActivityController {
                 request.tagIds(),
                 request.options(),
                 request.correctAnswer(),
-                request.content()
+                request.content(),
+                null
         );
         log.info("[QuestionCreate][Controller] CALLING SERVICE with exerciseId={}", exerciseId);
         QuestionResponse response = questionCommandService.createQuestion(exerciseRequest);

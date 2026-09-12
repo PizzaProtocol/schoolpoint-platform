@@ -51,6 +51,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   ORDERING: 'Порядок',
   EXPRESSION: 'Математическое выражение',
   FILL_IN_BLANKS: 'Заполнить пропуски',
+  FILL_GAPS: 'Заполнить пропуски',
 };
 
 export const INPUT_TYPE_OPTIONS: { value: InputType; label: string }[] = [

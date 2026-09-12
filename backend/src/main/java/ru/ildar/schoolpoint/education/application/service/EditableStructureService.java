@@ -53,16 +53,30 @@ public class EditableStructureService {
 
     public ProgramGradeSubject resolveProgramGradeSubject(Long subjectId, Long userId) {
         ProgramGradeSubject pgs = programGradeSubjectGuard.requireActiveProgramGradeSubject(subjectId);
-        Program draft = editableStructureResolver.resolveProgram(
-                pgs.getProgramGrade().getProgram(), userId);
-        return findPgsInDraft(pgs, draft);
+        Program sourceProgram = pgs.getProgramGrade().getProgram();
+        Program draft = editableStructureResolver.resolveProgram(sourceProgram, userId);
+        ProgramGradeSubject resolved = findPgsInDraft(pgs, draft);
+        validatePgsBelongsToEffectiveProgram(resolved, draft);
+        return resolved;
     }
 
     public ProgramGradeSubject resolveProgramGradeSubject(
             ProgramGradeSubject source, Long userId) {
-        Program draft = editableStructureResolver.resolveProgram(
-                source.getProgramGrade().getProgram(), userId);
-        return findPgsInDraft(source, draft);
+        Program sourceProgram = source.getProgramGrade().getProgram();
+        Program draft = editableStructureResolver.resolveProgram(sourceProgram, userId);
+        ProgramGradeSubject resolved = findPgsInDraft(source, draft);
+        validatePgsBelongsToEffectiveProgram(resolved, draft);
+        return resolved;
+    }
+
+    private void validatePgsBelongsToEffectiveProgram(ProgramGradeSubject pgs, Program effectiveProgram) {
+        Long pgsProgramId = pgs.getProgramGrade().getProgram().getId();
+        if (!pgsProgramId.equals(effectiveProgram.getId())) {
+            throw new NotFoundException(
+                    "ProgramGradeSubject " + pgs.getId()
+                            + " does not belong to effective program " + effectiveProgram.getId()
+                            + " (belongs to program " + pgsProgramId + ")");
+        }
     }
 
     public Topic resolveTopic(Long subjectId, Long topicId, Long userId) {
@@ -198,7 +212,10 @@ public class EditableStructureService {
         programGradeSubjectGuard.requireActiveProgramGradeSubject(pgs);
         Program draft = editableStructureResolver.resolveProgram(
                 pgs.getProgramGrade().getProgram(), userId);
-        return homework;
+        ProgramGradeSubject resolvedPgs = findPgsInDraft(pgs, draft);
+        Topic resolvedTopic = findTopicInDraft(topic, resolvedPgs, draft);
+        Lesson resolvedLesson = findLessonInDraft(lesson, resolvedTopic, draft);
+        return findHomeworkInDraft(homework, resolvedLesson, draft);
     }
 
     private ProgramGradeSubject findPgsInDraft(ProgramGradeSubject source, Program draftProgram) {
@@ -278,6 +295,18 @@ public class EditableStructureService {
                 .findByLessonIdAndCodeAndIsDeletedFalse(resolvedLesson.getId(), source.getCode())
                 .orElseThrow(() -> new NotFoundException(
                         "Activity '" + source.getCode() + "' not found in draft. "
+                                + "The draft may have been modified externally."));
+    }
+
+    private Homework findHomeworkInDraft(Homework source, Lesson resolvedLesson, Program draftProgram) {
+        Lesson sourceLesson = source.getLesson();
+        if (draftProgram.equals(sourceLesson.getTopic().getProgramGradeSubject().getProgramGrade().getProgram())) {
+            return source;
+        }
+        return homeworkRepository
+                .findByLessonIdAndIsDeletedFalse(resolvedLesson.getId())
+                .orElseThrow(() -> new NotFoundException(
+                        "Homework not found in draft lesson " + resolvedLesson.getId() + ". "
                                 + "The draft may have been modified externally."));
     }
 }

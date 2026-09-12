@@ -7,6 +7,7 @@ import { Add as AddIcon, School as SchoolIcon } from '@mui/icons-material';
 import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { useProgramWorkspaceContext } from '../context/programOutletContext';
 import { ADMIN_ROUTES } from '../../../../app/router/routes';
+import { ConflictError } from '../../../../shared/api/errors/ConflictError';
 import {
   useProgramStructure, useAddProgramGrade, useDeleteProgramGrade,
   useAddGradeSubject, useRemoveGradeSubject, useReorderGradeSubjects,
@@ -60,7 +61,6 @@ export const ProgramGradesTab: React.FC = () => {
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
   const [deleteGradeTarget, setDeleteGradeTarget] = useState<ProgramGradeStructure | null>(null);
   const [deleteSubjectTarget, setDeleteSubjectTarget] = useState<ProgramGradeSubject | null>(null);
-  const [toast, setToast] = useState<{ open: boolean; message: string }>({ open: false, message: '' });
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event;
@@ -123,6 +123,11 @@ export const ProgramGradesTab: React.FC = () => {
     createProgramDraft.mutate(programId, {
       onSuccess: (draft) => {
         navigate(`${ADMIN_ROUTES.programs}/${draft.id}/structure`);
+      },
+      onError: (err: unknown) => {
+        if (ConflictError.isInstance(err) && err.existingDraftId) {
+          navigate(`${ADMIN_ROUTES.programs}/${err.existingDraftId}/structure`);
+        }
       },
     });
   };

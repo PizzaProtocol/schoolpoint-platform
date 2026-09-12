@@ -25,6 +25,44 @@ vi.mock('./LessonEditorContext', () => ({
 vi.mock('../model/editorStore', () => ({
   useEditorReadOnly: () => false,
   useEditorDocument: () => ({ schemaVersion: 1, blocks: [] }),
+  useCanUndo: () => false,
+  useCanRedo: () => false,
+  useEditorStore: { getState: () => ({ undo: vi.fn(), redo: vi.fn() }) },
+}));
+
+vi.mock('../../../document-export/components/DocumentPreview', () => ({
+  DocumentPreview: () => null,
+}));
+
+vi.mock('../../../document-export/components/ExportPdfButton', () => ({
+  ExportPdfButton: () => null,
+}));
+
+vi.mock('../../../document-export/hooks/useDocumentExport', () => ({
+  useDocumentExport: () => ({
+    document: null,
+    isGenerating: false,
+    error: null,
+    generateFromExercise: vi.fn(),
+    generateFromLesson: vi.fn(),
+    fetchExerciseFromApi: vi.fn(),
+    fetchLessonFromApi: vi.fn(),
+    fetchLessonForExport: vi.fn(),
+    fetchExerciseForExport: vi.fn(),
+  }),
+}));
+
+vi.mock('../../../document-export/hooks/usePdfExport', () => ({
+  usePdfExport: () => ({
+    exportPdf: vi.fn(),
+    isExporting: false,
+    error: null,
+    progress: 0,
+  }),
+}));
+
+vi.mock('../../../document-export/types/ExportDocument', () => ({
+  ExportAudience: { STUDENT: 'STUDENT', TEACHER: 'TEACHER' },
 }));
 
 const BASE_PROPS = {

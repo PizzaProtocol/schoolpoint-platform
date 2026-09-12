@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
+import ru.ildar.schoolpoint.education.infrastructure.projection.GradeProjection;
 
 import java.util.List;
 import java.util.Optional;
@@ -42,4 +43,10 @@ public interface ProgramGradeRepository extends JpaRepository<ProgramGrade, Long
     int countByGradeLevelIdAndIsDeletedFalse(Long gradeLevelId);
 
     boolean existsByProgramIdAndIsDeletedFalse(Long programId);
+
+    @Query("SELECT DISTINCT gl.id AS id, gl.name AS name, gl.sortOrder AS sortOrder " +
+           "FROM ProgramGrade pg JOIN pg.gradeLevel gl " +
+           "WHERE pg.program.id = :programId AND pg.isDeleted = false " +
+           "ORDER BY gl.sortOrder ASC")
+    List<GradeProjection> findDistinctGradeLevelsByProgramId(@Param("programId") Long programId);
 }

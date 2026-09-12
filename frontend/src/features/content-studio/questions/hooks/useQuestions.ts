@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { questionsApi } from '../api/questions.api';
-import type { CreateQuestionRequest, UpdateQuestionRequest } from '../types/Question';
+import type { CreateQuestionRequest, UpdateQuestionRequest, QuestionResponse } from '../types/Question';
 
 export const questionKeys = {
   all: ['questions'] as const,
@@ -43,8 +43,9 @@ export function useCreateQuestion(exerciseId: number) {
   return useMutation({
     mutationFn: (data: CreateQuestionRequest) =>
       questionsApi.create(data),
-    onSuccess: () => {
+    onSuccess: (response: QuestionResponse) => {
       queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+      queryClient.setQueryData(questionKeys.detail(response.id), response);
     },
   });
 }
@@ -61,8 +62,9 @@ export function useUpdateQuestion(exerciseId: number) {
       versionId: string;
       data: UpdateQuestionRequest;
     }) => questionsApi.updateVersion(questionId, versionId, data),
-    onSuccess: () => {
+    onSuccess: (response: QuestionResponse) => {
       queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+      queryClient.setQueryData(questionKeys.detail(response.id), response);
     },
   });
 }
@@ -71,8 +73,9 @@ export function useCreateNewQuestionVersion(exerciseId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (questionId: string) => questionsApi.createNewVersion(questionId),
-    onSuccess: () => {
+    onSuccess: (response: QuestionResponse) => {
       queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+      queryClient.setQueryData(questionKeys.detail(response.id), response);
     },
   });
 }
@@ -87,20 +90,22 @@ export function usePublishQuestionVersion(exerciseId: number) {
       questionId: string;
       versionId: string;
     }) => questionsApi.publishVersion(questionId, versionId),
-    onSuccess: () => {
+    onSuccess: (response: QuestionResponse) => {
       queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+      queryClient.setQueryData(questionKeys.detail(response.id), response);
     },
   });
 }
 
-export function useDeleteQuestion(exerciseId: number | null) {
+export function useDeleteQuestion() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (questionId: string) => questionsApi.delete(questionId),
-    onSuccess: () => {
-      if (exerciseId != null) {
-        queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
-      }
+    mutationFn: async (questionId: string) => {
+      await questionsApi.delete(questionId);
+    },
+    onSuccess: (_: void, questionId: string) => {
+      queryClient.removeQueries({ queryKey: questionKeys.detail(questionId) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.all });
     },
   });
 }

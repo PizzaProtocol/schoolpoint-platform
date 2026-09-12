@@ -50,7 +50,7 @@ public class AcademicContextController {
     @GetMapping("/programs/{programId}/grades")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).CURRICULUM_GRADE_SUBJECT_VIEW)")
     @Operation(summary = "Get grades for a program",
-            description = "Returns all grade levels that have subjects assigned in the specified program")
+            description = "Returns all grade levels belonging to the specified program")
     public List<GradeContextResponse> getGradesByProgram(@PathVariable Long programId) {
         return contextQueryService.findGradesByProgram(programId);
     }

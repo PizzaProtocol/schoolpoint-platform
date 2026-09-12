@@ -150,6 +150,22 @@
 
 **Fix:** Handle gracefully or ensure startup validator always runs first.
 
+## ISSUE-013 — FILL_GAPS Inline Gap Overflow / Misalignment (Resolved)
+
+**Status:** Fixed and browser-verified (2026-09-05)
+
+**Area:** Frontend / Content Studio (FILL_GAPS)
+
+**Symptoms:** `ANSWER_PLACEHOLDER` gap widget in `FillGapsInlineEditor` overflowed its box and could render far to the right of the inline text flow; long gap words visually matched ordinary bold text and the intended input boundaries were not respected.
+
+**Root cause:** The wrapped gap `<span>` (label) was a flex item with the default `min-width: auto`, which prevents flex items from shrinking below their min-content size. Combined with `white-space: nowrap` on the label, its intrinsic width forced the `inline-flex` inner box past the intended `max-width: 280px`, breaking containment.
+
+**Affected files:** `frontend/src/features/content-studio/exercises/components/FillGapsInlineEditor.tsx`
+
+**Fix:** Label style set to `flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`. Inner box stays `display: inline-flex; min-width: 140px; max-width: 280px; height: 36px; overflow: hidden`.
+
+**Verification:** Computed styles/dimensions measured in the real running app (Playwright headless Chromium): label computed `min-width: 0px`, `flex-shrink: 1`; short values stay at 140px; long values grow up to content; very long values are capped at 280px with the label clipped (scrollWidth 297px > clientWidth 254px, ellipsis applied); no page-level horizontal overflow.
+
 ## Historical Issues (from agent.md)
 
 - Draft lessons data leak (agent.md 9.1) — Needs verification if fully resolved

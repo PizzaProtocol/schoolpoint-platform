@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Ответ GET /api/v1/lessons/{lessonId}/document.
+ * Ответ GET /api/v1/topics/{topicId}/lessons/{lessonId}/document.
  * <p>
  * {@code draft} — nullable: активный черновик (отсутствует, если документ
  * ещё не сохранялся); {@code publishedVersion} — версия опубликованного

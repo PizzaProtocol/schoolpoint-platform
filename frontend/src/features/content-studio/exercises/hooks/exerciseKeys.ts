@@ -6,4 +6,7 @@ export const exerciseKeys = {
   list: (filters?: ExerciseFilters) => [...exerciseKeys.lists(), filters] as const,
   details: () => [...exerciseKeys.all, 'detail'] as const,
   detail: (id: number) => [...exerciseKeys.details(), id] as const,
+  grades: (id: number) => [...exerciseKeys.detail(id), 'grades'] as const,
+  topics: (id: number) => [...exerciseKeys.detail(id), 'topics'] as const,
+  tags: (id: number) => [...exerciseKeys.detail(id), 'tags'] as const,
 };

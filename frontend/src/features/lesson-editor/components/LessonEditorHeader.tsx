@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import {
   AppBar,
@@ -37,9 +37,13 @@ import { contentTopicLessonsRoute } from '../../../app/router/routes';
 import { useAcademicContext } from '@/shared/context/academic/useAcademicContext';
 import { useLessonEditorContext } from './LessonEditorContext';
 import { SaveStatus } from './SaveStatus';
-import { LessonDocumentRenderer } from './LessonDocumentRenderer';
 import { useEditorReadOnly, useCanUndo, useCanRedo, useEditorStore } from '../model/editorStore';
 import type { SaveState } from '../hooks/useLessonAutosave';
+import { DocumentPreview } from '../../../document-export/components/DocumentPreview';
+import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
+import { useDocumentExport } from '../../../document-export/hooks/useDocumentExport';
+import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
+import type { ExportAudience } from '../../../document-export/types/ExportDocument';
 
 export type LifecycleAction = 'publish' | 'unpublish' | 'archive' | 'restore';
 
@@ -96,7 +100,7 @@ export function LessonEditorHeader({
   titleSaveError,
 }: LessonEditorHeaderProps): ReactNode {
   const navigate = useNavigate();
-  const { topicId } = useLessonEditorContext();
+  const { topicId, lessonId } = useLessonEditorContext();
   const readOnly = useEditorReadOnly();
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
@@ -104,7 +108,10 @@ export function LessonEditorHeader({
 
   const [confirmAction, setConfirmAction] = useState<'publish' | 'unpublish' | 'archive' | 'restore' | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewAudience, setPreviewAudience] = useState<ExportAudience>('TEACHER');
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const documentExport = useDocumentExport({ kind: 'lesson', audience: previewAudience });
+  const pdfExport = usePdfExport();
 
   const contextTrail = [
     academic.gradeName,
@@ -129,6 +136,14 @@ export function LessonEditorHeader({
     await onFlush();
     await onRunAction(action);
   };
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- scope parameter added for ExportPdfButton API compatibility
+  const handleExportPdf = useCallback(async (audience: ExportAudience, _scope?: string) => {
+    const doc = await documentExport.fetchLessonForExport(lessonId, audience, topicId);
+    if (doc) {
+      await pdfExport.exportPdf(doc, titleValue || 'Без названия');
+    }
+  }, [documentExport, pdfExport, lessonId, topicId, titleValue]);
 
   return (
     <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
@@ -168,10 +183,23 @@ export function LessonEditorHeader({
         <SaveStatus state={saveState} lastError={saveError} lastSavedAt={lastSavedAt} onRetry={onRetrySave} />
 
         <Tooltip title="Предпросмотр (Ctrl+P)">
-          <Button startIcon={<PreviewIcon />} onClick={() => setPreviewOpen(true)} size="small" sx={{ flexShrink: 0 }}>
+          <Button
+            startIcon={<PreviewIcon />}
+            onClick={() => {
+              void documentExport.fetchLessonFromApi(lessonId);
+              setPreviewOpen(true);
+            }}
+            size="small"
+            sx={{ flexShrink: 0 }}
+          >
             Предпросмотр
           </Button>
         </Tooltip>
+
+        <ExportPdfButton
+          onExport={handleExportPdf}
+          isExporting={pdfExport.isExporting}
+        />
 
         {!readOnly && (
           <>
@@ -248,15 +276,22 @@ export function LessonEditorHeader({
 
       <ConfirmDialog action={confirmAction} onClose={() => setConfirmAction(null)} onConfirm={() => void runConfirm()} busy={lifecycleBusy} />
 
-      <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} fullWidth maxWidth="md">
-        <DialogTitle>Предпросмотр урока</DialogTitle>
-        <DialogContent dividers>
-          <LessonDocumentRenderer />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPreviewOpen(false)}>Закрыть</Button>
-        </DialogActions>
-      </Dialog>
+      <DocumentPreview
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        document={documentExport.document}
+        audience={previewAudience}
+        onAudienceChange={(a) => {
+          setPreviewAudience(a);
+          void documentExport.fetchLessonFromApi(lessonId);
+        }}
+        onExportPdf={
+          documentExport.document
+            ? () => pdfExport.exportPdf(documentExport.document!, titleValue || 'Без названия')
+            : undefined
+        }
+        isExporting={pdfExport.isExporting}
+      />
     </AppBar>
   );
 }

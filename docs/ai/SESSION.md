@@ -1,82 +1,85 @@
-# Current Development Session
+# SESSION: Implement Backend for Universal Document Preview + PDF Export
 
-## Current task
+## Task
+Implement the backend export layer for the already implemented frontend document-export subsystem.
 
-Exercise module architectural refactoring — eliminating N+1 queries, atomic counters, safe code generation, UI create-and-continue.
+## Current State
+- Frontend document-export subsystem fully implemented (types, mappers, renderer, hooks, components)
+- Backend has NO export endpoints
+- Frontend mappers convert Exercise+Questions/LessonBlocks → ExportDocument client-side
+- Renderer service (Playwright) accepts HTML and returns PDF
 
-## Context
+## Implementation Summary
 
-The Exercise module had several architectural defects:
-1. N+1 queries from ExerciseMapper loading questions per exercise
-2. Derived metrics (questionsCount, totalPoints, averageDifficulty) computed via entity graph instead of aggregate SQL
-3. Race condition on usageCount increment/decrement (read-modify-write)
-4. Unsafe code generation via `COUNT(*) + 1`
-5. UX dead-end after creating exercise
+### Backend Files Created
 
-## Completed
+#### DTOs (`education.application.dto.export`)
+- `ExportAudience.java` — Enum: STUDENT, TEACHER
+- `ExportDocumentResponse.java` — Sealed interface union (ExerciseDocument | LessonDocument)
+- `ExportInlineNodeResponse.java` — Inline text/link nodes with marks
+- `ExportBlockChildResponse.java` — Paragraph block children
+- `ExportQuestionResponse.java` — Question subtypes (choice, open, input, matching, ordering)
+- `ExportLessonBlockResponse.java` — Lesson block types (text, heading, quote, callout, divider, math, youtube, image, file)
 
-### Session 1: Documentation system
-- Created `docs/ai/` documentation directory (14 files)
-- Created `AGENTS.md` agent instructions
+#### Services (`education.application.service`)
+- `DocumentExportService.java` — Orchestrator: resolves exercise/lesson, delegates to export services
+- `ExerciseExportService.java` — Maps Exercise + QuestionResponse[] → ExportDocument with audience filtering
+- `LessonExportService.java` — Maps lesson document JSONB content → ExportDocument
 
-### Session 2: Difficulty model refactoring (V158)
-- Dropped `difficulty` column from exercise table
-- Removed `difficulty` field from Exercise entity
-- Cleaned ExerciseResponse, ExerciseMapper, frontend types
-- Added `@Min(1)/@Max(5)` on question difficultyLevel
+#### Controller (`education.controller`)
+- `DocumentExportController.java` — REST endpoints with @PreAuthorize
 
-### Session 3: Exercise domain isolation (V159, V160)
-- Added `schoolId` to Exercise entity via V159 migration
-- Created `ExerciseStatisticsPort` + `ExerciseStatisticsAdapter` (domain boundary)
-- Created `ExerciseStatsProjection` record
-- Added `SearchPatternUtil` for SQL wildcard escaping
-- School-scoped repository queries via `SchoolContext`
-- Created `exercise_code_seq` PostgreSQL sequence (V160)
-- `generateCode()` now uses `nextval()` instead of `COUNT(*) + 1`
+#### Tests (`education.application.service`)
+- `ExerciseExportServiceTest.java` — 10 tests covering audience isolation, question types, metadata
+- `LessonExportServiceTest.java` — 8 tests covering block types, empty content, mixed content
 
-### Session 4: Architectural cleanup
-- **Atomic usageCount**: Added `@Modifying` queries (`incrementUsageCount`, `decrementUsageCount`) to ExerciseRepository, replaced read-modify-write pattern in ExerciseCommandService and ActivityService
-- **Removed entity methods**: Deleted `Exercise.incrementUsageCount()` / `decrementUsageCount()` — no longer needed
-- **schoolId in response**: Added `schoolId` field to `ExerciseResponse` + mapper
-- **Create & Continue**: Button text changed to "Создать и добавить вопросы", `handleCreate` navigates to edit mode
-- **Clickable question cards**: Already implemented (cursor: pointer, hover, e.stopPropagation on delete)
-- **Updated tests**: `ActivityServiceExerciseValidationTest` now verifies atomic queries
+### Backend Files Modified
+- `QuestionQueryService.java` — Added `findAllByExerciseId()` method
+- `QuestionBankService.java` — Added `findAllByExerciseId()` method
 
-### Session 5: Security audit — multi-tenancy & scope enforcement
-- **Removed unsafe methods from ExerciseRepository**: Deleted `softDeleteByIds` (no school filter, no callers), `countByTopicIdAndIsDeletedFalse`/`countByTopicIdsGrouped` (unused — TopicQueryService uses lesson/activity repos), `existsByCode*` methods (unused — exercise codes are globally unique via sequence)
-- **Documented global code uniqueness**: Added Javadoc on `existsByCodeAndIsDeletedFalse` explaining codes are globally unique via `exercise_code_seq`
-- **Added Javadoc on findByIdAndSchoolId**: Documents that all service-layer reads MUST use school-filtered queries
-- **Fixed QuestionCommandService**: Injected `SchoolContext`, replaced `exerciseRepository.findById()` with `findByIdAndSchoolId()` in `createQuestion` and `changeQuestionExercise`, added deleted exercise check
-- **Fixed ActivityService.validateExerciseForAttachment**: Replaced `findById` with `findByIdAndSchoolId`
-- **Fixed ActivityQueryService**: Replaced `findById` with `findByIdAndSchoolId` in `enrichWithData`
-- **Fixed ProgramDraftFactory**: Replaced `findById` with `findByIdAndSchoolId` in `copyQuestions`
-- **Updated tests**: `ActivityServiceExerciseValidationTest`, `ActivityCreateSortOrderTest`, `ActivityServiceCreateRetryTest` — added SchoolContext mock, updated verifications
-- **Zero unsafe findById calls remaining**: Verified `exerciseRepository.findById()` has 0 occurrences in main source
+### Frontend Files Created
+- `api/documentExportApi.ts` — API client for export endpoints
 
-## Files changed
+### Frontend Files Modified
+- `hooks/useDocumentExport.ts` — Added `fetchExerciseFromApi` and `fetchLessonFromApi` methods
+- `index.ts` — Exported new API client
+- `shared/api/endpoints.ts` — Added export endpoint definitions
 
-### Session 5 (this session)
-- `backend/.../ExerciseRepository.java` — removed `softDeleteByIds`, `countByTopic*`, `existsByCode*`; added Javadocs
-- `backend/.../QuestionCommandService.java` — added SchoolContext, school-scoped exercise validation
-- `backend/.../ActivityService.java` — added SchoolContext, school-scoped validateExerciseForAttachment
-- `backend/.../ActivityQueryService.java` — added SchoolContext, school-scoped exercise lookup
-- `backend/.../ProgramDraftFactory.java` — added SchoolContext, school-scoped exercise lookup
-- `backend/src/test/.../ActivityServiceExerciseValidationTest.java` — SchoolContext mock, findByIdAndSchoolId verifications
-- `backend/src/test/.../ActivityCreateSortOrderTest.java` — SchoolContext mock
-- `backend/src/test/.../ActivityServiceCreateRetryTest.java` — SchoolContext mock
+## API Endpoints
 
-### Session 4
-- `backend/.../ExerciseRepository.java` — added `incrementUsageCount`, `decrementUsageCount` @Modifying queries
-- `backend/.../ExerciseCommandService.java` — replaced entity load+save with atomic queries
-- `backend/.../ActivityService.java` — replaced entity load+save with atomic queries
-- `backend/.../Exercise.java` — removed `incrementUsageCount()` / `decrementUsageCount()` methods
-- `backend/.../ExerciseResponse.java` — added `schoolId` field
-- `backend/.../ExerciseMapper.java` — added `response.setSchoolId(...)`
-- `frontend/.../ExerciseEditorPage.tsx` — button text "Создать и добавить вопросы"
-- `backend/src/test/.../ActivityServiceExerciseValidationTest.java` — updated verifications
+### GET /api/v1/exercises/{exerciseId}/export-document
+- Permission: EXERCISE_VIEW
+- Query param: `audience` (STUDENT|TEACHER, default STUDENT)
+- Returns: ExportDocumentResponse (ExerciseDocument)
 
-## Verification
+### GET /api/v1/lessons/{lessonId}/export-document
+- Permission: LESSON_VIEW
+- Query param: `audience` (STUDENT|TEACHER, default STUDENT)
+- Returns: ExportDocumentResponse (LessonDocument)
 
-- `mvn compile` — 0 errors
-- `tsc --noEmit` — 0 errors
-- No test execution required
+## Security Model
+- Uses existing EXERCISE_VIEW / LESSON_VIEW permissions
+- Exercise visibility filtering via ExercisePersistencePort (school-scoped, visibility-aware)
+- Lesson ownership via LessonAccessGuard.requireOwnership()
+- STUDENT audience: correctAnswers, correctIndices, correctPairs, correctOrder are ABSENT (not null)
+- TEACHER audience: correct answer fields present when available
+- No new permission codes introduced
+
+## Architecture Decisions
+1. Backend returns canonical ExportDocument JSON matching frontend types
+2. Asset resolution remains client-side (frontend assetResolver converts UUIDs → data URLs)
+3. Backend does NOT resolve assets to data URLs (that's a client-side operation)
+4. Lesson export uses published version if available, falls back to draft
+5. No new database entities — export is a read/transform operation
+6. Renderer service remains domain-agnostic (receives HTML, returns PDF)
+
+## Test Results
+- Backend export tests: 18 tests pass
+- Frontend document-export tests: 21 tests pass
+- Frontend TypeScript compilation: passes
+- Existing backend tests: pre-existing failures in ExerciseSecurityIntegrationTest (UnnecessaryStubbing, not caused by export changes)
+
+## Remaining Work
+- Integration testing with real exercise/lesson data
+- End-to-end PDF generation verification
+- Frontend component integration (updating editors to use API-based export)

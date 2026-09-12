@@ -1,5 +1,8 @@
 package ru.ildar.schoolpoint.config;
 
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -28,6 +31,8 @@ import java.util.List;
 @EnableMethodSecurity(prePostEnabled = true, proxyTargetClass = true)
 public class SecurityConfig {
 
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
     private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
     private final MustChangeAuthorizationManager mustChangeAuthorizationManager;
@@ -44,6 +49,14 @@ public class SecurityConfig {
         this.mustChangeAuthorizationManager = mustChangeAuthorizationManager;
         this.publicEndpointMatcher = publicEndpointMatcher;
         this.corsProperties = corsProperties;
+    }
+
+    @PostConstruct
+    void logCorsConfig() {
+        log.info("[CORS_DEBUG] allowedOrigins size = {}", corsProperties.allowedOrigins().size());
+        for (int i = 0; i < corsProperties.allowedOrigins().size(); i++) {
+            log.info("[CORS_DEBUG] allowedOrigins[{}] = '{}'", i, corsProperties.allowedOrigins().get(i));
+        }
     }
 
     @Bean

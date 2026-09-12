@@ -27,6 +27,7 @@ export interface ApiErrorResponse {
   detail?: string;
   timestamp: string;
   path?: string;
+  existingDraftId?: number;
 
   requiredPermission?: string;
   requestMethod?: string;

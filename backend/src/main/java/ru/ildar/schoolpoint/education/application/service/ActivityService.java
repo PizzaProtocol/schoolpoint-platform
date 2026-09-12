@@ -22,6 +22,7 @@ import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.education.application.service.ExerciseCommandService;
 import ru.ildar.schoolpoint.context.SchoolContext;
 import ru.ildar.schoolpoint.context.SchoolContextData;
 
@@ -57,6 +58,7 @@ public class ActivityService {
     private final ExercisePersistencePort exerciseRepository;
     private final EducationActivityRepository activityPersistenceRepository;
     private final SchoolContext schoolContext;
+    private final ExerciseCommandService exerciseCommandService;
 
     public Page<ActivityResponse> findByLesson(Long lessonId, String search, Pageable pageable) {
         return activityQueryService.findByLesson(lessonId, search, pageable);
@@ -122,6 +124,10 @@ public class ActivityService {
         if (saved == null) {
             throw new DataIntegrityViolationException(
                     "Failed to create activity after " + MAX_CREATE_RETRIES + " attempts");
+        }
+
+        if (request.getExerciseId() != null) {
+            exerciseCommandService.incrementUsageCount(request.getExerciseId());
         }
 
         activityAuditService.recordCreated(saved, userId);

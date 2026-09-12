@@ -1,6 +1,5 @@
 package ru.ildar.schoolpoint.assessment.application.validation;
 
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -17,6 +16,10 @@ import java.util.List;
 /**
  * Validates question content consistency based on question type.
  *
+ * <p>This is the single entry point for generic content validation of all question types.
+ * Fill Gaps-specific structural rules (e.g. must contain at least one TEXT element) are
+ * enforced by {@link FillGapsDocumentValidator} at the service orchestration layer.
+ *
  * <p>Business rules:
  * <ul>
  *   <li>SINGLE_CHOICE — options required, ≥2, exactly 1 correct, correctAnswer forbidden</li>
@@ -24,18 +27,31 @@ import java.util.List;
  *   <li>TRUE_FALSE — options required, exactly 2, exactly 1 correct, correctAnswer forbidden</li>
  *   <li>SHORT_TEXT — correctAnswer required, options forbidden</li>
  *   <li>NUMBER — correctAnswer required, options forbidden</li>
- *   <li>INPUT — content required, options and correctAnswer forbidden; структура контента
- *       проверяется единственным источником правил — {@link InputContentValidator}</li>
+ *   <li>INPUT — content required, options and correctAnswer forbidden; structural validation
+ *       delegated to {@link InputContentValidator}</li>
+ *   <li>FILL_GAPS — content required, options and correctAnswer forbidden; structural validation
+ *       delegated to {@link InputContentValidator}; Fill Gaps-specific rules enforced by
+ *       {@link FillGapsDocumentValidator} at the service layer</li>
  *   <li>MATCHING/ORDERING — not supported</li>
+ *   <li>EXPRESSION/FILL_IN_BLANKS — correctAnswer required, options forbidden</li>
  * </ul>
+ *
+ * <p>Content storage for INPUT and FILL_GAPS:
+ * The {@code contentJson} field in {@link QuestionVersionEntity} is populated by
+ * {@code QuestionCommandService.applyInputContent()} which runs <em>after</em> this
+ * validator. This validator only checks structural consistency; it does not write
+ * contentJson.
  */
 @Component
-@RequiredArgsConstructor
 public class QuestionContentValidator {
 
     private static final Logger log = LoggerFactory.getLogger(QuestionContentValidator.class);
 
     private final InputContentValidator inputContentValidator;
+
+    public QuestionContentValidator(InputContentValidator inputContentValidator) {
+        this.inputContentValidator = inputContentValidator;
+    }
 
     public void validate(QuestionType type, List<?> options, String correctAnswer,
                          InputQuestionContent content) {
@@ -66,22 +82,23 @@ public class QuestionContentValidator {
                 }
                 return;
             }
-            case INPUT -> {
-                log.info("[TaskEditor][Validator] INPUT validation: options.size={} correctAnswer.present={} content.present={} isDraft={}",
+            case INPUT, FILL_GAPS -> {
+                log.debug("{} validation: options.size={} correctAnswer.present={} content.present={} isDraft={}",
+                        type,
                         options != null ? options.size() : 0,
                         correctAnswer != null,
                         content != null,
                         isDraft);
                 if (options != null && !options.isEmpty()) {
                     throw new BusinessException(
-                            "INPUT question must not have options. Use content instead.");
+                            type + " question must not have options. Use content instead.");
                 }
                 if (correctAnswer != null) {
                     throw new BusinessException(
-                            "INPUT question must not have correctAnswer. Use content instead.");
+                            type + " question must not have correctAnswer. Use content instead.");
                 }
                 inputContentValidator.validate(content, isDraft);
-                log.info("[TaskEditor][Validator] INPUT validation PASSED");
+                log.debug("{} validation passed", type);
                 return;
             }
             case MATCHING, ORDERING ->
@@ -147,6 +164,12 @@ public class QuestionContentValidator {
         }
     }
 
+    /**
+     * Apply options/correctAnswer to the question version entity.
+     *
+     * <p>For INPUT and FILL_GAPS, content is stored in {@code contentJson} by
+     * {@code QuestionCommandService.applyInputContent()} — this method is a no-op.
+     */
     public void applyContent(QuestionVersionEntity version, QuestionType type,
                               List<?> options, String correctAnswer) {
         switch (type) {
@@ -162,8 +185,8 @@ public class QuestionContentValidator {
             case SHORT_TEXT, NUMBER -> {
                 version.addOption(correctAnswer, true, 1);
             }
-            case INPUT -> {
-                // контент INPUT хранится в content_json, options не создаются
+            case INPUT, FILL_GAPS -> {
+                // Content is stored in content_json, no options are created.
             }
             default -> { }
         }

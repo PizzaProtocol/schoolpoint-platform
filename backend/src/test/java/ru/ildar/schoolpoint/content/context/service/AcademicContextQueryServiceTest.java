@@ -1,6 +1,7 @@
 package ru.ildar.schoolpoint.content.context.service;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import ru.ildar.schoolpoint.dictionary.gradelevel.entity.GradeLevelEntity;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.infrastructure.projection.GradeProjection;
 import ru.ildar.schoolpoint.education.infrastructure.projection.SubjectProjection;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.education.domain.model.ProgramStatus;
@@ -34,6 +36,8 @@ class AcademicContextQueryServiceTest {
 
     @Mock
     private EducationProgramRepository programRepository;
+    @Mock
+    private ProgramGradeRepository programGradeRepository;
     @Mock
     private ProgramGradeSubjectRepository programGradeSubjectRepository;
     @Mock
@@ -68,7 +72,8 @@ class AcademicContextQueryServiceTest {
     @BeforeEach
     void setUp() {
         service = new AcademicContextQueryService(
-                programRepository, programGradeSubjectRepository, subjectRepository, gradeLevelRepository, contextMapper);
+                programRepository, programGradeRepository, programGradeSubjectRepository,
+                subjectRepository, gradeLevelRepository, contextMapper);
     }
 
     @Nested
@@ -250,6 +255,124 @@ class AcademicContextQueryServiceTest {
             verify(subjectRepository).findById(SUBJECT_ID);
             verify(programGradeSubjectRepository).findDistinctGradesByProgramIdAndSubjectId(PROGRAM_ID, SUBJECT_ID);
             verifyNoInteractions(contextMapper);
+        }
+    }
+
+    @Nested
+    class FindGradesByProgram {
+
+        @Test
+        @DisplayName("Test A: returns grades with and without subjects")
+        void returnsGradesWithAndWithoutSubjects() {
+            var program = mock(Program.class);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+            when(programGradeRepository.findDistinctGradeLevelsByProgramId(PROGRAM_ID))
+                    .thenReturn(List.of(
+                            gradeProjection(1L, "1"),
+                            gradeProjection(2L, "2")
+                    ));
+
+            List<GradeContextResponse> result = service.findGradesByProgram(PROGRAM_ID);
+
+            assertThat(result).hasSize(2);
+            assertThat(result).extracting(GradeContextResponse::id).containsExactly(1L, 2L);
+            verify(programRepository).findByIdAndIsDeletedFalse(PROGRAM_ID);
+            verify(programGradeRepository).findDistinctGradeLevelsByProgramId(PROGRAM_ID);
+        }
+
+        @Test
+        @DisplayName("Test B: returns grade with zero subjects")
+        void returnsGradeWithZeroSubjects() {
+            var program = mock(Program.class);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+            when(programGradeRepository.findDistinctGradeLevelsByProgramId(PROGRAM_ID))
+                    .thenReturn(List.of(gradeProjection(7L, "7")));
+
+            List<GradeContextResponse> result = service.findGradesByProgram(PROGRAM_ID);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).id()).isEqualTo(7L);
+            verify(programGradeRepository).findDistinctGradeLevelsByProgramId(PROGRAM_ID);
+        }
+
+        @Test
+        @DisplayName("Test C: deduplicates multiple ProgramGrade records for same GradeLevel")
+        void deduplicatesMultipleProgramGradesForSameGradeLevel() {
+            var program = mock(Program.class);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+            when(programGradeRepository.findDistinctGradeLevelsByProgramId(PROGRAM_ID))
+                    .thenReturn(List.of(gradeProjection(7L, "7")));
+
+            List<GradeContextResponse> result = service.findGradesByProgram(PROGRAM_ID);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).id()).isEqualTo(7L);
+            verify(programGradeRepository).findDistinctGradeLevelsByProgramId(PROGRAM_ID);
+        }
+
+        @Test
+        @DisplayName("Test D: returns only grades belonging to the requested program")
+        void returnsOnlyGradesForRequestedProgram() {
+            var program = mock(Program.class);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+            when(programGradeRepository.findDistinctGradeLevelsByProgramId(PROGRAM_ID))
+                    .thenReturn(List.of(
+                            gradeProjection(1L, "1"),
+                            gradeProjection(2L, "2")
+                    ));
+
+            List<GradeContextResponse> result = service.findGradesByProgram(PROGRAM_ID);
+
+            assertThat(result).hasSize(2);
+            assertThat(result).extracting(GradeContextResponse::id).containsExactly(1L, 2L);
+            verify(programGradeRepository).findDistinctGradeLevelsByProgramId(PROGRAM_ID);
+        }
+
+        @Test
+        @DisplayName("Test F: returns all grades regardless of subjectId")
+        void returnsAllGradesRegardlessOfSubject() {
+            var program = mock(Program.class);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+            when(programGradeRepository.findDistinctGradeLevelsByProgramId(PROGRAM_ID))
+                    .thenReturn(List.of(
+                            gradeProjection(1L, "1"),
+                            gradeProjection(2L, "2"),
+                            gradeProjection(7L, "7")
+                    ));
+
+            List<GradeContextResponse> result = service.findGradesByProgram(PROGRAM_ID);
+
+            assertThat(result).hasSize(3);
+            assertThat(result).extracting(GradeContextResponse::id).containsExactly(1L, 2L, 7L);
+            verify(programGradeRepository).findDistinctGradeLevelsByProgramId(PROGRAM_ID);
+        }
+
+        @Test
+        @DisplayName("throwsNotFoundWhenProgramMissing")
+        void throwsNotFoundWhenProgramMissing() {
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.findGradesByProgram(PROGRAM_ID))
+                    .isInstanceOf(NotFoundException.class)
+                    .hasMessageContaining(String.valueOf(PROGRAM_ID));
+
+            verify(programRepository).findByIdAndIsDeletedFalse(PROGRAM_ID);
+            verifyNoInteractions(programGradeRepository);
+        }
+
+        @Test
+        @DisplayName("throwsNotFoundWhenProgramArchived")
+        void throwsNotFoundWhenProgramArchived() {
+            var program = mock(Program.class);
+            when(program.isArchived()).thenReturn(true);
+            when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(program));
+
+            assertThatThrownBy(() -> service.findGradesByProgram(PROGRAM_ID))
+                    .isInstanceOf(NotFoundException.class)
+                    .hasMessageContaining(String.valueOf(PROGRAM_ID));
+
+            verify(programRepository).findByIdAndIsDeletedFalse(PROGRAM_ID);
+            verifyNoInteractions(programGradeRepository);
         }
     }
 }

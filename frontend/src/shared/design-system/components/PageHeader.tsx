@@ -31,7 +31,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         gap: tokens.spacing.s3,
       }}
     >
-      <Box sx={{ minWidth: 0, flex: 1 }}>
+      <Box sx={{ minWidth: { xs: 0, sm: 280 }, flex: '1 1 auto' }}>
         {eyebrow && (
           <Typography
             variant="overline"
@@ -59,7 +59,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
             },
             fontWeight: 700,
             lineHeight: 1.15,
-            wordBreak: 'break-word',
+            wordBreak: 'normal',
+            overflowWrap: 'break-word',
             letterSpacing: '-0.02em',
           }}
         >

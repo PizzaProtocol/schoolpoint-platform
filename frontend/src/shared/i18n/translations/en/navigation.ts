@@ -52,6 +52,7 @@ export const navigation = {
   classes: 'Classes',
   subjects: 'Subjects',
   subjectTypes: 'Subject Types',
+  tags: 'Tags',
   referenceEducationSystems: 'Education Systems',
   referenceLearningAreas: 'Learning Areas',
   educationAreas: 'Education Areas',

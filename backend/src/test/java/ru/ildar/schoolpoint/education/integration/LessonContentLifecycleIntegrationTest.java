@@ -188,7 +188,7 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
     void mediaAssetLifecycle() throws Exception {
         JsonNode asset = uploadPng(lessonA);
 
-        mockMvc.perform(get("/api/v1/assets/" + asset.get("id").asLong() + "/download")
+        mockMvc.perform(get(downloadUrl(topicA, lessonA, asset.get("id").asLong()))
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(content().bytes(tinyPng()));
@@ -347,7 +347,7 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(multipart(uploadUrl(lessonA)).file(png)
                         .header("Authorization", bearer(studentToken)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/v1/assets/1/download").header("Authorization", bearer(studentToken)))
+        mockMvc.perform(get(downloadUrl(topicA, lessonA, 1L)).header("Authorization", bearer(studentToken)))
                 .andExpect(status().isForbidden());
     }
 
@@ -500,6 +500,10 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
 
     private static String uploadUrl(Long lessonId) {
         return "/api/v1/lessons/" + lessonId + "/assets";
+    }
+
+    private static String downloadUrl(Long topicId, Long lessonId, Long assetId) {
+        return "/api/v1/topics/" + topicId + "/lessons/" + lessonId + "/assets/" + assetId + "/download";
     }
 
     private static String publishUrl(Long topicId, Long lessonId) {
@@ -904,8 +908,8 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /lessons/{id}/document: Non-owner → 403 FORBIDDEN")
-    void documentGet_nonOwnerForbidden() throws Exception {
+    @DisplayName("GET /lessons/{id}/document: Non-owner with LESSON_VIEW → 200 OK (read access matches canonical GET)")
+    void documentGet_nonOwnerCanRead() throws Exception {
         String adminBEmail = "doc-auth-admin-b@test.com";
         String adminBPassword = "adminB123";
         testUserFactory.createSystemAdmin(adminBEmail, adminBPassword);
@@ -914,7 +918,7 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
         saveDraft(lessonA, null, CONTENT_TEXT);
 
         mockMvc.perform(get(docUrl(lessonA)).header("Authorization", bearer(adminBToken)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk());
     }
 
     @Test

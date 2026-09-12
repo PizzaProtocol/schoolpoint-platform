@@ -18,6 +18,9 @@ import { TopicDialog } from './TopicDialog';
 import { topicHasContent } from './topicMeta';
 import { formatAcademicHours, formatExercisesCount, formatLessonsCount } from '../../../../shared/utils/formatters';
 import { formatDate } from '../../../../shared/utils/date-utils';
+import { usePermissions } from '../../../../shared/rbac/hooks/usePermissions';
+import { PermissionCode } from '../../../../shared/rbac/constants/permission-codes';
+import { ProposeTopicDialog } from '../../../suggestions/components/ProposeTopicDialog';
 import type { Topic, TopicContext } from '../types/Topic';
 
 interface TopicSectionProps {
@@ -232,8 +235,13 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
   const publishTopic = usePublishTopic(context);
   const archiveTopic = useArchiveTopic(context);
   const editor = useContentEditorService();
+  const { hasPermission } = usePermissions();
+
+  const canCreateTopicDirectly = hasPermission(PermissionCode.TOPIC_CREATE);
+  const canProposeTopic = hasPermission(PermissionCode.TOPIC_PROPOSAL_CREATE);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [proposeDialogOpen, setProposeDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Topic | null>(null);
   const [editTarget, setEditTarget] = useState<Topic | null>(null);
 
@@ -257,6 +265,10 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
     const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
     setSortOrder(maxSortOrder + 1);
     setDialogOpen(true);
+  };
+
+  const openPropose = () => {
+    setProposeDialogOpen(true);
   };
 
   const openEdit = (topic: Topic) => {
@@ -316,9 +328,14 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
         <Typography variant="subtitle2" color="text.secondary">
           Темы «{title}» ({topics?.length ?? 0})
         </Typography>
-        {!readOnly && (
+        {!readOnly && canCreateTopicDirectly && (
           <Button size="small" startIcon={<AddIcon />} onClick={openCreate}>
             Добавить тему
+          </Button>
+        )}
+        {!readOnly && !canCreateTopicDirectly && canProposeTopic && (
+          <Button size="small" startIcon={<AddIcon />} onClick={openPropose}>
+            Предложить тему
           </Button>
         )}
       </Box>
@@ -368,6 +385,12 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
         isPending={deleteTopic.isPending}
         onConfirm={() => deleteTarget && deleteTopic.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) })}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ProposeTopicDialog
+        open={proposeDialogOpen}
+        onClose={() => setProposeDialogOpen(false)}
+        programGradeSubjectId={context.subjectId}
       />
     </Box>
   );

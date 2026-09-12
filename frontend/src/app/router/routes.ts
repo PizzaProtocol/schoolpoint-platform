@@ -412,6 +412,7 @@ export const REFERENCE_ROUTE_SEGMENTS = {
   learningAreas:        'learning-areas',
   educationSystems:     'education-systems',
   programs:             'programs',
+  tags:                 'tags',
 } as const;
 
 export const PASSWORD_CHANGE_ALLOWED_ROUTES: readonly RoutePath[] = [

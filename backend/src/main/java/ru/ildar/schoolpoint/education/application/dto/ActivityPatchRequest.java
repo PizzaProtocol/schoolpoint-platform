@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * Частичное обновление {@code difficulty}/{@code basePoints} Activity (PATCH).
+ * Частичное обновление {@code difficulty}/{@code basePoints}/{@code exerciseId} Activity (PATCH).
  * <p>
  * Presence-семантика (аналогична {@link LessonPatchRequest}):
  * <ul>
@@ -28,6 +28,9 @@ public class ActivityPatchRequest {
     private Integer basePoints;
     private boolean basePointsPresent;
 
+    private Long exerciseId;
+    private boolean exerciseIdPresent;
+
     @JsonSetter("difficulty")
     public void setDifficulty(String difficulty) {
         this.difficulty = difficulty;
@@ -38,6 +41,12 @@ public class ActivityPatchRequest {
     public void setBasePoints(Integer basePoints) {
         this.basePoints = basePoints;
         this.basePointsPresent = true;
+    }
+
+    @JsonSetter("exerciseId")
+    public void setExerciseId(Long exerciseId) {
+        this.exerciseId = exerciseId;
+        this.exerciseIdPresent = true;
     }
 
     /**
@@ -62,5 +71,13 @@ public class ActivityPatchRequest {
 
     public Integer getBasePoints() {
         return basePoints;
+    }
+
+    public boolean isExerciseIdPresent() {
+        return exerciseIdPresent;
+    }
+
+    public Long getExerciseId() {
+        return exerciseId;
     }
 }

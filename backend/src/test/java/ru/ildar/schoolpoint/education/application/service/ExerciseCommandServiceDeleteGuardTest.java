@@ -15,6 +15,13 @@ import ru.ildar.schoolpoint.education.application.mapper.ExerciseMapper;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.TopicPersistencePort;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseGradeRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTagRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
+import ru.ildar.schoolpoint.assessment.domain.TagRepository;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 
 import java.util.Optional;
 
@@ -31,6 +38,9 @@ class ExerciseCommandServiceDeleteGuardTest {
     private TopicPersistencePort topicPersistencePort;
 
     @Mock
+    private SubjectRepository subjectRepository;
+
+    @Mock
     private ExerciseMapper exerciseMapper;
 
     @Mock
@@ -38,6 +48,24 @@ class ExerciseCommandServiceDeleteGuardTest {
 
     @Mock
     private PermissionResolver permissionResolver;
+
+    @Mock
+    private ExerciseGradeRepository exerciseGradeRepository;
+
+    @Mock
+    private ExerciseTopicRepository exerciseTopicRepository;
+
+    @Mock
+    private ExerciseTagRepository exerciseTagRepository;
+
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
+
+    @Mock
+    private ProgramGradeRepository programGradeRepository;
+
+    @Mock
+    private TagRepository tagRepository;
 
     private ExerciseCommandService commandService;
 
@@ -47,7 +75,7 @@ class ExerciseCommandServiceDeleteGuardTest {
 
     @BeforeEach
     void setUp() {
-        commandService = new ExerciseCommandService(exerciseRepository, topicPersistencePort, exerciseMapper, schoolContext, permissionResolver);
+        commandService = new ExerciseCommandService(exerciseRepository, topicPersistencePort, subjectRepository, exerciseMapper, schoolContext, permissionResolver, exerciseGradeRepository, exerciseTopicRepository, exerciseTagRepository, programGradeSubjectRepository, programGradeRepository, tagRepository);
         SchoolContextData schoolData = mock(SchoolContextData.class);
         lenient().when(schoolData.id()).thenReturn(SCHOOL_ID);
         lenient().when(schoolContext.getCurrent()).thenReturn(Optional.of(schoolData));
@@ -75,10 +103,11 @@ class ExerciseCommandServiceDeleteGuardTest {
     }
 
     @Test
-    @DisplayName("Blocks delete when usageCount > 0")
-    void blocksDeleteWhenUsageCountPositive() {
-        Exercise exercise = exerciseWithUsageCount(3);
+    @DisplayName("Blocks delete when activity count > 0")
+    void blocksDeleteWhenActivityCountPositive() {
+        Exercise exercise = exerciseWithUsageCount(0);
         when(exerciseRepository.findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID)).thenReturn(Optional.of(exercise));
+        when(exerciseRepository.countActiveActivitiesByExerciseId(EXERCISE_ID)).thenReturn(3L);
 
         assertThatThrownBy(() -> commandService.delete(EXERCISE_ID, USER_ID))
                 .isInstanceOf(BusinessException.class)

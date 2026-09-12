@@ -54,6 +54,11 @@ public final class ContentStudioPermissions {
         "TOPIC_PROPOSAL_VIEW",
         "TOPIC_PROPOSAL_CREATE",
         "TOPIC_PROPOSAL_MODERATE",
+        "TOPIC_PROPOSAL_CANCEL",
+        "TOPIC_PROPOSAL_VIEW_OWN",
+        "TOPIC_PROPOSAL_VIEW_ALL",
+        "TOPIC_PROPOSAL_APPROVE",
+        "TOPIC_PROPOSAL_REJECT",
 
         // Course
         "COURSE_VIEW",

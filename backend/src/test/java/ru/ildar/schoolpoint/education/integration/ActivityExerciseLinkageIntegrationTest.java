@@ -8,12 +8,22 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.application.service.*;
+import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.context.SchoolContextData;
 import ru.ildar.schoolpoint.education.domain.model.Activity;
 import ru.ildar.schoolpoint.education.domain.model.ActivityType;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
+import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.infrastructure.logging.ActivityOperationLogger;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseReferenceRepository;
 
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -47,11 +57,20 @@ class ActivityExerciseLinkageIntegrationTest {
     private ActivityOperationLogger activityOperationLogger;
     @Mock
     private ExerciseCommandService exerciseCommandService;
+    @Mock
+    private ExercisePersistencePort exercisePersistencePort;
+    @Mock
+    private SchoolContext schoolContext;
+    @Mock
+    private ExerciseSnapshotFactory exerciseSnapshotFactory;
+    @Mock
+    private ExerciseReferenceRepository exerciseReferenceRepository;
 
     private ActivityCommandService commandService;
 
     private static final Long USER_ID = 1L;
     private static final Long ACTIVITY_ID = 100L;
+    private static final Long SCHOOL_ID = 42L;
 
     private static final Long EXERCISE_SCHOOL_A = 1001L;
     private static final Long EXERCISE_SCHOOL_B = 1002L;
@@ -65,10 +84,50 @@ class ActivityExerciseLinkageIntegrationTest {
                 activityPersistenceService,
                 activityReorderService,
                 activityOperationLogger,
-                exerciseCommandService);
+                exerciseCommandService,
+                exercisePersistencePort,
+                schoolContext,
+                exerciseSnapshotFactory,
+                exerciseReferenceRepository);
     }
 
     // ─── Helper methods ──────────────────────────────────────────────────
+
+    private void stubSchoolContext(Long schoolId) {
+        SchoolContextData contextData = mock(SchoolContextData.class);
+        when(contextData.id()).thenReturn(schoolId);
+        lenient().when(schoolContext.getCurrent()).thenReturn(Optional.of(contextData));
+    }
+
+    private Exercise exerciseMock(ExerciseStatus status) {
+        Exercise exercise = mock(Exercise.class);
+        when(exercise.getStatus()).thenReturn(status);
+        when(exercise.isDeleted()).thenReturn(false);
+        return exercise;
+    }
+
+    private void stubValidExercise(Long exerciseId) {
+        Exercise exercise = exerciseMock(ExerciseStatus.PUBLISHED);
+        when(exercisePersistencePort.findByIdAndSchoolId(eq(exerciseId), any()))
+                .thenReturn(Optional.of(exercise));
+    }
+
+    /**
+     * Stubs the snapshot creation flow for exercise attachment.
+     */
+    private void stubSnapshotCreation(Long exerciseId) {
+        Exercise exerciseForSnapshot = mock(Exercise.class);
+        when(exercisePersistencePort.findByIdAndSchoolIdWithQuestions(eq(exerciseId), any()))
+                .thenReturn(Optional.of(exerciseForSnapshot));
+        when(exerciseSnapshotFactory.buildSnapshot(exerciseForSnapshot))
+                .thenReturn(mock(ru.ildar.schoolpoint.education.domain.model.ExerciseSnapshotV1.class));
+        when(exerciseSnapshotFactory.serialize(any()))
+                .thenReturn("{}");
+        lenient().when(exerciseReferenceRepository.findActiveByActivityId(anyLong()))
+                .thenReturn(Optional.empty());
+        when(exerciseReferenceRepository.save(any()))
+                .thenReturn(mock(ru.ildar.schoolpoint.education.domain.model.ExerciseReference.class));
+    }
 
     private Activity activityWithExercise(Long exerciseId) {
         Activity activity = mock(Activity.class);
@@ -124,6 +183,9 @@ class ActivityExerciseLinkageIntegrationTest {
         @Test
         @DisplayName("update changing exerciseId: old decremented, new incremented")
         void update_exerciseIdChange_decrementOld_incrementNew() {
+            stubSchoolContext(SCHOOL_ID);
+            stubValidExercise(EXERCISE_SCHOOL_B);
+            stubSnapshotCreation(EXERCISE_SCHOOL_B);
             Activity activity = activityWithExercise(EXERCISE_SCHOOL_A);
             lenient().when(activityFactory.parseActivityType(any())).thenReturn(ActivityType.QUIZ);
             when(activityPersistenceService.save(activity)).thenReturn(activity);
@@ -192,6 +254,9 @@ class ActivityExerciseLinkageIntegrationTest {
         @Test
         @DisplayName("update changing to system exercise: new incremented")
         void update_changeToSystemExercise_incrementsNew() {
+            stubSchoolContext(SCHOOL_ID);
+            stubValidExercise(EXERCISE_SYSTEM);
+            stubSnapshotCreation(EXERCISE_SYSTEM);
             Activity activity = activityWithExercise(null);
             lenient().when(activityFactory.parseActivityType(any())).thenReturn(ActivityType.QUIZ);
             when(activityPersistenceService.save(activity)).thenReturn(activity);
@@ -214,25 +279,22 @@ class ActivityExerciseLinkageIntegrationTest {
     class CrossTenantAttack {
 
         @Test
-        @DisplayName("update with School B exerciseId: NotFoundException propagates, no increment")
+        @DisplayName("update with School B exerciseId: validation fails → NotFoundException, no mutations")
         void update_schoolBExercise_notFound_throwsAndRollbacks() {
+            stubSchoolContext(SCHOOL_ID);
+            when(exercisePersistencePort.findByIdAndSchoolId(eq(EXERCISE_SCHOOL_B), any()))
+                    .thenReturn(Optional.empty());
+
             Activity activity = activityWithExercise(EXERCISE_SCHOOL_A);
             lenient().when(activityFactory.parseActivityType(any())).thenReturn(ActivityType.QUIZ);
-            doThrow(new ru.ildar.schoolpoint.common.exception.NotFoundException(
-                    "Exercise not found or inaccessible"))
-                    .when(exerciseCommandService).incrementUsageCount(EXERCISE_SCHOOL_B);
 
             ActivityUpdateRequest request = updateRequestWithType(EXERCISE_SCHOOL_B, "QUIZ");
 
-            try {
-                commandService.update(activity, request, USER_ID);
-            } catch (ru.ildar.schoolpoint.common.exception.NotFoundException e) {
-                // Expected: transaction would roll back in real scenario
-            }
+            assertThatThrownBy(() -> commandService.update(activity, request, USER_ID))
+                    .isInstanceOf(ru.ildar.schoolpoint.common.exception.NotFoundException.class);
 
-            // decrementUsageCount happens BEFORE incrementUsageCount in the code path,
-            // so it is called even when increment fails. save() is never reached.
-            verify(exerciseCommandService).decrementUsageCount(EXERCISE_SCHOOL_A);
+            verify(exerciseCommandService, never()).decrementUsageCount(anyLong());
+            verify(exerciseCommandService, never()).incrementUsageCount(anyLong());
             verify(activityPersistenceService, never()).save(any());
         }
 
@@ -266,6 +328,9 @@ class ActivityExerciseLinkageIntegrationTest {
         @Test
         @DisplayName("A → B: old decremented, new incremented, both persisted")
         void reassign_aToB_bothCountersUpdated() {
+            stubSchoolContext(SCHOOL_ID);
+            stubValidExercise(EXERCISE_SCHOOL_B);
+            stubSnapshotCreation(EXERCISE_SCHOOL_B);
             Activity activity = activityWithExercise(EXERCISE_SCHOOL_A);
             lenient().when(activityFactory.parseActivityType(any())).thenReturn(ActivityType.QUIZ);
             when(activityPersistenceService.save(activity)).thenReturn(activity);
@@ -281,8 +346,10 @@ class ActivityExerciseLinkageIntegrationTest {
         }
 
         @Test
-        @DisplayName("A → B: increment fails → old decrement still happened, no save")
+        @DisplayName("A → B: increment fails → validation passed, decrement rolled back, no save")
         void reassign_incrementFails_oldPreserved() {
+            stubSchoolContext(SCHOOL_ID);
+            stubValidExercise(EXERCISE_SCHOOL_B);
             Activity activity = activityWithExercise(EXERCISE_SCHOOL_A);
             lenient().when(activityFactory.parseActivityType(any())).thenReturn(ActivityType.QUIZ);
             doThrow(new ru.ildar.schoolpoint.common.exception.NotFoundException(
@@ -306,6 +373,9 @@ class ActivityExerciseLinkageIntegrationTest {
         @Test
         @DisplayName("null → B: only new incremented")
         void reassign_nullToB_onlyNewIncremented() {
+            stubSchoolContext(SCHOOL_ID);
+            stubValidExercise(EXERCISE_SCHOOL_B);
+            stubSnapshotCreation(EXERCISE_SCHOOL_B);
             Activity activity = activityWithExercise(null);
             lenient().when(activityFactory.parseActivityType(any())).thenReturn(ActivityType.QUIZ);
             when(activityPersistenceService.save(activity)).thenReturn(activity);

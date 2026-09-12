@@ -198,11 +198,15 @@ public class ConsoleLayout extends LayoutBase<ILoggingEvent> {
             sb.append('\n');
             appendStackTrace(sb, throwable, event);
 
-            String suggestion = EventRegistry.suggestionForThrowable(throwable);
-            if (suggestion != null) {
-                sb.append(LogAnsi.GRAY).append(SEPARATOR).append(LogAnsi.RESET).append('\n');
-                sb.append(LogAnsi.BRIGHT_GREEN).append("Suggestion").append(LogAnsi.RESET).append('\n');
-                sb.append("  ").append(suggestion).append('\n');
+            try {
+                String suggestion = EventRegistry.suggestionForThrowable(throwable);
+                if (suggestion != null) {
+                    sb.append(LogAnsi.GRAY).append(SEPARATOR).append(LogAnsi.RESET).append('\n');
+                    sb.append(LogAnsi.BRIGHT_GREEN).append("Suggestion").append(LogAnsi.RESET).append('\n');
+                    sb.append("  ").append(suggestion).append('\n');
+                }
+            } catch (Throwable ignored) {
+                // Fail-safe: сбой формирования подсказки не должен прерывать логирование реального исключения
             }
         } else {
             sb.append(message).append('\n');

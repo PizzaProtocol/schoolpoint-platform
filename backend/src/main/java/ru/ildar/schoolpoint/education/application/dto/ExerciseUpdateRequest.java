@@ -6,8 +6,13 @@ import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.List;
+import java.util.UUID;
 
 @Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class ExerciseUpdateRequest {
@@ -30,6 +35,25 @@ public class ExerciseUpdateRequest {
 
     private Long topicId;
 
+    private Long subjectId;
+
+    @Size(max = 50, message = "Purpose must not exceed 50 characters")
+    private String purpose;
+
+    @Size(max = 20, message = "Language must not exceed 20 characters")
+    private String language;
+
+    @Size(max = 30, message = "Visibility scope must not exceed 30 characters")
+    private String visibilityScope;
+
     @NotNull(message = "Expected version must not be null")
     private Long expectedVersion;
+
+    private List<Long> gradeIds;
+
+    private List<Long> programGradeIds;
+
+    private List<Long> topicIds;
+
+    private List<UUID> tagIds;
 }

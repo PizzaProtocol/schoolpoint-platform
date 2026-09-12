@@ -32,9 +32,10 @@ public class ProgramStructureController {
     @Operation(summary = "Get program structure", description = "Returns the full program structure: grades with their subjects")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
     public ProgramStructureResponse getStructure(
-            @Parameter(description = "Program identifier") @PathVariable Long id
+            @Parameter(description = "Program identifier") @PathVariable Long id,
+            CurrentUser currentUser
     ) {
-        return programStructureService.getStructure(id);
+        return programStructureService.getStructure(id, currentUser.userId());
     }
 
     @PostMapping("/{id}/structure/generate")

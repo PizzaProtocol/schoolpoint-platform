@@ -4,8 +4,8 @@ export function normalizeAcademicContext(
   state: AcademicContext,
 ): AcademicContext {
   const hasProgram = state.programId != null;
-  const hasSubject = hasProgram && state.subjectId != null;
-  const hasGrade = hasSubject && state.gradeId != null;
+  const hasGrade = hasProgram && state.gradeId != null;
+  const hasSubject = hasGrade && state.subjectId != null;
 
   return {
     educationSystemId: state.educationSystemId,

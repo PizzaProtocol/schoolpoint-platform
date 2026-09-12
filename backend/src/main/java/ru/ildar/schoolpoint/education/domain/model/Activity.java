@@ -61,6 +61,9 @@ public class Activity extends ContentBaseEntity {
     @Column(name = "exercise_id")
     private Long exerciseId;
 
+    @Column(name = "exercise_reference_id")
+    private Long exerciseReferenceId;
+
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder;
 
@@ -100,6 +103,10 @@ public class Activity extends ContentBaseEntity {
 
     public void setExerciseId(Long exerciseId) {
         this.exerciseId = exerciseId;
+    }
+
+    public void setExerciseReferenceId(Long exerciseReferenceId) {
+        this.exerciseReferenceId = exerciseReferenceId;
     }
 
     public void setDifficulty(ContentDifficulty difficulty) {

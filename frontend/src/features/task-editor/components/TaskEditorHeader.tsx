@@ -41,6 +41,10 @@ import type { Activity } from '../../content-studio/activities/types/Activity';
 import { useTopicDetail, useTopicContext } from '../../content-studio/topics/hooks/useTopics';
 import { useLesson } from '../../content-studio/lessons/hooks/useLessons';
 import { contentTopicRoute } from '../../../app/router/routes';
+import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
+import { useDocumentExport } from '../../../document-export/hooks/useDocumentExport';
+import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
+import type { ExportAudience } from '../../../document-export/types/ExportDocument';
 
 interface TaskEditorHeaderProps {
   topicId: number;
@@ -109,6 +113,19 @@ export function TaskEditorHeader({ topicId, lessonId, activity }: TaskEditorHead
   const handleSettingsSave = useCallback(() => {
     setSettingsAnchor(null);
   }, []);
+
+  const documentExport = useDocumentExport({ kind: 'exercise', audience: 'STUDENT' });
+  const pdfExport = usePdfExport();
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- scope parameter added for ExportPdfButton API compatibility
+  const handleExportPdf = useCallback(async (audience: ExportAudience, _scope?: string) => {
+    const exerciseId = activity?.exerciseId;
+    if (!exerciseId) return;
+    const doc = await documentExport.fetchExerciseForExport(exerciseId, audience);
+    if (doc) {
+      await pdfExport.exportPdf(doc, activity?.title || doc.title);
+    }
+  }, [activity, documentExport, pdfExport]);
 
   return (
     <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
@@ -216,6 +233,12 @@ export function TaskEditorHeader({ topicId, lessonId, activity }: TaskEditorHead
             {previewMode ? <EditIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
           </IconButton>
         </Tooltip>
+
+        <ExportPdfButton
+          onExport={handleExportPdf}
+          isExporting={pdfExport.isExporting}
+          disabled={!activity?.exerciseId}
+        />
 
         {!readOnly && (
           <>

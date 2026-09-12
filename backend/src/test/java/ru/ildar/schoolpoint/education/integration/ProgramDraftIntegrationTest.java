@@ -472,6 +472,54 @@ class ProgramDraftIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.grades.length()").value(2));
     }
 
+    /**
+     * ADR-014 regression: когда active draft уже существует,
+     * добавление предмета через published program должно работать
+     * с существующим draft, а не создавать новый.
+     *
+     * Given: published Program + existing active draft
+     * When:  Administrator adds a subject via POST /programs/{publishedId}/grades/{gradeLevelId}/subjects
+     * Then:  subject added to existing draft, no new draft created, published program unchanged
+     */
+    @Test
+    void addSubjectToGrade_whenDraftAlreadyExists_usesExistingDraft() throws Exception {
+        publishProgram(programId);
+        JsonNode draft = createDraft(programId);
+        Long draftId = draft.get("id").asLong();
+
+        Long secondSubjectId = insertSubject();
+
+        mockMvc.perform(post("/api/v1/programs/{id}/grades/{gradeLevelId}/subjects", programId, gradeLevelId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subjectId\": " + secondSubjectId + "}"))
+                .andExpect(status().isCreated());
+
+        long draftCount = (long) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM education_program WHERE copied_from_program_id = :programId AND is_deleted = false")
+                .setParameter("programId", programId)
+                .getSingleResult();
+        assertEquals(1, draftCount, "Only one draft should exist");
+
+        long subjectInDraft = ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM program_grade_subject pgs " +
+                        "JOIN program_grade pg ON pg.id = pgs.program_grade_id " +
+                        "WHERE pg.program_id = :draftId AND pgs.subject_id = :subjectId AND pgs.is_deleted = false")
+                .setParameter("draftId", draftId)
+                .setParameter("subjectId", secondSubjectId)
+                .getSingleResult()).longValue();
+        assertEquals(1, subjectInDraft, "Subject should be added to the existing draft");
+
+        long subjectInPublished = ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM program_grade_subject pgs " +
+                        "JOIN program_grade pg ON pg.id = pgs.program_grade_id " +
+                        "WHERE pg.program_id = :programId AND pgs.subject_id = :subjectId AND pgs.is_deleted = false")
+                .setParameter("programId", programId)
+                .setParameter("subjectId", secondSubjectId)
+                .getSingleResult()).longValue();
+        assertEquals(0, subjectInPublished, "Published program should not be modified");
+    }
+
     // ── Publish lineage ────────────────────────────────────────────────
 
     @Test

@@ -3,6 +3,7 @@ import { useSetSavedContext, useAcademicContextStore } from '@/shared/context/ac
 import { AcademicContextStorage } from '@/shared/context/academic/AcademicContextStorage';
 import { apiClient } from '@/shared/api/client/ApiClient';
 import { API_ENDPOINTS } from '@/shared/api/endpoints';
+import { ConflictError } from '@/shared/api/errors/ConflictError';
 import { queryKeys } from '@/shared/api/query/queryKeys';
 import { useNotifier } from '@/app/providers/NotifierProvider';
 import { useTranslation } from '@/shared/i18n/useTranslation';
@@ -39,7 +40,19 @@ export function useCreateWorkingDraft() {
   const { t } = useTranslation();
 
   return useMutation({
-    mutationFn: (programId: number) => apiClient.post<CreatedDraft>(API_ENDPOINTS.content.programDraft(programId)),
+    mutationFn: async (programId: number) => {
+      try {
+        return await apiClient.post<CreatedDraft>(API_ENDPOINTS.content.programDraft(programId));
+      } catch (err: unknown) {
+        if (ConflictError.isInstance(err) && err.existingDraftId) {
+          const existingDraft = await apiClient.get<CreatedDraft>(
+            `${API_ENDPOINTS.content.programs}/${err.existingDraftId}`,
+          );
+          return existingDraft;
+        }
+        throw err;
+      }
+    },
     onSuccess: (draft) => {
       const current = useAcademicContextStore.getState().savedContext;
       const next: AcademicContext = {

@@ -17,7 +17,6 @@ import ru.ildar.schoolpoint.assessment.application.dto.InputAnswerResult;
 import ru.ildar.schoolpoint.assessment.application.dto.StudentInputQuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.SubmitInputAnswerRequest;
 import ru.ildar.schoolpoint.assessment.application.service.InputQuestionAnswerService;
-import ru.ildar.schoolpoint.common.auth.CurrentUserProvider;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
 import java.util.UUID;
@@ -37,7 +36,6 @@ import java.util.UUID;
 public class QuestionAnswerController {
 
     private final InputQuestionAnswerService inputQuestionAnswerService;
-    private final CurrentUserProvider currentUserProvider;
 
     @GetMapping("/{questionId}/student")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).QUESTION_ANSWER)")
@@ -70,7 +68,6 @@ public class QuestionAnswerController {
             throw new BusinessException(
                     "questionVersionId in path must match questionVersionId in body");
         }
-        return ResponseEntity.ok(inputQuestionAnswerService.submitAnswer(
-                currentUserProvider.getCurrentUserId(), request));
+        return ResponseEntity.ok(inputQuestionAnswerService.submitAnswer(request));
     }
 }

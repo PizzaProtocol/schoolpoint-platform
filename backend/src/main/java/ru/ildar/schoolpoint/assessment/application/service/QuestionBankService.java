@@ -59,6 +59,11 @@ public class QuestionBankService {
         return queryService.findByExerciseId(exerciseId, pageable);
     }
 
+    @Transactional(readOnly = true)
+    public List<QuestionResponse> findAllByExerciseId(Long exerciseId) {
+        return queryService.findAllByExerciseId(exerciseId);
+    }
+
     @Transactional
     public QuestionResponse updateQuestionVersion(UUID questionId, UUID versionId, UpdateQuestionRequest request) {
         return commandService.updateQuestionVersion(questionId, versionId, request);

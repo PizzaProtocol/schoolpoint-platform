@@ -189,6 +189,37 @@ insert into role_permissions (role_id, permission_id, created_at) values (1, 61,
 insert into role_permissions (role_id, permission_id, created_at) values (3, 43, now());
 insert into role_permissions (role_id, permission_id, created_at) values (3, 53, now());
 
+-- Topic Proposal permissions (ids 62-69)
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_VIEW', 'View Topic Proposals', 'View topic proposals', 'View topic proposals', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_CREATE', 'Create Topic Proposals', 'Create topic proposals', 'Create topic proposals', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_MODERATE', 'Moderate Topic Proposals', 'Moderate topic proposals', 'Moderate topic proposals', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_CANCEL', 'Cancel Topic Proposal', 'Cancel own pending topic proposal', 'Cancel own pending topic proposal', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_VIEW_OWN', 'View Own Topic Proposals', 'View own topic proposals', 'View own topic proposals', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_VIEW_ALL', 'View All Topic Proposals', 'View all topic proposals', 'View all topic proposals', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_APPROVE', 'Approve Topic Proposal', 'Approve topic proposal and create topic', 'Approve topic proposal and create topic', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+insert into permissions (code, name, short_description, long_description, category, domain, active, assignable, deprecated, created_at, updated_at) values ('TOPIC_PROPOSAL_REJECT', 'Reject Topic Proposal', 'Reject topic proposal', 'Reject topic proposal', 'CURRICULUM', 'CURRICULUM', true, true, false, now(), now());
+
+-- Grant TOPIC_PROPOSAL to SYSTEM_ADMIN (role 1)
+insert into role_permissions (role_id, permission_id, created_at) values (1, 62, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 63, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 64, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 65, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 66, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 67, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 68, now());
+insert into role_permissions (role_id, permission_id, created_at) values (1, 69, now());
+
+-- Grant TOPIC_PROPOSAL to CONTENT_MANAGER (role 3): VIEW, CREATE, CANCEL, VIEW_OWN
+insert into role_permissions (role_id, permission_id, created_at) values (3, 62, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 63, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 65, now());
+insert into role_permissions (role_id, permission_id, created_at) values (3, 66, now());
+
+-- Grant TOPIC_PROPOSAL to ADMINISTRATOR (role 2): VIEW_ALL, APPROVE, REJECT
+insert into role_permissions (role_id, permission_id, created_at) values (2, 67, now());
+insert into role_permissions (role_id, permission_id, created_at) values (2, 68, now());
+insert into role_permissions (role_id, permission_id, created_at) values (2, 69, now());
+
 -- Sequences owned by Flyway in production; bootstrap for H2 (Flyway is disabled in tests)
 CREATE SEQUENCE IF NOT EXISTS topic_code_seq START WITH 1 INCREMENT BY 1;
 CREATE SEQUENCE IF NOT EXISTS lesson_code_seq START WITH 1 INCREMENT BY 1;

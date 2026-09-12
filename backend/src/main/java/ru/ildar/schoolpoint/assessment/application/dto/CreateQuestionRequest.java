@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
+import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
 import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 
 import java.util.List;
@@ -39,6 +40,7 @@ public record CreateQuestionRequest(
         @Size(max = 50) List<UUID> tagIds,
         @Valid List<CreateOptionRequest> options,
         @Size(max = 500) String correctAnswer,
-        @Valid InputQuestionContent content
+        @Valid InputQuestionContent content,
+        AnswerFeedbackMode answerFeedbackMode
 ) {
 }

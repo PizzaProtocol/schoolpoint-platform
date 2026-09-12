@@ -62,8 +62,8 @@ export const ProgramHeader: React.FC<ProgramHeaderProps> = ({
   return (
     <PageHeader
       title={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Typography variant="h4" sx={{ fontWeight: 700 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: '1 1 auto', minWidth: 0 }}>
+          <Typography variant="h4" sx={{ fontWeight: 700, wordBreak: 'normal', overflowWrap: 'break-word' }}>
             {program.title}
           </Typography>
           <Chip

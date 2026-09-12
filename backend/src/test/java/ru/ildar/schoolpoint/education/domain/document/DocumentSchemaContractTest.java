@@ -315,6 +315,7 @@ class DocumentSchemaContractTest {
             case DRAWING -> json("{\"strokes\": []}");
             case EXCALIDRAW, CALCULATOR -> json("{}");
             case ACTIVITY_REFERENCE -> json("{\"activityId\": 1}");
+            case QUESTION_REFERENCE -> json("{\"activityId\": 1, \"questionId\": \"00000000-0000-0000-0000-000000000001\"}");
         };
     }
 

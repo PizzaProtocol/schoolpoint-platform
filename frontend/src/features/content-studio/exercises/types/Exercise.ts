@@ -14,10 +14,18 @@ export interface Exercise {
   estimatedTimeMinutes: number | null;
   status: ExerciseStatus;
   topicId: number | null;
+  schoolId: number | null;
+  subjectId: number | null;
+  purpose: string | null;
+  language: string | null;
+  visibilityScope: string | null;
   usageCount: number;
   questionsCount: number;
   totalPoints: number;
   averageDifficultyLevel: number | null;
+  gradeIds: number[];
+  topicIds: number[];
+  tagIds: string[];
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -30,6 +38,13 @@ export interface ExerciseCreateRequest {
   basePoints?: number | null;
   estimatedTimeMinutes?: number | null;
   topicId?: number | null;
+  subjectId?: number | null;
+  purpose?: string | null;
+  language?: string | null;
+  visibilityScope?: string | null;
+  gradeIds?: number[];
+  topicIds?: number[];
+  tagIds?: string[];
 }
 
 export interface ExerciseUpdateRequest {
@@ -39,6 +54,14 @@ export interface ExerciseUpdateRequest {
   basePoints?: number | null;
   estimatedTimeMinutes?: number | null;
   topicId?: number | null;
+  subjectId?: number | null;
+  purpose?: string | null;
+  language?: string | null;
+  visibilityScope?: string | null;
+  gradeIds?: number[];
+  programGradeIds?: number[];
+  topicIds?: number[];
+  tagIds?: string[];
   expectedVersion: number;
 }
 
@@ -65,6 +88,23 @@ export const EXERCISE_STATUS_LABELS: Record<ExerciseStatus, string> = {
   PUBLISHED: 'Опубликовано',
   ARCHIVED: 'Архив',
 };
+
+/** Человекочитаемые подписи областей видимости. */
+export const VISIBILITY_SCOPE_LABELS: Record<string, string> = {
+  PRIVATE: 'Приватное',
+  CLASS: 'Класс',
+  SCHOOL: 'Школа',
+  PUBLIC: 'Публичное',
+  RESTRICTED: 'Ограниченное',
+};
+
+export const VISIBILITY_SCOPE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'PRIVATE', label: 'Приватное' },
+  { value: 'CLASS', label: 'Класс' },
+  { value: 'SCHOOL', label: 'Школа' },
+  { value: 'PUBLIC', label: 'Публичное' },
+  { value: 'RESTRICTED', label: 'Ограниченное' },
+];
 
 /** Человекочитаемые подписи уровней сложности вопросов (1-5). */
 export const QUESTION_DIFFICULTY_LABELS: Record<number, string> = {

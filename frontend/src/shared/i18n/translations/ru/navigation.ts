@@ -52,6 +52,7 @@ export const navigation = {
   classes: 'Классы',
   subjects: 'Предметы',
   subjectTypes: 'Типы предметов',
+  tags: 'Теги',
   referenceEducationSystems: 'Образовательные системы',
   referenceLearningAreas: 'Учебные области',
   educationAreas: 'Учебные области',

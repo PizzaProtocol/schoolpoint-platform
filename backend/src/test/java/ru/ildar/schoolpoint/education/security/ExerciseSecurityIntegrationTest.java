@@ -18,6 +18,13 @@ import ru.ildar.schoolpoint.education.application.mapper.ExerciseMapper;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.TopicPersistencePort;
 import ru.ildar.schoolpoint.education.application.service.ExerciseCommandService;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseGradeRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTagRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
+import ru.ildar.schoolpoint.assessment.domain.TagRepository;
+import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseType;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
@@ -52,11 +59,25 @@ class ExerciseSecurityIntegrationTest {
     @Mock
     private TopicPersistencePort topicPersistencePort;
     @Mock
+    private SubjectRepository subjectRepository;
+    @Mock
     private ExerciseMapper exerciseMapper;
     @Mock
     private SchoolContext schoolContext;
     @Mock
     private PermissionResolver permissionResolver;
+    @Mock
+    private ExerciseGradeRepository exerciseGradeRepository;
+    @Mock
+    private ExerciseTopicRepository exerciseTopicRepository;
+    @Mock
+    private ExerciseTagRepository exerciseTagRepository;
+    @Mock
+    private ProgramGradeSubjectRepository programGradeSubjectRepository;
+    @Mock
+    private ProgramGradeRepository programGradeRepository;
+    @Mock
+    private TagRepository tagRepository;
 
     private ExerciseCommandService commandService;
 
@@ -77,7 +98,9 @@ class ExerciseSecurityIntegrationTest {
     void setUp() {
         commandService = new ExerciseCommandService(
                 exercisePersistencePort, topicPersistencePort,
-                exerciseMapper, schoolContext, permissionResolver);
+                subjectRepository, exerciseMapper, schoolContext, permissionResolver,
+                exerciseGradeRepository, exerciseTopicRepository, exerciseTagRepository,
+                programGradeSubjectRepository, programGradeRepository, tagRepository);
     }
 
     // ─── Helper methods ──────────────────────────────────────────────────
@@ -122,13 +145,13 @@ class ExerciseSecurityIntegrationTest {
     private ExerciseCreateRequest createRequest(Long topicId) {
         return new ExerciseCreateRequest(
                 "Test Exercise", "Description", "OPEN_ENDED",
-                10, 30, topicId);
+                10, 30, topicId, null, null, null, null, null, null, null);
     }
 
     private ExerciseUpdateRequest updateRequest(Long topicId) {
         return new ExerciseUpdateRequest(
                 "Updated Exercise", "Description", "OPEN_ENDED",
-                10, 30, topicId, 1L);
+                10, 30, topicId, null, null, null, null, 1L, null, null, null, null);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -146,7 +169,7 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_SCHOOL_B, SCHOOL_A_ID))
                     .thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> commandService.update(EXERCISE_SCHOOL_B, updateRequest(null), SCHOOL_USER_ID))
+            assertThatThrownBy(() -> commandService.update(EXERCISE_SCHOOL_B, updateRequest(null), null, SCHOOL_USER_ID))
                     .isInstanceOf(NotFoundException.class);
         }
 
@@ -157,7 +180,7 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_SCHOOL_B, SCHOOL_A_ID))
                     .thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> commandService.update(EXERCISE_SCHOOL_B, updateRequest(null), SCHOOL_USER_ID))
+            assertThatThrownBy(() -> commandService.update(EXERCISE_SCHOOL_B, updateRequest(null), null, SCHOOL_USER_ID))
                     .isInstanceOf(NotFoundException.class);
         }
 
@@ -233,7 +256,7 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.save(any())).thenReturn(systemExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
-            commandService.update(EXERCISE_SYSTEM, updateRequest(null), SCHOOL_USER_ID);
+            commandService.update(EXERCISE_SYSTEM, updateRequest(null), null, SCHOOL_USER_ID);
 
             verify(exercisePersistencePort).findByIdAndSchoolId(EXERCISE_SYSTEM, SCHOOL_A_ID);
         }
@@ -268,7 +291,7 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_SYSTEM, SCHOOL_A_ID))
                     .thenReturn(Optional.of(systemExercise));
 
-            assertThatThrownBy(() -> commandService.update(EXERCISE_SYSTEM, updateRequest(null), SCHOOL_USER_ID))
+            assertThatThrownBy(() -> commandService.update(EXERCISE_SYSTEM, updateRequest(null), null, SCHOOL_USER_ID))
                     .isInstanceOf(AccessDeniedException.class)
                     .hasMessageContaining("System exercises are read-only");
         }
@@ -323,7 +346,7 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.save(any())).thenReturn(systemExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
-            commandService.update(EXERCISE_SYSTEM, updateRequest(null), SYSTEM_ADMIN_ID);
+            commandService.update(EXERCISE_SYSTEM, updateRequest(null), null, SYSTEM_ADMIN_ID);
 
             verify(exercisePersistencePort).save(any());
         }

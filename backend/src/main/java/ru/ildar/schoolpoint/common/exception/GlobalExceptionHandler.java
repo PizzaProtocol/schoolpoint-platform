@@ -18,6 +18,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
 import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
+import ru.ildar.schoolpoint.authorization.exception.AccessDeniedException;
 
 import java.util.List;
 
@@ -36,6 +37,14 @@ public class GlobalExceptionHandler {
         this.errorCodeHttpStatusResolver = errorCodeHttpStatusResolver;
         this.diagnosticService = diagnosticService;
         this.auditFailureHandler = auditFailureHandler;
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDeniedException(AccessDeniedException ex) {
+        log.warn("Access denied: {}", ex.getMessage());
+        return ResponseEntity
+                .status(errorCodeHttpStatusResolver.resolve(ex.getCode()))
+                .body(new ErrorResponse(ex.getMessage(), ex.getCode()));
     }
 
     @ExceptionHandler(BaseException.class)
@@ -133,6 +142,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
                 .body(new ErrorResponse(ex.getMessage(), "optimistic-lock"));
+    }
+
+    @ExceptionHandler(DraftAlreadyExistsException.class)
+    public ResponseEntity<ErrorResponse> handleDraftAlreadyExists(DraftAlreadyExistsException ex) {
+        log.warn("Draft already exists for program: draftId={}", ex.getExistingDraftId());
+        return ResponseEntity
+                .status(errorCodeHttpStatusResolver.resolve(ex.getCode()))
+                .body(new ErrorResponse(ex.getMessage(), ex.getCode(), ex.getExistingDraftId()));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

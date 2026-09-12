@@ -6,6 +6,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 @Getter
 @Setter
@@ -23,10 +25,17 @@ public class ExerciseResponse {
     private String status;
     private Long topicId;
     private Long schoolId;
+    private Long subjectId;
+    private String purpose;
+    private String language;
+    private String visibilityScope;
     private Integer usageCount;
     private Integer questionsCount;
     private Integer totalPoints;
     private Double averageDifficultyLevel;
+    private List<Long> gradeIds;
+    private List<Long> topicIds;
+    private List<UUID> tagIds;
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;

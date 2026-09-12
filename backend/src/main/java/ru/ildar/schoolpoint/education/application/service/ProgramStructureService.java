@@ -59,11 +59,17 @@ public class ProgramStructureService {
     private final EditableStructureService editableStructureService;
     private final Audit audit;
 
-    public ProgramStructureResponse getStructure(Long programId) {
-        Program program = getActiveProgram(programId);
+    public ProgramStructureResponse getStructure(Long programId, Long userId) {
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        return buildStructure(effective);
+    }
 
-        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalseOrderBySortOrderAsc(programId);
-        List<ProgramGradeSubject> subjects = programGradeSubjectRepository.findByProgramIdOrdered(programId);
+    private ProgramStructureResponse buildStructure(Program program) {
+        Long effectiveProgramId = program.getId();
+
+        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalseOrderBySortOrderAsc(effectiveProgramId);
+        List<ProgramGradeSubject> subjects = programGradeSubjectRepository.findByProgramIdOrdered(effectiveProgramId);
 
         Map<Long, List<ProgramGradeSubject>> subjectsByGrade = new LinkedHashMap<>();
         for (ProgramGradeSubject pgs : subjects) {
@@ -77,7 +83,7 @@ public class ProgramStructureService {
                         pg.getId(),
                         pg.getGradeLevel().getId(),
                         pg.getGradeLevel().getName(),
-                        pg.getSortOrder(),
+                        pg.getGradeLevel().getLevel(),
                         subjectsByGrade.getOrDefault(pg.getId(), List.of()).stream()
                                 .map(this::toSubjectResponse)
                                 .toList()))
@@ -94,12 +100,13 @@ public class ProgramStructureService {
 
     @Transactional
     public ProgramStructureResponse addGrade(Long programId, Long gradeLevelId, Long userId) {
-        Program program = getActiveProgramForUpdate(programId);
-        editableStructureService.resolveProgram(program, userId);
+        Program source = getActiveProgramForUpdate(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
         GradeLevelEntity gradeLevel = requireGradeLevel(gradeLevelId);
 
         boolean alreadyAssigned = programGradeRepository
-                .findByProgramIdAndGradeLevelIdAndIsDeletedFalse(programId, gradeLevelId)
+                .findByProgramIdAndGradeLevelIdAndIsDeletedFalse(effectiveProgramId, gradeLevelId)
                 .isPresent();
         if (alreadyAssigned) {
             throw new ConflictException(
@@ -107,29 +114,30 @@ public class ProgramStructureService {
                     "GRADE_ALREADY_ASSIGNED");
         }
 
-        int nextSortOrder = programGradeRepository.maxSortOrderByProgramId(programId) + 1;
-        ProgramGrade grade = new ProgramGrade(program, gradeLevel, nextSortOrder, userId);
+        int nextSortOrder = programGradeRepository.maxSortOrderByProgramId(effectiveProgramId) + 1;
+        ProgramGrade grade = new ProgramGrade(effective, gradeLevel, nextSortOrder, userId);
         programGradeRepository.save(grade);
-        log.info("PROGRAM_GRADE_CREATED programId={} gradeLevelId={} sortOrder={} userId={}",
-                programId, gradeLevelId, nextSortOrder, userId);
+        log.info("PROGRAM_GRADE_CREATED programId={} effectiveProgramId={} gradeLevelId={} sortOrder={} userId={}",
+                programId, effectiveProgramId, gradeLevelId, nextSortOrder, userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_CREATED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.created("ProgramGrade", String.valueOf(grade.getId()), gradeLevel.getName()))
             .by(userId, null, null, null)
             .commit();
 
-        return getStructure(programId);
+        return buildStructure(effective);
     }
 
     @Transactional
     public ProgramStructureResponse deleteGrade(Long programId, Long programGradeId, Long userId) {
-        Program program = getActiveProgram(programId);
-        editableStructureService.resolveProgram(program, userId);
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
         ProgramGrade grade = programGradeRepository.findById(programGradeId)
                 .orElseThrow(() -> new NotFoundException("ProgramGrade not found: " + programGradeId));
-        if (!grade.getProgram().getId().equals(programId)) {
+        if (!grade.getProgram().getId().equals(effectiveProgramId)) {
             throw new NotFoundException("ProgramGrade not found: " + programGradeId);
         }
         if (grade.isDeleted()) {
@@ -156,27 +164,29 @@ public class ProgramStructureService {
 
         grade.markDeleted(userId);
         programGradeRepository.save(grade);
-        log.info("PROGRAM_GRADE_DELETED programId={} programGradeId={} userId={}", programId, programGradeId, userId);
+        log.info("PROGRAM_GRADE_DELETED programId={} effectiveProgramId={} programGradeId={} userId={}",
+                programId, effectiveProgramId, programGradeId, userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_DELETED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.deleted("ProgramGrade", String.valueOf(programGradeId), grade.getGradeLevel().getName()))
             .by(userId, null, null, null)
             .commit();
 
-        return getStructure(programId);
+        return buildStructure(effective);
     }
 
     @Transactional
     public ProgramStructureResponse addSubjectToGrade(Long programId, Long gradeLevelId, Long subjectId, Long userId) {
-        Program program = getActiveProgram(programId);
-        editableStructureService.resolveProgram(program, userId);
-        ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
+        ProgramGrade grade = requireProgramGrade(effectiveProgramId, gradeLevelId);
         SubjectEntity subject = requireSubject(subjectId);
 
         boolean exists = programGradeSubjectRepository
-                .existsByProgramIdAndSubjectIdAndGradeLevelIdAndIsDeletedFalse(programId, subjectId, gradeLevelId);
+                .existsByProgramIdAndSubjectIdAndGradeLevelIdAndIsDeletedFalse(effectiveProgramId, subjectId, gradeLevelId);
         if (exists) {
             throw new ConflictException(
                     "Subject '" + subject.getName() + "' is already assigned to grade level " + gradeLevelId
@@ -188,23 +198,24 @@ public class ProgramStructureService {
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_SUBJECT_CREATED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.created("ProgramGradeSubject", subject.getName(), subject.getName()))
             .by(userId, null, null, null)
             .commit();
 
-        return getStructure(programId);
+        return buildStructure(effective);
     }
 
     @Transactional
     public ProgramStructureResponse removeSubjectFromGrade(Long programId, Long gradeLevelId, Long subjectId, Long userId) {
-        Program program = getActiveProgram(programId);
-        editableStructureService.resolveProgram(program, userId);
-        ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
+        ProgramGrade grade = requireProgramGrade(effectiveProgramId, gradeLevelId);
         requireSubject(subjectId);
 
         ProgramGradeSubject pgs = programGradeSubjectRepository
-                .findByProgramIdAndGradeLevelIdAndSubjectId(programId, gradeLevelId, subjectId)
+                .findByProgramIdAndGradeLevelIdAndSubjectId(effectiveProgramId, gradeLevelId, subjectId)
                 .orElseThrow(() -> new NotFoundException(
                         "Subject " + subjectId + " is not assigned to grade level " + gradeLevelId
                                 + " in program " + programId));
@@ -217,18 +228,18 @@ public class ProgramStructureService {
 
         pgs.markDeleted(userId);
         programGradeSubjectRepository.save(pgs);
-        log.info("PROGRAM_GRADE_SUBJECT_DELETED programId={} programGradeId={} subjectId={} userId={}",
-                programId, grade.getId(), subjectId, userId);
+        log.info("PROGRAM_GRADE_SUBJECT_DELETED programId={} effectiveProgramId={} programGradeId={} subjectId={} userId={}",
+                programId, effectiveProgramId, grade.getId(), subjectId, userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_SUBJECT_DELETED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.deleted("ProgramGradeSubject", String.valueOf(pgs.getId()),
                             pgs.getSubject().getName()))
             .by(userId, null, null, null)
             .commit();
 
-        return getStructure(programId);
+        return buildStructure(effective);
     }
 
     /**
@@ -238,8 +249,9 @@ public class ProgramStructureService {
      */
     @Transactional
     public GenerateStructureResponse generateStructure(Long programId, GenerateStructureRequest request, Long userId) {
-        Program program = getActiveProgramForUpdate(programId);
-        editableStructureService.resolveProgram(program, userId);
+        Program source = getActiveProgramForUpdate(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
 
         List<Long> gradeLevelIds = request.getGradeLevelIds().stream().distinct().toList();
         List<Long> subjectIds = request.getSubjectIds().stream().distinct().toList();
@@ -254,15 +266,15 @@ public class ProgramStructureService {
         }
 
         Map<Long, ProgramGrade> gradesByLevel = new LinkedHashMap<>();
-        for (ProgramGrade pg : programGradeRepository.findByProgramIdAndIsDeletedFalse(programId)) {
+        for (ProgramGrade pg : programGradeRepository.findByProgramIdAndIsDeletedFalse(effectiveProgramId)) {
             gradesByLevel.put(pg.getGradeLevel().getId(), pg);
         }
 
-        int nextSortOrder = programGradeRepository.maxSortOrderByProgramId(programId);
+        int nextSortOrder = programGradeRepository.maxSortOrderByProgramId(effectiveProgramId);
         for (Long gradeLevelId : gradeLevelIds) {
             if (!gradesByLevel.containsKey(gradeLevelId)) {
                 nextSortOrder++;
-                ProgramGrade grade = new ProgramGrade(program, gradeLevels.get(gradeLevelId), nextSortOrder, userId);
+                ProgramGrade grade = new ProgramGrade(effective, gradeLevels.get(gradeLevelId), nextSortOrder, userId);
                 grade = programGradeRepository.save(grade);
                 gradesByLevel.put(gradeLevelId, grade);
             }
@@ -275,7 +287,7 @@ public class ProgramStructureService {
             ProgramGrade grade = gradesByLevel.get(gradeLevelId);
             for (Long subjectId : subjectIds) {
                 boolean exists = programGradeSubjectRepository
-                        .existsByProgramIdAndSubjectIdAndGradeLevelIdAndIsDeletedFalse(programId, subjectId, gradeLevelId);
+                        .existsByProgramIdAndSubjectIdAndGradeLevelIdAndIsDeletedFalse(effectiveProgramId, subjectId, gradeLevelId);
                 if (exists) {
                     skippedExisting++;
                     continue;
@@ -285,12 +297,12 @@ public class ProgramStructureService {
             }
         }
 
-        log.info("PROGRAM_STRUCTURE_GENERATED programId={} grades={} subjects={} created={} skipped={} userId={}",
-                programId, gradeLevelIds.size(), subjectIds.size(), createdGradeSubjects, skippedExisting, userId);
+        log.info("PROGRAM_STRUCTURE_GENERATED programId={} effectiveProgramId={} grades={} subjects={} created={} skipped={} userId={}",
+                programId, effectiveProgramId, gradeLevelIds.size(), subjectIds.size(), createdGradeSubjects, skippedExisting, userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_SUBJECT_CREATED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.created("ProgramStructure", String.valueOf(programId),
                             createdGradeSubjects + " grade-subject pair(s)"))
             .by(userId, null, null, null)
@@ -301,9 +313,10 @@ public class ProgramStructureService {
 
     @Transactional
     public void reorderSubjects(Long programId, Long gradeLevelId, ReorderRequest request, Long userId) {
-        Program program = getActiveProgram(programId);
-        editableStructureService.resolveProgram(program, userId);
-        ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
+        ProgramGrade grade = requireProgramGrade(effectiveProgramId, gradeLevelId);
 
         List<ProgramGradeSubject> subjects = programGradeSubjectRepository
                 .findByProgramGradeIdAndIsDeletedFalseOrderBySortOrderAsc(grade.getId());
@@ -311,12 +324,12 @@ public class ProgramStructureService {
                 (pgs, order) -> pgs.applySortOrder(order, userId), request);
         programGradeSubjectRepository.saveAll(subjects);
 
-        log.info("PROGRAM_GRADE_SUBJECTS_REORDERED programId={} programGradeId={} count={} userId={}",
-                programId, grade.getId(), subjects.size(), userId);
+        log.info("PROGRAM_GRADE_SUBJECTS_REORDERED programId={} effectiveProgramId={} programGradeId={} count={} userId={}",
+                programId, effectiveProgramId, grade.getId(), subjects.size(), userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_SUBJECT_UPDATED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.reordered("ProgramGradeSubject", subjects.size()))
             .by(userId, null, null, null)
             .commit();
@@ -324,32 +337,35 @@ public class ProgramStructureService {
 
     @Transactional
     public ProgramStructureResponse reorderGrades(Long programId, ReorderRequest request, Long userId) {
-        Program program = getActiveProgram(programId);
-        editableStructureService.resolveProgram(program, userId);
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
 
-        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalseOrderBySortOrderAsc(programId);
+        List<ProgramGrade> grades = programGradeRepository.findByProgramIdAndIsDeletedFalseOrderBySortOrderAsc(effectiveProgramId);
 
         ReorderSupport.apply(grades, ProgramGrade::getId, ProgramGrade::getSortOrder,
                 (pg, order) -> pg.applySortOrder(order, userId), request);
         programGradeRepository.saveAll(grades);
 
-        log.info("PROGRAM_GRADES_REORDERED programId={} count={} userId={}", programId, grades.size(), userId);
+        log.info("PROGRAM_GRADES_REORDERED programId={} effectiveProgramId={} count={} userId={}",
+                programId, effectiveProgramId, grades.size(), userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_SUBJECT_UPDATED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.reordered("ProgramGrade", grades.size()))
             .by(userId, null, null, null)
             .commit();
 
-        return getStructure(programId);
+        return buildStructure(effective);
     }
 
     @Transactional
     public CopySubjectsResponse copySubjectsToGrades(Long programId, CopySubjectsRequest request, Long userId) {
-        Program program = getActiveProgram(programId);
-        editableStructureService.resolveProgram(program, userId);
-        ProgramGrade sourceGrade = requireProgramGrade(programId, request.getSourceGradeLevelId());
+        Program source = getActiveProgram(programId);
+        Program effective = editableStructureService.resolveProgram(source, userId);
+        Long effectiveProgramId = effective.getId();
+        ProgramGrade sourceGrade = requireProgramGrade(effectiveProgramId, request.getSourceGradeLevelId());
 
         List<ProgramGradeSubject> sourceSubjects = programGradeSubjectRepository
                 .findByProgramGradeIdAndIsDeletedFalseOrderBySortOrderAsc(sourceGrade.getId());
@@ -367,7 +383,7 @@ public class ProgramStructureService {
         Map<Long, ProgramGrade> targetGrades = new LinkedHashMap<>();
         List<Long> targetProgramGradeIds = new ArrayList<>();
         for (Long gradeLevelId : targetGradeLevelIds) {
-            ProgramGrade grade = requireProgramGrade(programId, gradeLevelId);
+            ProgramGrade grade = requireProgramGrade(effectiveProgramId, gradeLevelId);
             targetGrades.put(gradeLevelId, grade);
             targetProgramGradeIds.add(grade.getId());
         }
@@ -402,12 +418,12 @@ public class ProgramStructureService {
             }
         }
 
-        log.info("PROGRAM_GRADE_SUBJECTS_COPIED programId={} sourceGradeId={} targetCount={} copied={} skipped={} userId={}",
-                programId, sourceGrade.getId(), targetGrades.size(), copiedCount, skippedDuplicateCount, userId);
+        log.info("PROGRAM_GRADE_SUBJECTS_COPIED programId={} effectiveProgramId={} sourceGradeId={} targetCount={} copied={} skipped={} userId={}",
+                programId, effectiveProgramId, sourceGrade.getId(), targetGrades.size(), copiedCount, skippedDuplicateCount, userId);
 
         audit.record()
             .custom(AuditEventType.CURRICULUM_GRADE_SUBJECT_CREATED, PROGRAM_RESOURCE_TYPE, String.valueOf(programId),
-                    program.getTitle(),
+                    source.getTitle(),
                     ContentDetails.created("ProgramGradeSubject", copiedCount + " subject(s) copied",
                             "From grade " + sourceGrade.getGradeLevel().getName()))
             .by(userId, null, null, null)

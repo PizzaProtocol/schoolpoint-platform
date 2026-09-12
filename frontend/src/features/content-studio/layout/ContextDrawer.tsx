@@ -9,7 +9,7 @@ import {
   Alert,
   CircularProgress,
 } from '@mui/material';
-import { Close as CloseIcon, DeleteOutline as DeleteIcon } from '@mui/icons-material';
+import { Close as CloseIcon } from '@mui/icons-material';
 import { tokens } from '@/shared/design-system/tokens';
 import {
   useEditingContext,
@@ -17,7 +17,6 @@ import {
   useStartEditing,
   useApplyEditing,
   useCancelEditing,
-  useResetEditingContext,
   useAcademicContext,
 } from '@/shared/context/academic/useAcademicContext';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
@@ -34,7 +33,6 @@ export const ContextDrawer: React.FC = () => {
   const startEditing = useStartEditing();
   const applyEditing = useApplyEditing();
   const cancelEditing = useCancelEditing();
-  const resetEditingContext = useResetEditingContext();
   const {
     drawerOpen,
     saveStatus,
@@ -89,10 +87,6 @@ export const ContextDrawer: React.FC = () => {
     closeDrawer();
   };
 
-  const handleReset = () => {
-    resetEditingContext();
-  };
-
   const handleCloseAttempt = () => {
     if (isDirty) {
       requestClose();
@@ -138,7 +132,7 @@ export const ContextDrawer: React.FC = () => {
 
         <Divider />
 
-        {/* Current context */}
+        {/* Current context — the applied, persisted state */}
         <Box sx={{ px: 2.5, py: 2 }}>
           <Typography variant="caption" color="text.disabled" sx={{ mb: 1, display: 'block', textTransform: 'uppercase', letterSpacing: 0.5 }}>
             Текущий контекст
@@ -148,34 +142,16 @@ export const ContextDrawer: React.FC = () => {
 
         <Divider />
 
-        {/* Cascade selects */}
+        {/* Context management — draft selection not yet applied */}
         <Box sx={{ px: 2.5, py: 2, flex: 1, overflow: 'auto' }}>
+          <Typography variant="caption" color="text.disabled" sx={{ mb: 1.5, display: 'block', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            Управление рабочим контекстом
+          </Typography>
           <AcademicContextCascade
             editing={editing}
             layout="column"
             hideButtons
           />
-        </Box>
-
-        <Divider />
-
-        {/* Reset section */}
-        <Box sx={{ px: 2.5, py: 2 }}>
-          <Button
-            variant="outlined"
-            color="error"
-            size="small"
-            startIcon={<DeleteIcon />}
-            onClick={handleReset}
-            disabled={saving}
-            sx={{ mb: 1 }}
-          >
-            Сбросить рабочий контекст
-          </Button>
-          <Typography variant="caption" color="text.disabled" sx={{ display: 'block' }}>
-            После сброса контекст будет удалён.
-            Страницы Content Studio перейдут в режим без выбранного контекста.
-          </Typography>
         </Box>
 
         {/* Error alerts */}
@@ -187,9 +163,7 @@ export const ContextDrawer: React.FC = () => {
           </Box>
         )}
 
-        <Box sx={{ flex: 1 }} />
-
-        {/* Footer */}
+        {/* Footer with Apply / Cancel */}
         <Divider />
         <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', px: 2.5, py: 2 }}>
           <Button size="small" onClick={handleCancel} disabled={saving}>

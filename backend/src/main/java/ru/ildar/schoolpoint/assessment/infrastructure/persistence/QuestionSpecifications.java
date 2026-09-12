@@ -63,6 +63,7 @@ public final class QuestionSpecifications {
                     root.join("versions", JoinType.INNER);
 
             List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("isDeleted"), false));
             predicates.add(currentVersionPredicate(root, query, cb, versions));
 
             if (filter.exerciseId() != null) {

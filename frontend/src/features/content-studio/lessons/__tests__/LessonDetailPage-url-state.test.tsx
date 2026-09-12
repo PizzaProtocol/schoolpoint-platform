@@ -103,10 +103,6 @@ vi.mock('../../../../shared/design-system/components/ConfirmDialog', () => ({
   ConfirmDialog: () => null,
 }));
 
-vi.mock('../../components/PublishedProgramBanner', () => ({
-  PublishedProgramBanner: () => null,
-}));
-
 vi.mock('../../layout/ContentStudioLayout', () => ({
   useContentStudioCrumb: () => vi.fn(),
 }));

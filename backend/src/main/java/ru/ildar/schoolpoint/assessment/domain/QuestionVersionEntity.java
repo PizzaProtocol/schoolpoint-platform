@@ -93,6 +93,10 @@ public class QuestionVersionEntity {
     @Column(name = "content_json")
     private String contentJson;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "answer_feedback_mode", nullable = false, length = 30)
+    private AnswerFeedbackMode answerFeedbackMode = AnswerFeedbackMode.IMMEDIATE;
+
     @ManyToMany
     @JoinTable(
             name = "question_version_tag",
@@ -121,6 +125,16 @@ public class QuestionVersionEntity {
                                   int points, Integer xpReward,
                                   Long subjectId, Long topicId, Long chapterId,
                                   QuestionStatus status, ContentScope contentScope) {
+        this(question, versionNumber, title, questionText, explanation, questionType, difficultyLevel,
+                points, xpReward, subjectId, topicId, chapterId, status, contentScope, AnswerFeedbackMode.IMMEDIATE);
+    }
+
+    public QuestionVersionEntity(QuestionEntity question, int versionNumber, String title, String questionText,
+                                  String explanation, QuestionType questionType, int difficultyLevel,
+                                  int points, Integer xpReward,
+                                  Long subjectId, Long topicId, Long chapterId,
+                                  QuestionStatus status, ContentScope contentScope,
+                                  AnswerFeedbackMode answerFeedbackMode) {
         Objects.requireNonNull(question, "question must not be null");
         Objects.requireNonNull(questionType, "questionType must not be null");
         Objects.requireNonNull(status, "status must not be null");
@@ -146,6 +160,7 @@ public class QuestionVersionEntity {
         this.chapterId = chapterId;
         this.status = status;
         this.contentScope = contentScope;
+        this.answerFeedbackMode = answerFeedbackMode != null ? answerFeedbackMode : AnswerFeedbackMode.IMMEDIATE;
     }
 
     public QuestionVersionEntity copyAsDraft(QuestionEntity newQuestion, int versionNumber) {
@@ -154,7 +169,7 @@ public class QuestionVersionEntity {
                 this.title, this.questionText, this.explanation, this.questionType,
                 this.difficultyLevel, this.points, this.xpReward,
                 this.subjectId, this.topicId, this.chapterId,
-                QuestionStatus.DRAFT, this.contentScope);
+                QuestionStatus.DRAFT, this.contentScope, this.answerFeedbackMode);
 
         draft.contentJson = this.contentJson;
         draft.copyOptionsFrom(this);
@@ -225,6 +240,14 @@ public class QuestionVersionEntity {
                              QuestionType questionType, int difficultyLevel, int points,
                              Integer xpReward, Long subjectId, Long topicId,
                              ContentScope contentScope) {
+        applyUpdate(title, questionText, explanation, questionType, difficultyLevel, points,
+                xpReward, subjectId, topicId, contentScope, null);
+    }
+
+    public void applyUpdate(String title, String questionText, String explanation,
+                             QuestionType questionType, int difficultyLevel, int points,
+                             Integer xpReward, Long subjectId, Long topicId,
+                             ContentScope contentScope, AnswerFeedbackMode answerFeedbackMode) {
         requireDraft();
         Objects.requireNonNull(contentScope, "contentScope must not be null");
         validateFields(title, questionText, questionType, difficultyLevel, points);
@@ -239,6 +262,9 @@ public class QuestionVersionEntity {
         this.subjectId = subjectId;
         this.topicId = topicId;
         this.contentScope = contentScope;
+        if (answerFeedbackMode != null) {
+            this.answerFeedbackMode = answerFeedbackMode;
+        }
     }
 
     public void replaceTags(Set<TagEntity> newTags) {
@@ -314,6 +340,7 @@ public class QuestionVersionEntity {
                 throw new IllegalStateException("ORDERING questions are not supported yet");
             case EXPRESSION -> { }
             case FILL_IN_BLANKS -> { }
+            case FILL_GAPS -> validateInputContent();
         }
     }
 
@@ -422,6 +449,10 @@ public class QuestionVersionEntity {
 
     public ContentScope getContentScope() {
         return contentScope;
+    }
+
+    public AnswerFeedbackMode getAnswerFeedbackMode() {
+        return answerFeedbackMode;
     }
 
     public String getContentJson() {

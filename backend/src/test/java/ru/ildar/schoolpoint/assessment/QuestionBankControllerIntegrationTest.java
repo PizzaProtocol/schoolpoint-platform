@@ -425,6 +425,50 @@ class QuestionBankControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2));
     }
 
+    // ====================== Delete ======================
+
+    @Test
+    void deleteQuestion_ShouldNotAppearInListByExercise() throws Exception {
+        String questionId = createTestQuestion();
+
+        // Verify question exists in list
+        mockMvc.perform(get("/api/v1/questions")
+                        .header("Authorization", bearer())
+                        .param("exerciseId", exerciseId)
+                        .param("size", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1));
+
+        // Delete the question
+        mockMvc.perform(delete("/api/v1/questions/{id}", questionId)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isNoContent());
+
+        // Verify question no longer appears in list
+        mockMvc.perform(get("/api/v1/questions")
+                        .header("Authorization", bearer())
+                        .param("exerciseId", exerciseId)
+                        .param("size", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+    }
+
+    @Test
+    void deleteQuestion_ShouldReturn204() throws Exception {
+        String questionId = createTestQuestion();
+
+        mockMvc.perform(delete("/api/v1/questions/{id}", questionId)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void deleteQuestion_NotFound() throws Exception {
+        mockMvc.perform(delete("/api/v1/questions/{id}", UUID.randomUUID())
+                        .header("Authorization", bearer()))
+                .andExpect(status().isNotFound());
+    }
+
     // ====================== Full Lifecycle ======================
 
     @Test

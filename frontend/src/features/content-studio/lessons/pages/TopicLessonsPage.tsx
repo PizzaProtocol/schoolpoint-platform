@@ -5,7 +5,6 @@ import { useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcade
 import { useEffect } from 'react';
 import { useTopicDetail, useTopicContext } from '../../topics/hooks/useTopics';
 import { LessonSection } from '../components/LessonSection';
-import { PublishedProgramBanner } from '../../components/PublishedProgramBanner';
 import { contentTopicRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 
@@ -62,8 +61,6 @@ const TopicLessonsContent: React.FC<TopicLessonsContentProps> = ({ context, topi
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {readOnly && <PublishedProgramBanner programId={context.programId} />}
-
       {isLoading ? (
         <Skeleton variant="rounded" height={220} />
       ) : !topic ? (

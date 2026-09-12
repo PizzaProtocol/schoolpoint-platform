@@ -1,8 +1,10 @@
-export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_TEXT' | 'NUMBER' | 'INPUT' | 'MATCHING' | 'ORDERING' | 'EXPRESSION' | 'FILL_IN_BLANKS';
+export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_TEXT' | 'NUMBER' | 'INPUT' | 'MATCHING' | 'ORDERING' | 'EXPRESSION' | 'FILL_IN_BLANKS' | 'FILL_GAPS';
 
 export type InputType = 'TEXT' | 'NUMBER' | 'DECIMAL';
 
 export type QuestionStatus = 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+
+export type AnswerFeedbackMode = 'CREATOR_ONLY' | 'IMMEDIATE' | 'AFTER_COMPLETION';
 
 export type ContentBlockType = 'text' | 'math' | 'answer_placeholder' | 'image';
 
@@ -22,7 +24,7 @@ export interface MathContentBlock {
 export interface AnswerPlaceholderContentBlock {
   type: 'answer_placeholder';
   id: string;
-  expectedType: 'NUMBER' | 'EXPRESSION' | 'TEXT';
+  expectedType: 'NUMBER' | 'EXPRESSION' | 'TEXT' | 'DECIMAL';
 }
 
 export interface ImageContentBlock {
@@ -90,11 +92,26 @@ export interface InputDefinition {
   inputType: InputType;
   correctAnswers: string[];
   caseSensitive: boolean;
+  trimWhitespace?: boolean | null;
+  normalizeWhitespace?: boolean | null;
+  normalizeYo?: boolean | null;
 }
 
 export interface InputQuestionContent {
   content: InputContentElement[];
   inputs: InputDefinition[];
+}
+
+export interface PlaceholderSettings {
+  caseSensitive: boolean;
+  trimWhitespace: boolean;
+  normalizeWhitespace: boolean;
+  normalizeYo: boolean;
+}
+
+export interface SerializeContentOptions {
+  correctAnswersByPlaceholder?: Record<string, string[]>;
+  placeholderSettings?: Record<string, PlaceholderSettings>;
 }
 
 export interface QuestionOption {
@@ -129,6 +146,7 @@ export interface QuestionVersionResponse {
   tags: TagResponse[];
   options: QuestionOption[];
   content: InputQuestionContent | null;
+  answerFeedbackMode: AnswerFeedbackMode;
   createdAt: string;
 }
 
@@ -158,6 +176,7 @@ export interface CreateQuestionRequest {
   options?: { text: string; correct: boolean; orderNumber: number }[];
   correctAnswer?: string;
   content?: InputQuestionContent;
+  answerFeedbackMode?: AnswerFeedbackMode;
 }
 
 export interface UpdateQuestionRequest {
@@ -175,6 +194,7 @@ export interface UpdateQuestionRequest {
   options?: { id?: string; text: string; correct: boolean; orderNumber: number }[];
   correctAnswer?: string;
   content?: InputQuestionContent;
+  answerFeedbackMode?: AnswerFeedbackMode;
   expectedVersion: number;
 }
 
@@ -195,7 +215,7 @@ export interface InputAnswerResult {
 
 export function serializeContentBlocks(
   blocks: ContentBlock[],
-  correctAnswersByPlaceholder?: Record<string, string[]>,
+  options?: SerializeContentOptions,
 ): InputQuestionContent {
   const content: InputContentElement[] = [];
   const inputs: InputDefinition[] = [];
@@ -208,15 +228,22 @@ export function serializeContentBlocks(
       case 'math':
         content.push({ type: 'MATH', value: block.latex });
         break;
-      case 'answer_placeholder':
+      case 'answer_placeholder': {
         content.push({ type: 'INPUT', id: block.id });
+        const settings = options?.placeholderSettings?.[block.id];
         inputs.push({
           id: block.id,
-          inputType: block.expectedType === 'NUMBER' ? 'NUMBER' : block.expectedType === 'EXPRESSION' ? 'TEXT' : 'TEXT',
-          correctAnswers: correctAnswersByPlaceholder?.[block.id] ?? [],
-          caseSensitive: false,
+          inputType: block.expectedType === 'NUMBER' ? 'NUMBER' : block.expectedType === 'DECIMAL' ? 'DECIMAL' : 'TEXT',
+          correctAnswers: options?.correctAnswersByPlaceholder?.[block.id] ?? [],
+          caseSensitive: settings?.caseSensitive ?? false,
+          ...(settings && {
+            trimWhitespace: settings.trimWhitespace,
+            normalizeWhitespace: settings.normalizeWhitespace,
+            normalizeYo: settings.normalizeYo,
+          }),
         });
         break;
+      }
       case 'image':
         content.push({ type: 'TEXT', value: block.caption ? `[${block.caption}]` : '' });
         break;
@@ -236,13 +263,9 @@ export function serializeChoiceOptions(options: ChoiceOption[]): { text: string;
 
 export function deserializeContentBlocks(
   content: InputQuestionContent | null,
-  questionType: QuestionType,
 ): ContentBlock[] {
   if (!content?.content?.length) {
-    if (questionType === 'INPUT' || questionType === 'NUMBER') {
-      return [{ type: 'text', id: crypto.randomUUID(), value: '' }, { type: 'answer_placeholder', id: crypto.randomUUID(), expectedType: 'NUMBER' }];
-    }
-    return [{ type: 'text', id: crypto.randomUUID(), value: '' }];
+    return [];
   }
 
   const inputDefs = new Map((content.inputs ?? []).map((inp) => [inp.id, inp]));
@@ -258,13 +281,28 @@ export function deserializeContentBlocks(
         return {
           type: 'answer_placeholder',
           id: el.id ?? crypto.randomUUID(),
-          expectedType: def?.inputType === 'NUMBER' ? 'NUMBER' : 'TEXT',
+          expectedType: def?.inputType === 'NUMBER' ? 'NUMBER' : def?.inputType === 'DECIMAL' ? 'DECIMAL' : 'TEXT',
         } as AnswerPlaceholderContentBlock;
       }
       default:
         return { type: 'text', id: crypto.randomUUID(), value: el.value ?? '' } as TextContentBlock;
     }
   });
+}
+
+export function extractPlaceholderSettingsFromInputs(
+  inputs: InputDefinition[],
+): Record<string, PlaceholderSettings> {
+  const result: Record<string, PlaceholderSettings> = {};
+  for (const input of inputs) {
+    result[input.id] = {
+      caseSensitive: input.caseSensitive,
+      trimWhitespace: input.trimWhitespace ?? true,
+      normalizeWhitespace: input.normalizeWhitespace ?? true,
+      normalizeYo: input.normalizeYo ?? true,
+    };
+  }
+  return result;
 }
 
 export function deserializeChoiceOptions(options: QuestionOption[]): ChoiceOption[] {

@@ -94,6 +94,44 @@ describe('shouldLogoutOn401', () => {
     expect(shouldLogoutOn401('/api/v1/learning-areas')).toBe(false);
   });
 
+  it('returns false on 401 when request is to infrastructure API (context, navigation)', async () => {
+    Object.defineProperty(window, 'location', {
+      value: { ...originalLocation, pathname: '/dashboard' },
+      writable: true,
+      configurable: true,
+    });
+    const { shouldLogoutOn401 } = await import('./session-error-handler');
+    expect(shouldLogoutOn401('/api/v1/context')).toBe(false);
+    expect(shouldLogoutOn401('/api/navigation')).toBe(false);
+    expect(shouldLogoutOn401('/api/navigation/version')).toBe(false);
+  });
+
+  it('returns false on 401 when request is to content editing API (exercises, lessons, quizzes)', async () => {
+    Object.defineProperty(window, 'location', {
+      value: { ...originalLocation, pathname: '/dashboard' },
+      writable: true,
+      configurable: true,
+    });
+    const { shouldLogoutOn401 } = await import('./session-error-handler');
+    // Exercises
+    expect(shouldLogoutOn401('/api/v1/exercises')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/exercises/26')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/exercises/26/publish')).toBe(false);
+    // Lessons
+    expect(shouldLogoutOn401('/api/v1/lessons/5/document')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/lessons/drafts')).toBe(false);
+    // Topics → Lessons
+    expect(shouldLogoutOn401('/api/v1/topics/10/lessons')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/topics/10/lessons/5')).toBe(false);
+    // Homework
+    expect(shouldLogoutOn401('/api/v1/homework/3')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/homework/3/items')).toBe(false);
+    // Quizzes / Questions / Tags
+    expect(shouldLogoutOn401('/api/v1/quizzes')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/questions')).toBe(false);
+    expect(shouldLogoutOn401('/api/v1/tags')).toBe(false);
+  });
+
   it('returns false on 401 when no token is stored (anonymous request)', async () => {
     mockToken = null;
     Object.defineProperty(window, 'location', {

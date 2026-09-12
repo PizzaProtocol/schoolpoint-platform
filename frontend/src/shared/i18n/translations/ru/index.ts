@@ -48,6 +48,7 @@ import { viewScope } from './viewScope';
 import { education } from './education';
 import { gradeLevels } from './gradeLevels';
 import { topic } from './topic';
+import { tags } from './tags';
 
 export const ru = {
   navigation,
@@ -100,4 +101,5 @@ export const ru = {
   education,
   gradeLevels,
   topic,
+  tags,
 };

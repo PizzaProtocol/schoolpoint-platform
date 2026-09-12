@@ -249,7 +249,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
                 questionAttemptRepository.findByStudentIdAndQuestionVersionId(student.getId(), ids.versionId());
         assertEquals(1, attempts.size());
         QuestionAttemptEntity attempt = attempts.get(0);
-        assertTrue(attempt.isCorrect());
+        assertTrue(attempt.getCorrect());
         assertEquals(10, attempt.getEarnedPoints());
         assertTrue(attempt.getAnswerJson().contains("\"input_1\":\"2\""));
         assertTrue(attempt.getSnapshotJson().contains("\"correctAnswers\":[\"2\"]"),
@@ -511,7 +511,7 @@ class InputQuestionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(1, v1Attempts.size());
         assertTrue(v1Attempts.get(0).getSnapshotJson().contains("\"correctAnswers\":[\"2\"]"),
                 "v1 attempt must keep the v1 evaluation contract in snapshot");
-        assertTrue(v1Attempts.get(0).isCorrect());
+        assertTrue(v1Attempts.get(0).getCorrect());
         assertEquals(10, v1Attempts.get(0).getEarnedPoints());
 
         List<QuestionAttemptEntity> v2Attempts =

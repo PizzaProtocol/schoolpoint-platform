@@ -37,10 +37,12 @@ public class ExerciseController {
             @Parameter(description = "Filter by exercise type") @RequestParam(required = false) ExerciseType type,
             @Parameter(description = "Filter by status") @RequestParam(required = false) ExerciseStatus status,
             @Parameter(description = "Filter by topic ID") @RequestParam(required = false) Long topicId,
+            @Parameter(description = "Filter by subject ID") @RequestParam(required = false) Long subjectId,
+            @Parameter(description = "Filter by grade ID") @RequestParam(required = false) Long gradeId,
             @ParameterObject Pageable pageable
     ) {
-        if (search != null || type != null || status != null || topicId != null) {
-            return exerciseQueryService.findByFilters(search, type, status, topicId, pageable);
+        if (search != null || type != null || status != null || topicId != null || subjectId != null || gradeId != null) {
+            return exerciseQueryService.findByFilters(search, type, status, topicId, subjectId, gradeId, pageable);
         }
         return exerciseQueryService.findAll(pageable);
     }
@@ -64,14 +66,15 @@ public class ExerciseController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update exercise", description = "Update an existing exercise")
+    @Operation(summary = "Update exercise", description = "Update an existing exercise with program context")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EXERCISE_EDIT)")
     public ExerciseResponse update(
             @PathVariable Long id,
             @Valid @RequestBody ExerciseUpdateRequest request,
+            @Parameter(description = "Program context for operation") @RequestParam(required = false) Long programId,
             CurrentUser currentUser
     ) {
-        return exerciseCommandService.update(id, request, currentUser.userId());
+        return exerciseCommandService.update(id, request, programId, currentUser.userId());
     }
 
     @PostMapping("/{id}/publish")
@@ -115,5 +118,13 @@ public class ExerciseController {
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EXERCISE_DELETE)")
     public void delete(@PathVariable Long id, CurrentUser currentUser) {
         exerciseCommandService.delete(id, currentUser.userId());
+    }
+
+    @PostMapping("/{id}/copy")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Copy exercise", description = "Create an editable copy of an exercise in the current school workspace")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).EXERCISE_CREATE)")
+    public ExerciseResponse copy(@PathVariable Long id, CurrentUser currentUser) {
+        return exerciseCommandService.copy(id, currentUser.userId());
     }
 }

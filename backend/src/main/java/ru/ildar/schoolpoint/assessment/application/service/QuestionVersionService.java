@@ -9,6 +9,7 @@ import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
 import ru.ildar.schoolpoint.assessment.application.mapper.InputContentJsonMapper;
 import ru.ildar.schoolpoint.assessment.application.mapper.QuestionMapper;
+import ru.ildar.schoolpoint.assessment.application.validation.FillGapsDocumentValidator;
 import ru.ildar.schoolpoint.assessment.application.validation.InputContentValidator;
 import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
@@ -32,6 +33,7 @@ public class QuestionVersionService {
     private final CurrentUserProvider currentUserProvider;
     private final InputContentJsonMapper inputContentJsonMapper;
     private final InputContentValidator inputContentValidator;
+    private final FillGapsDocumentValidator fillGapsDocumentValidator;
 
     @Transactional
     public QuestionResponse createNewVersion(UUID questionId) {
@@ -47,9 +49,15 @@ public class QuestionVersionService {
         QuestionVersionEntity version = question.getVersionById(versionId);
 
         if (version.getQuestionType() == QuestionType.INPUT) {
-            log.info("[TaskEditor][VersionService] Strict INPUT validation before publish — versionId={}", versionId);
+            log.debug("Validating structured question content before publish: type={}, versionId={}",
+                    version.getQuestionType(), versionId);
             InputQuestionContent content = inputContentJsonMapper.mapContent(version.getContentJson());
             inputContentValidator.validate(content, false);
+        } else if (version.getQuestionType() == QuestionType.FILL_GAPS) {
+            log.debug("Validating structured question content before publish: type={}, versionId={}",
+                    version.getQuestionType(), versionId);
+            InputQuestionContent content = inputContentJsonMapper.mapContent(version.getContentJson());
+            fillGapsDocumentValidator.validate(content, false);
         }
 
         QuestionVersionEntity published = question.publishVersion(versionId);

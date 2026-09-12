@@ -1,15 +1,21 @@
 package ru.ildar.schoolpoint.education.application.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ildar.schoolpoint.authorization.security.model.PermissionCode;
+import ru.ildar.schoolpoint.common.exception.ForbiddenException;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicResponse;
 import ru.ildar.schoolpoint.education.application.dto.TopicUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicVisibilityChangeRequest;
+import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
 
 /**
  * Оркестрационный Application Service над {@link Topic}.
@@ -35,9 +41,11 @@ public class TopicService {
     private final TopicCommandService topicCommandService;
     private final TopicQueryService topicQueryService;
     private final TopicAuditService topicAuditService;
+    private final ProgramGradeSubjectRepository programGradeSubjectRepository;
 
     @Transactional
     public TopicResponse create(Long subjectId, TopicCreateRequest request, Long userId) {
+        guardCanCreateTopic(subjectId);
         ProgramGradeSubject subject = editableStructureService.resolveProgramGradeSubject(subjectId, userId);
         Topic saved = topicCommandService.create(subject, request, userId);
         topicAuditService.recordCreated(saved, userId);
@@ -54,6 +62,7 @@ public class TopicService {
 
     @Transactional
     public TopicResponse duplicate(Long subjectId, Long id, Long userId) {
+        guardCanCreateTopic(subjectId);
         Topic source = editableStructureService.resolveTopic(subjectId, id, userId);
         Topic saved = topicCommandService.duplicate(source, userId);
         topicAuditService.recordDuplicated(source, saved, userId);
@@ -104,5 +113,31 @@ public class TopicService {
         ProgramGradeSubject subject = editableStructureService.resolveProgramGradeSubject(subjectId, userId);
         int count = topicCommandService.reorder(subject, request, userId);
         topicAuditService.recordReordered(subject, count, userId);
+    }
+
+    /**
+     * Blocks Content Manager from directly creating Topics on published programs.
+     * CM must use the Topic Proposal workflow (POST /topic-proposals) instead.
+     * Administrator retains direct Topic creation via ADR-014.
+     */
+    private void guardCanCreateTopic(Long subjectId) {
+        ProgramGradeSubject pgs = programGradeSubjectRepository.findById(subjectId)
+                .orElseThrow(() -> new ru.ildar.schoolpoint.common.exception.NotFoundException(
+                        "ProgramGradeSubject not found: " + subjectId));
+        Program program = pgs.getProgramGrade().getProgram();
+        if (program.isPublished() && !currentUserHasPermission(PermissionCode.PROGRAM_EDIT)) {
+            throw new ForbiddenException(
+                    "Content Manager cannot directly create topics in a published program. "
+                            + "Use POST /api/v1/topic-proposals to propose a new topic.");
+        }
+    }
+
+    private boolean currentUserHasPermission(String permissionCode) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) {
+            return false;
+        }
+        return auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals(permissionCode));
     }
 }

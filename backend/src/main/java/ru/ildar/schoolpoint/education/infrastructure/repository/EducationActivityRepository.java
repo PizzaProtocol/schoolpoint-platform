@@ -77,4 +77,7 @@ public interface EducationActivityRepository extends JpaRepository<Activity, Lon
     Optional<Activity> findByLessonIdAndCodeAndIsDeletedFalse(
             @Param("lessonId") Long lessonId,
             @Param("code") String code);
+
+    @Query("SELECT a FROM Activity a WHERE a.isDeleted = false AND a.exerciseId = :exerciseId")
+    List<Activity> findByExerciseIdAndIsDeletedFalse(@Param("exerciseId") Long exerciseId);
 }

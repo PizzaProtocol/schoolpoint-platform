@@ -34,6 +34,7 @@ public final class AssessmentPermissions {
         "QUESTION_ARCHIVE",
         "QUESTION_REVIEW",
         "QUESTION_ANSWER",
-        "QUESTION_RESTORE"
+        "QUESTION_RESTORE",
+        "QUESTION_ATTEMPT_VIEW"
     );
 }

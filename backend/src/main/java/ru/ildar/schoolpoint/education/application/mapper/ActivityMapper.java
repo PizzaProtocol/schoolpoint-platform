@@ -10,5 +10,6 @@ public interface ActivityMapper {
 
     @Mapping(source = "lesson.id", target = "lessonId")
     @Mapping(source = "lesson.title", target = "lessonTitle")
+    @Mapping(source = "exerciseReferenceId", target = "exerciseReferenceId")
     ActivityResponse toResponse(Activity activity);
 }

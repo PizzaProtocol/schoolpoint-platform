@@ -2,7 +2,9 @@ package ru.ildar.schoolpoint.education.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.exception.ConflictException;
 import ru.ildar.schoolpoint.education.domain.model.Program;
@@ -45,7 +47,7 @@ public class EditableStructureResolver {
      * @return разрешённая программа (Draft или оригинал)
      * @throws ConflictException если программа архивирована
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Program resolveProgram(Program source, Long userId) {
         if (source.isArchived()) {
             throw new ConflictException(
@@ -55,7 +57,9 @@ public class EditableStructureResolver {
         if (!source.isPublished()) {
             return source;
         }
-        return findOrCreateDraft(source, userId);
+        Program draft = findOrCreateDraft(source, userId);
+        Hibernate.initialize(draft.getEducationSystem());
+        return draft;
     }
 
     private Program findOrCreateDraft(Program source, Long userId) {

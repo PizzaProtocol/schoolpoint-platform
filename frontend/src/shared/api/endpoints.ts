@@ -135,6 +135,13 @@ export const API_ENDPOINTS = {
     exerciseUnpublish: (id: number) => `/api/v1/exercises/${id}/unpublish`,
     exerciseArchive: (id: number) => `/api/v1/exercises/${id}/archive`,
     exerciseRestore: (id: number) => `/api/v1/exercises/${id}/restore`,
+    exerciseCopy: (id: number) => `/api/v1/exercises/${id}/copy`,
+    exerciseRestoreDeleted: (id: number) => `/api/v1/exercises/${id}/restore-deleted`,
+    exerciseGrades: (id: number) => `/api/v1/exercises/${id}/grades`,
+    exerciseTopics: (id: number) => `/api/v1/exercises/${id}/topics`,
+    exerciseTags: (id: number) => `/api/v1/exercises/${id}/tags`,
+    exerciseExportDocument: (id: number) => `/api/v1/exercises/${id}/export-document`,
+    lessonExportDocument: (id: number) => `/api/v1/lessons/${id}/export-document`,
   },
 
   /** User management */
@@ -163,6 +170,8 @@ export const API_ENDPOINTS = {
     questions: '/api/v1/questions',
     tags: '/api/v1/tags',
     questionVersions: (questionId: number) => `/api/v1/questions/${questionId}/versions`,
+    studentQuestion: (questionId: string) => `/api/v1/questions/${questionId}/student`,
+    submitAnswer: (questionVersionId: string) => `/api/v1/questions/${questionVersionId}/answer`,
   },
 
   /** Admin */

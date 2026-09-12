@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Тело PUT /api/v1/lessons/{lessonId}/document (RFC раздел 10).
+ * Тело PUT /api/v1/topics/{topicId}/lessons/{lessonId}/document (RFC раздел 10).
  * <p>
  * {@code expectedDocumentVersion} — версия документа, на которую опирался
  * клиент: {@code null} = «черновика ещё нет», клиент создаёт v1;

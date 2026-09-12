@@ -5,6 +5,7 @@ import { ContentStudioDashboardPage } from '../content-studio/dashboard/pages/Co
 import { CONTENT_ROUTE_SEGMENTS } from '../../app/router/routes';
 import { AcademicContextGuard } from '../content-studio/components/AcademicContextGuard';
 import { ContextRequirement } from '@/shared/context/academic/useAcademicContext';
+import { PermissionGuard, PermissionCode } from '../../shared/rbac';
 
 const TestsListPage = React.lazy(() => import('../tests/pages/TestsListPage'));
 const ScenariosListPage = React.lazy(() => import('../scenarios/pages/ScenariosListPage'));
@@ -84,15 +85,15 @@ const contentRoutes = [
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.exercises,
-        element: <ExercisesPage />,
+        element: <PermissionGuard behavior="redirect" permission={PermissionCode.EXERCISE_VIEW}><ExercisesPage /></PermissionGuard>,
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.exercisesNew,
-        element: <ExerciseEditorPage />,
+        element: <PermissionGuard behavior="redirect" permission={PermissionCode.EXERCISE_CREATE}><ExerciseEditorPage /></PermissionGuard>,
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.exerciseEdit,
-        element: <ExerciseEditorPage />,
+        element: <PermissionGuard behavior="redirect" permission={PermissionCode.EXERCISE_VIEW}><ExerciseEditorPage /></PermissionGuard>,
       },
       {
         path: CONTENT_ROUTE_SEGMENTS.tests,

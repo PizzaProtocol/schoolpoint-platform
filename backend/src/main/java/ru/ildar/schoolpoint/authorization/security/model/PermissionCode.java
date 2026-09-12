@@ -219,6 +219,9 @@ public final class PermissionCode {
     public static final String EXERCISE_PUBLISH = "EXERCISE_PUBLISH";
     public static final String EXERCISE_ARCHIVE = "EXERCISE_ARCHIVE";
     public static final String EXERCISE_RESTORE = "EXERCISE_RESTORE";
+    public static final String EXERCISE_SYSTEM_CREATE = "EXERCISE_SYSTEM_CREATE";
+    public static final String EXERCISE_SYSTEM_EDIT = "EXERCISE_SYSTEM_EDIT";
+    public static final String EXERCISE_SYSTEM_DELETE = "EXERCISE_SYSTEM_DELETE";
 
     // ---- QUIZ ----
     public static final String QUIZ_VIEW = "QUIZ_VIEW";
@@ -242,6 +245,7 @@ public final class PermissionCode {
     public static final String QUESTION_REVIEW = "QUESTION_REVIEW";
     public static final String QUESTION_ANSWER = "QUESTION_ANSWER";
     public static final String QUESTION_RESTORE = "QUESTION_RESTORE";
+    public static final String QUESTION_ATTEMPT_VIEW = "QUESTION_ATTEMPT_VIEW";
 
     // ---- PROGRAM ----
     public static final String PROGRAM_VIEW = "PROGRAM_VIEW";
@@ -264,6 +268,11 @@ public final class PermissionCode {
     public static final String TOPIC_PROPOSAL_VIEW = "TOPIC_PROPOSAL_VIEW";
     public static final String TOPIC_PROPOSAL_CREATE = "TOPIC_PROPOSAL_CREATE";
     public static final String TOPIC_PROPOSAL_MODERATE = "TOPIC_PROPOSAL_MODERATE";
+    public static final String TOPIC_PROPOSAL_CANCEL = "TOPIC_PROPOSAL_CANCEL";
+    public static final String TOPIC_PROPOSAL_VIEW_OWN = "TOPIC_PROPOSAL_VIEW_OWN";
+    public static final String TOPIC_PROPOSAL_VIEW_ALL = "TOPIC_PROPOSAL_VIEW_ALL";
+    public static final String TOPIC_PROPOSAL_APPROVE = "TOPIC_PROPOSAL_APPROVE";
+    public static final String TOPIC_PROPOSAL_REJECT = "TOPIC_PROPOSAL_REJECT";
 
     // ---- DELEGATION_RULE ----
     public static final String DELEGATION_RULE_VIEW = "DELEGATION_RULE_VIEW";
