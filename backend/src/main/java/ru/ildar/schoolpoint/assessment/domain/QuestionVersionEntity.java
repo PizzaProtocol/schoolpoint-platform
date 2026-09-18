@@ -341,6 +341,7 @@ public class QuestionVersionEntity {
             case EXPRESSION -> { }
             case FILL_IN_BLANKS -> { }
             case FILL_GAPS -> validateInputContent();
+            case INTERACTIVE_PDF -> { }
         }
     }
 

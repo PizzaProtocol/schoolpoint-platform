@@ -101,6 +101,18 @@ public class QuestionContentValidator {
                 log.debug("{} validation passed", type);
                 return;
             }
+            case INTERACTIVE_PDF -> {
+                if (options != null && !options.isEmpty()) {
+                    throw new BusinessException(
+                            type + " question must not have options.");
+                }
+                if (correctAnswer != null) {
+                    throw new BusinessException(
+                            type + " question must not have correctAnswer.");
+                }
+                // content is stored in pdf_exercise_documents, not in question_version content_json
+                return;
+            }
             case MATCHING, ORDERING ->
                 throw new BusinessException(type + " questions are not supported yet");
             case EXPRESSION, FILL_IN_BLANKS -> {
@@ -185,8 +197,8 @@ public class QuestionContentValidator {
             case SHORT_TEXT, NUMBER -> {
                 version.addOption(correctAnswer, true, 1);
             }
-            case INPUT, FILL_GAPS -> {
-                // Content is stored in content_json, no options are created.
+            case INPUT, FILL_GAPS, INTERACTIVE_PDF -> {
+                // Content is stored in content_json (or pdf_exercise_documents for PDF), no options are created.
             }
             default -> { }
         }
