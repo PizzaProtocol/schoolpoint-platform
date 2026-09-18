@@ -25,6 +25,7 @@ import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
 import ru.ildar.schoolpoint.assessment.domain.TagEntity;
 import ru.ildar.schoolpoint.assessment.domain.TagRepository;
 import ru.ildar.schoolpoint.assessment.application.service.QuestionHierarchyResolver.HierarchyResult;
+import ru.ildar.schoolpoint.assessment.domain.event.QuestionDeletedEvent;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.common.auth.CurrentUserProvider;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
@@ -63,6 +64,7 @@ public class QuestionCommandService {
     private final ObjectMapper objectMapper;
     private final SchoolContext schoolContext;
     private final PermissionResolver permissionResolver;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public QuestionResponse createQuestion(CreateQuestionRequest request) {
@@ -236,12 +238,19 @@ public class QuestionCommandService {
     public void deleteQuestion(UUID id) {
         Long currentUserId = currentUserProvider.getCurrentUserId();
         QuestionEntity question = findQuestion(id);
+        Long exerciseId = question.getExercise() != null ? question.getExercise().getId() : null;
         question.markDeleted(currentUserId);
         questionRepository.save(question);
         audit.record()
             .deleted(question)
             .by(currentUserId, null, null, null)
             .commit();
+        // Publish for education module to soft-delete linked PdfExerciseDocument (lifecycle)
+        try {
+            eventPublisher.publishEvent(new QuestionDeletedEvent(id, exerciseId, currentUserId));
+        } catch (Exception e) {
+            log.warn("Failed to publish QuestionDeletedEvent for {}: {}", id, e.getMessage());
+        }
     }
 
     public QuestionEntity findQuestion(UUID id) {
