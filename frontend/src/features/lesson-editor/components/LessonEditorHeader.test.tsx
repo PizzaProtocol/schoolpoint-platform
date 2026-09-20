@@ -30,15 +30,15 @@ vi.mock('../model/editorStore', () => ({
   useEditorStore: { getState: () => ({ undo: vi.fn(), redo: vi.fn() }) },
 }));
 
-vi.mock('../../../document-export/components/DocumentPreview', () => ({
+vi.mock('../../document-export/components/DocumentPreview', () => ({
   DocumentPreview: () => null,
 }));
 
-vi.mock('../../../document-export/components/ExportPdfButton', () => ({
+vi.mock('../../document-export/components/ExportPdfButton', () => ({
   ExportPdfButton: () => null,
 }));
 
-vi.mock('../../../document-export/hooks/useDocumentExport', () => ({
+vi.mock('../../document-export/hooks/useDocumentExport', () => ({
   useDocumentExport: () => ({
     document: null,
     isGenerating: false,
@@ -52,7 +52,7 @@ vi.mock('../../../document-export/hooks/useDocumentExport', () => ({
   }),
 }));
 
-vi.mock('../../../document-export/hooks/usePdfExport', () => ({
+vi.mock('../../document-export/hooks/usePdfExport', () => ({
   usePdfExport: () => ({
     exportPdf: vi.fn(),
     isExporting: false,
@@ -61,7 +61,7 @@ vi.mock('../../../document-export/hooks/usePdfExport', () => ({
   }),
 }));
 
-vi.mock('../../../document-export/types/ExportDocument', () => ({
+vi.mock('../../document-export/types/ExportDocument', () => ({
   ExportAudience: { STUDENT: 'STUDENT', TEACHER: 'TEACHER' },
 }));
 

@@ -206,6 +206,13 @@ class ApiClient {
     return response.data;
   }
 
+  async uploadPut<T>(url: string, formData: FormData, options?: RequestOptions): Promise<T> {
+    const config = buildRequestConfig(options);
+    const headers = { 'Content-Type': 'multipart/form-data', ...config.headers };
+    const response = await this.client.put<T>(url, formData, { ...config, headers });
+    return response.data;
+  }
+
   async download(url: string, filename?: string, options?: RequestOptions): Promise<Blob> {
     const config = buildRequestConfig({
       ...options,

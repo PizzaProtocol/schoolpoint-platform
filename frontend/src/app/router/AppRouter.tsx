@@ -52,6 +52,8 @@ const LocationTracker: React.FC = () => {
   const loc = useLocation();
   React.useEffect(() => {
     if (import.meta.env.DEV) {
+      // no-op: dev location tracking placeholder
+      void loc;
     }
   }, [loc]);
   return null;

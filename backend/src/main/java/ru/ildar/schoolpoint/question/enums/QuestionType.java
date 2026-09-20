@@ -15,5 +15,6 @@ public enum QuestionType {
     MATCHING,
     ORDERING,
     EXPRESSION,
-    FILL_IN_BLANKS
+    FILL_IN_BLANKS,
+    INTERACTIVE_PDF
 }

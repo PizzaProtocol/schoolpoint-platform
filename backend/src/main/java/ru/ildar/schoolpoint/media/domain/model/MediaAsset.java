@@ -35,8 +35,8 @@ import java.util.Objects;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MediaAsset extends ContentBaseEntity {
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "lesson_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lesson_id")
     private Lesson lesson;
 
     @Enumerated(EnumType.STRING)
@@ -60,7 +60,7 @@ public class MediaAsset extends ContentBaseEntity {
 
     public MediaAsset(Lesson lesson, AssetType assetType, String originalName, String storageKey,
                       String mimeType, Long sizeBytes, String sha256, Long uploadedBy) {
-        this.lesson = Objects.requireNonNull(lesson, "lesson must not be null");
+        this.lesson = lesson;
         this.assetType = Objects.requireNonNull(assetType, "assetType must not be null");
         this.originalName = Objects.requireNonNull(originalName, "originalName must not be null");
         this.storageKey = Objects.requireNonNull(storageKey, "storageKey must not be null");
@@ -69,5 +69,10 @@ public class MediaAsset extends ContentBaseEntity {
         this.sha256 = Objects.requireNonNull(sha256, "sha256 must not be null");
         this.createdBy = uploadedBy;
         this.updatedBy = uploadedBy;
+    }
+
+    public MediaAsset(AssetType assetType, String originalName, String storageKey,
+                      String mimeType, Long sizeBytes, String sha256, Long uploadedBy) {
+        this(null, assetType, originalName, storageKey, mimeType, sizeBytes, sha256, uploadedBy);
     }
 }

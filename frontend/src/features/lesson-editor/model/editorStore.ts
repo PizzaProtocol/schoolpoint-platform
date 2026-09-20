@@ -100,6 +100,8 @@ interface EditorState {
    * history as text/structural edits.
    */
   history: HistoryState<EditorDocument>;
+  /** Selected inline blank for the cloze sidebar (blockId + blankId). */
+  selectedInlineBlank: { blockId: string; blankId: string } | null;
 }
 
 interface EditorActions {
@@ -202,6 +204,12 @@ interface EditorActions {
   /** UI/state marker ONLY — does not bump `revision`. No-op when already clean. */
   markClean: () => void;
 
+  /** Inline blank sidebar (Cloze). */
+  openInlineBlank: (blockId: string, blankId: string) => void;
+  closeInlineBlank: () => void;
+  updateBlankAnswers: (blockId: string, blankId: string, answers: string[], caseSensitive?: boolean) => void;
+  deleteBlank: (blockId: string, blankId: string) => void;
+
   /** Undo the last document mutation. */
   undo: () => void;
   /** Redo the last undone document mutation. */
@@ -262,6 +270,7 @@ function makeInitialState(): EditorState {
     revision: 0,
     readOnly: false,
     history: historyManager.resetTo(emptyDocument()),
+    selectedInlineBlank: null,
   };
 }
 
@@ -286,6 +295,17 @@ function pruneSelection(
   };
 }
 
+function hasInlineAnswer(document: EditorDocument, blockId: string, blankId: string): boolean {
+  const block = document.blocks.find((b) => b.id === blockId) as import('./types').TextBlock | undefined;
+  if (!block || block.type !== 'TEXT') return false;
+  for (const child of block.data.children) {
+    if (child.type === 'paragraph') {
+      if (child.children.some((n) => n.type === 'inline-answer' && n.id === blankId)) return true;
+    } else if (child.type === 'inline-answer' && (child as import('./types').InlineAnswerNode).id === blankId) return true;
+  }
+  return false;
+}
+
 /** Meaningful content check over split TEXT children (paragraphs + inline). */
 export function blockChildrenHaveContent(children: readonly BlockChildNode[]): boolean {
   for (const child of children) {
@@ -303,6 +323,14 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     setDocument: (document) =>
       set((state) => {
         const present = new Set(document.blocks.map((block) => block.id));
+        // Prune inline blank selection if block/blank no longer exists
+        let selectedInlineBlank: { blockId: string; blankId: string } | null = state.selectedInlineBlank ?? null;
+        if (selectedInlineBlank != null) {
+          const blk = document.blocks.find((b) => b.id === selectedInlineBlank!.blockId) as import('./types').TextBlock | undefined;
+          if (!blk || (blk.data.blanks?.[selectedInlineBlank.blankId] == null && !hasInlineAnswer(document, selectedInlineBlank.blockId, selectedInlineBlank.blankId))) {
+            selectedInlineBlank = null;
+          }
+        }
         return {
           document,
           selectedBlockId:
@@ -310,6 +338,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           selectedBlockIds: state.selectedBlockIds.filter((id) => present.has(id)),
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
+          selectedInlineBlank,
           isDirty: false,
           revision: state.revision,
           history: historyManager.resetTo(document),
@@ -437,6 +466,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         selectedBlockId: state.selectedBlockId === id ? null : state.selectedBlockId,
         selectedBlockIds: state.selectedBlockIds.filter((selectedId) => selectedId !== id),
         focusedBlockId: state.focusedBlockId === id ? null : state.focusedBlockId,
+        selectedInlineBlank: state.selectedInlineBlank?.blockId === id ? null : state.selectedInlineBlank,
         isDirty: true,
         revision: state.revision + 1,
       });
@@ -544,7 +574,24 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
             ...cloneBlockChildren(mergeAfter ? after.slice(1) : after),
           ];
         }
-        blocks.splice(index, 1, { ...source, data: { children: sourceChildren } });
+        // Preserve blanks that still have their inline-answer nodes in the remaining children
+        const sourceBlanks = (source.type === 'TEXT' ? (source.data as import('./types').TextBlock['data']).blanks : undefined) as Record<string, import('./types').InlineBlankAnswer> | undefined;
+        let blanksPatch: Record<string, import('./types').InlineBlankAnswer> | undefined;
+        if (sourceBlanks) {
+          const remaining = new Set<string>();
+          for (const ch of sourceChildren) {
+            if (ch.type === 'paragraph') {
+              for (const n of ch.children) if (n.type === 'inline-answer') remaining.add(n.id);
+            } else {
+              const node = ch as unknown as import('./types').InlineNode;
+              if (node.type === 'inline-answer') remaining.add(node.id);
+            }
+          }
+          const filtered: Record<string, import('./types').InlineBlankAnswer> = {};
+          for (const [k, v] of Object.entries(sourceBlanks)) if (remaining.has(k)) filtered[k] = v;
+          if (Object.keys(filtered).length > 0) blanksPatch = filtered;
+        }
+        blocks.splice(index, 1, { ...source, data: { children: sourceChildren, ...(blanksPatch ? { blanks: blanksPatch } : {}) } } as LessonBlock);
         // When !removeSource we always have partial content — insert MATH
         // after the TEXT if before is non-empty (preserving order), else before it.
         const keepBefore = !beforeEmpty;
@@ -638,6 +685,10 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       set((state) => {
         const present = new Set(state.document.blocks.map((block) => block.id));
         const valid = ids.filter((id) => present.has(id));
+        const current = state.selectedBlockIds;
+        const same =
+          current.length === valid.length && valid.every((id) => current.includes(id));
+        if (same) return state;
         if (valid.length === 0) return { selectedBlockIds: [], selectedBlockId: null };
         return { selectedBlockIds: valid, selectedBlockId: valid[valid.length - 1] };
       }),
@@ -674,18 +725,118 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     markDirty: () => set((state) => (state.isDirty ? state : { isDirty: true })),
     markClean: () => set((state) => (state.isDirty ? { isDirty: false } : state)),
 
+    openInlineBlank: (blockId, blankId) =>
+      set((state) => {
+        if (state.readOnly) return state;
+        const block = state.document.blocks.find((b) => b.id === blockId);
+        if (!block || block.type !== 'TEXT') return state;
+        return { selectedInlineBlank: { blockId, blankId } };
+      }),
+
+    closeInlineBlank: () =>
+      set((state) => (state.selectedInlineBlank == null ? state : { selectedInlineBlank: null })),
+
+    updateBlankAnswers: (blockId, blankId, answers, caseSensitive) =>
+      set((state) => {
+        if (state.readOnly) return state;
+        const idx = state.document.blocks.findIndex((b) => b.id === blockId);
+        if (idx < 0) return state;
+        const block = state.document.blocks[idx];
+        if (block.type !== 'TEXT') return state;
+        const blanks = { ...(block.data.blanks ?? {}) };
+        const existing = blanks[blankId];
+        const normalized: import('./types').InlineBlankAnswer = {
+          id: blankId,
+          answers: answers.map((s) => s.slice(0, 500)).slice(0, 20),
+          ...(caseSensitive !== undefined ? { caseSensitive } : existing?.caseSensitive !== undefined ? { caseSensitive: existing.caseSensitive } : {}),
+        };
+        // No-op check
+        if (
+          existing &&
+          existing.answers.length === normalized.answers.length &&
+          existing.answers.every((v, i) => v === normalized.answers[i]) &&
+          existing.caseSensitive === normalized.caseSensitive
+        )
+          return state;
+        blanks[blankId] = normalized;
+        const nextBlock = { ...block, data: { ...block.data, blanks } } as import('./types').TextBlock;
+        const blocks = [...state.document.blocks];
+        blocks[idx] = nextBlock;
+        const nextDocument = { ...state.document, blocks };
+        return {
+          document: nextDocument,
+          history: historyManager.push(nextDocument, { debounce: true }),
+          isDirty: true,
+          revision: state.revision + 1,
+          selectedInlineBlank: { blockId, blankId },
+        };
+      }),
+
+    deleteBlank: (blockId, blankId) =>
+      set((state) => {
+        if (state.readOnly) return state;
+        const idx = state.document.blocks.findIndex((b) => b.id === blockId);
+        if (idx < 0) return state;
+        const block = state.document.blocks[idx];
+        if (block.type !== 'TEXT') return state;
+        const hasBlank = block.data.blanks?.[blankId] != null;
+        const children = block.data.children as import('./types').BlockChildNode[];
+        // Filter inline-answer nodes with matching id (including inside paragraphs and highlights)
+        const filterNodes = (nodes: readonly import('./types').InlineNode[]): import('./types').InlineNode[] =>
+          nodes.filter((n) => !(n.type === 'inline-answer' && n.id === blankId));
+        let changedChildren = false;
+        const nextChildren: import('./types').BlockChildNode[] = children.map((child) => {
+          if (child.type === 'paragraph') {
+            const next = filterNodes(child.children);
+            if (next.length !== child.children.length) changedChildren = true;
+            return { ...child, children: next };
+          }
+          if (child.type === 'inline-answer' && (child as import('./types').InlineAnswerNode).id === blankId) {
+            changedChildren = true;
+            return null as unknown as import('./types').BlockChildNode;
+          }
+          return child;
+        }).filter(Boolean) as import('./types').BlockChildNode[];
+        // Handle inline-highlight children containing blank? uncommon but handle via recursion
+        if (!hasBlank && !changedChildren) return state;
+        const nextBlanks = { ...(block.data.blanks ?? {}) };
+        delete nextBlanks[blankId];
+        const blanksToStore = Object.keys(nextBlanks).length > 0 ? nextBlanks : undefined;
+        const nextBlock = {
+          ...block,
+          data: { children: nextChildren, ...(blanksToStore ? { blanks: blanksToStore } : {}) },
+        } as import('./types').TextBlock;
+        const blocks = [...state.document.blocks];
+        blocks[idx] = nextBlock;
+        const nextDocument = { ...state.document, blocks };
+        const isSelected =
+          state.selectedInlineBlank?.blockId === blockId && state.selectedInlineBlank?.blankId === blankId;
+        return {
+          document: nextDocument,
+          history: historyManager.push(nextDocument),
+          isDirty: true,
+          revision: state.revision + 1,
+          ...(isSelected ? { selectedInlineBlank: null } : {}),
+        };
+      }),
+
     undo: () =>
       set((state) => {
         const result = historyManager.undo();
         if (result.snapshot == null) return state;
         const present = new Set(result.snapshot.blocks.map((block) => block.id));
         const pruned = pruneSelection(state.selectedBlockIds, result.snapshot.blocks);
+        const selBlank =
+          state.selectedInlineBlank != null && hasInlineAnswer(result.snapshot, state.selectedInlineBlank.blockId, state.selectedInlineBlank.blankId)
+            ? state.selectedInlineBlank
+            : null;
         return {
           document: result.snapshot,
           history: result.state,
           ...pruned,
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
+          selectedInlineBlank: selBlank,
           isDirty: true,
           revision: state.revision + 1,
         };
@@ -697,12 +848,17 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         if (result.snapshot == null) return state;
         const present = new Set(result.snapshot.blocks.map((block) => block.id));
         const pruned = pruneSelection(state.selectedBlockIds, result.snapshot.blocks);
+        const selBlank =
+          state.selectedInlineBlank != null && hasInlineAnswer(result.snapshot, state.selectedInlineBlank.blockId, state.selectedInlineBlank.blankId)
+            ? state.selectedInlineBlank
+            : null;
         return {
           document: result.snapshot,
           history: result.state,
           ...pruned,
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
+          selectedInlineBlank: selBlank,
           isDirty: true,
           revision: state.revision + 1,
         };
@@ -946,4 +1102,8 @@ export function useCanUndo(): boolean {
 
 export function useCanRedo(): boolean {
   return useStore(useEditorStore, (state) => state.history.future.length > 0);
+}
+
+export function useSelectedInlineBlank(): { blockId: string; blankId: string } | null {
+  return useStore(useEditorStore, (state) => state.selectedInlineBlank);
 }

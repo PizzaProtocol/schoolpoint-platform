@@ -11,16 +11,17 @@ import type { Lesson, LessonDocumentResponseDto, LessonDocumentSaveRequestDto, M
  * backend DTOs; model conversion lives in model/adapters.ts.
  */
 export const lessonDocumentApi = {
-  async getDocument(lessonId: number): Promise<LessonDocumentResponseDto> {
-    return apiClient.get<LessonDocumentResponseDto>(API_ENDPOINTS.content.lessonDocument(lessonId));
+  async getDocument(topicId: number, lessonId: number): Promise<LessonDocumentResponseDto> {
+    return apiClient.get<LessonDocumentResponseDto>(API_ENDPOINTS.content.lessonDocument(topicId, lessonId));
   },
 
   async saveDraft(
+    topicId: number,
     lessonId: number,
     request: LessonDocumentSaveRequestDto,
   ): Promise<LessonDocumentResponseDto> {
     return apiClient.put<LessonDocumentResponseDto>(
-      API_ENDPOINTS.content.lessonDocument(lessonId),
+      API_ENDPOINTS.content.lessonDocument(topicId, lessonId),
       request,
       { timeout: 15_000 },
     );

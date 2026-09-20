@@ -3,6 +3,7 @@ import { Box } from '@mui/material';
 import type { BlockChildNode, InlineHighlightNode, InlineNode, InlineTextNode } from '../model/types';
 import { InlineAnswerNodeView } from '../../task-editor/components/InlineAnswerNodeView';
 import { InlineIconNodeView } from './InlineIconNodeView';
+import { InlineBlankPill } from './InlineBlankPill';
 import { CALLOUT_DEFINITIONS, isCalloutVariant } from '../model/calloutRegistry';
 
 /**
@@ -80,7 +81,7 @@ function InlineHighlightNodeView({ node }: { node: InlineHighlightNode }): React
   );
 }
 
-export function InlineNodesView({ nodes }: { nodes: readonly InlineNode[] }): ReactNode {
+export function InlineNodesView({ nodes, blockId }: { nodes: readonly InlineNode[]; blockId?: string }): ReactNode {
   if (!Array.isArray(nodes)) return null;
   return (
     <>
@@ -92,11 +93,12 @@ export function InlineNodesView({ nodes }: { nodes: readonly InlineNode[] }): Re
         if (node.type === 'link') {
           return (
             <a key={index} href={node.url} target="_blank" rel="noopener noreferrer">
-              {node.children.map((child) => <InlineTextNodeView key={`${index}-${child.text}`} node={child} />)}
+              {node.children.map((child: import('../model/types').InlineTextNode) => <InlineTextNodeView key={`${index}-${child.text}`} node={child} />)}
             </a>
           );
         }
         if (node.type === 'inline-answer') {
+          if (blockId != null) return <InlineBlankPill key={index} node={node} blockId={blockId} />;
           return <InlineAnswerNodeView key={index} node={node} />;
         }
         if (node.type === 'inline-highlight') {
@@ -131,6 +133,7 @@ export function ParagraphNodesView({
   gapIndex,
   gapHeight,
   persistentGaps,
+  blockId,
 }: {
   children: readonly BlockChildNode[];
   /** Index BEFORE which to render the insertion gap (null = no gap). */
@@ -139,6 +142,7 @@ export function ParagraphNodesView({
   gapHeight?: number;
   /** Persistent MATH insertions (layout-only): spacer boxes before `index`. */
   persistentGaps?: readonly { index: number; mathBlockId: string; height: number }[];
+  blockId?: string;
 }): ReactNode {
   const visiblePersistent = persistentGaps ?? [];
   if (!Array.isArray(children)) return null;
@@ -179,11 +183,11 @@ export function ParagraphNodesView({
             ))}
           {child.type === 'paragraph' ? (
             <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
-              {child.children.length === 0 ? <br /> : <InlineNodesView nodes={child.children} />}
+              {child.children.length === 0 ? <br /> : <InlineNodesView nodes={child.children} blockId={blockId} />}
             </p>
           ) : (
             <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
-              <InlineNodesView nodes={[child]} />
+              <InlineNodesView nodes={[child]} blockId={blockId} />
             </p>
           )}
         </Fragment>

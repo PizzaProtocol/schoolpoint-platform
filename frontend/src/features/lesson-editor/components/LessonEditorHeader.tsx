@@ -39,11 +39,11 @@ import { useLessonEditorContext } from './LessonEditorContext';
 import { SaveStatus } from './SaveStatus';
 import { useEditorReadOnly, useCanUndo, useCanRedo, useEditorStore } from '../model/editorStore';
 import type { SaveState } from '../hooks/useLessonAutosave';
-import { DocumentPreview } from '../../../document-export/components/DocumentPreview';
-import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
-import { useDocumentExport } from '../../../document-export/hooks/useDocumentExport';
-import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
-import type { ExportAudience } from '../../../document-export/types/ExportDocument';
+import { DocumentPreview } from '../../document-export/components/DocumentPreview';
+import { ExportPdfButton } from '../../document-export/components/ExportPdfButton';
+import { useDocumentExport } from '../../document-export/hooks/useDocumentExport';
+import { usePdfExport } from '../../document-export/hooks/usePdfExport';
+import type { ExportAudience } from '../../document-export/types/ExportDocument';
 
 export type LifecycleAction = 'publish' | 'unpublish' | 'archive' | 'restore';
 

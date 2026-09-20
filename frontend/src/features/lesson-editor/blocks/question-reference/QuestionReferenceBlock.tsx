@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, Chip, CircularProgress, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
@@ -7,6 +8,9 @@ import type { BlockDefinition } from '../../registry/blockRegistry';
 import { useQuestion } from '../../../content-studio/questions/hooks/useQuestions';
 import { QUESTION_TYPE_LABELS } from '../../../content-studio/activities/constants/activityLabels';
 import { parseExplanation } from '../../../task-editor/components/parseExplanation';
+import { InteractivePdfCard } from './InteractivePdfCard';
+import { usePdfCardStateOptional } from '../../components/PdfCardStateContext';
+import { usePdfOverlay } from '../../components/InteractivePdfOverlayContext';
 
 /**
  * Render question text with inline KaTeX support.
@@ -34,6 +38,44 @@ function QuestionText({ text }: { text: string }): ReactNode {
         );
       })}
     </>
+  );
+}
+
+function InteractivePdfSection({ block, exerciseId, points }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null }): ReactNode {
+  const overlayCtx = usePdfOverlay();
+  const isInsideEditor = overlayCtx !== undefined;
+  const pdfState = usePdfCardStateOptional(block.id);
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+
+  // Outside lesson editor (preview, no overlay provider) — render card directly with local state
+  if (!isInsideEditor || pdfState === undefined) {
+    return (
+      <InteractivePdfCard
+        block={block}
+        exerciseId={exerciseId}
+        points={points}
+        collapsed={localCollapsed}
+        pinned={false}
+        onToggleCollapsed={() => setLocalCollapsed((p) => !p)}
+        onTogglePinned={() => {}}
+        hidePin
+      />
+    );
+  }
+
+  // Inside editor — lightweight anchor only, PDF rendered in overlay / pinned area outside ReactFlow
+  // Placeholder "📌 Закреплено сверху" removed: pinned PDF now lives in dedicated pinned area outside canvas,
+  // not as a placeholder inside the React Flow node.
+  return (
+    <Box
+      data-interactive-pdf-anchor={block.id}
+      sx={{
+        minWidth: 260,
+        maxWidth: 420,
+        minHeight: 32,
+        pointerEvents: 'none',
+      }}
+    />
   );
 }
 
@@ -86,21 +128,25 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
   const questionType = version?.questionType;
   const points = version?.points;
   const optionsCount = (version?.options ?? []).length;
+  const isInteractivePdf = questionType === 'INTERACTIVE_PDF' && question.exerciseId != null;
+
+  // Interactive PDF — with pinned overlay support
+  if (isInteractivePdf) {
+    return <InteractivePdfSection block={block} exerciseId={question.exerciseId as number} points={points} />;
+  }
 
   return (
     <Box
       sx={{
         display: 'flex',
-        alignItems: 'flex-start',
-        gap: 1.5,
-        px: 2,
-        py: 1.5,
+        flexDirection: 'column',
+        minWidth: 260,
+        maxWidth: 420,
         borderRadius: 1,
         border: '1px solid',
         borderColor: theme.palette.divider,
         bgcolor: theme.palette.background.paper,
-        minWidth: 260,
-        maxWidth: 420,
+        overflow: 'hidden',
         transition: 'border-color 120ms ease',
         '&:hover': {
           borderColor: alpha(theme.palette.primary.main, 0.4),
@@ -110,79 +156,89 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
       <Box
         sx={{
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: 36,
-          height: 36,
-          borderRadius: 1,
-          bgcolor: alpha(theme.palette.primary.main, 0.12),
-          color: theme.palette.primary.main,
-          flexShrink: 0,
+          alignItems: 'flex-start',
+          gap: 1.5,
+          px: 2,
+          py: 1.5,
         }}
       >
-        <QuestionIcon fontSize="small" />
-      </Box>
-      <Box sx={{ minWidth: 0, flex: 1 }}>
-        <Typography
-          variant="subtitle1"
+        <Box
           sx={{
-            fontWeight: 600,
-            color: theme.palette.text.primary,
-            lineHeight: 1.4,
-            display: '-webkit-box',
-            WebkitLineClamp: 3,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            wordBreak: 'break-word',
-            '& .katex': {
-              fontSize: '1em',
-            },
-            '& .katex-display': {
-              my: 0.5,
-            },
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: 36,
+            height: 36,
+            borderRadius: 1,
+            bgcolor: alpha(theme.palette.primary.main, 0.12),
+            color: theme.palette.primary.main,
+            flexShrink: 0,
           }}
         >
-          <QuestionText text={questionText} />
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
-          {questionType != null && (
-            <Chip
-              label={QUESTION_TYPE_LABELS[questionType] ?? questionType}
-              size="small"
-              sx={{
-                height: 20,
-                fontSize: '0.7rem',
-                bgcolor: alpha(theme.palette.text.primary, 0.06),
-                color: theme.palette.text.secondary,
-              }}
-            />
-          )}
-          {points != null && points > 0 && (
-            <Chip
-              label={`${points} баллов`}
-              size="small"
-              variant="outlined"
-              sx={{
-                height: 20,
-                fontSize: '0.7rem',
-                borderColor: alpha(theme.palette.text.primary, 0.12),
-                color: theme.palette.text.secondary,
-              }}
-            />
-          )}
-          {optionsCount > 0 && (
-            <Chip
-              label={`${optionsCount} вариантов`}
-              size="small"
-              variant="outlined"
-              sx={{
-                height: 20,
-                fontSize: '0.7rem',
-                borderColor: alpha(theme.palette.text.primary, 0.12),
-                color: theme.palette.text.secondary,
-              }}
-            />
-          )}
+          <QuestionIcon fontSize="small" />
+        </Box>
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Typography
+            variant="subtitle1"
+            sx={{
+              fontWeight: 600,
+              color: theme.palette.text.primary,
+              lineHeight: 1.4,
+              display: '-webkit-box',
+              WebkitLineClamp: 3,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              wordBreak: 'break-word',
+              '& .katex': {
+                fontSize: '1em',
+              },
+              '& .katex-display': {
+                my: 0.5,
+              },
+            }}
+          >
+            <QuestionText text={questionText} />
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
+            {questionType != null && (
+              <Chip
+                label={QUESTION_TYPE_LABELS[questionType] ?? questionType}
+                size="small"
+                sx={{
+                  height: 20,
+                  fontSize: '0.7rem',
+                  bgcolor: alpha(theme.palette.text.primary, 0.06),
+                  color: theme.palette.text.secondary,
+                }}
+              />
+            )}
+            {points != null && points > 0 && (
+              <Chip
+                label={`${points} баллов`}
+                size="small"
+                variant="outlined"
+                sx={{
+                  height: 20,
+                  fontSize: '0.7rem',
+                  borderColor: alpha(theme.palette.text.primary, 0.12),
+                  color: theme.palette.text.secondary,
+                }}
+              />
+            )}
+            {optionsCount > 0 && (
+              <Chip
+                label={`${optionsCount} вариантов`}
+                size="small"
+                variant="outlined"
+                sx={{
+                  height: 20,
+                  fontSize: '0.7rem',
+                  borderColor: alpha(theme.palette.text.primary, 0.12),
+                  color: theme.palette.text.secondary,
+                }}
+              />
+            )}
+          </Box>
         </Box>
       </Box>
     </Box>

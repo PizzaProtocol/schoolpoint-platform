@@ -155,10 +155,19 @@ export interface ParagraphNode {
  */
 export type BlockChildNode = ParagraphNode | InlineNode;
 
+/* ── Inline blank (Cloze) ─────────────────────────────────────────────── */
+
+export interface InlineBlankAnswer {
+  id: string;
+  answers: string[];
+  caseSensitive?: boolean;
+}
+
 /* ── Block data payloads (mirror backend document-schema) ───────────────── */
 
 export interface TextBlockData {
   children: BlockChildNode[];
+  blanks?: Record<string, InlineBlankAnswer>;
 }
 
 export interface HeadingBlockData {

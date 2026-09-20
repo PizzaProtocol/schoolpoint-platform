@@ -1,11 +1,14 @@
 import { createRoot } from 'react-dom/client';
 import { StrictMode } from 'react';
 import { Box } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CanvasViewport } from '../src/features/lesson-editor/components/CanvasViewport';
 import type { LessonEditorContextValue } from '../src/features/lesson-editor/components/LessonEditorContext';
 import { LessonEditorContext } from '../src/features/lesson-editor/components/LessonEditorContext';
 import { useEditorStore } from '../src/features/lesson-editor/model/editorStore';
 import { documentToPayload, payloadToDocument } from '../src/features/lesson-editor/model/adapters';
+
+const queryClient = new QueryClient();
 
 /**
  * Dev-only smoke harness for the canvas editor (NOT part of the app).
@@ -58,11 +61,13 @@ window.addEventListener('load', () => {
   if (rootEl == null) throw new Error('smoke harness: #root missing');
   createRoot(rootEl).render(
     <StrictMode>
-      <LessonEditorContext.Provider value={CONTEXT}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', minHeight: 0 }}>
-          <CanvasViewport />
-        </Box>
-      </LessonEditorContext.Provider>
+      <QueryClientProvider client={queryClient}>
+        <LessonEditorContext.Provider value={CONTEXT}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', minHeight: 0 }}>
+            <CanvasViewport />
+          </Box>
+        </LessonEditorContext.Provider>
+      </QueryClientProvider>
     </StrictMode>,
   );
 });

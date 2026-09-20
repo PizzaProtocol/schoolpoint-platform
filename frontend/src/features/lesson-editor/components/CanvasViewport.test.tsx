@@ -30,6 +30,7 @@ vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
   useReactFlow: () => rfState.flow,
   useNodesInitialized: () => true,
+  useStoreApi: () => ({ getState: () => ({ nodeLookup: new Map() }) }),
   // CanvasViewport (initial-fit gate) and TextNode (MATH spacer heights) read
   // React Flow's internal store via useStore; serve selectors against an
   // empty fake store (no nodes, nothing measured).
@@ -78,6 +79,12 @@ vi.mock('./EditorToolbar', () => ({
 vi.mock('../../content-studio/activities/hooks/useActivities', () => ({
   useActivities: () => ({ data: { content: [] }, isLoading: false, error: null }),
 }));
+
+vi.mock('./QuestionPickerModal', () => ({
+  QuestionPickerModal: () => null,
+}));
+
+// CanvasViewport renders PencilSurface/EraserSurface which use canvasTool store — no query needed
 
 const CONTEXT_VALUE: LessonEditorContextValue = {
   topicId: 1,

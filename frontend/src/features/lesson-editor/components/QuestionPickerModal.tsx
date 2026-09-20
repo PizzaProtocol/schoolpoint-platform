@@ -179,9 +179,10 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
                       <QuizIcon fontSize="small" color="action" />
                     </ListItemIcon>
                     <ListItemText
+                      primaryTypographyProps={{ component: 'div' }}
                       primary={
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          <Typography variant="body2" component="span" sx={{ fontWeight: 500 }}>
                             {activity.title}
                           </Typography>
                           <Chip
@@ -227,7 +228,11 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
             <List sx={{ px: 2 }}>
               {questionList.map((question) => {
                 const version = question.currentVersion ?? question.publishedVersion;
-                const questionText = version?.questionText ?? 'Без текста';
+                const displayTitle = version?.title?.trim()
+                  ? version.title
+                  : version?.questionText?.trim()
+                    ? version.questionText
+                    : 'Без названия';
                 const questionType = version?.questionType;
                 const points = version?.points;
                 const isSelected = selectedQuestionId === question.id;
@@ -287,9 +292,12 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
                         </Avatar>
                       </ListItemAvatar>
                       <ListItemText
+                        primaryTypographyProps={{ component: 'div' }}
+                        secondaryTypographyProps={{ component: 'div' }}
                         primary={
                           <Typography
                             variant="body2"
+                            component="div"
                             sx={{
                               fontWeight: isSelected ? 600 : 400,
                               display: '-webkit-box',
@@ -299,7 +307,7 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
                               wordBreak: 'break-word',
                             }}
                           >
-                            {questionText}
+                            {displayTitle}
                           </Typography>
                         }
                         secondary={

@@ -63,6 +63,28 @@ public class MediaUploadService {
         return mediaAssetQueryService.toResponse(mediaAssetRepository.save(asset));
     }
 
+    @Transactional
+    public MediaAsset uploadExercisePdf(MultipartFile file, Long userId) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Uploaded file is empty");
+        }
+
+        String extension = extensionOf(file.getOriginalFilename());
+        if (!"pdf".equals(extension)) {
+            throw new BusinessException("Only PDF files are accepted for exercise documents");
+        }
+        AssetType assetType = FileTypePolicy.resolveType(extension);
+        enforceSizeLimit(assetType, file.getSize());
+        String mime = verifyContent(assetType, extension, file);
+        String storageKey = UUID.randomUUID().toString();
+        String sha256 = writeAndHash(file, storageKey);
+
+        MediaAsset asset = new MediaAsset(assetType,
+                sanitizeFilename(file.getOriginalFilename()), storageKey,
+                mime, file.getSize(), sha256, userId);
+        return mediaAssetRepository.save(asset);
+    }
+
     private void enforceSizeLimit(AssetType type, long sizeBytes) {
         long limit = mediaProperties.maxBytesFor(type);
         if (sizeBytes > limit) {

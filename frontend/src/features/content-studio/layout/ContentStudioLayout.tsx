@@ -193,7 +193,6 @@ export const ContentStudioLayout: React.FC = () => {
       <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', maxWidth: '100%', boxSizing: 'border-box' }}>
         <ContentStudioCrumbContext.Provider value={setCrumbLabel}>
           <motion.div
-            key={location.pathname}
             {...PAGE_TRANSITION}
             style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}
           >

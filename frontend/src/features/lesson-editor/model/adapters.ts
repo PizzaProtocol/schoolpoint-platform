@@ -69,6 +69,24 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function sanitizeInlineBlanks(value: unknown): Record<string, import('./types').InlineBlankAnswer> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const out: Record<string, import('./types').InlineBlankAnswer> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (typeof key !== 'string' || key.length === 0 || key.length > 64) continue;
+    if (!isPlainObject(raw)) continue;
+    if (typeof raw.id !== 'string' || raw.id !== key) continue;
+    if (!Array.isArray(raw.answers)) continue;
+    const answers = (raw.answers as unknown[])
+      .filter((v): v is string => typeof v === 'string')
+      .map((s) => s.slice(0, 500))
+      .slice(0, 20);
+    const caseSensitive = typeof raw.caseSensitive === 'boolean' ? raw.caseSensitive : undefined;
+    out[key] = { id: key, answers, ...(caseSensitive !== undefined ? { caseSensitive } : {}) };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function clampInt(value: unknown, min: number, max: number): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   return Math.min(max, Math.max(min, Math.trunc(value)));
@@ -124,12 +142,20 @@ function sanitizeInlineIconNode(value: unknown): InlineIconNode | null {
   return { type: 'inline-icon', id: value.id, iconId: value.iconId };
 }
 
+function sanitizeInlineAnswerNode(value: unknown): import('./types').InlineAnswerNode | null {
+  if (!isPlainObject(value) || value.type !== 'inline-answer') return null;
+  if (typeof value.id !== 'string' || value.id.length === 0 || value.id.length > 64) return null;
+  const answerType = typeof value.answerType === 'string' && ['TEXT', 'NUMBER', 'DECIMAL'].includes(value.answerType) ? value.answerType : 'TEXT';
+  return { type: 'inline-answer', id: value.id, answerType: answerType as import('./types').InlineAnswerNode['answerType'] };
+}
+
 function sanitizeInlineNode(value: unknown): InlineNode | null {
   if (!isPlainObject(value)) return null;
   if (value.type === 'text') return sanitizeTextNode(value);
   if (value.type === 'link') return sanitizeLinkNode(value);
   if (value.type === 'inline-highlight') return sanitizeInlineHighlightNode(value);
   if (value.type === 'inline-icon') return sanitizeInlineIconNode(value);
+  if (value.type === 'inline-answer') return sanitizeInlineAnswerNode(value);
   return null;
 }
 
@@ -208,7 +234,8 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
 
   switch (type) {
     case 'TEXT': {
-      const block: TextBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children) } };
+      const blanks = sanitizeInlineBlanks(data.blanks);
+      const block: TextBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children), ...(blanks ? { blanks } : {}) } };
       return block;
     }
     case 'HEADING': {
@@ -362,8 +389,11 @@ function latexForPayload(latex: string): string {
 
 function blockForPayload(block: LessonBlock): LessonBlock {
   switch (block.type) {
-    case 'TEXT':
-      return { ...block, data: { children: block.data.children } };
+    case 'TEXT': {
+      const data: TextBlock['data'] = { children: block.data.children };
+      if (block.data.blanks && Object.keys(block.data.blanks).length > 0) data.blanks = block.data.blanks;
+      return { ...block, data };
+    }
     case 'HEADING':
       return { ...block, data: { level: block.data.level, children: headingChildrenForPayload(block.data.children) } };
     case 'QUOTE':
@@ -530,8 +560,17 @@ export function cloneInlineNodes(children: readonly InlineNode[]): InlineNode[] 
  */
 export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBlock['data'] {
   switch (block.type) {
-    case 'TEXT':
-      return { children: cloneBlockChildren(block.data.children) };
+    case 'TEXT': {
+      const data: TextBlock['data'] = { children: cloneBlockChildren(block.data.children) };
+      if ((block.data as TextBlock['data']).blanks) data.blanks = { ...((block.data as TextBlock['data']).blanks ?? {}) };
+      // Deep clone blanks answers arrays
+      if (data.blanks) {
+        for (const k of Object.keys(data.blanks)) {
+          data.blanks[k] = { ...data.blanks[k], answers: [...data.blanks[k].answers] };
+        }
+      }
+      return data;
+    }
     case 'QUOTE':
       return { children: cloneBlockChildren(block.data.children) };
     case 'CALLOUT':

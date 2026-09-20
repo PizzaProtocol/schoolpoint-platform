@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { useRoutes, type RouteObject } from 'react-router-dom';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
 import { ContentStudioLayout } from '../content-studio/layout/ContentStudioLayout';
 import { ContentStudioDashboardPage } from '../content-studio/dashboard/pages/ContentStudioDashboardPage';
 import { CONTENT_ROUTE_SEGMENTS } from '../../app/router/routes';
@@ -21,6 +23,12 @@ const TaskEditorPage = React.lazy(() => import('../task-editor/components/TaskEd
 const ContentStudioLessonsPage = React.lazy(() => import('../content-studio/pages/ContentStudioLessonsPage'));
 const ExercisesPage = React.lazy(() => import('../content-studio/exercises/pages/ExercisesPage'));
 const ExerciseEditorPage = React.lazy(() => import('../content-studio/exercises/pages/ExerciseEditorPage'));
+
+const PageLoader: React.FC = () => (
+  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+    <CircularProgress />
+  </Box>
+);
 
 const contentRoutes = [
   {
@@ -133,12 +141,13 @@ const contentRoutes = [
     ],
   },
   {
-    // Editor opens outside ContentStudioLayout: no breadcrumb/context chrome,
-    // the page renders its own compact editor toolbar below the global header.
+    // Editor opens outside ContentStudioLayout: isolated Suspense prevents LessonEditorPage suspend from bubbling to WorkspaceRouter
     path: CONTENT_ROUTE_SEGMENTS.lessonEdit,
     element: (
       <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования урока выберите рабочий контекст.">
-        <LessonEditorPage />
+        <Suspense fallback={<PageLoader />}>
+          <LessonEditorPage />
+        </Suspense>
       </AcademicContextGuard>
     ),
   },

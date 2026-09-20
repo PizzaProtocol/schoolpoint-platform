@@ -3,7 +3,7 @@
 ## Current Implementation
 
 - **Database:** PostgreSQL, **Migrations:** Flyway 10.15.0
-- **Total migrations:** 150 (V1-V150 + V099.5), **Latest:** V150
+- **Total migrations:** 178 (V1-V178), **Latest:** V178
 - **Extensions:** uuid-ossp, pgcrypto
 
 ### Key Tables
@@ -18,7 +18,9 @@
 
 **Homework:** homework (1:1 per lesson), homework_item (EXERCISE or TEST)
 
-**Media:** media_asset (IMAGE/FILE/VIDEO, SHA-256)
+**Media:** media_asset (IMAGE/FILE/VIDEO, SHA-256 — now lesson_id nullable for exercise-PDF reuse)
+
+**PDF Exercises:** pdf_exercise_documents (UUID PK, FK→exercise, FK→media_asset, pageCount), pdf_exercise_fields (UUID PK, FK→pdf_exercise_documents, page/sort order, DOUBLE PRECISION rect, fieldType, name, required, readOnly)
 
 **Audit:** audit_events (immutable, SHA-256 hash chain), audit_hash_chain_state (singleton)
 
@@ -40,6 +42,6 @@ One active draft per program (unique partial on copied_from_program_id)
 4. Tenant architecture (V90) — completely removed
 5. Chapter table (V119) — removed
 
-### Recent Changes (V121-V150)
+### Recent Changes (V121-V178)
 
-V121: NOT NULL constraints finalized. V130: Direct FK topic→PGS. V131: Dropped curriculum+grade_subject. V132: Dropped grading. V133: Renamed program→education_program. V135: Copy-on-write. V139: lesson_document table. V140: lesson.status. V141: media_asset. V143: homework tables. V149: exercise table. V150: permission category fix.
+V121: NOT NULL constraints finalized. V130: Direct FK topic→PGS. V131: Dropped curriculum+grade_subject. V132: Dropped grading. V133: Renamed program→education_program. V135: Copy-on-write. V139: lesson_document table. V140: lesson.status. V141: media_asset. V143: homework tables. V149: exercise table. V150: permission category fix. V155: Dropped exercise content column. V174: exercise_references. V177: exercise junction IDs. **V178: PDF exercise tables (pdf_exercise_documents + pdf_exercise_fields); media_asset.lesson_id made nullable.**

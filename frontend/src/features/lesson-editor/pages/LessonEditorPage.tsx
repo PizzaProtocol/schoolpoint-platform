@@ -17,6 +17,7 @@ import { LessonEditorHeader, UNTITLED_TITLE_PLACEHOLDER, type LifecycleAction } 
 import { LessonEditor } from '../components/LessonEditor';
 import { ConflictDialog } from '../components/ConflictDialog';
 import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog';
+import { PdfFullscreenPortal } from '../components/PdfFullscreenPortal';
 
 function parseIntParam(value: string | undefined): number | null {
   if (value == null) return null;
@@ -41,7 +42,7 @@ export function LessonEditorPage() {
   const queryClient = useQueryClient();
 
   const { data: lesson, isLoading: lessonLoading } = useLesson(topicId, lessonId);
-  const docQuery = useLessonDocument(lessonId);
+  const docQuery = useLessonDocument(topicId, lessonId);
   const document = docQuery.data;
 
   const publishing = useLessonPublishing(topicId ?? -1, lessonId ?? -1);
@@ -101,7 +102,7 @@ export function LessonEditorPage() {
 
   /** Check whether a captured lifecycle still matches the current one. */
   const isCurrentLifecycle = useCallback(
-    (captured: { lessonId: number; generation: number }) =>
+    (captured: { topicId: number; lessonId: number; generation: number }) =>
       lessonIdRef.current === captured.lessonId &&
       lifecycleGenerationRef.current === captured.generation,
     [],
@@ -109,17 +110,19 @@ export function LessonEditorPage() {
 
   // ── Autosave state machine (single instance, owns expectedDocumentVersion) ──
   const autosave = useLessonAutosave({
+    topicId: topicId ?? -1,
     lessonId: lessonId ?? -1,
     lifecycleGeneration,
     enabled: !editorReadOnly,
     onReloadServer: () => {
       // Read the CURRENT document from the query cache (not the stale closure).
       // A stale closure may hold data from a previous lesson lifecycle.
-      const currentDoc = lessonId != null
-        ? queryClient.getQueryData<ReturnType<typeof useLessonDocument>['data']>(
-            lessonDocumentKeys.document(lessonId),
-          )
-        : undefined;
+      const currentDoc =
+        topicId != null && lessonId != null
+          ? queryClient.getQueryData<ReturnType<typeof useLessonDocument>['data']>(
+              lessonDocumentKeys.document(topicId, lessonId),
+            )
+          : undefined;
       // Guard: if the query is still loading, document is undefined — do NOT
       // interpret this as "no draft" and wipe the store.
       if (currentDoc === undefined) return;
@@ -128,7 +131,7 @@ export function LessonEditorPage() {
       // CRITICAL: lifecycle check BEFORE any store mutation.
       // This callback may fire from a stale conflict resolution.
       const generation = lifecycleGenerationRef.current;
-      const capturedLifecycle = { lessonId: lessonId!, generation };
+      const capturedLifecycle = { topicId: topicId!, lessonId: lessonId!, generation };
       if (!isCurrentLifecycle(capturedLifecycle)) return;
       const draft = currentDoc?.draft;
       if (draft != null) {
@@ -238,7 +241,7 @@ export function LessonEditorPage() {
       // CRITICAL: lifecycle check BEFORE any store mutation.
       // A stale callback from a previous lifecycle must NEVER write to editorStore.
       // Checking after setDocument() is too late — the damage is already done.
-      const capturedLifecycle = { lessonId: lessonId!, generation };
+      const capturedLifecycle = { topicId: topicId!, lessonId: lessonId!, generation };
       if (!isCurrentLifecycle(capturedLifecycle)) return;
       const parsed = payloadToDocument(payload);
       if (parsed == null) return;
@@ -249,7 +252,7 @@ export function LessonEditorPage() {
       appliedRef.current = { lessonId: lessonId!, documentVersion };
       setExpectedVersion(documentVersion, capturedLifecycle);
     },
-    [lessonId, setExpectedVersion, isCurrentLifecycle],
+    [topicId, lessonId, setExpectedVersion, isCurrentLifecycle],
   );
 
   // Store applyServerDraft in a ref so that stale callbacks (e.g. onReloadServer)
@@ -281,7 +284,7 @@ export function LessonEditorPage() {
     // Capture the CURRENT lifecycle generation.  If the lesson changes before
     // this effect's async results arrive, the lifecycle check will reject the
     // stale call.
-    const capturedLifecycle = { lessonId, generation: lifecycleGenerationRef.current };
+    const capturedLifecycle = { topicId: topicId!, lessonId, generation: lifecycleGenerationRef.current };
 
     // CRITICAL: lifecycle check BEFORE any store mutation.
     // This effect may fire from a stale React Query cache entry.
@@ -406,6 +409,8 @@ export function LessonEditorPage() {
           onCancel={handleNavCancel}
         />
       </Box>
+      {/* Isolated fullscreen PDF editor — outside CanvasViewport's ReactFlowProvider to avoid StoreUpdater loop */}
+      <PdfFullscreenPortal />
     </LessonEditorContext.Provider>
   );
 }

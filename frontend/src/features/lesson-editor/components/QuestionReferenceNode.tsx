@@ -14,6 +14,8 @@ import { useCanvasTool, useCanvasTemporaryPan } from '../model/canvasTool';
 import type { QuestionReferenceBlock } from '../model/types';
 import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
 import type { CanvasNodeData } from '../model/canvasAdapter';
+import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
+import { usePdfCardStateOptional } from './PdfCardStateContext';
 
 /**
  * Canvas QUESTION_REFERENCE node — thin React Flow container.
@@ -30,11 +32,42 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
   const [hovered, setHovered] = useState(false);
+  const { data: question } = useQuestion(block?.data.questionId ?? null);
+  const pdfState = usePdfCardStateOptional(block?.id ?? '');
   const selected = blockId != null && selectedBlockIds.includes(blockId);
 
   if (block == null || block.type !== 'QUESTION_REFERENCE') return null;
 
+  const version = question?.currentVersion ?? question?.publishedVersion;
+  const isInteractivePdf = version?.questionType === 'INTERACTIVE_PDF' && question?.exerciseId != null;
+
   const idleHoverOutline = alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.35 : 0.25);
+
+  // Interactive PDF: node must NOT render InteractivePdfCard. Only anchor logic.
+  // Ensures collapsed pinned state does not spawn second card (single source = InteractivePdfOverlayLayer).
+  if (isInteractivePdf) {
+    const pinned = pdfState?.pinned ?? false;
+    if (pinned) {
+      // Pinned: no UI on canvas — minimal hidden placeholder keeps ReactFlow node identity but renders no card
+      return (
+        <Box
+          data-block-id={block.id}
+          data-canvas-block="question-reference"
+          data-interactive-pdf-anchor={block.id}
+          sx={{ width: 2, height: 2, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}
+        />
+      );
+    }
+    // Unpinned: invisible anchor only — overlay computes position and portals card to interactive-pdf-overlay
+    return (
+      <Box
+        data-block-id={block.id}
+        data-canvas-block="question-reference"
+        data-interactive-pdf-anchor={block.id}
+        sx={{ minWidth: 260, maxWidth: 420, minHeight: 32, pointerEvents: 'none' }}
+      />
+    );
+  }
 
   return (
     <Box

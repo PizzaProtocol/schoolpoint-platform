@@ -1,3 +1,5 @@
+package ru.ildar.schoolpoint.onboarding.controller;
+
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;

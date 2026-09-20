@@ -143,6 +143,14 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
   const insertionPreview = useMathInsertionPreview();
   const isMathDragging = useMathDraggingId();
   const isInsertionTarget = blockId != null && insertionPreview?.textBlockId === blockId;
+  // Точная копия сниппета из ТЗ для диагностики
+  const id = blockId;
+  useEffect(() => {
+    console.log(`🟢 [TextNode MOUNT] id=${id}`);
+    return () => {
+      console.log(`🔴 [TextNode UNMOUNT] id=${id}`);
+    };
+  }, [id]);
 
   // Persistent MATH insertions (layout-only, derived from MATH layout entries
   // into this TEXT node). While that MATH is being dragged its own spacer is
@@ -193,6 +201,9 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
     if (!isEditing || blockId == null) return;
     focusBlockEditor(blockId);
   }, [isEditing, blockId]);
+
+  // Диагностика драг-бага #015 — рендер/размонтирование во время перетаскивания
+  console.log(`🔵 [TextNode RENDER] id=${blockId} selected=${selected} isEditing=${isEditing} blockExists=${block != null} width=${String(width)} height=${String(height)}`);
 
   /**
    * Σ (convert-to-math): the editor split the selection and parsed the LaTeX —
@@ -491,6 +502,7 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
           <Box sx={{ color: 'text.disabled' }}>Введите текст…</Box>
         ) : (
           <ParagraphNodesView
+            blockId={block.id}
             children={blockChildren}
             gapIndex={isInsertionTarget ? insertionPreview.paragraphIndex : null}
             gapHeight={isInsertionTarget ? insertionPreview.gapHeight : 0}

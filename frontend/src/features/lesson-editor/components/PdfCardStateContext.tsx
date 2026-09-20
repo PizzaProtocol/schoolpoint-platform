@@ -1,0 +1,218 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+
+export interface PdfCardPosition {
+  x: number;
+  y: number;
+}
+
+export type PdfCardPositionMode = 'anchor' | 'free';
+
+export interface PdfCardState {
+  pinned: boolean;
+  collapsed: boolean;
+  /** Overlay-local position. Used only when pinned === false and mode === 'free'. */
+  position: PdfCardPosition | null;
+  positionMode: PdfCardPositionMode;
+}
+
+interface PdfCardStateContextValue {
+  getState: (blockId: string) => PdfCardState;
+  setPinned: (blockId: string, pinned: boolean) => void;
+  setCollapsed: (blockId: string, collapsed: boolean) => void;
+  togglePinned: (blockId: string) => void;
+  toggleCollapsed: (blockId: string) => void;
+  setPosition: (blockId: string, position: PdfCardPosition) => void;
+  setPositionMode: (blockId: string, mode: PdfCardPositionMode) => void;
+}
+
+export const DEFAULT_PDF_CARD_STATE: PdfCardState = {
+  pinned: false,
+  collapsed: false,
+  position: null,
+  positionMode: 'anchor',
+};
+
+export interface StoredPdfCardState {
+  pinned: boolean;
+  collapsed: boolean;
+  position: { x: number; y: number } | null;
+  positionMode: 'anchor' | 'free';
+}
+
+function pdfCardStorageKey(lessonId: string | number | null | undefined): string {
+  const id = lessonId != null && String(lessonId).length > 0 ? String(lessonId) : 'default';
+  return `schoolpoint:editor:pdf_cards:${id}`;
+}
+
+function isValidPosition(v: unknown): v is { x: number; y: number } {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as { x: unknown }).x === 'number' &&
+    typeof (v as { y: unknown }).y === 'number' &&
+    Number.isFinite((v as { x: number }).x) &&
+    Number.isFinite((v as { y: number }).y)
+  );
+}
+
+function loadPdfCardStates(lessonId: string | number | null | undefined): Map<string, PdfCardState> {
+  if (typeof window === 'undefined') return new Map();
+  try {
+    const raw = window.localStorage.getItem(pdfCardStorageKey(lessonId));
+    if (!raw) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return new Map();
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    const map = new Map<string, PdfCardState>();
+    for (const [blockId, value] of entries) {
+      if (typeof value !== 'object' || value === null) continue;
+      const v = value as Partial<StoredPdfCardState>;
+      const pinned = typeof v.pinned === 'boolean' ? v.pinned : false;
+      const collapsed = typeof v.collapsed === 'boolean' ? v.collapsed : false;
+      const positionMode: PdfCardPositionMode = v.positionMode === 'free' ? 'free' : 'anchor';
+      let position: PdfCardPosition | null = null;
+      if (v.position != null && isValidPosition(v.position)) {
+        position = { x: v.position.x, y: v.position.y };
+      }
+      // free mode without position is inconsistent — normalize to anchor
+      if (positionMode === 'free' && position == null) continue;
+      map.set(blockId, { pinned, collapsed, position, positionMode });
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+function savePdfCardStates(lessonId: string | number | null | undefined, states: Map<string, PdfCardState>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const obj: Record<string, StoredPdfCardState> = {};
+    for (const [blockId, st] of states) {
+      obj[blockId] = {
+        pinned: st.pinned,
+        collapsed: st.collapsed,
+        position: st.position,
+        positionMode: st.positionMode,
+      };
+    }
+    window.localStorage.setItem(pdfCardStorageKey(lessonId), JSON.stringify(obj));
+  } catch {
+    // quota or serialization error — ignore, state remains in memory
+  }
+}
+
+const PdfCardStateContext = createContext<PdfCardStateContextValue | undefined>(undefined);
+
+export function PdfCardStateProvider({
+  children,
+  lessonId,
+}: {
+  children: React.ReactNode;
+  lessonId?: string | number | null;
+}): React.JSX.Element {
+  const [states, setStates] = useState<Map<string, PdfCardState>>(() => loadPdfCardStates(lessonId));
+
+  const getState = useCallback(
+    (blockId: string): PdfCardState => {
+      return states.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+    },
+    [states],
+  );
+
+  const setPinned = useCallback((blockId: string, pinned: boolean) => {
+    setStates((prev) => {
+      const next = new Map(prev);
+      const prevState = prev.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+      next.set(blockId, { ...prevState, pinned });
+      return next;
+    });
+  }, []);
+
+  const setCollapsed = useCallback((blockId: string, collapsed: boolean) => {
+    setStates((prev) => {
+      const next = new Map(prev);
+      const prevState = prev.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+      next.set(blockId, { ...prevState, collapsed });
+      return next;
+    });
+  }, []);
+
+  const togglePinned = useCallback(
+    (blockId: string) => {
+      setStates((prev) => {
+        const current = prev.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+        const next = new Map(prev);
+        next.set(blockId, { ...current, pinned: !current.pinned });
+        return next;
+      });
+    },
+    [],
+  );
+
+  const toggleCollapsed = useCallback((blockId: string) => {
+    setStates((prev) => {
+      const next = new Map(prev);
+      const prevState = prev.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+      next.set(blockId, { ...prevState, collapsed: !prevState.collapsed });
+      return next;
+    });
+  }, []);
+
+  const setPosition = useCallback((blockId: string, position: PdfCardPosition) => {
+    setStates((prev) => {
+      const next = new Map(prev);
+      const prevState = prev.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+      next.set(blockId, { ...prevState, position, positionMode: 'free' as const });
+      return next;
+    });
+  }, []);
+
+  const setPositionMode = useCallback((blockId: string, mode: PdfCardPositionMode) => {
+    setStates((prev) => {
+      const next = new Map(prev);
+      const prevState = prev.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+      next.set(blockId, { ...prevState, positionMode: mode });
+      return next;
+    });
+  }, []);
+
+  // Sync every change to localStorage (covers togglePinned, toggleCollapsed, setPosition, resetPosition via setPositionMode)
+  useEffect(() => {
+    savePdfCardStates(lessonId, states);
+  }, [lessonId, states]);
+
+  // When lessonId changes while provider stays mounted, reload its bucket
+  useEffect(() => {
+    setStates(loadPdfCardStates(lessonId));
+  }, [lessonId]);
+
+  return (
+    <PdfCardStateContext.Provider value={{ getState, setPinned, setCollapsed, togglePinned, toggleCollapsed, setPosition, setPositionMode }}>
+      {children}
+    </PdfCardStateContext.Provider>
+  );
+}
+
+export function usePdfCardState(blockId: string): PdfCardState & {
+  togglePinned: () => void;
+  toggleCollapsed: () => void;
+  setPosition: (pos: PdfCardPosition) => void;
+} {
+  const ctx = useContext(PdfCardStateContext);
+  if (!ctx) {
+    throw new Error('usePdfCardState must be used within PdfCardStateProvider');
+  }
+  const state = ctx.getState(blockId);
+  return {
+    ...state,
+    togglePinned: () => ctx.togglePinned(blockId),
+    toggleCollapsed: () => ctx.toggleCollapsed(blockId),
+    setPosition: (pos: PdfCardPosition) => ctx.setPosition(blockId, pos),
+  };
+}
+
+export function usePdfCardStateOptional(blockId: string): PdfCardState | undefined {
+  const ctx = useContext(PdfCardStateContext);
+  return ctx?.getState(blockId);
+}

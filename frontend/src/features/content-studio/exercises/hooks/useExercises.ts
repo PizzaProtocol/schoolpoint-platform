@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { exercisesApi, type ExerciseFilters } from '../api/exercises.api';
 import { exerciseKeys } from './exerciseKeys';
 import type { Exercise, ExerciseCreateRequest, ExerciseUpdateRequest } from '../types/Exercise';
@@ -16,6 +16,11 @@ export function useExercise(id: number | null) {
     queryKey: exerciseKeys.detail(id!),
     queryFn: () => exercisesApi.getById(id!),
     enabled: id != null,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
+    staleTime: Infinity,
   });
 }
 

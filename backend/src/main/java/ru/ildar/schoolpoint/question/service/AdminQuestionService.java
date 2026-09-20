@@ -210,6 +210,7 @@ public class AdminQuestionService {
             }
             case MATCHING, ORDERING -> "";
             case EXPRESSION, FILL_IN_BLANKS -> correctAnswer != null ? correctAnswer : "";
+            case INTERACTIVE_PDF -> "";
         };
     }
 }

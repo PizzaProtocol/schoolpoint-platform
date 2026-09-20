@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { questionsApi } from '../api/questions.api';
 import type { CreateQuestionRequest, UpdateQuestionRequest, QuestionResponse } from '../types/Question';
 
@@ -22,6 +22,11 @@ export function useQuestionsByExercise(
       return questionsApi.listByExercise(exerciseId);
     },
     enabled: exerciseId != null,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
+    staleTime: Infinity,
   });
 }
 

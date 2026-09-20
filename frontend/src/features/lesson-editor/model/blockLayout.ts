@@ -84,7 +84,7 @@ export function findFreeBlockPlacement(
 
 const LAYOUT_PREFIX = 'sp.lesson-editor.layout.v1.';
 
-export function layoutStorageKey(lessonId: number): string {
+export function layoutStorageKey(lessonId: number | string): string {
   return `${LAYOUT_PREFIX}${lessonId}`;
 }
 
@@ -93,16 +93,24 @@ export function layoutStorageKey(lessonId: number): string {
  * an empty map (blocks fall back to `DEFAULT_BLOCK_POSITION`); entries with a
  * valid position keep it even when their optional size fields are garbage
  * (the node just keeps its content-driven size).
+ * Strict sanitization: NaN / non-finite coordinates are replaced with
+ * DEFAULT_BLOCK_POSITION and persisted as clean defaults on next save.
  */
-export function loadBlockLayouts(lessonId: number): Map<string, BlockLayout> {
+export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLayout> {
   const map = new Map<string, BlockLayout>();
+  let needsCleanup = false;
+  let parsed: unknown = null;
   try {
     const raw = localStorage.getItem(layoutStorageKey(lessonId));
     if (raw == null) return map;
-    const parsed: unknown = JSON.parse(raw);
+    parsed = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed == null || Array.isArray(parsed)) return map;
-    for (const [id, value] of Object.entries(parsed)) {
-      if (typeof value !== 'object' || value == null) continue;
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value !== 'object' || value == null) {
+        map.set(id, { ...DEFAULT_BLOCK_POSITION });
+        needsCleanup = true;
+        continue;
+      }
       const { x, y, width, height, insertion } = value as {
         x?: unknown;
         y?: unknown;
@@ -110,7 +118,19 @@ export function loadBlockLayouts(lessonId: number): Map<string, BlockLayout> {
         height?: unknown;
         insertion?: unknown;
       };
-      if (typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)) {
+      // Строгая проверка конечности — NaN === NaN даёт false, поэтому
+      // без Number.isFinite на каждом кадре генерируются новые объекты нод
+      // и <StoreUpdater> уходит в Maximum update depth exceeded.
+      if (
+        typeof x === 'number' &&
+        Number.isFinite(x) &&
+        typeof y === 'number' &&
+        Number.isFinite(y) &&
+        x > -10000 &&
+        y > -10000 &&
+        x < 50000 &&
+        y < 50000
+      ) {
         const layout: BlockLayout = { x, y };
         if (typeof width === 'number' && Number.isFinite(width) && width >= 0) layout.width = width;
         if (typeof height === 'number' && Number.isFinite(height) && height >= 0) layout.height = height;
@@ -133,10 +153,24 @@ export function loadBlockLayouts(lessonId: number): Map<string, BlockLayout> {
           layout.insertion = parsedInsertion;
         }
         map.set(id, layout);
+      } else {
+        // Битая координата (NaN, null, Infinity или экстремальный дрейф) — сбрасываем в дефолт
+        map.set(id, { ...DEFAULT_BLOCK_POSITION });
+        needsCleanup = true;
       }
     }
   } catch {
     /* unreadable storage → default layout */
+    return map;
+  }
+  // Самовосстановление хранилища: перезаписываем битые записи дефолтами
+  if (needsCleanup && parsed != null && typeof parsed === 'object') {
+    try {
+      const cleaned = Object.fromEntries(map);
+      localStorage.setItem(layoutStorageKey(lessonId), JSON.stringify(cleaned));
+    } catch {
+      /* storage full/unavailable — best-effort */
+    }
   }
   return map;
 }
@@ -146,17 +180,24 @@ export function loadBlockLayouts(lessonId: number): Map<string, BlockLayout> {
  * optional user-resized dimensions). The whole entry is replaced: callers
  * that only move a block merge the stored size back in before saving (see
  * CanvasViewport), so a position drag never drops a resized width/height.
+ * Санитаризация: NaN / Infinity сохраняются как DEFAULT_BLOCK_POSITION.
  */
-export function saveBlockLayout(lessonId: number, blockId: string, layout: BlockLayout): void {
+export function saveBlockLayout(lessonId: number | string, blockId: string, layout: BlockLayout): void {
   try {
+    const sanitized: BlockLayout = {
+      x: Number.isFinite(layout.x) ? layout.x : DEFAULT_BLOCK_POSITION.x,
+      y: Number.isFinite(layout.y) ? layout.y : DEFAULT_BLOCK_POSITION.y,
+      ...(typeof layout.width === 'number' && Number.isFinite(layout.width) && layout.width >= 0 ? { width: layout.width } : {}),
+      ...(typeof layout.height === 'number' && Number.isFinite(layout.height) && layout.height >= 0 ? { height: layout.height } : {}),
+      ...(layout.insertion !== undefined ? { insertion: layout.insertion } : {}),
+    };
+    // Дополнительная проверка на экстремальный дрейф
+    if (sanitized.x < -10000 || sanitized.y < -10000 || sanitized.x > 50000 || sanitized.y > 50000) {
+      sanitized.x = DEFAULT_BLOCK_POSITION.x;
+      sanitized.y = DEFAULT_BLOCK_POSITION.y;
+    }
     const next = new Map(loadBlockLayouts(lessonId));
-    next.set(blockId, {
-      x: layout.x,
-      y: layout.y,
-      ...(layout.width !== undefined && { width: layout.width }),
-      ...(layout.height !== undefined && { height: layout.height }),
-      ...(layout.insertion !== undefined && { insertion: layout.insertion }),
-    });
+    next.set(blockId, sanitized);
     localStorage.setItem(layoutStorageKey(lessonId), JSON.stringify(Object.fromEntries(next)));
   } catch {
     /* storage full/unavailable — layout is best-effort */
@@ -168,7 +209,7 @@ export function saveBlockLayout(lessonId: number, blockId: string, layout: Block
  * blocks). Unknown ids are no-ops; dropping the last entry removes the whole
  * storage key instead of leaving an empty shell.
  */
-export function removeBlockLayout(lessonId: number, blockId: string): void {
+export function removeBlockLayout(lessonId: number | string, blockId: string): void {
   try {
     const next = new Map(loadBlockLayouts(lessonId));
     if (!next.delete(blockId)) return;
@@ -183,7 +224,7 @@ export function removeBlockLayout(lessonId: number, blockId: string): void {
   }
 }
 
-export function clearBlockLayouts(lessonId: number): void {
+export function clearBlockLayouts(lessonId: number | string): void {
   try {
     localStorage.removeItem(layoutStorageKey(lessonId));
   } catch {

@@ -19,6 +19,7 @@ import {
   setTextColorInRange,
   toggleLegacyMarkInRange,
 } from '../model/textSelection';
+import { useEditorStore } from '../model/editorStore';
 import type { SelectionMarkState } from '../model/textSelection';
 import { parseMathExpression } from '../model/mathExpression';
 import { detectMathExpression, type MathDetectionResult } from '../model/mathDetector';
@@ -145,6 +146,13 @@ export interface EditableRichBlockProps {
    * and inserts it into the contentEditable surface.
    */
   onInsertIcon?(iconId: InlineIconDefinition['id']): void;
+  /**
+   * Insert an inline blank (Cloze) at the current cursor position.
+   * Used in Lesson Editor TEXT blocks.
+   */
+  onInsertInlineBlank?(): void;
+  /** Block id for inline blank double-click handling. */
+  blockId?: string;
 }
 
 function inlinesAreEmpty(nodes: readonly InlineNode[]): boolean {
@@ -191,6 +199,8 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     onInsertInlineAnswer,
     onInsertHighlight,
     onInsertIcon,
+    onInsertInlineBlank,
+    blockId,
   },
   ref,
 ) {
@@ -596,6 +606,19 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     commit(root.innerHTML);
   }, [commit]);
 
+  const handleBlankDoubleClick = useCallback(
+    (event: React.MouseEvent) => {
+      const target = (event.target as HTMLElement).closest('[data-inline-blank-id]') as HTMLElement | null;
+      if (target == null) return;
+      const blankId = target.getAttribute('data-inline-blank-id');
+      if (blankId == null || blockId == null) return;
+      event.stopPropagation();
+      event.preventDefault();
+      useEditorStore.getState().openInlineBlank(blockId, blankId);
+    },
+    [blockId],
+  );
+
   /**
    * A mousedown that finds NO selection (e.g. inside an open picker popover,
    * where React still routes the event through the toolbar fiber) must never
@@ -974,6 +997,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
             onConvertWholeBlock != null ? handleConvertWholeBlockClick : convertToMath
           }
           onInsertInlineAnswer={onInsertInlineAnswer}
+          onInsertInlineBlank={onInsertInlineBlank}
           onInsertHighlight={onInsertHighlight ?? handleInsertHighlight}
           onInsertIcon={onInsertIcon ?? handleInsertIcon}
           mathDetection={mathDetection}
@@ -1041,6 +1065,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
         }}
         onBlur={handleBlur}
         onPaste={handlePaste}
+        onDoubleClick={handleBlankDoubleClick}
         data-placeholder={placeholder}
         data-empty={empty || undefined}
         sx={{
@@ -1087,6 +1112,32 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
               borderColor: 'primary.main',
               boxShadow: '0 0 0 1px',
               boxShadowColor: 'primary.light',
+            },
+          },
+          '& .inline-blank-pill': {
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minWidth: 92,
+            maxWidth: 260,
+            height: 28,
+            px: 1.5,
+            borderRadius: '14px',
+            bgcolor: 'action.hover',
+            border: '1px solid',
+            borderColor: 'divider',
+            color: 'text.secondary',
+            fontSize: '0.875rem',
+            lineHeight: 1,
+            verticalAlign: 'middle',
+            cursor: 'pointer',
+            userSelect: 'none',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            transition: 'border-color 120ms ease, background-color 120ms ease',
+            '&:hover': {
+              borderColor: 'primary.main',
             },
           },
           '&[data-empty]::before': {

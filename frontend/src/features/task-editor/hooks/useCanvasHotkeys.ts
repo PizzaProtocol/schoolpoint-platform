@@ -24,7 +24,9 @@ export function useCanvasHotkeys({
 
   // Stable reference to the latest setEditorTool for the event listener.
   const setEditorToolRef = useRef(setEditorTool);
-  setEditorToolRef.current = setEditorTool;
+  useEffect(() => {
+    setEditorToolRef.current = setEditorTool;
+  }, [setEditorTool]);
 
   const handleToolSwitch = useCallback((mode: EditorTool) => {
     if (isSpacePressed) {

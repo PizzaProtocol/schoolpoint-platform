@@ -49,6 +49,8 @@ export interface TextFormattingToolbarProps {
    * Present only in the Task Editor for INPUT question types.
    */
   onInsertInlineAnswer?(): void;
+  /** Insert an inline blank (Cloze) at cursor — Lesson Editor TEXT blocks. */
+  onInsertInlineBlank?(): void;
   /**
    * Insert an inline highlight at the cursor position.
    * Present in the Lesson Editor for TEXT/QUOTE/CALLOUT blocks.
@@ -192,6 +194,7 @@ export function TextFormattingToolbar({
   onMouseDown,
   onConvertToMath,
   onInsertInlineAnswer,
+  onInsertInlineBlank,
   onInsertHighlight,
   onInsertIcon,
   mathDetection = { isMath: false, confidence: 0 },
@@ -272,6 +275,21 @@ export function TextFormattingToolbar({
               size="small"
               aria-label="Вставить поле ответа"
               onClick={onInsertInlineAnswer}
+              sx={BUTTON_SX}
+            >
+              <InputIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <ToolbarDivider />
+        </>
+      )}
+      {onInsertInlineBlank != null && (
+        <>
+          <Tooltip title="Вставить пропуск">
+            <IconButton
+              size="small"
+              aria-label="Вставить пропуск"
+              onClick={onInsertInlineBlank}
               sx={BUTTON_SX}
             >
               <InputIcon fontSize="small" />

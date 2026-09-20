@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useBlocker, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Box, Typography, TextField, Button, MenuItem, Skeleton,
   Alert, Chip, IconButton, Tooltip, Card, Collapse, Snackbar,
-  Checkbox,
+  Checkbox, Menu, CardContent, ListItemIcon, ListItemText,
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
@@ -21,6 +22,9 @@ import {
   Visibility as PreviewIcon,
   CheckBoxOutlineBlank as CheckBoxOutlineBlankIcon,
   CheckBox as CheckBoxIcon,
+  PictureAsPdf as PictureAsPdfIcon,
+  QuestionAnswer as QuestionAnswerIcon,
+  ArrowDropDown as ArrowDropDownIcon,
 } from '@mui/icons-material';
 import { DocumentPreview } from '../../../document-export/components/DocumentPreview';
 import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
@@ -39,9 +43,14 @@ import {
   useDeleteExercise,
   useCopyExercise,
 } from '../hooks/useExercises';
-import { useQuestionsByExercise, useDeleteQuestion } from '../../questions/hooks/useQuestions';
+import { useQuestionsByExercise, useDeleteQuestion, useUpdateQuestion } from '../../questions/hooks/useQuestions';
 import { AttachExerciseToLessonDialog } from '../components/AttachExerciseToLessonDialog';
 import { QuestionComposer } from '../components/QuestionComposer';
+import { PdfQuestionComposer, type PdfExerciseDraft } from '../components/PdfQuestionComposer';
+import { pdfExerciseDocumentApi } from '../api/pdfExerciseDocument.api';
+import type { PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
+import { usePdfExerciseDocuments, useUpdatePdfDocumentTitle } from '../hooks/usePdfExerciseDocuments';
+import { questionsApi } from '../../questions/api/questions.api';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { CONTENT_ROUTES, contentExerciseEditRoute } from '../../../../app/router/routes';
 import { usePermissions, PermissionCode } from '../../../../shared/rbac';
@@ -137,8 +146,41 @@ export const ExerciseEditorPage: React.FC = () => {
   const [previewAudience, setPreviewAudience] = useState<ExportAudience>('TEACHER');
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set());
+  const [pdfComposerOpen, setPdfComposerOpen] = useState(false);
+  const [pdfDrafts, setPdfDrafts] = useState<PdfExerciseDraft[]>([]);
+  const [editingPdfDocumentId, setEditingPdfDocumentId] = useState<string | null>(null);
+  const [addMenuAnchor, setAddMenuAnchor] = useState<null | HTMLElement>(null);
+  const { data: persistedPdfDocuments } = usePdfExerciseDocuments(exerciseId);
+  const updatePdfTitleMutation = useUpdatePdfDocumentTitle(exerciseId ?? 0);
+  const [editingTitleDocId, setEditingTitleDocId] = useState<string | null>(null);
+  const [editingTitleValue, setEditingTitleValue] = useState<string>('');
+  const [titlePendingId, setTitlePendingId] = useState<string | null>(null);
+  const [editingQuestionTitleId, setEditingQuestionTitleId] = useState<string | null>(null);
+  const [editingQuestionTitleValue, setEditingQuestionTitleValue] = useState<string>('');
+  const [questionTitlePendingId, setQuestionTitlePendingId] = useState<string | null>(null);
+  const updateQuestionTitleMutation = useUpdateQuestion(exerciseId ?? 0);
+  const editingPdfDocument = useMemo(() => {
+    if (!editingPdfDocumentId) return null;
+    return persistedPdfDocuments?.find(doc => doc.id === editingPdfDocumentId) ?? null;
+  }, [persistedPdfDocuments, editingPdfDocumentId]);
   const documentExport = useDocumentExport({ kind: 'exercise', audience: previewAudience });
   const pdfExport = usePdfExport();
+
+  // Map questionId -> PdfDocument for linked PDFs
+  const pdfDocumentsByQuestionId = useMemo(() => {
+    const map = new Map<string, PdfExerciseDocumentDto>();
+    persistedPdfDocuments?.forEach((doc) => {
+      if (doc.questionId) map.set(doc.questionId, doc);
+    });
+    return map;
+  }, [persistedPdfDocuments]);
+
+  // Orphan docs (legacy, questionId == null) – shown only as draft technical section
+  const orphanPdfDocuments = useMemo(() => {
+    return persistedPdfDocuments?.filter((doc) => !doc.questionId) ?? [];
+  }, [persistedPdfDocuments]);
+
+  const queryClient = useQueryClient();
 
   const canManageTags = hasPermission(PermissionCode.TAG_MANAGE);
   const createTagMutation = useCreateTag();
@@ -201,6 +243,7 @@ export const ExerciseEditorPage: React.FC = () => {
   }, [exercise]);
 
   const isDirty = useMemo(() => {
+    if (pdfDrafts.length > 0) return true;
     if (isCreateMode) {
       return Boolean(
         title.trim() ||
@@ -229,7 +272,7 @@ export const ExerciseEditorPage: React.FC = () => {
       JSON.stringify(topicIds) !== JSON.stringify(exercise.topicIds ?? []) ||
       JSON.stringify(tagIds) !== JSON.stringify(exercise.tagIds ?? [])
     );
-  }, [isCreateMode, exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds]);
+  }, [isCreateMode, exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, pdfDrafts]);
 
   // ── Navigation guard: block SPA navigation while there are unsaved
   //    changes. The browser close/reload case is covered by beforeunload.
@@ -240,7 +283,6 @@ export const ExerciseEditorPage: React.FC = () => {
     ({ currentLocation, nextLocation }) =>
       isDirty && !justSavedRef.current && !mutationPending && currentLocation.pathname !== nextLocation.pathname,
   );
-
   useEffect(() => {
     if (!isDirty) return;
     const handler = (e: BeforeUnloadEvent) => {
@@ -282,14 +324,326 @@ export const ExerciseEditorPage: React.FC = () => {
     [createTagMutation],
   );
 
-  const handleCreate = useCallback(() => {
+  const [pdfSaveError, setPdfSaveError] = useState<string | null>(null);
+  const persistPdfDrafts = useCallback(async (exerciseId: number, draftsSnapshot?: PdfExerciseDraft[]) => {
+    const drafts = draftsSnapshot ?? pdfDrafts;
+    if (drafts.length === 0) return;
+    const succeededDraftIds: string[] = [];
+    for (const draft of drafts) {
+      try {
+        const questionTitle = `Интерактивный PDF: ${draft.fileName}`.slice(0, 255);
+        const questionText = `Интерактивный PDF с ${draft.pageCount} стр. и ${draft.fields.length} полями`;
+        const createdQuestion = await questionsApi.create({
+          title: questionTitle,
+          questionText,
+          explanation: '',
+          questionType: 'INTERACTIVE_PDF',
+          difficultyLevel: 1,
+          points: 10,
+          exerciseId,
+          tagIds: [],
+        });
+
+        const file = new File([draft.pdfBuffer], draft.fileName, { type: 'application/pdf' });
+        const doc = await pdfExerciseDocumentApi.createDocument(
+          exerciseId,
+          file,
+          draft.pageCount,
+          draft.sourcePageIndices,
+          createdQuestion.id,
+        );
+
+        if (draft.fields.length > 0) {
+          const fieldDtos = draft.fields.map((f, idx) => ({
+            id: f.id,
+            pageIndex: f.pageIndex,
+            sortOrder: idx,
+            x: f.rect.x,
+            y: f.rect.y,
+            width: f.rect.width,
+            height: f.rect.height,
+            fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+            name: f.name,
+            required: f.required,
+            readOnly: f.readOnly,
+            value: f.value == null || f.value === '' ? null : String(f.value),
+            fontSize: f.fontSize ?? 12,
+            textColor: f.textColor ?? '#000000',
+          }));
+          await pdfExerciseDocumentApi.replaceFields(exerciseId, doc.id, fieldDtos);
+        }
+        succeededDraftIds.push(draft.id);
+      } catch (err) {
+        console.error('Failed to persist PDF draft as Question:', err);
+        const msg = err instanceof Error ? err.message : String(err);
+        setPdfSaveError(`Не удалось сохранить PDF "${draft.fileName}": ${msg}`);
+      }
+    }
+    if (succeededDraftIds.length > 0) {
+      setPdfDrafts((prev) => prev.filter((d) => !succeededDraftIds.includes(d.id)));
+      // Invalidate both pdf documents and questions (use correct keys)
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents'] });
+      const { questionKeys } = await import('../../questions/hooks/useQuestions');
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.all });
+    } else if (drafts.length > 0) {
+    }
+  }, [pdfDrafts, queryClient]);
+
+  // NEW PRODUCT FLOW: Single-save Interactive PDF → immediate Question creation
+  const handleCreatePdfImmediate = useCallback(async (draft: PdfExerciseDraft) => {
+    if (!exerciseId) throw new Error('Exercise not loaded');
+    const exerciseIdNum = exerciseId;
+    let createdQuestionId: string | null = null;
+    try {
+      const questionTitle = `Интерактивный PDF: ${draft.fileName}`.slice(0, 255);
+      const questionText = `Интерактивный PDF с ${draft.pageCount} стр. и ${draft.fields.length} полями`;
+      const createdQuestion = await questionsApi.create({
+        title: questionTitle,
+        questionText,
+        explanation: '',
+        questionType: 'INTERACTIVE_PDF',
+        difficultyLevel: 1,
+        points: 10,
+        exerciseId: exerciseIdNum,
+        tagIds: [],
+      });
+      createdQuestionId = createdQuestion.id;
+
+      const file = new File([draft.pdfBuffer], draft.fileName, { type: 'application/pdf' });
+      const doc = await pdfExerciseDocumentApi.createDocument(
+        exerciseIdNum,
+        file,
+        draft.pageCount,
+        draft.sourcePageIndices,
+        createdQuestion.id,
+      );
+
+      if (draft.fields.length > 0) {
+        const fieldDtos = draft.fields.map((f, idx) => ({
+          id: f.id,
+          pageIndex: f.pageIndex,
+          sortOrder: idx,
+          x: f.rect.x,
+          y: f.rect.y,
+          width: f.rect.width,
+          height: f.rect.height,
+          fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+          name: f.name,
+          required: f.required,
+          readOnly: f.readOnly,
+          value: f.value == null || f.value === '' ? null : String(f.value),
+          fontSize: f.fontSize ?? 12,
+          textColor: f.textColor ?? '#000000',
+        }));
+        await pdfExerciseDocumentApi.replaceFields(exerciseIdNum, doc.id, fieldDtos);
+      }
+      // Ensure draft list cleared if this draft was previously in pdfDrafts (legacy path)
+      setPdfDrafts((prev) => prev.filter((d) => d.id !== draft.id));
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseIdNum] });
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents'] });
+      const { questionKeys } = await import('../../questions/hooks/useQuestions');
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseIdNum) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.all });
+    } catch (err) {
+      console.error('Failed to persist PDF as Question (immediate):', err);
+      // Atomic cleanup: if question was created but document/fields failed, delete orphan question
+      if (createdQuestionId) {
+        try {
+          await questionsApi.delete(createdQuestionId);
+        } catch (cleanupErr) {
+          console.warn('Failed to cleanup orphan question', cleanupErr);
+        }
+        // Invalidate after cleanup
+        const { questionKeys } = await import('../../questions/hooks/useQuestions');
+        queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseIdNum) });
+        queryClient.invalidateQueries({ queryKey: questionKeys.all });
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      setPdfSaveError(`Не удалось сохранить PDF "${draft.fileName}": ${msg}`);
+      throw err;
+    }
+  }, [exerciseId, queryClient]);
+
+  const handleUpdatePersistedPdf = useCallback(async (documentId: string, fields: import('../../../pdf-form/model/types').PdfExerciseField[], sourcePageIndices: number[] | null) => {
+    if (!exerciseId) return;
+    try {
+      const fieldDtos = fields.map((f, idx) => ({
+        id: f.id,
+        pageIndex: f.pageIndex,
+        sortOrder: idx,
+        x: f.rect.x,
+        y: f.rect.y,
+        width: f.rect.width,
+        height: f.rect.height,
+        fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+        name: f.name,
+        required: f.required,
+        readOnly: f.readOnly,
+        value: f.value == null || f.value === '' ? null : String(f.value),
+        fontSize: f.fontSize ?? 12,
+        textColor: f.textColor ?? '#000000',
+      }));
+      console.log('[PDF SAVE API START] ' + JSON.stringify({ documentId, fieldCount: fieldDtos.length, fieldsWithValue: fieldDtos.filter((f) => f.value != null).length, sampleValues: fieldDtos.slice(0, 3).map((f) => ({ id: f.id, value: f.value })) }));
+      await pdfExerciseDocumentApi.replaceFields(exerciseId, documentId, fieldDtos);
+      console.log('[PDF SAVE API SUCCESS] ' + JSON.stringify({ documentId, fieldCount: fieldDtos.length }));
+      // If source pages changed, update them (optional, but ensure persistence)
+      if (sourcePageIndices !== null) {
+        const currentDoc = persistedPdfDocuments?.find(d => d.id === documentId);
+        const currentIndices = currentDoc?.sourcePageIndices;
+        const indicesChanged = JSON.stringify(currentIndices) !== JSON.stringify(sourcePageIndices);
+        if (indicesChanged) {
+          await pdfExerciseDocumentApi.updateSourcePageIndices(exerciseId, documentId, sourcePageIndices);
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
+    } catch (err) {
+      console.log('[PDF SAVE API ERROR] ' + JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      console.error('Failed to update persisted PDF:', err);
+    }
+  }, [exerciseId, persistedPdfDocuments, queryClient]);
+
+  const handleStartEditTitle = useCallback((e: React.MouseEvent, doc: PdfExerciseDocumentDto) => {
+    e.stopPropagation();
+    if (selectionMode) return;
+    setEditingTitleDocId(doc.id);
+    setEditingTitleValue(doc.title ?? '');
+  }, [selectionMode]);
+
+  const handleCancelEditTitle = useCallback(() => {
+    setEditingTitleDocId(null);
+    setEditingTitleValue('');
+  }, []);
+
+  const handleSaveTitle = useCallback(async (docId: string) => {
+    const trimmed = editingTitleValue.trim();
+    if (!trimmed) {
+      setPdfSaveError('Название не может быть пустым');
+      return;
+    }
+    if (trimmed.length > 255) {
+      setPdfSaveError('Название должно быть не более 255 символов');
+      return;
+    }
+    const doc = persistedPdfDocuments?.find((d) => d.id === docId);
+    if (!doc) return;
+    if (trimmed === doc.title) {
+      setEditingTitleDocId(null);
+      return;
+    }
+    if (titlePendingId) return;
+    setTitlePendingId(docId);
+    try {
+      await updatePdfTitleMutation.mutateAsync({ documentId: docId, title: trimmed });
+      setEditingTitleDocId(null);
+      setEditingTitleValue('');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setPdfSaveError(msg || 'Ошибка сохранения названия');
+    } finally {
+      setTitlePendingId(null);
+    }
+  }, [editingTitleValue, persistedPdfDocuments, titlePendingId, updatePdfTitleMutation]);
+
+  const handleStartEditQuestionTitle = useCallback((e: React.MouseEvent, question: QuestionResponse) => {
+    e.stopPropagation();
+    if (selectionMode) return;
+    const cv = question.currentVersion;
+    if (!cv) return;
+    setEditingQuestionTitleId(question.id);
+    setEditingQuestionTitleValue(cv.title ?? '');
+  }, [selectionMode]);
+
+  const handleCancelEditQuestionTitle = useCallback(() => {
+    setEditingQuestionTitleId(null);
+    setEditingQuestionTitleValue('');
+  }, []);
+
+  const handleSaveQuestionTitle = useCallback(async (questionId: string) => {
+    const trimmed = editingQuestionTitleValue.trim();
+    if (!trimmed) {
+      setPdfSaveError('Название не может быть пустым');
+      return;
+    }
+    if (trimmed.length > 255) {
+      setPdfSaveError('Название должно быть не более 255 символов');
+      return;
+    }
+    const question = questions?.find((q) => q.id === questionId);
+    const cv = question?.currentVersion;
+    if (!question || !cv) return;
+    if (trimmed === cv.title) {
+      setEditingQuestionTitleId(null);
+      return;
+    }
+    if (questionTitlePendingId) return;
+    // Only DRAFT versions can be edited directly; for other statuses show error
+    if (cv.status !== 'DRAFT') {
+      setPdfSaveError('Только черновик можно редактировать. Создайте новую версию.');
+      return;
+    }
+    setQuestionTitlePendingId(questionId);
+    try {
+      await updateQuestionTitleMutation.mutateAsync({
+        questionId,
+        versionId: cv.id,
+        data: {
+          title: trimmed,
+          questionText: cv.questionText,
+          explanation: cv.explanation,
+          questionType: cv.questionType,
+          difficultyLevel: cv.difficultyLevel,
+          points: cv.points,
+          xpReward: cv.xpReward ?? undefined,
+          subjectId: cv.subjectId ?? undefined,
+          topicId: cv.topicId ?? undefined,
+          chapterId: cv.chapterId ?? undefined,
+          tagIds: cv.tags.map((t) => t.id),
+          options: cv.options.map((o) => ({ id: o.id, text: o.text, correct: o.correct, orderNumber: o.orderNumber })),
+          content: cv.content ?? undefined,
+          answerFeedbackMode: cv.answerFeedbackMode,
+          expectedVersion: cv.version,
+        },
+      });
+      setEditingQuestionTitleId(null);
+      setEditingQuestionTitleValue('');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setPdfSaveError(msg || 'Ошибка сохранения названия вопроса');
+    } finally {
+      setQuestionTitlePendingId(null);
+    }
+  }, [editingQuestionTitleValue, questions, questionTitlePendingId, updateQuestionTitleMutation]);
+
+  const isExerciseFieldsDirty = useMemo(() => {
+    if (isCreateMode) return false;
+    if (!exercise) return false;
+    return (
+      title !== exercise.title ||
+      description !== (exercise.description ?? '') ||
+      exerciseType !== exercise.exerciseType ||
+      (estimatedTimeMinutes === '' ? null : estimatedTimeMinutes) !== (exercise.estimatedTimeMinutes ?? null) ||
+      subjectId !== exercise.subjectId ||
+      purpose !== (exercise.purpose ?? '') ||
+      language !== (exercise.language ?? '') ||
+      visibilityScope !== exercise.visibilityScope ||
+      JSON.stringify(gradeIds) !== JSON.stringify(exercise.gradeIds ?? []) ||
+      JSON.stringify(topicIds) !== JSON.stringify(exercise.topicIds ?? []) ||
+      JSON.stringify(tagIds) !== JSON.stringify(exercise.tagIds ?? [])
+    );
+  }, [isCreateMode, exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds]);
+
+  const handleCreate = useCallback(async () => {
     if (!title.trim()) {
       setIsBasicInfoExpanded(true);
       return;
     }
     justSavedRef.current = true;
-    createExercise.mutate(
-      {
+    // Capture drafts snapshot before async navigation may unmount
+    const draftsToPersist = [...pdfDrafts];
+    try {
+      const created = await createExercise.mutateAsync({
         title: title.trim(),
         description: description || null,
         exerciseType,
@@ -302,63 +656,76 @@ export const ExerciseEditorPage: React.FC = () => {
         topicIds,
         tagIds,
         basePoints: totalPoints || null,
-      },
-      {
-        onSuccess: (created) => {
-          setTitle(created.title);
-          setDescription(created.description ?? '');
-          setExerciseType(created.exerciseType);
-          setEstimatedTimeMinutes(created.estimatedTimeMinutes ?? '');
-          setSubjectId(created.subjectId);
-          setPurpose(created.purpose ?? '');
-          setLanguage(created.language ?? '');
-          setVisibilityScope(created.visibilityScope ?? 'PRIVATE');
-          setGradeIds(created.gradeIds ?? []);
-          setTopicIds(created.topicIds ?? []);
-          setTagIds(created.tagIds ?? []);
-          navigate(contentExerciseEditRoute(created.id), { replace: true });
-        },
-        onError: () => {
-          justSavedRef.current = false;
-        },
-      },
-    );
-  }, [title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, totalPoints, createExercise, navigate]);
+      });
+      setTitle(created.title);
+      setDescription(created.description ?? '');
+      setExerciseType(created.exerciseType);
+      setEstimatedTimeMinutes(created.estimatedTimeMinutes ?? '');
+      setSubjectId(created.subjectId);
+      setPurpose(created.purpose ?? '');
+      setLanguage(created.language ?? '');
+      setVisibilityScope(created.visibilityScope ?? 'PRIVATE');
+      setGradeIds(created.gradeIds ?? []);
+      setTopicIds(created.topicIds ?? []);
+      setTagIds(created.tagIds ?? []);
+      if (draftsToPersist.length > 0) {
+        await persistPdfDrafts(created.id, draftsToPersist);
+      }
+      navigate(contentExerciseEditRoute(created.id), { replace: true });
+    } catch {
+      justSavedRef.current = false;
+    }
+  }, [title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, totalPoints, createExercise, navigate, pdfDrafts, persistPdfDrafts]);
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
     if (!exercise) return;
     setConflictError(null);
-    updateExercise.mutate(
-      {
-        id: exercise.id,
-        data: {
-          title: title.trim(),
-          description: description || null,
-          exerciseType,
-          estimatedTimeMinutes: estimatedTimeMinutes === '' ? null : estimatedTimeMinutes,
-          subjectId,
-          purpose: purpose || null,
-          language: language || null,
-          visibilityScope,
-          gradeIds,
-          programGradeIds: gradeIds,
-          topicIds,
-          tagIds,
-          basePoints: totalPoints || null,
-          expectedVersion: exercise.version,
-        },
-        programId,
-      },
-      {
-        onError: (error: Error & { status?: number }) => {
-          if (error.status === 409) {
-            setConflictError('Упражнение было изменено в другой сессии. Обновите страницу, чтобы загрузить актуальную версию.');
-            setIsBasicInfoExpanded(true);
-          }
-        },
-      },
-    );
-  }, [exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, totalPoints, programId, updateExercise]);
+    setPdfSaveError(null);
+    const draftsToPersist = [...pdfDrafts];
+    const needsExerciseUpdate = isExerciseFieldsDirty;
+
+    // If nothing to do (should not happen due to disabled button, but guard)
+    if (!needsExerciseUpdate && draftsToPersist.length === 0) return;
+
+    // 1) Update exercise fields if dirty
+    if (needsExerciseUpdate) {
+      try {
+        await updateExercise.mutateAsync({
+          id: exercise.id,
+          data: {
+            title: title.trim(),
+            description: description || null,
+            exerciseType,
+            estimatedTimeMinutes: estimatedTimeMinutes === '' ? null : estimatedTimeMinutes,
+            subjectId,
+            purpose: purpose || null,
+            language: language || null,
+            visibilityScope,
+            gradeIds,
+            programGradeIds: gradeIds,
+            topicIds,
+            tagIds,
+            basePoints: totalPoints || null,
+            expectedVersion: exercise.version,
+          },
+          programId,
+        });
+      } catch (error: unknown) {
+        const err = error as Error & { status?: number };
+        if (err.status === 409) {
+          setConflictError('Упражнение было изменено в другой сессии. Обновите страницу, чтобы загрузить актуальную версию.');
+          setIsBasicInfoExpanded(true);
+        }
+        // Do NOT clear drafts if exercise update failed – keep them for retry
+        return;
+      }
+    }
+
+    // 2) Persist PDF drafts (even if exercise was not dirty, we still need to run this)
+    if (draftsToPersist.length > 0) {
+      await persistPdfDrafts(exercise.id, draftsToPersist);
+    }
+  }, [exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, totalPoints, programId, updateExercise, pdfDrafts, isExerciseFieldsDirty, persistPdfDrafts]);
 
   const handlePublish = useCallback(() => {
     if (!exercise) return;
@@ -765,15 +1132,47 @@ export const ExerciseEditorPage: React.FC = () => {
                   hasSelection={selectedQuestionIds.size > 0}
                   selectedCount={selectedQuestionIds.size}
                 />
-                <Button
-                  size="small"
-                  variant="contained"
-                  startIcon={<AddIcon />}
-                  onClick={handleOpenCreateQuestion}
-                  sx={{ flexShrink: 0, minHeight: 28, px: 1.75 }}
-                >
-                  Добавить вопрос
-                </Button>
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<AddIcon />}
+                    endIcon={<ArrowDropDownIcon />}
+                    onClick={(e) => setAddMenuAnchor(e.currentTarget)}
+                    sx={{ flexShrink: 0, minHeight: 28, px: 1.75 }}
+                  >
+                    Добавить
+                  </Button>
+                  <Menu
+                    anchorEl={addMenuAnchor}
+                    open={Boolean(addMenuAnchor)}
+                    onClose={() => setAddMenuAnchor(null)}
+                  >
+                    <MenuItem
+                      onClick={() => {
+                        setAddMenuAnchor(null);
+                        handleOpenCreateQuestion();
+                      }}
+                    >
+                      <ListItemIcon>
+                        <QuestionAnswerIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText primary="Обычный вопрос" secondary="Стандартные типы вопросов" />
+                    </MenuItem>
+                    <MenuItem
+                      onClick={() => {
+                        setAddMenuAnchor(null);
+                        setEditingPdfDocumentId(null);
+                        setPdfComposerOpen(true);
+                      }}
+                    >
+                      <ListItemIcon>
+                        <PictureAsPdfIcon fontSize="small" color="error" />
+                      </ListItemIcon>
+                      <ListItemText primary="Интерактивный PDF" secondary="Рабочий лист с полями" />
+                    </MenuItem>
+                  </Menu>
+                </Box>
               </Box>
               <Box sx={{ p: 2 }}>
                 {!questions || questions.length === 0 ? (
@@ -793,6 +1192,8 @@ export const ExerciseEditorPage: React.FC = () => {
                     {questions.map((q: QuestionResponse, idx: number) => {
                       const cv = q.currentVersion;
                       const isSelected = selectedQuestionIds.has(q.id);
+                      const isPdfQuestion = cv?.questionType === 'INTERACTIVE_PDF';
+                      const linkedDoc = isPdfQuestion ? pdfDocumentsByQuestionId.get(q.id) ?? null : null;
                       return (
                         <Box
                           key={q.id}
@@ -810,6 +1211,17 @@ export const ExerciseEditorPage: React.FC = () => {
                           onClick={() => {
                             if (selectionMode) {
                               toggleQuestionSelection(q.id);
+                              return;
+                            }
+                            if (isPdfQuestion) {
+                              // Open PDF editor for linked document
+                              if (linkedDoc) {
+                                setEditingPdfDocumentId(linkedDoc.id);
+                              } else {
+                                // Fallback: no doc yet (should not happen after save)
+                                setEditingPdfDocumentId(null);
+                              }
+                              setPdfComposerOpen(true);
                             } else {
                               handleOpenEditQuestion(q.id);
                             }
@@ -827,10 +1239,60 @@ export const ExerciseEditorPage: React.FC = () => {
                           <Typography variant="body2" color="text.secondary" sx={{ minWidth: 24, fontWeight: 600 }}>
                             {idx + 1}
                           </Typography>
-                          <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                              {cv?.title || 'Без названия'}
-                            </Typography>
+                          {isPdfQuestion && (
+                            <PictureAsPdfIcon color="error" sx={{ fontSize: 20, flexShrink: 0 }} />
+                          )}
+                           <Box sx={{ flex: 1, minWidth: 0 }}>
+                             {isPdfQuestion ? (
+                              editingQuestionTitleId === q.id ? (
+                                <TextField
+                                  size="small"
+                                  value={editingQuestionTitleValue}
+                                  onChange={(e) => setEditingQuestionTitleValue(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      void handleSaveQuestionTitle(q.id);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      handleCancelEditQuestionTitle();
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    if (editingQuestionTitleId === q.id && !questionTitlePendingId) {
+                                      void handleSaveQuestionTitle(q.id);
+                                    }
+                                  }}
+                                  autoFocus
+                                  disabled={questionTitlePendingId === q.id}
+                                  fullWidth
+                                  variant="outlined"
+                                  placeholder="Название вопроса"
+                                  inputProps={{ maxLength: 255 }}
+                                  sx={{
+                                    '& .MuiInputBase-input': { py: 0.5, fontSize: '0.875rem', fontWeight: 500 },
+                                  }}
+                                />
+                              ) : (
+                                <Typography
+                                  variant="body2"
+                                  sx={{
+                                    fontWeight: 500,
+                                    cursor: selectionMode ? 'pointer' : 'text',
+                                    '&:hover': selectionMode ? {} : { bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5, mx: -0.5 },
+                                  }}
+                                  onClick={(e) => handleStartEditQuestionTitle(e, q)}
+                                  title="Нажмите чтобы редактировать название вопроса"
+                                >
+                                  {cv?.title || 'Без названия'}
+                                </Typography>
+                              )
+                            ) : (
+                              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                                {cv?.title || 'Без названия'}
+                              </Typography>
+                            )}
                             <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
                               {cv && (
                                 <Chip
@@ -840,30 +1302,60 @@ export const ExerciseEditorPage: React.FC = () => {
                                   sx={{ height: 20 }}
                                 />
                               )}
-                              {cv && (
-                                <Chip
-                                  label={`Сложность: ${QUESTION_DIFFICULTY_LABELS[cv.difficultyLevel] ?? cv.difficultyLevel}`}
-                                  size="small"
-                                  variant="outlined"
-                                  sx={{ height: 20 }}
-                                />
-                              )}
-                              {cv && (
-                                <Chip
-                                  label={`${cv.points} балл`}
-                                  size="small"
-                                  variant="outlined"
-                                  sx={{ height: 20 }}
-                                />
-                              )}
-                              {cv && (
-                                <Chip
-                                  label={cv.status === 'PUBLISHED' ? 'Опубликовано' : 'Черновик'}
-                                  size="small"
-                                  color={cv.status === 'PUBLISHED' ? 'success' : 'default'}
-                                  variant="outlined"
-                                  sx={{ height: 20 }}
-                                />
+                              {isPdfQuestion ? (
+                                linkedDoc ? (
+                                  <>
+                                    <Chip
+                                      label={`${linkedDoc.sourcePageIndices ? linkedDoc.sourcePageIndices.length : linkedDoc.pageCount} стр. • ${linkedDoc.fields.length} полей`}
+                                      size="small"
+                                      variant="outlined"
+                                      color="info"
+                                      sx={{ height: 20 }}
+                                    />
+                                    <Chip
+                                      label={`${linkedDoc.pageCount} стр. всего`}
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ height: 20 }}
+                                    />
+                                  </>
+                                ) : (
+                                  <Chip
+                                    label="Интерактивный PDF • загрузка..."
+                                    size="small"
+                                    variant="outlined"
+                                    color="info"
+                                    sx={{ height: 20 }}
+                                  />
+                                )
+                              ) : (
+                                <>
+                                  {cv && (
+                                    <Chip
+                                      label={`Сложность: ${QUESTION_DIFFICULTY_LABELS[cv.difficultyLevel] ?? cv.difficultyLevel}`}
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ height: 20 }}
+                                    />
+                                  )}
+                                  {cv && (
+                                    <Chip
+                                      label={`${cv.points} балл`}
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ height: 20 }}
+                                    />
+                                  )}
+                                  {cv && (
+                                    <Chip
+                                      label={cv.status === 'PUBLISHED' ? 'Опубликовано' : 'Черновик'}
+                                      size="small"
+                                      color={cv.status === 'PUBLISHED' ? 'success' : 'default'}
+                                      variant="outlined"
+                                      sx={{ height: 20 }}
+                                    />
+                                  )}
+                                </>
                               )}
                             </Box>
                           </Box>
@@ -883,6 +1375,95 @@ export const ExerciseEditorPage: React.FC = () => {
                 )}
               </Box>
             </Card>
+          )}
+
+          {((orphanPdfDocuments.length > 0) || pdfDrafts.length > 0) && (
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1, fontWeight: 600 }}>
+                Интерактивные PDF-материалы {pdfDrafts.length > 0 ? `(${orphanPdfDocuments.length + pdfDrafts.length})` : orphanPdfDocuments.length > 0 ? `(legacy ${orphanPdfDocuments.length})` : ''}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block' }}>
+                Черновики и не связанные legacy-документы. Сохранённые PDF теперь отображаются как вопросы выше.
+              </Typography>
+              {/* Orphan persisted documents (legacy, questionId == null) — only for legacy */}
+              {orphanPdfDocuments.map((doc) => (
+                <Card key={doc.id} sx={{ mb: 1.5, border: '1px solid #e2e8f0', bgcolor: '#ffffff' }}>
+                  <CardContent sx={{ display: 'flex', alignItems: 'center', py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <PictureAsPdfIcon color="error" sx={{ mr: 2, fontSize: 32 }} />
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      {editingTitleDocId === doc.id ? (
+                        <TextField
+                          size="small"
+                          value={editingTitleValue}
+                          onChange={(e) => setEditingTitleValue(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleSaveTitle(doc.id);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              handleCancelEditTitle();
+                            }
+                          }}
+                          onBlur={() => {
+                            if (editingTitleDocId === doc.id && !titlePendingId) {
+                              void handleSaveTitle(doc.id);
+                            }
+                          }}
+                          autoFocus
+                          disabled={titlePendingId === doc.id}
+                          fullWidth
+                          variant="outlined"
+                          placeholder="Название документа"
+                          inputProps={{ maxLength: 255 }}
+                          sx={{ '& .MuiInputBase-input': { py: 0.5, fontSize: '0.875rem', fontWeight: 600 } }}
+                        />
+                      ) : (
+                        <Typography
+                          variant="subtitle2"
+                          fontWeight={600}
+                          sx={{ cursor: 'text', '&:hover': { bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5, mx: -0.5 } }}
+                          onClick={(e) => handleStartEditTitle(e, doc)}
+                          title="Нажмите чтобы редактировать"
+                        >
+                          {doc.title || 'Без названия'}
+                        </Typography>
+                      )}
+                      <Typography variant="caption" color="text.secondary">
+                        {doc.sourcePageIndices != null && doc.sourcePageIndices.length !== doc.pageCount
+                          ? `Страниц: ${doc.sourcePageIndices.length} из ${doc.pageCount} • Интерактивных полей: ${doc.fields.length}`
+                          : `Страниц: ${doc.pageCount} • Интерактивных полей: ${doc.fields.length}`
+                        }
+                      </Typography>
+                    </Box>
+                    <Chip label="Legacy" size="small" color="warning" variant="outlined" sx={{ mr: 1 }} />
+                    <Button size="small" variant="outlined" onClick={() => { setEditingPdfDocumentId(doc.id); setPdfComposerOpen(true); }}>
+                      Открыть
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+              {pdfDrafts.map((draft) => (
+                <Card key={draft.id} sx={{ mb: 1.5, border: '1px solid #e2e8f0', bgcolor: '#fff3e0' }}>
+                  <CardContent sx={{ display: 'flex', alignItems: 'center', py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <PictureAsPdfIcon color="error" sx={{ mr: 2, fontSize: 32 }} />
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="subtitle2" fontWeight={600}>
+                        {draft.fileName} (не сохранено)
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {draft.sourcePageIndices != null
+                          ? `Страниц: ${draft.sourcePageIndices.length} из ${draft.pageCount} • Интерактивных полей: ${draft.fields.length}`
+                          : `Страниц: ${draft.pageCount} • Интерактивных полей: ${draft.fields.length}`
+                        }
+                      </Typography>
+                    </Box>
+                    <Chip label="PDF Черновик" size="small" color="warning" variant="outlined" />
+                  </CardContent>
+                </Card>
+              ))}
+            </Box>
           )}
 
           {/* Section 3: Мета-данные — edit mode only */}
@@ -941,6 +1522,23 @@ export const ExerciseEditorPage: React.FC = () => {
         </>
       )}
 
+      {pdfComposerOpen && exerciseId != null && (
+        <PdfQuestionComposer
+          open={pdfComposerOpen}
+          exerciseId={exerciseId}
+          existingDocument={editingPdfDocument}
+          onClose={() => { setPdfComposerOpen(false); setEditingPdfDocumentId(null); }}
+          onSaveDraft={async (draft) => {
+            await handleCreatePdfImmediate(draft);
+          }}
+          onSaveExisting={async (docId, fields, sourcePageIndices) => {
+            await handleUpdatePersistedPdf(docId, fields, sourcePageIndices);
+            setPdfComposerOpen(false);
+            setEditingPdfDocumentId(null);
+          }}
+        />
+      )}
+
       <TagDialog
         open={tagDialogOpen}
         isPending={createTagMutation.isPending}
@@ -967,6 +1565,16 @@ export const ExerciseEditorPage: React.FC = () => {
       >
         <Alert severity="error" variant="filled" sx={{ borderRadius: 2 }} onClose={() => setTagError(null)}>
           {tagError}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={pdfSaveError != null}
+        autoHideDuration={6000}
+        onClose={() => setPdfSaveError(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="error" variant="filled" sx={{ borderRadius: 2 }} onClose={() => setPdfSaveError(null)}>
+          {pdfSaveError}
         </Alert>
       </Snackbar>
 

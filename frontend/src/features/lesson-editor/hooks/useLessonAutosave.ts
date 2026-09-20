@@ -60,6 +60,7 @@ export interface ConflictInfo {
 }
 
 export interface UseLessonAutosaveOptions {
+  topicId: number;
   lessonId: number;
   /** The current lifecycle generation, owned by the page component.
    *  Autosave uses this for lifecycle identity checks — it does NOT maintain
@@ -94,7 +95,7 @@ export interface UseLessonAutosaveResult {
   discardChanges(): void;
 }
 
-export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled = true, onReloadServer }: UseLessonAutosaveOptions): UseLessonAutosaveResult {
+export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, enabled = true, onReloadServer }: UseLessonAutosaveOptions): UseLessonAutosaveResult {
   const queryClient = useQueryClient();
   const revision = useStore(useEditorStore, (s) => s.revision);
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -112,12 +113,13 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
   // old closure lessonId with a current-ref generation (false identity).
   // Updated synchronously in the render body (not in any effect) so there
   // is NEVER a window where the snapshot is stale.
-  const currentLifecycleRef = useRef<{ lessonId: number; generation: number }>({
+  const currentLifecycleRef = useRef<{ topicId: number; lessonId: number; generation: number }>({
+    topicId,
     lessonId,
     generation: lifecycleGeneration,
   });
   // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale closure window
-  currentLifecycleRef.current = { lessonId, generation: lifecycleGeneration };
+  currentLifecycleRef.current = { topicId, lessonId, generation: lifecycleGeneration };
 
   // Tracks previous lessonId for lesson-change detection in the effect below.
   const lessonIdRef = useRef(lessonId);
@@ -125,7 +127,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
   const lastSavedRevisionRef = useRef(-1);
   const revisionRef = useRef(revision);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightRef = useRef<{ lessonId: number; generation: number; promise: Promise<boolean> } | null>(null);
+  const inFlightRef = useRef<{ topicId: number; lessonId: number; generation: number; promise: Promise<boolean> } | null>(null);
   const unmountedRef = useRef(false);
   const onReloadServerRef = useRef(onReloadServer);
   const saveStateRef = useRef<SaveState>(saveState);
@@ -139,9 +141,13 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
 
   /** Check whether a captured lifecycle still matches the current one. */
   const isCurrentLifecycle = useCallback(
-    (captured: { lessonId: number; generation: number }) => {
+    (captured: { topicId: number; lessonId: number; generation: number }) => {
       const current = currentLifecycleRef.current;
-      return current.lessonId === captured.lessonId && current.generation === captured.generation;
+      return (
+        current.topicId === captured.topicId &&
+        current.lessonId === captured.lessonId &&
+        current.generation === captured.generation
+      );
     },
     [],
   );
@@ -193,7 +199,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     saveStateRef.current = saveState;
   }, [saveState]);
 
-  const runSave = useCallback(async (forceLifecycle?: { lessonId: number; generation: number }): Promise<boolean> => {
+  const runSave = useCallback(async (forceLifecycle?: { topicId: number; lessonId: number; generation: number }): Promise<boolean> => {
     if (!enabled || unmountedRef.current) return false;
     // Capture the FULL lifecycle identity atomically.  When called from a
     // timer/flush the caller passes the lifecycle that was captured at
@@ -236,6 +242,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     // for lesson 404 (or lesson 403 generation 2).
     if (
       inFlightRef.current != null &&
+      inFlightRef.current.topicId === capturedLifecycle.topicId &&
       inFlightRef.current.lessonId === capturedLifecycle.lessonId &&
       inFlightRef.current.generation === capturedLifecycle.generation
     ) {
@@ -269,7 +276,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
       if (!isCurrentLifecycle(capturedLifecycle)) return false;
       try {
         const payload = documentToPayload(document);
-        const response = await lessonDocumentApi.saveDraft(capturedLifecycle.lessonId, {
+        const response = await lessonDocumentApi.saveDraft(capturedLifecycle.topicId, capturedLifecycle.lessonId, {
           expectedDocumentVersion: expectedVersionRef.current,
           content: payload,
         });
@@ -288,7 +295,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
         // closure lessonId) to avoid stale-closure writes to the wrong key.
         // This is a UI optimization — the authoritative source remains
         // PostgreSQL, and a fresh GET will always return the true state.
-        queryClient.setQueryData(lessonDocumentKeys.document(capturedLifecycle.lessonId), response);
+        queryClient.setQueryData(lessonDocumentKeys.document(capturedLifecycle.topicId, capturedLifecycle.lessonId), response);
         // Edits that landed while the request was in flight must not be lost:
         // re-arm the debounce effect so they reach the server too.
         const latest = useEditorStore.getState().revision;
@@ -309,7 +316,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
           setSaveState('conflict');
           setConflict({ serverDocumentVersion: null });
           try {
-            const server = await lessonDocumentApi.getDocument(capturedLifecycle.lessonId);
+            const server = await lessonDocumentApi.getDocument(capturedLifecycle.topicId, capturedLifecycle.lessonId);
             if (isCurrentLifecycle(capturedLifecycle)) {
               setConflict({ serverDocumentVersion: server.draft?.documentVersion ?? null });
             }
@@ -336,6 +343,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
       // A new lesson may have already set its own in-flight request.
       if (
         inFlightRef.current != null &&
+        inFlightRef.current.topicId === capturedLifecycle.topicId &&
         inFlightRef.current.lessonId === capturedLifecycle.lessonId &&
         inFlightRef.current.generation === capturedLifecycle.generation
       ) {
@@ -449,7 +457,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     const token = authStorageService.getAccessToken();
     const schoolId = useContextStore.getState().execution.school?.id;
     try {
-      void fetch(`${API_CONFIG.baseURL}${API_ENDPOINTS.content.lessonDocument(capturedLifecycle.lessonId)}`, {
+      void fetch(`${API_CONFIG.baseURL}${API_ENDPOINTS.content.lessonDocument(capturedLifecycle.topicId, capturedLifecycle.lessonId)}`, {
         method: 'PUT',
         keepalive: true,
         headers: {
@@ -520,7 +528,7 @@ export function useLessonAutosave({ lessonId, lifecycleGeneration = 0, enabled =
     onReloadServerRef.current?.();
   }, []);
 
-  const setExpectedVersion = useCallback((version: number | null, capturedLifecycle: { lessonId: number; generation: number }): void => {
+  const setExpectedVersion = useCallback((version: number | null, capturedLifecycle: { topicId: number; lessonId: number; generation: number }): void => {
     // Lifecycle identity guard: reject calls from a previous lifecycle.
     // Uses the atomic currentLifecycleRef snapshot — both lessonId and
     // generation are checked against the same captured snapshot.

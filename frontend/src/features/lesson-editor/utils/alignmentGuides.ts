@@ -114,7 +114,11 @@ function findBestSnapAxis(
 
   for (const dk of dragKeys) {
     for (const sk of staticKeys) {
-      const diff = dragValues[dk.key] - staticValues[sk.key];
+      const a = dragValues[dk.key];
+      const b = staticValues[sk.key];
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      const diff = a - b;
+      if (!Number.isFinite(diff)) continue;
       const absDiff = Math.abs(diff);
       const tieBreaker = dk.priority + sk.priority;
 
@@ -165,6 +169,11 @@ export function getSnappedPosition(
 ): SnapResult {
   if (rawDragPositions.length === 0) return NO_SNAP;
 
+  // Guard: if any dragged position is NaN/Infinity, abort snap (prevents NaN propagation)
+  for (const p of rawDragPositions) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return NO_SNAP;
+  }
+
   const dragIds = new Set(rawDragPositions.map((p) => p.id));
 
   // --- Dragged bounding box (from RAW pointer positions) ---
@@ -201,7 +210,9 @@ export function getSnappedPosition(
     if (dragIds.has(id)) continue;
     // Already filtered by caller, but double-guard against edge cases.
     if (bounds.width <= 0 || bounds.height <= 0) continue;
+    if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y) || !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height)) continue;
     const { x, y, width: w, height: h } = bounds;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     staticNodes.push({
       id,
       x,
@@ -244,8 +255,10 @@ export function getSnappedPosition(
   }
 
   // --- Build result ---
-  const snappedDeltaX = bestH != null ? bestH.delta : 0;
-  const snappedDeltaY = bestV != null ? bestV.delta : 0;
+  const rawDeltaX = bestH != null ? bestH.delta : 0;
+  const rawDeltaY = bestV != null ? bestV.delta : 0;
+  const snappedDeltaX = Number.isFinite(rawDeltaX) ? rawDeltaX : 0;
+  const snappedDeltaY = Number.isFinite(rawDeltaY) ? rawDeltaY : 0;
 
   // Guide lines use sourceBounds directly — no .find() needed.
   let verticalGuide: GuideLine | null = null;

@@ -67,7 +67,7 @@ function inlineNodeToHtml(node: InlineNode): string {
     return html;
   }
   if (node.type === 'inline-answer') {
-    return `<span class="inline-answer" data-answer-id="${escapeHtml(node.id)}" data-answer-type="${escapeHtml(node.answerType)}" contenteditable="false">&nbsp;</span>`;
+    return `<span class="inline-blank-pill" data-inline-blank-id="${escapeHtml(node.id)}" data-answer-id="${escapeHtml(node.id)}" data-answer-type="${escapeHtml(node.answerType)}" contenteditable="false">Введите ответ...</span>`;
   }
   if (node.type === 'inline-highlight') {
     const def = CALLOUT_DEFINITIONS[node.variant];
@@ -225,11 +225,11 @@ function collectInlineFromElement(el: Element): InlineNode[] {
     const childMarks = new Map(marks);
     addStyleMarks(childMarks, elNode);
 
-    // Handle inline answer placeholders
-    if (tag === 'span' && elNode.getAttribute('class')?.includes('inline-answer')) {
-      const answerId = elNode.getAttribute('data-answer-id');
-      const answerType = elNode.getAttribute('data-answer-type');
-      if (answerId && answerType) {
+    // Handle inline answer / blank placeholders (lesson cloze + legacy task inline-answer)
+    if (tag === 'span' && (elNode.getAttribute('class')?.includes('inline-answer') || elNode.getAttribute('class')?.includes('inline-blank-pill'))) {
+      const answerId = elNode.getAttribute('data-answer-id') ?? elNode.getAttribute('data-inline-blank-id') ?? elNode.getAttribute('data-blank-id');
+      const answerType = elNode.getAttribute('data-answer-type') ?? 'TEXT';
+      if (answerId) {
         const inlineAnswer: InlineAnswerNode = {
           type: 'inline-answer',
           id: answerId,

@@ -1,0 +1,329 @@
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useStore } from '@xyflow/react';
+import { Box } from '@mui/material';
+import { useEditorBlocks, useEditorStore } from '../model/editorStore';
+import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
+import { InteractivePdfCard } from '../blocks/question-reference/InteractivePdfCard';
+import { usePdfCardState } from './PdfCardStateContext';
+import type { QuestionReferenceBlock } from '../model/types';
+import type { ReactFlowState } from '@xyflow/react';
+
+function useViewportTrigger(enabled: boolean) {
+  // Subscribe to viewport changes only for anchor-mode & unpinned cards.
+  // Pinned cards return stable null so they never rerender on pan/zoom/resize.
+  return useStore((s: ReactFlowState) =>
+    enabled ? (s as unknown as { viewport: { x: number; y: number; zoom: number } }).viewport : null,
+  );
+}
+
+function PdfCardWrapper({
+  block,
+  pinnedAreaEl,
+  overlayEl,
+}: {
+  block: QuestionReferenceBlock;
+  pinnedAreaEl: HTMLDivElement | null;
+  overlayEl: HTMLDivElement | null;
+}): ReactNode {
+  const { data: question } = useQuestion(block.data.questionId);
+  const version = question?.currentVersion ?? question?.publishedVersion;
+  const points = version?.points ?? null;
+  const exerciseId = question?.exerciseId ?? null;
+  const isInteractivePdf = version?.questionType === 'INTERACTIVE_PDF' && exerciseId != null;
+
+  const { pinned, collapsed, togglePinned, toggleCollapsed, position, positionMode, setPosition } = usePdfCardState(block.id);
+  const deleteBlock = useEditorStore((s) => s.deleteBlock);
+  const handleDelete = useCallback(() => {
+    deleteBlock(block.id);
+  }, [deleteBlock, block.id]);
+  // Pinned cards must not subscribe to viewport — their flex layout is outside ReactFlow
+  const viewport = useViewportTrigger(!pinned);
+  const viewportRef = useRef(viewport);
+  useEffect(() => {
+    viewportRef.current = viewport;
+  }, [viewport]);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [anchorRect, setAnchorRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const anchorRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
+  useEffect(() => {
+    anchorRectRef.current = anchorRect;
+  }, [anchorRect]);
+  const isFree = positionMode === 'free' && position != null;
+  const [isDragging, setIsDragging] = useState(false);
+  const dragStateRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+
+  // Update anchor rect with shallow compare — prevents extra renders
+  const updateAnchorRect = useCallback(() => {
+    const anchor = document.querySelector(`[data-interactive-pdf-anchor="${block.id}"]`) as HTMLElement | null;
+    if (!anchor || !overlayEl) return;
+    const rect = anchor.getBoundingClientRect();
+    const overlayRect = overlayEl.getBoundingClientRect();
+    const next = { left: rect.left - overlayRect.left, top: rect.top - overlayRect.top, width: rect.width, height: rect.height };
+    const prev = anchorRectRef.current;
+    if (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.height === next.height) return;
+    setAnchorRect(next);
+  }, [block.id, overlayEl]);
+
+  // Track anchor only when in anchor mode and not pinned — observer setup (not recreated on viewport pan/zoom)
+  useEffect(() => {
+    if (pinned || isFree) {
+      setAnchorRect(null);
+      return;
+    }
+    if (!overlayEl) return;
+    let ro: ResizeObserver | null = null;
+    let rafId: number | null = null;
+    let onResize: (() => void) | null = null;
+    let attempts = 0;
+    const MAX_ATTEMPTS = 60; // ~1s at 60fps
+    const tryAttach = () => {
+      const anchor = document.querySelector(`[data-interactive-pdf-anchor="${block.id}"]`) as HTMLElement | null;
+      if (!anchor) {
+        if (attempts++ < MAX_ATTEMPTS) rafId = window.requestAnimationFrame(tryAttach);
+        return;
+      }
+      onResize = updateAnchorRect;
+      onResize();
+      ro = new ResizeObserver(onResize);
+      ro.observe(anchor);
+      ro.observe(overlayEl);
+      window.addEventListener('resize', onResize);
+    };
+    tryAttach();
+    return () => {
+      if (rafId != null) window.cancelAnimationFrame(rafId);
+      if (ro) ro.disconnect();
+      if (onResize) window.removeEventListener('resize', onResize);
+    };
+  }, [block.id, pinned, isFree, overlayEl, updateAnchorRect]);
+
+  // Viewport pan/zoom — recalc anchor offset without recreating observer
+  useEffect(() => {
+    if (pinned || isFree || !overlayEl) return;
+    updateAnchorRect();
+  }, [viewport, pinned, isFree, overlayEl, updateAnchorRect]);
+
+  // Clamp helper — header must remain accessible (uses overlayEl ref, no query)
+  const clampPosition = useCallback((x: number, y: number): { x: number; y: number } => {
+    const overlay = overlayEl ?? (document.querySelector('[data-testid="interactive-pdf-overlay"]') as HTMLElement | null);
+    if (!overlay) return { x, y };
+    const overlayRect = overlay.getBoundingClientRect();
+    const cardEl = cardRef.current;
+    // Fallback dimensions if not yet measured
+    const cardWidth = cardEl?.getBoundingClientRect().width ?? 360;
+    const headerHeight = 56;
+    const minVisible = 80;
+    const minX = -cardWidth + minVisible;
+    const maxX = overlayRect.width - minVisible;
+    const minY = 0;
+    const maxY = Math.max(0, overlayRect.height - headerHeight);
+    return {
+      x: Math.min(Math.max(x, minX), maxX),
+      y: Math.min(Math.max(y, minY), maxY),
+    };
+  }, [overlayEl]);
+
+  const handleHeaderPointerDown = useCallback((e: React.PointerEvent) => {
+    if (pinned) return;
+    // Only left button / primary pointer
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    // Don't start drag if click is on a button inside header
+    if (target?.closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const overlay = overlayEl ?? (document.querySelector('[data-testid="interactive-pdf-overlay"]') as HTMLElement | null);
+    if (!overlay) return;
+    // Determine origin position
+    let originX: number;
+    let originY: number;
+    if (isFree && position) {
+      originX = position.x;
+      originY = position.y;
+    } else if (anchorRect) {
+      originX = anchorRect.left;
+      originY = anchorRect.top;
+    } else {
+      // fallback to current card position if measurable
+      const cardRect = cardRef.current?.getBoundingClientRect();
+      const overlayRect = overlay.getBoundingClientRect();
+      if (cardRect) {
+        originX = cardRect.left - overlayRect.left;
+        originY = cardRect.top - overlayRect.top;
+      } else {
+        originX = 16;
+        originY = 16;
+      }
+    }
+    dragStateRef.current = { startX: e.clientX, startY: e.clientY, originX, originY };
+    setIsDragging(true);
+    // Capture pointer so we continue receiving moves even outside header
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  }, [pinned, isFree, position, anchorRect, overlayEl]);
+
+  useEffect(() => {
+    if (!isDragging) return;
+    const handleMove = (ev: PointerEvent) => {
+      const st = dragStateRef.current;
+      if (!st) return;
+      const dx = ev.clientX - st.startX;
+      const dy = ev.clientY - st.startY;
+      const raw = { x: st.originX + dx, y: st.originY + dy };
+      const clamped = clampPosition(raw.x, raw.y);
+      setPosition(clamped);
+    };
+    const handleUp = (ev: PointerEvent) => {
+      dragStateRef.current = null;
+      setIsDragging(false);
+      try { (ev.target as HTMLElement)?.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [isDragging, clampPosition, setPosition]);
+
+  // Re-clamp on overlay resize while in free mode (keeps header accessible)
+  useEffect(() => {
+    if (!isFree || !position) return;
+    const overlay = overlayEl ?? (document.querySelector('[data-testid="interactive-pdf-overlay"]') as HTMLElement | null);
+    if (!overlay) return;
+    const ro = new ResizeObserver(() => {
+      const clamped = clampPosition(position.x, position.y);
+      if (clamped.x !== position.x || clamped.y !== position.y) setPosition(clamped);
+    });
+    ro.observe(overlay);
+    return () => ro.disconnect();
+  }, [isFree, position, clampPosition, setPosition, overlayEl]);
+
+  if (!isInteractivePdf || exerciseId == null) return null;
+
+  // Stable element — same React node identity across pinned/unpinned so React preserves state.
+  // Portal container switch then becomes a DOM move, not a remount (prevents destroy() on pin toggle).
+  const cardElement = (
+    <InteractivePdfCard
+      key={block.id}
+      block={block}
+      exerciseId={exerciseId as number}
+      points={points}
+      collapsed={collapsed}
+      pinned={pinned}
+      onToggleCollapsed={toggleCollapsed}
+      onTogglePinned={togglePinned}
+      onDelete={handleDelete}
+      draggable={!pinned}
+      dragHandleProps={
+        pinned
+          ? undefined
+          : {
+              onPointerDown: handleHeaderPointerDown,
+              style: isDragging ? { cursor: 'grabbing' } : { cursor: 'grab' },
+            }
+      }
+    />
+  );
+
+  // Pinned: portal into dedicated pinned area outside ReactFlow (flex flow, not overlay)
+  if (pinned) {
+    const pinnedContent = (
+      <Box
+        sx={{
+          width: '100%',
+          p: 1,
+          boxSizing: 'border-box',
+          display: 'flex',
+          pointerEvents: 'auto',
+          height: collapsed ? 'auto' : '100%',
+        }}
+      >
+        <Box ref={cardRef as unknown as React.RefObject<HTMLDivElement>} sx={{ flex: 1, minHeight: 0, display: 'flex', width: '100%' }}>
+          {cardElement}
+        </Box>
+      </Box>
+    );
+    if (pinnedAreaEl) return createPortal(pinnedContent, pinnedAreaEl);
+    // Fallback until pinnedAreaEl ready — portal to overlayEl if available so lifecycle stays portal-based
+    if (overlayEl) {
+      return createPortal(
+        <Box sx={{ position: 'absolute', top: 8, left: 8, right: 8, display: 'flex', pointerEvents: 'none', zIndex: 1 }}>
+          <Box sx={{ flex: 1, display: 'flex', pointerEvents: 'auto', width: '100%' }}>{pinnedContent}</Box>
+        </Box>,
+        overlayEl,
+      );
+    }
+    return (
+      <Box sx={{ position: 'absolute', top: 8, left: 8, right: 8, display: 'flex', pointerEvents: 'none', zIndex: 1 }}>
+        <Box sx={{ flex: 1, display: 'flex', pointerEvents: 'auto', width: '100%' }}>{pinnedContent}</Box>
+      </Box>
+    );
+  }
+
+  // Unpinned: floating compact card — hidden until anchor is found, retry will attach
+  let left: number;
+  let top: number;
+  let visibility: 'visible' | 'hidden' = 'visible';
+  if (isFree && position) {
+    left = position.x;
+    top = position.y;
+  } else if (anchorRect) {
+    left = anchorRect.left;
+    top = anchorRect.top;
+  } else {
+    left = 0;
+    top = 0;
+    visibility = 'hidden';
+  }
+
+  const unpinnedContent = (
+    <Box
+      sx={{
+        position: 'absolute',
+        left,
+        top,
+        pointerEvents: 'none',
+        visibility,
+        zIndex: 1,
+      }}
+    >
+      <Box ref={cardRef as unknown as React.RefObject<HTMLDivElement>} sx={{ pointerEvents: 'auto' }}>
+        {cardElement}
+      </Box>
+    </Box>
+  );
+
+  // Portal to overlayEl so pinned <-> unpinned is just a container change, not a remount
+  if (overlayEl) return createPortal(unpinnedContent, overlayEl);
+  return unpinnedContent;
+}
+
+export function InteractivePdfOverlayLayer({
+  pinnedAreaEl,
+  overlayEl,
+}: {
+  pinnedAreaEl: HTMLDivElement | null;
+  overlayEl: HTMLDivElement | null;
+}): ReactNode {
+  const blocks = useEditorBlocks();
+
+  const pdfBlocks = useMemo(
+    () => blocks.filter((b): b is QuestionReferenceBlock => b.type === 'QUESTION_REFERENCE'),
+    [blocks],
+  );
+
+  // Subscribe to nodeLookup size so anchor tracking re-runs when blocks appear; viewport subscription handled per-wrapper
+  useStore((s) => (s as unknown as { nodeLookup: Map<string, unknown> }).nodeLookup.size);
+
+  return (
+    <>
+      {pdfBlocks.map((block) => (
+        <PdfCardWrapper key={block.id} block={block} pinnedAreaEl={pinnedAreaEl} overlayEl={overlayEl} />
+      ))}
+    </>
+  );
+}

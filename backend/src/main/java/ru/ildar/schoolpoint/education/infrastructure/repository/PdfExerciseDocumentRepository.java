@@ -1,0 +1,30 @@
+package ru.ildar.schoolpoint.education.infrastructure.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseDocumentPersistencePort;
+import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseDocumentEntity;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Package-private JPA repository for {@link PdfExerciseDocumentEntity}.
+ */
+@Repository
+interface PdfExerciseDocumentRepository extends JpaRepository<PdfExerciseDocumentEntity, UUID>,
+        PdfExerciseDocumentPersistencePort {
+
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.id = :documentId AND d.exercise.id = :exerciseId AND d.isDeleted = false")
+    @Override
+    Optional<PdfExerciseDocumentEntity> findByIdAndExerciseIdAndIsDeletedFalse(
+            @Param("documentId") UUID documentId,
+            @Param("exerciseId") Long exerciseId);
+
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND d.isDeleted = false ORDER BY d.createdAt ASC")
+    @Override
+    List<PdfExerciseDocumentEntity> findByExercise_IdAndIsDeletedFalse(@Param("exerciseId") Long exerciseId);
+}

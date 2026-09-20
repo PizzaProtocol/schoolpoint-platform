@@ -59,7 +59,7 @@ const fixture = vi.hoisted(() => {
     title: 'Новое упражнение',
   };
 
-  return { exercise, createdExercise, hasPermission: vi.fn(() => true), createTagMutate: vi.fn() };
+  return { exercise, createdExercise, hasPermission: vi.fn<(code: string) => boolean>(() => true), createTagMutate: vi.fn() };
 });
 
 const mockGetById = vi.fn();
@@ -83,6 +83,7 @@ vi.mock('@/features/content-studio/exercises/api/exercises.api', () => ({
     unpublish: (...args: unknown[]) => mockUnpublish(...args),
     archive: (...args: unknown[]) => mockArchive(...args),
     restore: (...args: unknown[]) => mockRestore(...args),
+    copy: (...args: unknown[]) => mockCopy(...args),
   },
 }));
 
@@ -538,8 +539,8 @@ describe('ExerciseEditorPage', () => {
       // The header is the first Box with flex layout containing the back button and save button
       // The export button should only appear in the Questions section
       const headerArea = screen.getByText('Тестовое упражнение').closest('[class*="MuiBox"]')?.parentElement;
-      // Verify export button is NOT in the header area
-      // (It should be in the Questions section instead)
+      expect(headerArea?.querySelector('[data-testid="export-pdf-button"]')).not.toBeInTheDocument();
+      // Verify export button IS in the document (in the Questions section)
       expect(screen.queryByTestId('export-pdf-button')).toBeInTheDocument();
     });
 

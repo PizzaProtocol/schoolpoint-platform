@@ -1,0 +1,25 @@
+package ru.ildar.schoolpoint.education.application.dto.pdf;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Immutable DTO describing a PDF exercise document and its fields.
+ * The binary file itself is referenced via {@code mediaAssetId} (MediaAsset subsystem).
+ * {@code sourcePageIndices} lists the original PDF pages included in this exercise
+ * (0-based). {@code null} or empty means "all pages" (backward-compatible).
+ * {@code title} is the user-visible display name (source of truth), never the
+ * physical {@code MediaAsset.originalName}. Fallback to originalName only for
+ * legacy NULL values.
+ */
+public record PdfExerciseDocumentDto(
+        UUID id,
+        Long exerciseId,
+        Long mediaAssetId,
+        int pageCount,
+        List<Integer> sourcePageIndices,
+        List<PdfExerciseFieldDto> fields,
+        UUID questionId,
+        String title
+) {
+}

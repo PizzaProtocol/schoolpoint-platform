@@ -41,10 +41,10 @@ import type { Activity } from '../../content-studio/activities/types/Activity';
 import { useTopicDetail, useTopicContext } from '../../content-studio/topics/hooks/useTopics';
 import { useLesson } from '../../content-studio/lessons/hooks/useLessons';
 import { contentTopicRoute } from '../../../app/router/routes';
-import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
-import { useDocumentExport } from '../../../document-export/hooks/useDocumentExport';
-import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
-import type { ExportAudience } from '../../../document-export/types/ExportDocument';
+import { ExportPdfButton } from '../../document-export/components/ExportPdfButton';
+import { useDocumentExport } from '../../document-export/hooks/useDocumentExport';
+import { usePdfExport } from '../../document-export/hooks/usePdfExport';
+import type { ExportAudience } from '../../document-export/types/ExportDocument';
 
 interface TaskEditorHeaderProps {
   topicId: number;

@@ -37,7 +37,8 @@ export function useLessonPublishing(topicId: number, lessonId: number) {
 
   /** Check whether a captured lifecycle still matches the current one. */
   const isCurrentLifecycle = useCallback(
-    (captured: { lessonId: number; generation: number }) =>
+    (captured: { topicId: number; lessonId: number; generation: number }) =>
+      topicIdRef.current === captured.topicId &&
       lessonIdRef.current === captured.lessonId &&
       lifecycleGenerationRef.current === captured.generation,
     [],
@@ -45,8 +46,8 @@ export function useLessonPublishing(topicId: number, lessonId: number) {
 
   /** Capture the current lifecycle identity at call time. */
   const captureLifecycle = useCallback(
-    () => ({ lessonId, generation: lifecycleGenerationRef.current }),
-    [lessonId],
+    () => ({ topicId, lessonId, generation: lifecycleGenerationRef.current }),
+    [topicId, lessonId],
   );
 
   // Reset publishing state when navigating between lessons.
@@ -66,16 +67,16 @@ export function useLessonPublishing(topicId: number, lessonId: number) {
     mutationFn: () => lessonDocumentApi.publish(topicId, lessonId),
     onMutate: () => captureLifecycle(),
     onSuccess: async (_result, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setPublished(true);
       setArchived(false);
       setLastReason(null);
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
-      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(lessonId) });
+      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
     },
     onError: (error: ApiError, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setLastReason(error.message);
     },
@@ -85,16 +86,16 @@ export function useLessonPublishing(topicId: number, lessonId: number) {
     mutationFn: () => lessonDocumentApi.unpublish(topicId, lessonId),
     onMutate: () => captureLifecycle(),
     onSuccess: async (_result, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setPublished(false);
       setArchived(false);
       setLastReason(null);
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
-      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(lessonId) });
+      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
     },
     onError: (error: ApiError, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setLastReason(error.message);
     },
@@ -104,15 +105,15 @@ export function useLessonPublishing(topicId: number, lessonId: number) {
     mutationFn: () => lessonDocumentApi.archive(topicId, lessonId),
     onMutate: () => captureLifecycle(),
     onSuccess: async (_result, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setArchived(true);
       setLastReason(null);
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
-      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(lessonId) });
+      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
     },
     onError: (error: ApiError, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setLastReason(error.message);
     },
@@ -122,15 +123,15 @@ export function useLessonPublishing(topicId: number, lessonId: number) {
     mutationFn: () => lessonDocumentApi.restore(topicId, lessonId),
     onMutate: () => captureLifecycle(),
     onSuccess: async (_result, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setArchived(false);
       setLastReason(null);
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
-      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(lessonId) });
+      await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
     },
     onError: (error: ApiError, _vars, context) => {
-      const captured = context as { lessonId: number; generation: number } | undefined;
+      const captured = context as { topicId: number; lessonId: number; generation: number } | undefined;
       if (captured && !isCurrentLifecycle(captured)) return;
       setLastReason(error.message);
     },

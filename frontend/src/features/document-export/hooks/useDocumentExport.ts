@@ -33,9 +33,9 @@ interface UseDocumentExportResult {
   /** Client-side mapping: generate from lesson blocks (existing behavior) */
   generateFromLesson: (title: string, blocks: LessonBlock[]) => Promise<void>;
   /** Backend API: fetch exercise export document with server-side audience filtering */
-  fetchExerciseFromApi: (exerciseId: number, questionIds?: string[]) => Promise<void>;
+  fetchExerciseFromApi: (exerciseId: number, questionIds?: string[], targetAudience?: ExportAudience) => Promise<void>;
   /** Backend API: fetch lesson export document */
-  fetchLessonFromApi: (lessonId: number) => Promise<void>;
+  fetchLessonFromApi: (lessonId: number, targetAudience?: ExportAudience) => Promise<void>;
   /** Parameterized fetch: returns ExportDocument directly without updating preview state */
   fetchLessonForExport: (lessonId: number, audience: ExportAudience, topicId?: number) => Promise<ExportDocument | null>;
   /** Parameterized fetch: returns ExportDocument directly without updating preview state */

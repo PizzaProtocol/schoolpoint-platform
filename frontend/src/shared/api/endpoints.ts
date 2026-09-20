@@ -108,7 +108,7 @@ export const API_ENDPOINTS = {
     lessonActivity: (lessonId: number, id: number) => `/api/v1/lessons/${lessonId}/activities/${id}`,
     /** Lesson document workspace (RFC: LESSON_DOCUMENT_RFC v3) */
     lessonDrafts: '/api/v1/lessons/drafts',
-    lessonDocument: (lessonId: number) => `/api/v1/lessons/${lessonId}/document`,
+    lessonDocument: (topicId: number, lessonId: number) => `/api/v1/topics/${topicId}/lessons/${lessonId}/document`,
     lessonAssets: (lessonId: number) => `/api/v1/lessons/${lessonId}/assets`,
     assetDownload: (assetUuid: string) => `/api/v1/assets/${assetUuid}/download`,
     lessonPublish: (topicId: number, lessonId: number) =>
@@ -141,6 +141,10 @@ export const API_ENDPOINTS = {
     exerciseTopics: (id: number) => `/api/v1/exercises/${id}/topics`,
     exerciseTags: (id: number) => `/api/v1/exercises/${id}/tags`,
     exerciseExportDocument: (id: number) => `/api/v1/exercises/${id}/export-document`,
+    exercisePdfDocuments: (id: number) => `/api/v1/exercises/${id}/pdf-documents`,
+    exercisePdfDocument: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}`,
+    exercisePdfDocumentFields: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/fields`,
+    exercisePdfDocumentSourcePages: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/source-page-indices`,
     lessonExportDocument: (id: number) => `/api/v1/lessons/${id}/export-document`,
   },
 

@@ -37,7 +37,7 @@ export interface UseHistoryResult<T> {
  */
 export function useHistory<T>(initialDocument: T, options?: UseHistoryOptions<T>): UseHistoryResult<T> {
   const managerRef = useRef(new HistoryManager<T>(initialDocument, options));
-  const [state, setState] = useState<HistoryState<T>>(() => managerRef.current.getState());
+  const [state, setState] = useState<HistoryState<T>>({ past: [], future: [] });
 
   const sync = useCallback(() => {
     setState(managerRef.current.getState());
