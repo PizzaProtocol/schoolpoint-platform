@@ -1,4 +1,5 @@
 data/
+data-repr-*/
 work/
 .venv-train/
 __pycache__/
