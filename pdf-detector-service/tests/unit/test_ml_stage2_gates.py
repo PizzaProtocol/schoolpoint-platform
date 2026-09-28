@@ -102,10 +102,34 @@ class TestTrainingContract:
         assert "num_classes=2" in text
         assert "CHECKBOX" in text and "TEXT_FIELD" in text
         assert "__SEED__" in text and "__MAX_EPOCHS__" in text
+        assert "__INPUT_SIZE__" in text  # Stage 3.4: 640 default, 960 experiment
         # Document-safe augmentation only: no mosaic/mixup/crop transforms
         # in the actual pipeline (mentions in comments are allowed).
         for forbidden in ("'Mosaic'", "'MixUp'", "'RandomCrop'", '"Mosaic"', "type='Mosaic'"):
             assert forbidden not in text
+
+    def test_render_defaults_to_640(self):
+        import os
+        import sys
+
+        sys.path.insert(0, os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+        from ml.training.train import _render
+        import tempfile
+
+        tpl = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "ml", "training", "rtmdet_tiny_schoolpoint_template.py")
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+            out = f.name
+        _render(tpl, out, {"__MMDET_TINY_CFG__": "X", "__DATA_ROOT__": "D",
+                           "__WORK_DIR__": "W", "__LOAD_FROM__": "L",
+                           "__SEED__": 42, "__MAX_EPOCHS__": 24,
+                           "__BATCH_SIZE__": 8, "__INPUT_SIZE__": 640})
+        with open(out) as f:
+            text = f.read()
+        assert "scale=(640, 640)" in text
+        assert "__INPUT_SIZE__" not in text
 
     def test_class_ids(self):
         from app.detectors.image.ml_config import DEFAULT_CLASS_MAP

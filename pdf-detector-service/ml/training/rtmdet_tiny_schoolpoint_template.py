@@ -26,6 +26,7 @@ Locked training contract:
 #   __SEED__            int
 #   __MAX_EPOCHS__      int
 #   __BATCH_SIZE__      int
+#   __INPUT_SIZE__      int (square model input, 640 default; 960 for Stage 3.4)
 
 _base_ = '__MMDET_TINY_CFG__'
 
@@ -55,8 +56,8 @@ metainfo = dict(
 train_pipeline = [
     dict(type='LoadImageFromFile'),
     dict(type='LoadAnnotations', with_bbox=True),
-    dict(type='Resize', scale=(640, 640), keep_ratio=True),
-    dict(type='Pad', size=(640, 640), pad_val=dict(img=(114, 114, 114))),
+    dict(type='Resize', scale=(__INPUT_SIZE__, __INPUT_SIZE__), keep_ratio=True),
+    dict(type='Pad', size=(__INPUT_SIZE__, __INPUT_SIZE__), pad_val=dict(img=(114, 114, 114))),
     dict(type='RandomFlip', prob=0.5),
     dict(type='PhotoMetricDistortion'),
     dict(type='PackDetInputs'),
@@ -64,8 +65,8 @@ train_pipeline = [
 
 test_pipeline = [
     dict(type='LoadImageFromFile'),
-    dict(type='Resize', scale=(640, 640), keep_ratio=True),
-    dict(type='Pad', size=(640, 640), pad_val=dict(img=(114, 114, 114))),
+    dict(type='Resize', scale=(__INPUT_SIZE__, __INPUT_SIZE__), keep_ratio=True),
+    dict(type='Pad', size=(__INPUT_SIZE__, __INPUT_SIZE__), pad_val=dict(img=(114, 114, 114))),
     dict(
         type='PackDetInputs',
         meta_keys=('img_id', 'img_path', 'ori_shape', 'img_shape',

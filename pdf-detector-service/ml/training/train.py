@@ -63,8 +63,9 @@ def _render(template_path, out_path, mapping):
     for k, v in mapping.items():
         text = text.replace(k, str(v))
     if "__" in text and ("__MMDET" in text or "__DATA" in text or "__WORK" in text
-                         or "__LOAD" in text or "__SEED__" in text
-                         or "__MAX_EPOCHS__" in text or "__BATCH_SIZE__" in text):
+                          or "__LOAD" in text or "__SEED__" in text
+                          or "__MAX_EPOCHS__" in text or "__BATCH_SIZE__" in text
+                          or "__INPUT_SIZE__" in text):
         raise RuntimeError("unrendered template tokens remain")
     with open(out_path, "w") as f:
         f.write(text)
@@ -77,6 +78,8 @@ def main():
     ap.add_argument("--epochs", type=int, default=24)
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--input-size", type=int, default=640,
+                    help="square model input (Stage 3.4: 960; default 640)")
     args = ap.parse_args()
 
     data_dir = os.path.abspath(args.data)
@@ -118,9 +121,10 @@ def main():
             "__SEED__": args.seed,
             "__MAX_EPOCHS__": args.epochs,
             "__BATCH_SIZE__": args.batch,
+            "__INPUT_SIZE__": args.input_size,
         },
     )
-    print(f"rendered config: {cfg_path}")
+    print(f"rendered config: {cfg_path} (input {args.input_size})")
 
     from mmengine.config import Config  # noqa: E402
     from mmengine.runner import Runner  # noqa: E402
