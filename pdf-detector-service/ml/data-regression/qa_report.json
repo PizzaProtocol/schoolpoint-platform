@@ -1,0 +1,47 @@
+{
+  "documents": 3,
+  "images": 3,
+  "instances": 18,
+  "checkbox": 18,
+  "text_field": 0,
+  "splits_images": {
+    "train": 0,
+    "val": 0,
+    "test": 3
+  },
+  "splits_instances": {
+    "train": 0,
+    "val": 0,
+    "test": 18
+  },
+  "empty_images": 0,
+  "box_width_px": {
+    "p50": 62.0,
+    "p95": 69.0
+  },
+  "box_height_px": {
+    "p50": 62.0,
+    "p95": 69.0
+  },
+  "aspect_ratio": {
+    "p50": 1.0,
+    "min": 1.0,
+    "max": 1.0
+  },
+  "resolution": {
+    "min": [
+      1400,
+      1900
+    ],
+    "max": [
+      1400,
+      1900
+    ]
+  },
+  "errors": [],
+  "warnings": [
+    "manifest.json missing (non-generator dataset?)",
+    "class imbalance CHECKBOX=18 TEXT_FIELD=0"
+  ],
+  "status": "PASS"
+}
