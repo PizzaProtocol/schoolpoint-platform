@@ -1,0 +1,21 @@
+# Stage 2 training-only dependencies (NEVER in production Docker image).
+# Production runtime needs only: onnxruntime (MIT) + model.onnx.
+#
+# Install (isolated venv, Python 3.12):
+#   uv venv ml/.venv-train --python 3.12
+#   uv pip install --python ml/.venv-train/bin/python torch torchvision
+#   uv pip install --python ml/.venv-train/bin/python mmengine "mmcv==2.2.0" "mmdet==3.3.0"
+# macOS ARM note: mmcv has no prebuilt wheels for darwin/aarch64.
+# Set MMCV_WITH_OPS=0 to install without compiled ops (CPU training of
+# RTMDet-tiny does not require mmcv CUDA/custom ops; NMS comes from torchvision).
+# If training fails on missing ops, this is a documented BLOCKER (see report).
+#
+# Export stage (only if training succeeds):
+#   uv pip install --python ml/.venv-train/bin/python "mmdeploy>=1.3.0"
+# mmdeploy on macOS ARM is best-effort; fallback is torch.onnx.export with a
+# documented adapter (contract in docs/ai/dataset-image-fields.md §7 unchanged).
+torch>=2.5
+torchvision>=0.20
+mmengine>=0.10.0
+mmcv==2.2.0
+mmdet==3.3.0
