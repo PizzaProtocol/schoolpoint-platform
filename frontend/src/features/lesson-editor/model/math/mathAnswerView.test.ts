@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'vitest';
+import katex from 'katex';
+import {
+  advanceEvaluationStep,
+  analyzeLatex,
+  type MathAnalysis,
+} from './mathEngine';
+import {
+  annotatedFractionLatex,
+  buildFractionSolutionLines,
+  buildStepsExplanationText,
+  EXPLANATION_ACCENT_COLOR,
+  getMathFinalLatex,
+  getMathFinalPayload,
+  getMathFinalStep,
+  getMathSteps,
+} from './mathAnswerView';
+
+/** Advances a fresh `ok` analysis to its final step (idempotent). */
+function toFinal(analysis: MathAnalysis): MathAnalysis {
+  let state = analysis.evaluationState!;
+  while (state.currentStep < state.maxSteps - 1) {
+    state = advanceEvaluationStep(state);
+  }
+  return analyzeLatex(`${state.originalLatex}=`, state);
+}
+
+describe('mathAnswerView — final result vs intermediate steps', () => {
+  it('10/2 + 10/2: final is 10, steps keep (10+10)/2 and 20/2', () => {
+    const analysis = analyzeLatex('10/2 + 10/2=');
+    expect(analysis.status).toBe('ok');
+
+    // Unsimplified compat fields still carry the intermediate value…
+    expect(analysis.display).toBe('20/2');
+
+    // …but the answer view uses the final step only.
+    expect(getMathFinalPayload(analysis)).toBe('10');
+    expect(getMathFinalLatex(analysis)).toBe('10');
+
+    const latexes = getMathSteps(analysis).map((s) => s.latex);
+    expect(latexes).toContain('\\frac{10+10}{2}');
+    expect(latexes).toContain('\\frac{20}{2}');
+    expect(latexes[latexes.length - 1]).toBe('10');
+  });
+
+  it('final does not depend on the current stepping position', () => {
+    const fresh = analyzeLatex('10/2 + 10/2=');
+    const stepped = toFinal(fresh);
+    expect(stepped.isFinalStep).toBe(true);
+
+    expect(getMathFinalPayload(fresh)).toBe('10');
+    expect(getMathFinalPayload(stepped)).toBe('10');
+    expect(getMathFinalStep(fresh)?.latex).toBe('10');
+  });
+
+  it('1/2 + 1/3: final payload stays exact 5/6', () => {
+    const analysis = analyzeLatex('1/2 + 1/3=');
+    expect(getMathFinalPayload(analysis)).toBe('5/6');
+    expect(getMathFinalLatex(analysis)).toBe('\\frac{5}{6}');
+    expect(getMathSteps(analysis).length).toBeGreaterThan(1);
+  });
+
+  it('2/3 × 3/4: final is the reduced 1/2', () => {
+    const analysis = analyzeLatex('2/3 × 3/4=');
+    expect(getMathFinalPayload(analysis)).toBe('1/2');
+    expect(getMathFinalLatex(analysis)).toBe('\\frac{1}{2}');
+  });
+
+  it('1/2 ÷ 3/4: final is the reduced 2/3', () => {
+    const analysis = analyzeLatex('1/2 ÷ 3/4=');
+    expect(getMathFinalPayload(analysis)).toBe('2/3');
+  });
+
+  it('10/2 + 11/2: mixed-number view, payload stays exact 21/2', () => {
+    const analysis = analyzeLatex('10/2 + 11/2=');
+    expect(getMathFinalPayload(analysis)).toBe('21/2');
+    expect(getMathFinalLatex(analysis)).toContain('10');
+  });
+
+  it('2 + 3 × 4: single-step integer final 14', () => {
+    const analysis = analyzeLatex('2 + 3 × 4=');
+    expect(getMathFinalPayload(analysis)).toBe('14');
+    expect(getMathFinalLatex(analysis)).toBe('14');
+  });
+
+  it('(2 + 3) × 4: final 20', () => {
+    const analysis = analyzeLatex('(2 + 3) × 4=');
+    expect(getMathFinalPayload(analysis)).toBe('20');
+  });
+
+  it('invalid expression exposes no final and no steps', () => {
+    const analysis = analyzeLatex('1/0=');
+    expect(analysis.status).toBe('invalid');
+    expect(getMathSteps(analysis)).toEqual([]);
+    expect(getMathFinalStep(analysis)).toBeNull();
+    expect(getMathFinalLatex(analysis)).toBeNull();
+    expect(getMathFinalPayload(analysis)).toBeNull();
+  });
+
+  it('awaiting-equals exposes no final and no steps', () => {
+    const analysis = analyzeLatex('10/2 + 10/2');
+    expect(analysis.status).toBe('awaiting-equals');
+    expect(getMathSteps(analysis)).toEqual([]);
+    expect(getMathFinalPayload(analysis)).toBeNull();
+  });
+});
+
+describe('buildStepsExplanationText — steps into the existing explanation format', () => {
+  it('10/2 + 10/2: single text with original, steps, and final 10', () => {
+    const analysis = analyzeLatex('10/2 + 10/2=');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    expect(text!).toMatch(/^Пошаговое решение:\n/);
+    expect(text!).toContain('$10/2 + 10/2$');
+    expect(text!).toContain('\\frac{10+10}{2}');
+    expect(text!).toContain('\\frac{20}{2}');
+    expect(text!).toContain('$10$');
+    expect(text!).toContain('↓');
+  });
+
+  it('1/2 + 1/3: exact fraction steps, no intermediate as answer', () => {
+    const analysis = analyzeLatex('1/2 + 1/3=');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    expect(text!).toContain('\\frac{5}{6}');
+  });
+
+  it('multiple blocks are labeled per example', () => {
+    const first = analyzeLatex('10 / 10=');
+    const second = analyzeLatex('10 / 2=');
+    const text = buildStepsExplanationText([
+      { index: 1, analysis: first },
+      { index: 2, analysis: second },
+    ]);
+    expect(text).not.toBeNull();
+    expect(text!).toContain('Пример 1:');
+    expect(text!).toContain('Пример 2:');
+  });
+
+  it('invalid expression offers nothing (1/0)', () => {
+    expect(buildStepsExplanationText([{ index: 1, analysis: analyzeLatex('1/0=') }])).toBeNull();
+  });
+
+  it('awaiting-equals offers nothing', () => {
+    expect(buildStepsExplanationText([{ index: 1, analysis: analyzeLatex('10/2 + 10/2') }])).toBeNull();
+  });
+
+  it('empty input offers nothing', () => {
+    expect(buildStepsExplanationText([])).toBeNull();
+  });
+});
+
+describe('buildStepsExplanationText — fraction micro-step cycle', () => {
+  it('annotatedFractionLatex: backslash tick strictly above the numerator, denominator clean', () => {
+    expect(EXPLANATION_ACCENT_COLOR).toBe('#4ADE80');
+    expect(annotatedFractionLatex(2, 2, 3)).toBe(
+      '\\frac{\\overset{{\\color{#4ADE80}\\overset{2}{\\backslash}}}{2}}{3}',
+    );
+    // Never a superscript: a `^` digit would read as a math power.
+    expect(annotatedFractionLatex(2, 2, 3)).not.toContain('^');
+  });
+
+  it('annotatedFractionLatex: KaTeX stacks the mark above the numerator (mover), not beside it', () => {
+    const html = katex.renderToString(annotatedFractionLatex(2, 2, 3), {
+      throwOnError: true,
+      displayMode: false,
+    });
+    // Numerator is the BASE of an outer mover (`<mfrac><mi><mover><mo><mn>2…`):
+    // the accent mark floats above it. The old beside-the-digit layout
+    // rendered `<mfrac><mrow><mn>2</mn><mstyle…` (power-like) — forbidden.
+    expect(html).toContain('<mfrac><mi><mover><mo><mn>2</mn></mo>');
+    expect(html).not.toContain('<mfrac><mrow><mn>2</mn>');
+  });
+
+  it('2/3 + 1/2: full 7-micro-step textbook cycle in order', () => {
+    const analysis = analyzeLatex('2/3 + 1/2=');
+    expect(analysis.status).toBe('ok');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    const annotation = `$${annotatedFractionLatex(2, 2, 3)} + ${annotatedFractionLatex(1, 3, 2)}$`;
+    const order = [
+      'Исходное выражение:',
+      '$2/3 + 1/2$',
+      'Находим наименьший общий знаменатель:',
+      '$\\text{НОЗ}(3, 2) = 6$',
+      'Дополнительные множители:',
+      annotation,
+      'Приводим к общему знаменателю:',
+      '$\\frac{2\\times2+1\\times3}{6}$',
+      'Вычисляем числители:',
+      '$\\frac{4}{6} + \\frac{3}{6}$',
+      'Складываем числители:',
+      '$\\frac{4+3}{6}$',
+      '$\\frac{7}{6}$',
+    ];
+    let from = -1;
+    for (const line of order) {
+      const at = text!.indexOf(line, from + 1);
+      expect(at, `expected in order: ${line}`).toBeGreaterThan(from);
+      from = at;
+    }
+    // School tick above the numerator: digit over a backslash stacked over
+    // the numerator digit, brand color. The traditional school slant is the
+    // mirror of `/` — a forward slash here is forbidden.
+    expect(text!).toContain(
+      '\\frac{\\overset{{\\color{#4ADE80}\\overset{2}{\\backslash}}}{2}}{3}',
+    );
+    expect(text!).toContain('\\overset{2}{\\backslash}');
+    expect(text!).toContain(`\\color{${EXPLANATION_ACCENT_COLOR}}`);
+    expect(text!).toContain('\\backslash');
+    expect(text!).not.toContain('\\scriptscriptstyle/');
+    expect(annotation).not.toContain('^');
+    // Clean flow storage: no legacy ↓ separators in the enriched branch.
+    expect(text!).not.toContain('↓');
+    // Reduction tail (mixed number) still closes the cycle.
+    expect(text!).toContain('$1\\frac{1}{6}$');
+  });
+
+  it('3/4 - 1/6: subtraction captions and single-bar difference', () => {
+    const analysis = analyzeLatex('3/4 - 1/6=');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    expect(text!).toContain('Находим наименьший общий знаменатель:');
+    expect(text!).toContain('$\\text{НОЗ}(4, 6) = 12$');
+    expect(text!).toContain('Вычитаем числители:');
+    expect(text!).toContain(`$${annotatedFractionLatex(3, 3, 4)} - ${annotatedFractionLatex(1, 2, 6)}$`);
+    expect(text!).toContain('$\\frac{9}{12} - \\frac{2}{12}$');
+    expect(text!).toContain('$\\frac{9-2}{12}$');
+    expect(text!).toContain('$\\frac{7}{12}$');
+    expect(text!).not.toContain('Складываем числители:');
+  });
+
+  it('equal denominators keep the generic path (no multiplier cycle)', () => {
+    const analysis = analyzeLatex('10/2 + 10/2=');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    expect(text!).not.toContain('Дополнительные множители:');
+    expect(text!).toContain('↓');
+    expect(text!).toContain('\\frac{10+10}{2}');
+  });
+
+  it('non-fractions keep the generic path', () => {
+    const analysis = analyzeLatex('2 + 3=');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    expect(text!).not.toContain('Дополнительные множители:');
+  });
+
+  it('multiple fraction examples keep per-example headers', () => {
+    const first = analyzeLatex('2/3 + 1/2=');
+    const second = analyzeLatex('1/2 + 1/3=');
+    const text = buildStepsExplanationText([
+      { index: 1, analysis: first },
+      { index: 2, analysis: second },
+    ]);
+    expect(text).not.toBeNull();
+    expect(text!).toContain('Пример 1:');
+    expect(text!).toContain('Пример 2:');
+    expect(text!.indexOf('Пример 1:')).toBeLessThan(text!.indexOf('Пример 2:'));
+    expect(text!).toContain(`$${annotatedFractionLatex(1, 3, 2)} + ${annotatedFractionLatex(1, 2, 3)}$`);
+  });
+
+  it('every generated formula of the cycle renders through KaTeX', () => {
+    const analysis = analyzeLatex('2/3 + 1/2=');
+    const detail = analysis.evaluationState!.fractionAddSub!;
+    const lines = buildFractionSolutionLines(detail, getMathSteps(analysis))!;
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      if (!line.startsWith('$') || !line.endsWith('$')) continue;
+      const latex = line.slice(1, -1);
+      expect(
+        () => katex.renderToString(latex, { throwOnError: true, displayMode: false }),
+        `cycle latex must render: ${latex}`,
+      ).not.toThrow();
+    }
+  });
+
+  it('buildFractionSolutionLines returns null without common-denominator work', () => {
+    const analysis = analyzeLatex('10/2 + 10/2=');
+    const detail = analysis.evaluationState!.fractionAddSub!;
+    expect(detail.leftMult).toBe(1);
+    expect(buildFractionSolutionLines(detail, getMathSteps(analysis))).toBeNull();
+  });
+
+  it('buildFractionSolutionLines returns null when engine steps are missing', () => {
+    const analysis = analyzeLatex('2/3 + 1/2=');
+    const detail = analysis.evaluationState!.fractionAddSub!;
+    expect(buildFractionSolutionLines(detail, [])).toBeNull();
+  });
+
+  it('1/2 - 3/4: negative single-bar difference and signed result', () => {
+    const analysis = analyzeLatex('1/2 - 3/4=');
+    const text = buildStepsExplanationText([{ index: 1, analysis }]);
+    expect(text).not.toBeNull();
+    expect(text!).toContain('$\\frac{2}{4} - \\frac{3}{4}$');
+    expect(text!).toContain('$\\frac{2-3}{4}$');
+    expect(text!).toContain('$-\\frac{1}{4}$');
+  });
+});

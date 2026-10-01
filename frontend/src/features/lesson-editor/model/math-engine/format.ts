@@ -1,0 +1,98 @@
+/**
+ * SchoolPoint Math Engine — display formatting (presentation only, never a
+ * value source). All LaTeX output flows through the existing KaTeX wrapper
+ * (`renderLatex`); nothing is hand-drawn in HTML/CSS.
+ */
+
+import { toMixedNumber } from './rational';
+import type { MathNode, Rational } from './types';
+
+/** Unsimplified display: `5`, or `n/d` (`20/2`, `5/6`) — never reduced. */
+export function formatRationalDisplay(r: Rational): string {
+  if (r.d === 1n) return String(r.n);
+  return `${String(r.n)}/${String(r.d)}`;
+}
+
+/**
+ * Derived display LaTeX for an unsimplified Rational: `d === 1` → integer,
+ * else `\frac{n}{d}` with the sign outside (`-\frac{1}{2}`). No reduction.
+ */
+export function rationalToLatex(r: Rational): string {
+  if (r.d === 1n) return String(r.n);
+  if (r.n < 0n) return `-\\frac{${String(-r.n)}}{${String(r.d)}}`;
+  return `\\frac{${String(r.n)}}{${String(r.d)}}`;
+}
+
+/** Mixed-number LaTeX view: `21/2 → 10\frac{1}{2}` (value stays `21/2`). */
+export function mixedNumberToLatex(r: Rational): string | null {
+  const mixed = toMixedNumber(r);
+  if (mixed == null) return null;
+  const frac = rationalToLatex(mixed.remainder);
+  if (mixed.whole === 0n) return frac;
+  return `${String(mixed.whole)}${frac.replace(/^-/, '')}`;
+}
+
+function opSymbol(kind: 'add' | 'subtract' | 'multiply' | 'divide'): string {
+  switch (kind) {
+    case 'add':
+      return '+';
+    case 'subtract':
+      return '-';
+    case 'multiply':
+      return '\\times';
+    case 'divide':
+      return '\\div';
+  }
+}
+
+/**
+ * Node → step LaTeX. Mirrors the established step-rendering contract:
+ * fractions (and divisions) render as `\frac`, other binary ops as
+ * parenthesized infix — so existing step sequences keep byte-identical text.
+ */
+export function formatNodeLatex(node: MathNode): string {
+  switch (node.kind) {
+    case 'number':
+      return String(node.value);
+    case 'negate':
+      return `-${formatNodeLatex(node.expr)}`;
+    case 'parentheses':
+      return `(${formatNodeLatex(node.expr)})`;
+    case 'fraction':
+      return `\\frac{${formatNodeLatex(node.numerator)}}{${formatNodeLatex(node.denominator)}}`;
+    case 'add':
+    case 'subtract':
+    case 'multiply':
+    case 'divide':
+      return `(${formatNodeLatex(node.left)}${opSymbol(node.kind)}${formatNodeLatex(node.right)})`;
+  }
+}
+
+/** Canonical plain-text form of an expression (parens stripped). */
+export function formatCanonical(node: MathNode): string {
+  switch (node.kind) {
+    case 'number':
+      return String(node.value);
+    case 'negate': {
+      const inner = formatCanonical(node.expr);
+      return node.expr.kind === 'number' ? `-${inner}` : `-(${inner})`;
+    }
+    case 'parentheses':
+      return `(${formatCanonical(node.expr)})`;
+    case 'fraction':
+      return `${formatOperand(node.numerator)}/${formatOperand(node.denominator)}`;
+    case 'add':
+      return `${formatCanonical(node.left)} + ${formatCanonical(node.right)}`;
+    case 'subtract':
+      return `${formatCanonical(node.left)} - ${formatCanonical(node.right)}`;
+    case 'multiply':
+      return `${formatOperand(node.left)} * ${formatOperand(node.right)}`;
+    case 'divide':
+      return `${formatOperand(node.left)} ÷ ${formatOperand(node.right)}`;
+  }
+}
+
+function formatOperand(node: MathNode): string {
+  if (node.kind === 'add' || node.kind === 'subtract') return `(${formatCanonical(node)})`;
+  return formatCanonical(node);
+}

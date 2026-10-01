@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, Button, TextField, Typography, Alert } from '@mui/material';
+import { Box, Button, Collapse, TextField, Typography, Alert } from '@mui/material';
 import { Functions as MathIcon } from '@mui/icons-material';
 import 'katex/dist/katex.min.css';
 import type { MathBlock } from '../../model/types';
@@ -8,6 +8,9 @@ import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createMathBlock } from '../../model/adapters';
 import { useEditorStore } from '../../model/editorStore';
 import { updateTextSelectionSnapshot } from '../../model/textSelectionSnapshot';
+import { useMathStepEvaluation } from './useMathStepEvaluation';
+import { MathConstructorToolbar } from './MathConstructorToolbar';
+import { MathResultPanel } from './MathResultPanel';
 import { renderLatex } from './renderLatex';
 import { autocompleteMathCommands, detectCommandToken, insertCommandAtCursor, replaceCommandToken } from './mathCommands';
 import type { MathCommandItem } from './mathCommands';
@@ -73,7 +76,16 @@ export function MathBlockEditor({
   const [live, setLive] = useState(block.data.latex);
   const [showEditor, setShowEditor] = useState(autoFocus || block.data.latex.trim().length === 0);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Advanced LaTeX field: kept mounted+expanded by default so the primary
+  // constructor never breaks the existing LaTeX-first flow (and its tests);
+  // the manager can collapse it once the constructor is sufficient.
+  const [showAdvanced, setShowAdvanced] = useState(true);
+  // Shared `=`-stepping lifecycle (single transition logic for every math
+  // input): explicit `=` starts the engine step sequence at step 0 and each
+  // repeated `=` advances it. See `useMathStepEvaluation`.
+  const { analysis, anchored, pressEquals } = useMathStepEvaluation(live);
   const [suggestion, setSuggestion] = useState<SuggestionState | null>(null);
+
   // The popup anchor is the formula input itself (stable for the whole
   // session) — kept in state so the render never touches the ref.
   const [suggestionAnchor, setSuggestionAnchor] = useState<HTMLElement | null>(null);
@@ -292,6 +304,34 @@ export function MathBlockEditor({
     });
   };
 
+  // Constructor insertion: evaluable snippet at the caret (or selection),
+  // committed through the same live pipeline (one updateBlock → revision).
+  // `=` routes through the shared stepping action (`pressEquals`): consumed
+  // presses advance the engine steps instead of inserting a character.
+  const insertSnippet = (snippet: string): void => {
+    if (snippet === '=' && pressEquals()) return;
+    const input = inputRef.current;
+    const caretInSnippet = snippet === '\\frac{}{}' ? 6 : snippet === '()' ? 1 : snippet.length;
+    if (input == null) {
+      const next = `${live}${snippet}`;
+      setLive(next);
+      commit(next);
+      return;
+    }
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const { text: next } = insertCommandAtCursor(input.value, start, end, snippet);
+    const target = start + caretInSnippet;
+    closeSuggestion();
+    suppressAutocompleteRef.current = true;
+    setLive(next);
+    commit(next);
+    window.requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(target, target);
+    });
+  };
+
   const endSessionOrKeepForHelp = (event: React.FocusEvent<HTMLTextAreaElement>): void => {
     // A blur ends the suggestion popup first — it is a child of the caret.
     closeSuggestion();
@@ -311,6 +351,17 @@ export function MathBlockEditor({
   if (showEditor) {
     return (
       <Box ref={surfaceRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <MathConstructorToolbar onInsert={insertSnippet} />
+        <Button
+          size="small"
+          variant="text"
+          aria-expanded={showAdvanced}
+          onClick={() => setShowAdvanced((prev) => !prev)}
+          sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
+        >
+          {showAdvanced ? 'Скрыть LaTeX (расширенный режим)' : 'Показать LaTeX (расширенный режим)'}
+        </Button>
+        <Collapse in={showAdvanced}>
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
           <TextField
             inputRef={inputRef}
@@ -365,6 +416,14 @@ export function MathBlockEditor({
                   return;
                 }
               }
+              // Handle = key for step-by-step evaluation
+              if (event.key === '=' && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+                if (pressEquals()) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return;
+                }
+              }
               if (event.key === 'Tab') {
                 navigatePlaceholders(event);
                 return;
@@ -405,6 +464,7 @@ export function MathBlockEditor({
             }}
           />
         </Box>
+        </Collapse>
         <MathAutocomplete
           open={suggestion != null}
           items={suggestion?.items ?? []}
@@ -414,6 +474,7 @@ export function MathBlockEditor({
           onClose={closeSuggestion}
         />
         {live.trim().length > 0 && <EquationPreview latex={live} />}
+        {anchored && <MathResultPanel analysis={analysis} />}
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
           <Button size="small" variant="contained" onClick={closeEditor} disabled={live.trim().length === 0}>
             Готово

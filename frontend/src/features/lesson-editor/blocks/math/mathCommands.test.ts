@@ -56,6 +56,61 @@ describe('SUPPORTED_MATH_COMMANDS config integrity', () => {
   });
 });
 
+describe('fraction solution templates («Сложение и вычитание дробей»)', () => {
+  const category = SUPPORTED_MATH_COMMANDS.find((c) => c.category === 'Сложение и вычитание дробей');
+
+  it('covers the textbook micro-steps: НОЗ, multipliers, expansion, numerator sum/difference', () => {
+    expect(category).toBeDefined();
+    expect(category!.items.map((item) => item.name)).toEqual([
+      'Общий знаменатель (НОЗ)',
+      'Дополнительные множители',
+      'Приведение к общему знаменателю',
+      'Сумма числителей',
+      'Разность числителей',
+    ]);
+  });
+
+  it('renders multipliers as backslash ticks strictly above their numerators, denominator clean', () => {
+    const multipliers = category!.items.find((item) => item.name === 'Дополнительные множители')!;
+    expect(multipliers.command).toContain(
+      '\\frac{\\overset{{\\color{#4ADE80}\\overset{2}{\\backslash}}}{2}}{3}',
+    );
+    expect(multipliers.command).toContain('\\backslash');
+    expect(multipliers.command).not.toContain('\\scriptscriptstyle/');
+    expect(multipliers.command).not.toContain('^');
+  });
+
+  it('is discoverable by school wording («множители», «знаменатель», «числители», «ноз»)', () => {
+    for (const query of ['множители', 'знаменатель', 'числители', 'ноз']) {
+      const found = searchMathCommands(query).flatMap((c) => c.items.map((i) => i.name));
+      expect(found.length).toBeGreaterThan(0);
+    }
+    const multipliers = searchMathCommands('множители').flatMap((c) => c.items);
+    expect(multipliers.map((i) => i.name)).toContain('Дополнительные множители');
+  });
+
+  it('every template insertion lands Tab stops inside editable slots', () => {
+    for (const item of category!.items) {
+      expect(item.insertion).toBeDefined();
+      expect(item.insertionPlaceholders!.length).toBeGreaterThan(0);
+      for (const at of item.insertionPlaceholders!) {
+        // Caret sits inside an editable slot, never outside the insertion.
+        expect(at).toBeGreaterThan(0);
+        expect(at).toBeLessThan(item.insertion!.length);
+        if (item.name === 'Общий знаменатель (НОЗ)') continue;
+        expect(item.insertion![at - 1]).toBe('{');
+        expect(item.insertion![at]).toBe('}');
+      }
+    }
+  });
+
+  it('НОЗ template stops land on both denominator slots', () => {
+    const noz = category!.items.find((item) => item.name === 'Общий знаменатель (НОЗ)')!;
+    expect(noz.insertionPlaceholders).toEqual([11, 13]);
+    expect(noz.insertion).toBe('\\text{НОЗ}(, ) = ');
+  });
+});
+
 describe('searchMathCommands', () => {
   it('empty query returns the full reference', () => {
     const result = searchMathCommands('');

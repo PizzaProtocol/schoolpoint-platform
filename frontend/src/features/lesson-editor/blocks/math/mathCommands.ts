@@ -14,6 +14,8 @@
  * math are listed.
  */
 
+import { EXPLANATION_ACCENT_COLOR } from '../../model/math/mathAnswerView';
+
 export interface MathCommandItem {
   /** Russian name shown in the reference, e.g. «Квадратный корень». */
   name: string;
@@ -79,6 +81,29 @@ export const SUPPORTED_MATH_COMMANDS: readonly MathCommandCategory[] = [
     ],
   },
   {
+    // Поясняющие пометки над/под выражением — основной инструмент
+    // комментирования шага в «Пошаговом объяснении» (см. docs/ai/math-editor.md).
+    category: 'Пометки над и под',
+    items: [
+      {
+        name: 'Пометка сверху',
+        command: '\\overset{}{}',
+        preview: '\\overset{\\text{сокращаем}}{\\frac{2}{4}}',
+        keywords: ['пометка', 'сверху', 'над', 'overset', 'пояснение'],
+        insertion: '\\overset{}{}',
+        insertionPlaceholders: [9, 11],
+      },
+      {
+        name: 'Пометка снизу',
+        command: '\\underset{}{}',
+        preview: '\\underset{\\text{проверка}}{\\frac{1}{2}}',
+        keywords: ['пометка', 'снизу', 'под', 'underset', 'пояснение'],
+        insertion: '\\underset{}{}',
+        insertionPlaceholders: [10, 12],
+      },
+    ],
+  },
+  {
     category: 'Дроби',
     items: [
       {
@@ -96,6 +121,64 @@ export const SUPPORTED_MATH_COMMANDS: readonly MathCommandCategory[] = [
         keywords: ['дробь', 'выражение', 'frac', 'fraction'],
         insertion: '\\frac{}{}',
         insertionPlaceholders: [6, 8],
+      },
+    ],
+  },
+  {
+    // Micro-step templates for the classic school add/subtract-fractions
+    // algorithm (see `fractionSolution.ts`): the teacher assembles the
+    // textbook cycle by hand — multiplier tick marks, expanded form,
+    // numerator sum — with Tab stops on every editable slot. Every
+    // `preview` is KaTeX-verified by the registry test.
+    category: 'Сложение и вычитание дробей',
+    items: [
+      {
+        name: 'Общий знаменатель (НОЗ)',
+        command: '\\text{НОЗ}(3, 2) = 6',
+        preview: '\\text{НОЗ}(3, 2) = 6',
+        keywords: ['общий', 'знаменатель', 'наименьший', 'ноз', 'нок', 'дробей', 'поиск'],
+        insertion: '\\text{НОЗ}(, ) = ',
+        insertionPlaceholders: [11, 13],
+      },
+      {
+        // Accent-colored backslash tick strictly ABOVE the numerator, with
+        // the multiplier digit stacked above the tick — the same mark the
+        // generator inserts, so hand-built and generated cycles look
+        // identical. No `^` superscript anywhere: a superscript digit would
+        // read as a math power. The tick is a plain `\backslash` (the
+        // traditional school slant, mirror of `/`); KaTeX's overset sizing
+        // keeps it compact so it never drops toward the bar. The
+        // denominator stays clean below.
+        name: 'Дополнительные множители',
+        command: `\\frac{\\overset{{\\color{${EXPLANATION_ACCENT_COLOR}}\\overset{2}{\\backslash}}}{2}}{3} + \\frac{\\overset{{\\color{${EXPLANATION_ACCENT_COLOR}}\\overset{3}{\\backslash}}}{1}}{2}`,
+        preview: `\\frac{\\overset{{\\color{${EXPLANATION_ACCENT_COLOR}}\\overset{2}{\\backslash}}}{2}}{3} + \\frac{\\overset{{\\color{${EXPLANATION_ACCENT_COLOR}}\\overset{3}{\\backslash}}}{1}}{2}`,
+        keywords: ['дополнительные', 'множители', 'пометки', 'над', 'числитель', 'дробей', 'знаменатель', 'overset', 'backslash', 'сложение', 'вычитание', 'цвет'],
+        insertion: `\\frac{\\overset{{\\color{${EXPLANATION_ACCENT_COLOR}}\\overset{}{\\backslash}}}{{}}}{{}} + \\frac{\\overset{{\\color{${EXPLANATION_ACCENT_COLOR}}\\overset{}{\\backslash}}}{{}}}{{}}`,
+        insertionPlaceholders: [57, 40, 62, 124, 107, 129],
+      },
+      {
+        name: 'Приведение к общему знаменателю',
+        command: '\\frac{2\\times2+1\\times3}{6}',
+        preview: '\\frac{2\\times2+1\\times3}{6}',
+        keywords: ['общий', 'знаменатель', 'приведение', 'числитель', 'умножение', 'дробей'],
+        insertion: '\\frac{{}\\times{}+{}\\times{}}{{}}',
+        insertionPlaceholders: [7, 15, 18, 26, 30],
+      },
+      {
+        name: 'Сумма числителей',
+        command: '\\frac{4+3}{6}',
+        preview: '\\frac{4+3}{6}',
+        keywords: ['сумма', 'числители', 'числитель', 'сложение', 'дробь', 'черта'],
+        insertion: '\\frac{{}+{}}{}',
+        insertionPlaceholders: [7, 10, 13],
+      },
+      {
+        name: 'Разность числителей',
+        command: '\\frac{4-3}{6}',
+        preview: '\\frac{4-3}{6}',
+        keywords: ['разность', 'числители', 'числитель', 'вычитание', 'дробь', 'черта'],
+        insertion: '\\frac{{}-{}}{}',
+        insertionPlaceholders: [7, 10, 13],
       },
     ],
   },
