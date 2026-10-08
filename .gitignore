@@ -125,3 +125,70 @@ frontend/*.sw?
 frontend/coverage/
 frontend/.nyc_output/
 frontend/*.tsbuildinfo
+
+# ============================
+# Local debug / generated artifacts (untracked workflow noise)
+# Never commit; tracked files with similar names stay tracked.
+# ============================
+
+# Root agent-tooling install (local `open-codebase-index` only).
+# Real manifests — frontend/package.json, backend/pom.xml — untouched.
+/node_modules/
+/package.json
+/package-lock.json
+
+# Python bytecode (no tracked matches)
+__pycache__/
+*.py[cod]
+
+# Backend local runtime storage — uploaded media files (no tracked files inside)
+/backend/data/
+
+# Detector + generic temp dirs — debug renders/overlays (no tracked files inside)
+pdf-detector-service/tmp/
+/tmp/
+/test-results/
+
+# Temporary agent/debug scripts (no tracked *.tmp.mjs exists)
+*.tmp.mjs
+
+# Temporary Playwright repro config (official config
+# frontend/playwright.config.ts stays tracked and untouched)
+/frontend/playwright.repro.config.ts
+
+# Temporary E2E probes (already-tracked zz-* specs stay tracked)
+/frontend/e2e/zz-*.spec.ts
+
+# Known debug screenshots — explicit list only.
+# Real fixtures in frontend/e2e/fixtures/ (incl. tiny.png) stay tracked.
+/frontend/diag-compare2.png
+/frontend/e2e/dialog-open.png
+/frontend/e2e/dom-diagnostic-final.png
+/frontend/e2e/fix-verify-final.png
+/frontend/e2e/layout-1536px.png
+/frontend/e2e/layout-700px.png
+/frontend/e2e/no-overflow-result.png
+/frontend/e2e/pdf-field-11-zoom.png
+/frontend/e2e/pdf-fields-11-20-full.png
+/frontend/e2e/port3001-visual.png
+/frontend/e2e/trace-q2-26edit.png
+/frontend/e2e/viewport-geo.png
+/frontend/e2e/visual-fix-result.png
+
+# Misplaced detector debug image — file is NOT moved by this change.
+# (Tracked test expects tests/page_0_debug.png with graceful skip.)
+/pdf-detector-service/page_0_debug.png
+
+# Detector one-off diagnostics — hardcoded local paths, unreferenced
+/pdf-detector-service/diagnose_crop_analysis.py
+/pdf-detector-service/diagnose_phase63_real.py
+/pdf-detector-service/diagnose_q11.py
+/pdf-detector-service/diagnose_q11_deep.py
+/pdf-detector-service/diagnose_q11_part2.py
+/pdf-detector-service/diagnose_q2_clearance.py
+/pdf-detector-service/dump_diag.py
+/pdf-detector-service/inspect_pdf.py
+/pdf-detector-service/inspect_pdf_text_structure.py
+/pdf-detector-service/inspect_underscore_context.py
+/pdf-detector-service/inspect_underscores.py
+/pdf-detector-service/test_cloze.py
