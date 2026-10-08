@@ -14,6 +14,7 @@ import {
   getMathFinalPayload,
   getMathFinalStep,
   getMathSteps,
+  hasStepsFor,
 } from './mathAnswerView';
 
 /** Advances a fresh `ok` analysis to its final step (idempotent). */
@@ -64,6 +65,33 @@ describe('mathAnswerView — final result vs intermediate steps', () => {
     const analysis = analyzeLatex('2/3 × 3/4=');
     expect(getMathFinalPayload(analysis)).toBe('1/2');
     expect(getMathFinalLatex(analysis)).toBe('\\frac{1}{2}');
+  });
+
+  it('3 × 2/9: school steps, and the answer payload is still 2/3', () => {
+    for (const input of ['3 × 2/9=', '2/9 × 3=']) {
+      const analysis = analyzeLatex(input);
+      expect(analysis.status).toBe('ok');
+      expect(getMathSteps(analysis).map((s) => s.latex)).toEqual([
+        '\\frac{3}{1}',
+        input.startsWith('3') ? '\\frac{3\\times2}{1\\times9}' : '\\frac{2\\times3}{9\\times1}',
+        '\\frac{6}{9}',
+        '\\frac{2}{3}',
+      ]);
+      // The rewrite changes the teaching only — never the answer.
+      expect(getMathFinalPayload(analysis)).toBe('2/3');
+      expect(getMathFinalLatex(analysis)).toBe('\\frac{2}{3}');
+    }
+  });
+
+  it('10 × 1/2: integer final 5, still through the fraction algorithm', () => {
+    const analysis = analyzeLatex('10 × 1/2=');
+    expect(getMathSteps(analysis).map((s) => s.latex)).toEqual([
+      '\\frac{10}{1}',
+      '\\frac{10\\times1}{1\\times2}',
+      '\\frac{10}{2}',
+      '5',
+    ]);
+    expect(getMathFinalPayload(analysis)).toBe('5');
   });
 
   it('1/2 ÷ 3/4: final is the reduced 2/3', () => {
@@ -147,6 +175,47 @@ describe('buildStepsExplanationText — steps into the existing explanation form
 
   it('empty input offers nothing', () => {
     expect(buildStepsExplanationText([])).toBeNull();
+  });
+});
+
+/* The clearing half of the lifecycle reads the SAME predicate, so «what can be
+   inserted» and «what must be cleared» cannot disagree. */
+describe('hasStepsFor — a stored step explanation is valid only while this holds', () => {
+  it('accepts an evaluable expression with `=` (steps offerable AND keepable)', () => {
+    expect(hasStepsFor(analyzeLatex('10/2 + 10/2='))).toBe(true);
+  });
+
+  it('rejects the same expression without `=` (awaiting-equals → must clear)', () => {
+    expect(hasStepsFor(analyzeLatex('10/2 + 10/2'))).toBe(false);
+  });
+
+  it('rejects an emptied formula (empty)', () => {
+    expect(hasStepsFor(analyzeLatex(''))).toBe(false);
+  });
+
+  it('rejects a broken formula even when `=` is present (invalid 1/0)', () => {
+    expect(hasStepsFor(analyzeLatex('1/0='))).toBe(false);
+  });
+
+  it('rejects a variable equation (non-evaluable)', () => {
+    expect(hasStepsFor(analyzeLatex('2x+5=17'))).toBe(false);
+  });
+
+  it('is stable for a fresh (never-stepped) analysis — reopening keeps the section', () => {
+    // `analyzeLatex` builds the full step sequence on the first call, before
+    // any `=` press advances it. That is why the load-time guard may use this
+    // predicate instead of the `=`-anchor, which IS momentarily false on mount:
+    // a reopened question with `=` must not have its valid section wiped.
+    const fresh = analyzeLatex('10/2 + 10/2=');
+    expect(getMathSteps(fresh).length).toBeGreaterThan(0);
+    expect(hasStepsFor(fresh)).toBe(true);
+  });
+
+  it('agrees with buildStepsExplanationText for every status', () => {
+    for (const latex of ['10/2 + 10/2=', '10/2 + 10/2', '', '1/0=', '2x+5=17']) {
+      const analysis = analyzeLatex(latex);
+      expect(hasStepsFor(analysis)).toBe(buildStepsExplanationText([{ index: 1, analysis }]) !== null);
+    }
   });
 });
 

@@ -1,4 +1,4 @@
-export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_TEXT' | 'NUMBER' | 'INPUT' | 'MATCHING' | 'ORDERING' | 'EXPRESSION' | 'FILL_IN_BLANKS' | 'FILL_GAPS' | 'INTERACTIVE_PDF';
+export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_TEXT' | 'NUMBER' | 'INPUT' | 'MATCHING' | 'ORDERING' | 'EXPRESSION' | 'FILL_IN_BLANKS' | 'FILL_GAPS' | 'INTERACTIVE_PDF' | 'INTERACTIVE_IMAGE' | 'SENTENCE_BUILDER';
 
 export type InputType = 'TEXT' | 'NUMBER' | 'DECIMAL';
 
@@ -127,6 +127,19 @@ export interface TagResponse {
   color: string;
 }
 
+export interface SentenceToken {
+  id: string;
+  text: string;
+}
+
+export interface SentenceBuilderContent {
+  tokens: SentenceToken[];
+}
+
+export interface SentenceBuilderAnswer {
+  tokenIds: string[];
+}
+
 export interface QuestionVersionResponse {
   id: string;
   versionNumber: number;
@@ -146,6 +159,7 @@ export interface QuestionVersionResponse {
   tags: TagResponse[];
   options: QuestionOption[];
   content: InputQuestionContent | null;
+  sentenceBuilderContent: SentenceBuilderContent | null;
   answerFeedbackMode: AnswerFeedbackMode;
   createdAt: string;
 }
@@ -176,6 +190,7 @@ export interface CreateQuestionRequest {
   options?: { text: string; correct: boolean; orderNumber: number }[];
   correctAnswer?: string;
   content?: InputQuestionContent;
+  sentenceBuilderContent?: SentenceBuilderContent;
   answerFeedbackMode?: AnswerFeedbackMode;
 }
 
@@ -194,6 +209,7 @@ export interface UpdateQuestionRequest {
   options?: { id?: string; text: string; correct: boolean; orderNumber: number }[];
   correctAnswer?: string;
   content?: InputQuestionContent;
+  sentenceBuilderContent?: SentenceBuilderContent;
   answerFeedbackMode?: AnswerFeedbackMode;
   expectedVersion: number;
 }

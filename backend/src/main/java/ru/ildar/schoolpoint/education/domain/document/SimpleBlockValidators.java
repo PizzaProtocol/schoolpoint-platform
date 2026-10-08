@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 
 /**
- * Валидаторы простых блоков (MATH, IMAGE, FILE, DIVIDER).
+ * Валидаторы простых блоков (MATH, IMAGE, FILE, AUDIO, DIVIDER).
  * <p>
  * Блоки хранят ссылки на asset (не файлы): IMAGE/FILE — {@code assetId},
  * физическое хранение — в media-модуле (V141).
@@ -23,6 +23,9 @@ public final class SimpleBlockValidators {
 
     /** FILE: обязательный assetId (UUID) + опциональный title. */
     public static final BlockValidator FILE = new AssetRefValidator("FILE", false);
+
+    /** AUDIO: обязательный assetId (UUID) + опциональный title. Байты не хранятся в документе. */
+    public static final BlockValidator AUDIO = new AssetRefValidator("AUDIO", false);
 
     /** DIVIDER: data-объект без содержимого (поля проверяет JSON Schema). */
     public static final BlockValidator DIVIDER = new DividerValidator();
@@ -61,6 +64,7 @@ public final class SimpleBlockValidators {
             if (image) {
                 assertMaxLength(data, "alt", DocumentLimits.MAX_ALT_LENGTH);
                 assertMaxLength(data, "caption", DocumentLimits.MAX_CAPTION_LENGTH);
+                assertImageWidth(data);
             } else {
                 assertMaxLength(data, "title", DocumentLimits.MAX_TITLE_LENGTH);
             }
@@ -72,6 +76,21 @@ public final class SimpleBlockValidators {
                 return true;
             } catch (IllegalArgumentException e) {
                 return false;
+            }
+        }
+
+        private static void assertImageWidth(JsonNode data) {
+            JsonNode value = data.get("width");
+            if (value == null || value.isNull()) {
+                return;
+            }
+            if (!value.isIntegralNumber()) {
+                throw new BlockValidationException("width must be an integer");
+            }
+            long width = value.asLong();
+            if (width < DocumentLimits.MIN_IMAGE_WIDTH || width > DocumentLimits.MAX_IMAGE_WIDTH) {
+                throw new BlockValidationException("width out of range: "
+                        + DocumentLimits.MIN_IMAGE_WIDTH + ".." + DocumentLimits.MAX_IMAGE_WIDTH);
             }
         }
 

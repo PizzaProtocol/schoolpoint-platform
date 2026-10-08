@@ -4,35 +4,43 @@ import { School as LessonIcon } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { CONTENT_ROUTES, contentLessonEditRoute } from '../../../../app/router/routes';
 import { formatDateTime } from '../../../../shared/utils/date-utils';
+import { LessonReadinessBadge } from './LessonReadinessBadge';
 import type { LessonDraftResponse } from '../../lessons/types/LessonDraftResponse';
 
-interface LessonDraftsCardProps {
+interface LessonAttentionCardProps {
   items: LessonDraftResponse[];
 }
 
 const UNTITLED_LABEL = 'Без названия';
 
 /**
- * «Черновики уроков»: DRAFT-уроки текущего пользователя,
- * отсортированные по updatedAt DESC backend'ом.
+ * «Требуют внимания»: DRAFT-уроки текущего пользователя с незавершённым
+ * readiness (backend source of truth: systemReady/authorReady).
+ * Уроки с полностью завершённым readiness и уроки без readinessSummary
+ * сюда не попадают. Сортировка updatedAt DESC — с backend.
  */
-export const LessonDraftsCard: React.FC<LessonDraftsCardProps> = ({ items }) => {
+export const LessonAttentionCard: React.FC<LessonAttentionCardProps> = ({ items }) => {
   const navigate = useNavigate();
 
-  if (items.length === 0) {
+  const attention = items.filter((lesson) => {
+    const summary = lesson.readinessSummary;
+    return summary != null && (!summary.systemReady || !summary.authorReady);
+  });
+
+  if (attention.length === 0) {
     return (
       <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, mt: 2 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>Черновики уроков</Typography>
-        <Typography variant="body2" color="text.secondary">Нет черновиков</Typography>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>Требуют внимания</Typography>
+        <Typography variant="body2" color="text.secondary">Сейчас нет уроков, требующих внимания.</Typography>
       </Paper>
     );
   }
 
   return (
     <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, mt: 2 }}>
-      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>Черновики уроков</Typography>
+      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>Требуют внимания</Typography>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-        {items.map((lesson) => (
+        {attention.map((lesson) => (
           <Box
             key={lesson.id}
             sx={{
@@ -52,6 +60,7 @@ export const LessonDraftsCard: React.FC<LessonDraftsCardProps> = ({ items }) => 
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                 {lesson.topicTitle}
               </Typography>
+              <LessonReadinessBadge summary={lesson.readinessSummary} />
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
               {formatDateTime(lesson.updatedAt)}

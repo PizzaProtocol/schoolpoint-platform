@@ -13,6 +13,7 @@ import { useTaskDocument } from '../hooks/useTaskDocument';
 import { useTaskEditorAutosave } from '../hooks/useTaskEditorAutosave';
 import { useActivity } from '../../content-studio/activities/hooks/useActivities';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
+import { reportAsyncFailure } from '../../../shared/lib/browser/thirdPartyExtensionErrors';
 
 function parseIntParam(value: string | undefined): number | null {
   if (value == null) return null;
@@ -71,7 +72,66 @@ export function TaskEditorPage(): ReactNode {
     // Always work with the first question. Multiple questions are a data
     // integrity issue that should not block the editor.
     const question = questions[0];
-    const content = question.currentVersion?.content;
+    const version = question.currentVersion;
+    if (!version) {
+      if (!isDirty) {
+        resetDocument(activityTitle);
+        lastHydratedQuestionId.current = null;
+      }
+      return;
+    }
+
+    // SENTENCE_BUILDER — SSOT is sentenceBuilderContent.tokens, not content.
+    // For this type, version.content is always null, so the generic !content check would
+    // incorrectly treat the question as empty and reset to stale state.
+    if (version.questionType === 'SENTENCE_BUILDER') {
+      const tokens = version.sentenceBuilderContent?.tokens ?? [];
+      if (tokens.length === 0) {
+        if (!isDirty) {
+          resetDocument(activityTitle);
+          lastHydratedQuestionId.current = null;
+        }
+        return;
+      }
+      if (question.id === lastHydratedQuestionId.current) return;
+      if (question.id != null && question.id === taskDocument.questionId) {
+        // Ensure explanation is not stale even when early-returning — if the stored
+        // explanation differs from the server's, we must update it. The guard
+        // above would otherwise leave the old "2x+5=17" visible.
+        if ((taskDocument.explanation ?? '') !== (version.explanation ?? '')) {
+          // Force update of explanation without destroying nodes (nodes are empty for this type)
+          // We do a minimal setDocument to sync metadata.
+          const doc = {
+            questionId: question.id,
+            versionId: version.id ?? null,
+            expectedVersion: version.version ?? 0,
+            title: version.title ?? activityTitle,
+            questionText: version.questionText ?? '',
+            explanation: version.explanation ?? '',
+            nodes: [],
+            inputs: [],
+          } as any;
+          lastHydratedQuestionId.current = question.id;
+          setDocument(doc);
+        }
+        return;
+      }
+      const doc = {
+        questionId: question.id,
+        versionId: version.id ?? null,
+        expectedVersion: version.version ?? 0,
+        title: version.title ?? activityTitle,
+        questionText: version.questionText ?? '',
+        explanation: version.explanation ?? '',
+        nodes: [],
+        inputs: [],
+      } as any;
+      lastHydratedQuestionId.current = question.id;
+      setDocument(doc);
+      return;
+    }
+
+    const content = version.content;
     if (!content) {
       // Protect against refetches wiping the canvas while user is editing.
       if (!isDirty) {
@@ -104,7 +164,7 @@ export function TaskEditorPage(): ReactNode {
 
     lastHydratedQuestionId.current = question.id;
     setDocument(doc);
-  }, [isLoading, activity, questions, setDocument, resetDocument, isDirty]);
+  }, [isLoading, activity, questions, setDocument, resetDocument, isDirty, taskDocument]);
 
   // ── Navigation guard: block SPA navigation while there are unsaved
   //    changes. The browser close/reload case is covered by beforeunload
@@ -129,6 +189,14 @@ export function TaskEditorPage(): ReactNode {
             t('questions.taskEditor.errorSaveGeneric'),
         );
       }
+    } catch (err) {
+      // Without this the rejection escaped into the click handler below as
+      // "Uncaught (in promise)" and the exit dialog was left busy forever.
+      reportAsyncFailure('TASK_EDITOR save-and-exit', err);
+      setNavError(
+        useTaskEditorStore.getState().lastError ??
+          t('questions.taskEditor.errorSaveGeneric'),
+      );
     } finally {
       setNavBusy(false);
     }
@@ -149,7 +217,11 @@ export function TaskEditorPage(): ReactNode {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        flush();
+        // Fire-and-forget: the dialog-based exit path reports failures itself,
+        // the shortcut has no UI, so the rejection must be consumed here.
+        flush().catch((err: unknown) => {
+          reportAsyncFailure('TASK_EDITOR save-shortcut', err);
+        });
       }
     };
     window.addEventListener('keydown', handler);

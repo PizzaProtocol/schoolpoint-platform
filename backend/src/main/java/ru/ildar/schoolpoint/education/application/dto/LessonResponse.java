@@ -29,6 +29,11 @@ public class LessonResponse {
     private Integer publishedVersion;
     private UUID snapshotId;
     private List<ActivityResponse> activities;
+    /**
+     * Компактная сводка готовности для списков (batch, без N+1).
+     * Полная модель доступна через GET readiness одного урока.
+     */
+    private LessonReadinessSummaryResponse readinessSummary;
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;

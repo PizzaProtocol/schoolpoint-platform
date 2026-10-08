@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CanvasViewport } from './CanvasViewport';
+import { TEXT_NODE_INITIAL_HEIGHT, TEXT_NODE_INITIAL_WIDTH } from './TextNode';
 import { LessonEditorContext } from './LessonEditorContext';
 import type { LessonEditorContextValue } from './LessonEditorContext';
-import { useEditorStore } from '../model/editorStore';
+import { useEditorStore, blockChildrenHaveContent } from '../model/editorStore';
 import { documentToPayload, payloadToDocument } from '../model/adapters';
 import { loadBlockLayouts, saveBlockLayout } from '../model/blockLayout';
 import { resetRegistry } from '../registry/blockRegistry';
@@ -21,6 +23,7 @@ const rfState = vi.hoisted(() => ({
     fitView: vi.fn().mockResolvedValue(true),
     getViewport: vi.fn().mockReturnValue({ x: 0, y: 0, zoom: 1 }),
     getNodes: vi.fn().mockReturnValue([]),
+    getNode: vi.fn().mockReturnValue(undefined),
     getNodesBounds: vi.fn().mockReturnValue({ x: 0, y: 0, width: 100, height: 50 }),
     getInternalNode: vi.fn().mockReturnValue({ internals: { positionAbsolute: { x: 0, y: 0 } } }),
   },
@@ -28,9 +31,31 @@ const rfState = vi.hoisted(() => ({
 
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
-  useReactFlow: () => rfState.flow,
+  useReactFlow: () => ({
+    ...rfState.flow,
+    getNode: (id: string) => {
+      const n = (rfState.nodes as { id: string; position: { x: number; y: number } }[]).find((x) => x.id === id);
+      return n ? { id: n.id, position: n.position } : undefined;
+    },
+    getInternalNode: (id: string) => {
+      const n = (rfState.nodes as { id: string; position: { x: number; y: number } }[]).find((x) => x.id === id);
+      return n ? ({ position: n.position, measured: { width: 200, height: 40 } } as unknown) : null;
+    },
+  }),
   useNodesInitialized: () => true,
-  useStoreApi: () => ({ getState: () => ({ nodeLookup: new Map() }) }),
+  // CanvasZoomLabel reads the live viewport zoom for the percent indicator;
+  // the mocked canvas never pans/zooms, so a static identity viewport is exact.
+  useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+  useStoreApi: () => ({
+    getState: () => ({
+      nodeLookup: new Map(
+        (rfState.nodes as { id: string; position: { x: number; y: number } }[]).map((n) => [
+          n.id,
+          { position: n.position, measured: { width: 200, height: 40 } },
+        ]),
+      ),
+    }),
+  }),
   // CanvasViewport (initial-fit gate) and TextNode (MATH spacer heights) read
   // React Flow's internal store via useStore; serve selectors against an
   // empty fake store (no nodes, nothing measured).
@@ -70,6 +95,19 @@ vi.mock('@xyflow/react', () => ({
   ResizeControlVariant: { Handle: 'handle', Line: 'line' },
 }));
 
+vi.mock('../../../shared/editor/toolbar', () => ({
+  EditorToolbar: ({ onAddBlock }: { onAddBlock: (tool: string) => void }) => (
+    <>
+      <button aria-label="Добавить блок" onClick={() => {}} />
+      <div role="menu">
+        <div role="menuitem" onClick={() => onAddBlock('TEXT')}>Текст</div>
+        <div role="menuitem" onClick={() => onAddBlock('HEADING')}>Заголовок</div>
+        <div role="menuitem" onClick={() => onAddBlock('MATH')}>Формула</div>
+        <div role="menuitem" onClick={() => onAddBlock('QUESTION_REFERENCE')}>Вопрос</div>
+      </div>
+    </>
+  ),
+}));
 vi.mock('./EditorToolbar', () => ({
   EditorToolbar: ({ onAddClick }: { onAddClick: () => void }) => (
     <button aria-label="Добавить блок" onClick={onAddClick} />
@@ -78,10 +116,38 @@ vi.mock('./EditorToolbar', () => ({
 
 vi.mock('../../content-studio/activities/hooks/useActivities', () => ({
   useActivities: () => ({ data: { content: [] }, isLoading: false, error: null }),
+  useCreateActivity: () => ({ mutateAsync: vi.fn().mockResolvedValue({ id: 1 }), isPending: false }),
+}));
+
+vi.mock('../../content-studio/questions/hooks/useQuestions', () => ({
+  useQuestionsByExercise: () => ({ data: [] }),
+}));
+
+vi.mock('../../content-studio/exercises/components/ExerciseLibraryPicker', () => ({
+  ExerciseLibraryPicker: () => null,
+}));
+
+vi.mock('../../content-studio/activities/utils/activityPayloadHelper', () => ({
+  mapExerciseToActivityPayload: (exercise: { id: number; title: string }) => ({
+    exerciseId: exercise.id,
+    title: exercise.title,
+  }),
 }));
 
 vi.mock('./QuestionPickerModal', () => ({
   QuestionPickerModal: () => null,
+}));
+
+// IMAGE nodes mount the real ImageBlockEditor (upload via react-query +
+// auth-gated download). The network boundary is stubbed: downloads reject so
+// the editor renders its placeholder/dropzone without binary bytes.
+vi.mock('../api/lessonDocumentApi', () => ({
+  lessonDocumentApi: {
+    getDocument: vi.fn(),
+    saveDraft: vi.fn(),
+    uploadAsset: vi.fn(),
+    downloadAsset: vi.fn().mockRejectedValue(new Error('no asset in unit test')),
+  },
 }));
 
 // CanvasViewport renders PencilSurface/EraserSurface which use canvasTool store — no query needed
@@ -144,7 +210,17 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
     expect(nodes[0].type).toBe('text');
     // viewport center in flow coordinates (container rect is 0×0 in jsdom)
     expect(nodes[0].position).toEqual({ x: 10, y: 20 });
-    expect(loadBlockLayouts(5).get(blocks[0].id)).toEqual({ x: 10, y: 20 });
+    // A new TEXT block is born as a real block: the canonical initial size is
+    // stored in the layout overlay (like a user resize) and projected on the node.
+    expect(loadBlockLayouts(5).get(blocks[0].id)).toEqual({
+      x: 10,
+      y: 20,
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
+    const sized = rfState.nodes as { width?: number; height?: number }[];
+    expect(sized[0].width).toBe(TEXT_NODE_INITIAL_WIDTH);
+    expect(sized[0].height).toBe(TEXT_NODE_INITIAL_HEIGHT);
     expect(screen.queryByText('Начните создавать урок')).not.toBeInTheDocument();
   });
 
@@ -153,6 +229,8 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
     const blockId = useEditorStore.getState().document.blocks[0].id;
+    // Add leaves the block idle; ONE click opens the editor.
+    fireEvent.click(document.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement);
 
     const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
     editable.focus();
@@ -168,7 +246,12 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
     act(() => {
       rfState.onNodeDragStop?.({}, dragNode);
     });
-    expect(loadBlockLayouts(5).get(blockId)).toEqual({ x: 240, y: -60 });
+    expect(loadBlockLayouts(5).get(blockId)).toEqual({
+      x: 240,
+      y: -60,
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
     const nodes = rfState.nodes as { position: { x: number; y: number } }[];
     expect(nodes[0].position).toEqual({ x: 240, y: -60 });
   });
@@ -179,6 +262,8 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
     const blockId = useEditorStore.getState().document.blocks[0].id;
+    // Add leaves the block idle; ONE click opens the editor.
+    fireEvent.click(document.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement);
 
     const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
     editable.focus();
@@ -231,19 +316,81 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
 });
 
 describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
-  function addTextBlock(): string {
+  /** Toolbar → Добавить блок → Текст: Add alone leaves the block idle. */
+  function addTextBlockThroughToolbar(): string {
     renderCanvas();
     fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
     return useEditorStore.getState().document.blocks[0].id;
   }
 
-  it('Add → Текст enters editing mode immediately (focused + editor autofocused)', () => {
-    const id = addTextBlock();
+  /**
+   * Same block, but with the editing session the Add flow deliberately does
+   * NOT open: ONE click inside the text area is how a user starts typing.
+   */
+  function addTextBlock(): string {
+    const id = addTextBlockThroughToolbar();
+    fireEvent.click(document.querySelector(`[data-block-id="${id}"]`) as HTMLElement);
+    return id;
+  }
+
+  function textNode(id: string): { draggable?: boolean } {
+    return (rfState.nodes as { id: string; draggable?: boolean }[]).find((n) => n.id === id)!;
+  }
+
+  it('Add → Текст: the block is selected, idle and draggable — editing stays explicit', () => {
+    const id = addTextBlockThroughToolbar();
+
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+    // The placeholder is UI only — it never becomes document content.
+    expect(screen.getByText('Введите текст…')).toBeInTheDocument();
+    const block = useEditorStore.getState().document.blocks[0];
+    expect(block.type === 'TEXT' && blockChildrenHaveContent(block.data.children)).toBe(false);
+    expect(textNode(id).draggable).toBe(true);
+  });
+
+  it('Add → Текст: the new block carries the canonical initial size (a real block, not an input)', () => {
+    const id = addTextBlockThroughToolbar();
+
+    expect(TEXT_NODE_INITIAL_WIDTH).toBeGreaterThan(96);
+    expect(TEXT_NODE_INITIAL_HEIGHT).toBeGreaterThan(48);
+    // stored in the layout overlay (the canonical size source, like a resize)
+    expect(loadBlockLayouts(5).get(id)).toMatchObject({
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
+    // and projected onto the node, so the very first frame is already that size
+    const node = rfState.nodes as { id: string; width?: number; height?: number }[];
+    expect(node.find((n) => n.id === id)).toMatchObject({
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
+  });
+
+  it('Add → Текст: one click opens the editor with the caret inside', () => {
+    const id = addTextBlockThroughToolbar();
+
+    fireEvent.click(document.querySelector(`[data-block-id="${id}"]`) as HTMLElement);
+
     expect(useEditorStore.getState().focusedBlockId).toBe(id);
     const editable = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
     expect(editable).not.toBeNull();
     expect(document.activeElement).toBe(editable);
+    // Editing must not freeze the block: the node stays draggable so it can be
+    // moved while the text is being edited.
+    expect(textNode(id).draggable).toBe(true);
+  });
+
+  it('Add → Текст → Escape keeps the block selected and draggable for a re-grab', () => {
+    const id = addTextBlock();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(textNode(id).draggable).toBe(true);
   });
 
   it('Add → Заголовок enters editing immediately; Escape exits and keeps the node', () => {
@@ -345,11 +492,16 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
     });
 
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 240, y: -60 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 240,
+      y: -60,
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
     expect(document.querySelector('[contenteditable="true"]')).toBeNull();
   });
 
-  it('readOnly: no editing mode from Enter or double click', () => {
+  it('readOnly: no editing mode from Enter or click', () => {
     useEditorStore.getState().setReadOnly(false);
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     renderCanvas();
@@ -359,7 +511,7 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
       useEditorStore.getState().setReadOnly(true);
     });
     fireEvent.keyDown(window, { key: 'Enter' });
-    fireEvent.doubleClick(document.querySelector(`[data-block-id="${id}"]`) as HTMLElement);
+    fireEvent.click(document.querySelector(`[data-block-id="${id}"]`) as HTMLElement);
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
     expect(useEditorStore.getState().document.blocks).toHaveLength(1);
     expect(document.querySelector('[contenteditable="true"]')).toBeNull();
@@ -374,10 +526,9 @@ describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
     return blocks[blocks.length - 1].id;
   }
 
-  /** Add → Текст → Escape: one block selected, editing released. */
+  /** Add → Текст: one block selected and idle (Add no longer forces editing). */
   function addTextBlockSelected(): string {
     const id = addTextBlock();
-    fireEvent.keyDown(window, { key: 'Escape' });
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
     return id;
@@ -418,6 +569,8 @@ describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
   it('Delete/Backspace inside the contenteditable never deletes the node', () => {
     renderCanvas();
     const a = addTextBlock();
+    // The editing session is explicit now (Add keeps the block idle).
+    fireEvent.click(document.querySelector(`[data-block-id="${a}"]`) as HTMLElement);
     const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
     expect(editable).not.toBeNull();
     editable.focus();
@@ -482,7 +635,12 @@ describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
     expect(layouts.has(a)).toBe(false);
     // b is the second block: findFreeBlockPlacement cascades it by
     // PLACEMENT_STEP (40) from the viewport center (10, 20).
-    expect(layouts.get(b)).toEqual({ x: 50, y: 60 });
+    expect(layouts.get(b)).toEqual({
+      x: 50,
+      y: 60,
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
   });
 
   it('hover delete button removes only the hovered node', () => {
@@ -529,7 +687,6 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
     fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
     const id = useEditorStore.getState().document.blocks[0].id;
-    fireEvent.keyDown(window, { key: 'Escape' });
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
     return id;
@@ -620,7 +777,12 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
         { id, type: 'dimensions', dimensions: { width: 123, height: 45 } },
       ]);
     });
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10,
+      y: 20,
+      width: TEXT_NODE_INITIAL_WIDTH,
+      height: TEXT_NODE_INITIAL_HEIGHT,
+    });
     const nodes = rfState.nodes as { width?: number }[];
     expect(nodes[0].width).toBeUndefined();
   });
@@ -769,5 +931,126 @@ describe('CanvasViewport — MATH position independence (TEXT edits never move M
     expect(loadBlockLayouts(5).get(mathId)).toEqual({ x: 420, y: 380 });
     const nodes = rfState.nodes as { id: string; position: { x: number; y: number } }[];
     expect(nodes.find((node) => node.id === mathId)?.position).toEqual({ x: 420, y: 380 });
+  });
+});
+
+describe('CanvasViewport — delete IMAGE node (ordinary lesson image)', () => {
+  function renderImageCanvas(): void {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <LessonEditorContext.Provider value={CONTEXT_VALUE}>
+          <CanvasViewport />
+        </LessonEditorContext.Provider>
+      </QueryClientProvider>,
+    );
+  }
+
+  function addImageBlock(): string {
+    let id!: string;
+    act(() => {
+      id = useEditorStore.getState().insertBlockAt('IMAGE', useEditorStore.getState().document.blocks.length)!;
+    });
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    return id;
+  }
+
+  it('renders the IMAGE node on the canvas (image kind, dropzone, no base64)', () => {
+    renderImageCanvas();
+    const id = addImageBlock();
+
+    expect(document.querySelector('[data-canvas-block="image"]')).not.toBeNull();
+    expect(document.querySelector(`[data-block-id="${id}"]`)).not.toBeNull();
+    // Empty IMAGE shows the upload dropzone, not a second CTA button.
+    expect(screen.getByRole('button', { name: 'Загрузить изображение' })).toBeInTheDocument();
+    const nodes = rfState.nodes as { id: string; type: string }[];
+    expect(nodes.map((node) => node.type)).toEqual(['image']);
+  });
+
+  it('Delete removes the selected IMAGE node and keeps the TEXT neighbor', () => {
+    renderImageCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const textId = useEditorStore.getState().document.blocks[0].id;
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const imageId = addImageBlock();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(2);
+    const revisionBefore = useEditorStore.getState().revision;
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Delete' });
+    });
+
+    const doc = useEditorStore.getState().document;
+    expect(doc.blocks).toHaveLength(1);
+    expect(doc.blocks[0].id).toBe(textId);
+    expect(doc.blocks.some((b) => b.id === imageId)).toBe(false);
+    expect(useEditorStore.getState().selectedBlockId).toBeNull();
+    expect(useEditorStore.getState().revision).toBe(revisionBefore + 1);
+    const nodes = rfState.nodes as { id: string }[];
+    expect(nodes.map((node) => node.id)).toEqual([textId]);
+    expect(loadBlockLayouts(5).has(imageId)).toBe(false);
+  });
+
+  it('Backspace removes the selected IMAGE node', () => {
+    renderImageCanvas();
+    const imageId = addImageBlock();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Backspace' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(0);
+    expect(useEditorStore.getState().document.blocks.some((b) => b.id === imageId)).toBe(false);
+    expect(rfState.nodes).toHaveLength(0);
+  });
+
+  it('Backspace inside the IMAGE caption field edits text, never deletes the node', () => {
+    renderImageCanvas();
+    const id = addImageBlock();
+    act(() => {
+      useEditorStore.getState().updateBlock(id, () => ({
+        assetId: '11111111-1111-4111-8111-111111111111',
+        caption: 'подпись',
+      }));
+    });
+    const caption = screen.getByLabelText('Подпись') as HTMLInputElement;
+    caption.focus();
+    expect(document.activeElement).toBe(caption);
+
+    act(() => {
+      fireEvent.keyDown(caption, { key: 'Backspace' });
+      fireEvent.keyDown(caption, { key: 'Delete' });
+    });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(useEditorStore.getState().document.blocks[0].id).toBe(id);
+  });
+
+  it('hover delete button removes only the IMAGE node', () => {
+    renderImageCanvas();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+    const textId = useEditorStore.getState().document.blocks[0].id;
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const imageId = addImageBlock();
+
+    const button = document.querySelector(
+      `[data-block-id="${imageId}"] button[aria-label="Удалить"]`,
+    ) as HTMLElement;
+    expect(button).not.toBeNull();
+
+    act(() => {
+      fireEvent.click(button);
+    });
+
+    const doc = useEditorStore.getState().document;
+    expect(doc.blocks).toHaveLength(1);
+    expect(doc.blocks[0].id).toBe(textId);
+    const nodes = rfState.nodes as { id: string }[];
+    expect(nodes.map((node) => node.id)).toEqual([textId]);
   });
 });

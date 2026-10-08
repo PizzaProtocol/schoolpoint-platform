@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -24,7 +24,7 @@ const numberQuestion = {
     status: 'DRAFT',
     version: 1,
     content: {
-      blocks: [{ id: 'b1', type: 'math', latex: '14 - x = 7' }],
+      content: [{ type: 'MATH', value: '14 - x = 7' }],
       inputs: [],
     },
     options: [],
@@ -148,17 +148,19 @@ describe('QuestionComposer', () => {
     onClose: vi.fn(),
   };
 
-  describe('Math toolbar (collapsible)', () => {
-    it('shows toggle button for content-editor types', async () => {
+  describe('Math editor (categorized)', () => {
+    it('shows "Математический редактор" toggle and "Формат ответа" caption for content-editor types', async () => {
       mockGetQuestion.mockReturnValue(numberQuestion);
       renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
       await waitFor(() => {
         expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
       });
-      expect(screen.getByText('Математические символы')).toBeInTheDocument();
+      expect(screen.getByText('Математический редактор')).toBeInTheDocument();
+      expect(screen.getByText('Формат ответа')).toBeInTheDocument();
+      expect(screen.queryByText('Математические символы')).not.toBeInTheDocument();
     });
 
-    it('expands when toggle button is clicked', async () => {
+    it('expands and shows categories Действия / Сравнение / Дополнительно', async () => {
       const user = userEvent.setup();
       mockGetQuestion.mockReturnValue(numberQuestion);
       renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
@@ -166,18 +168,467 @@ describe('QuestionComposer', () => {
         expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
       });
 
-      await user.click(screen.getByText('Математические символы'));
+      await user.click(screen.getByText('Математический редактор'));
 
       await waitFor(() => {
-        const buttons = screen.getAllByRole('button');
-        const symbolButtons = buttons.filter((b) => b.textContent === '+');
-        expect(symbolButtons.length).toBeGreaterThan(0);
+        expect(screen.getByText('Действия')).toBeInTheDocument();
+        expect(screen.getByText('Сравнение')).toBeInTheDocument();
+        expect(screen.getByText('Дополнительно')).toBeInTheDocument();
       });
     });
 
-    it('does not show toggle button for SINGLE_CHOICE type', () => {
+    it('shows symbol-only buttons with accessible labels (no long text inside buttons)', async () => {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(numberQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByText('Математический редактор'));
+
+      // Каждая кнопка доступна по accessible label (tooltip + aria-label),
+      // а видимый текст — только математический символ.
+      const expectedButtons: Array<[string, string]> = [
+        ['Сложение', '+'],
+        ['Вычитание', '−'],
+        ['Умножение', '×'],
+        ['Деление', '÷'],
+        ['Равно', '='],
+        ['Не равно', '≠'],
+        ['Меньше', '<'],
+        ['Больше', '>'],
+        ['Меньше или равно', '≤'],
+        ['Больше или равно', '≥'],
+        ['Дробь', '½'],
+        ['Степень', 'x²'],
+        ['Корень', '√'],
+        ['Другие математические символы', '⋯'],
+      ];
+      for (const [accessibleName, visibleSymbol] of expectedButtons) {
+        const btn = screen.getByRole('button', { name: accessibleName });
+        expect(btn).toBeInTheDocument();
+        expect(btn.textContent).toBe(visibleSymbol);
+      }
+      // Технический LaTeX никогда не показывается как label кнопки.
+      expect(screen.queryByText('\\frac{a}{b}')).not.toBeInTheDocument();
+    });
+
+    it('does not show math editor toggle for SINGLE_CHOICE type', () => {
       renderInRouter(<QuestionComposer {...defaultProps} />);
+      expect(screen.queryByText('Математический редактор')).not.toBeInTheDocument();
       expect(screen.queryByText('Математические символы')).not.toBeInTheDocument();
+    });
+
+    it('reveals extra symbols behind "Другие математические символы"', async () => {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(numberQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByText('Математический редактор'));
+      await user.click(screen.getByRole('button', { name: 'Другие математические символы' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('±')).toBeInTheDocument();
+        expect(screen.getByText('π')).toBeInTheDocument();
+      });
+    });
+  });
+
+  describe('Math editor insertion (internal values preserved)', () => {
+    async function openMathEditor() {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(numberQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+      await user.click(screen.getByText('Математический редактор'));
+      await waitFor(() => {
+        expect(screen.getByText('Действия')).toBeInTheDocument();
+      });
+      return user;
+    }
+
+    it('Умножение inserts the existing internal × operator', async () => {
+      const user = await openMathEditor();
+      await user.click(screen.getByRole('button', { name: 'Умножение' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('×');
+      });
+    });
+
+    it('Сложение inserts +, Вычитание inserts −, Деление inserts ÷', async () => {
+      const user = await openMathEditor();
+      await user.click(screen.getByRole('button', { name: 'Сложение' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('+');
+      });
+      await user.click(screen.getByRole('button', { name: 'Деление' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('÷');
+      });
+      await user.click(screen.getByRole('button', { name: 'Вычитание' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('−');
+      });
+    });
+
+    it('Равно inserts =, comparison buttons insert their symbols', async () => {
+      const user = await openMathEditor();
+      await user.click(screen.getByRole('button', { name: 'Равно' }));
+      await waitFor(() => {
+        const text = screen.getByTestId('equation-preview').textContent ?? '';
+        // исходный latex уже содержит '=', вставка добавляет ещё один
+        expect(text.match(/=/g)?.length).toBeGreaterThan(1);
+      });
+      await user.click(screen.getByRole('button', { name: 'Меньше или равно' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('≤');
+      });
+      await user.click(screen.getByRole('button', { name: 'Не равно' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('≠');
+      });
+    });
+
+    it('Дробь inserts the existing \\frac{a}{b} construct', async () => {
+      const user = await openMathEditor();
+      const fractionButton = screen.getByRole('button', { name: 'Дробь' });
+      // Кнопка показывает визуальный символ, а не технический LaTeX.
+      expect(fractionButton.textContent).toBe('½');
+      await user.click(fractionButton);
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+      });
+    });
+
+    it('Степень and Корень insert their existing internal values', async () => {
+      const user = await openMathEditor();
+      expect(screen.getByRole('button', { name: 'Степень' }).textContent).toBe('x²');
+      await user.click(screen.getByRole('button', { name: 'Степень' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('xⁿ');
+      });
+      await user.click(screen.getByRole('button', { name: 'Корень' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('√');
+      });
+    });
+  });
+
+  describe('Fraction hint (числитель / знаменатель)', () => {
+    async function openMathEditorWithFraction() {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(numberQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+      await user.click(screen.getByText('Математический редактор'));
+      await waitFor(() => {
+        expect(screen.getByText('Действия')).toBeInTheDocument();
+      });
+      await user.click(screen.getByRole('button', { name: 'Дробь' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+      });
+      return user;
+    }
+
+    it('getFractionHintPart различает числитель, знаменатель и их отсутствие', async () => {
+      const { getFractionHintPart } = await import('./QuestionComposer');
+      const latex = '10+\\frac{a}{b}=12';
+      expect(getFractionHintPart(latex, latex.indexOf('{a}') + 1)).toBe('numerator');
+      expect(getFractionHintPart(latex, latex.indexOf('{b}') + 1)).toBe('denominator');
+      expect(getFractionHintPart(latex, 0)).toBe('fraction');
+      expect(getFractionHintPart(latex, null)).toBe('fraction');
+      expect(getFractionHintPart('10+x=12', 2)).toBeNull();
+      // Вложенные скобки: курсор внутри a^{2} — всё ещё числитель.
+      const nested = '\\frac{a^{2}}{b}';
+      expect(getFractionHintPart(nested, nested.indexOf('a') + 1)).toBe('numerator');
+      expect(getFractionHintPart(nested, nested.indexOf('{b}') + 1)).toBe('denominator');
+      // Незакрытая конструкция не роняет парсер.
+      expect(getFractionHintPart('\\frac{a}{b', 7)).toBe('fraction');
+    });
+
+    it('после вставки дроби показывает общую подсказку без LaTeX в тексте', async () => {
+      await openMathEditorWithFraction();
+      const hint = screen.getByTestId('fraction-hint');
+      expect(hint.textContent).toContain('Замените a на числитель, а b — на знаменатель');
+      expect(hint.textContent).toContain('a/b → 3/5');
+      expect(hint.textContent).not.toContain('\\frac');
+      // Подсказка — отдельный элемент, математическое выражение не изменено.
+      expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+    });
+
+    it('контекстно показывает «Числитель» / «Знаменатель» по позиции курсора', async () => {
+      await openMathEditorWithFraction();
+      const input = screen.getByPlaceholderText('Введите пример, например: 10 + x = 15') as HTMLInputElement;
+      const value = input.value;
+      expect(value).toContain('\\frac{a}{b}');
+
+      act(() => {
+        input.focus();
+        input.selectionStart = input.selectionEnd = value.indexOf('{a}') + 1;
+        fireEvent.select(input);
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('fraction-hint').textContent).toBe('Замените a на числитель. Например: a → 3');
+      });
+
+      act(() => {
+        input.selectionStart = input.selectionEnd = value.indexOf('{b}') + 1;
+        fireEvent.select(input);
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('fraction-hint').textContent).toBe('Замените b на знаменатель. Например: b → 5');
+      });
+    });
+
+    it('без дроби подсказка не отображается', async () => {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(numberQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+      await user.click(screen.getByText('Математический редактор'));
+      await waitFor(() => {
+        expect(screen.getByText('Действия')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('fraction-hint')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Answer format label', () => {
+    it('QUESTION_TYPE_LABELS keeps internal NUMBER value with user-facing "Числовой ответ"', async () => {
+      const { QUESTION_TYPE_LABELS } = await import('../../activities/constants/activityLabels');
+      expect(QUESTION_TYPE_LABELS.NUMBER).toBe('Числовой ответ');
+      expect(Object.keys(QUESTION_TYPE_LABELS)).toContain('NUMBER');
+    });
+  });
+
+  describe('Пример auto-switches answer format to NUMBER', () => {
+    const MATH_INPUT_PLACEHOLDER = 'Введите пример, например: 10 + x = 15';
+
+    // Панель «Условие задания» и ExplanationVisualEditor содержат одноимённые
+    // кнопки («Текст»/«Пример»/«Шаг»): выбираем именно кнопки холста по иконкам
+    // (Title/Code/Image), а не кнопки визуального редактора объяснения (AddIcon).
+    function canvasAddButton(name: 'Текст' | 'Пример' | 'Картинка') {
+      const buttons = screen.getAllByRole('button', { name });
+      const canvas = buttons.find((b) =>
+        b.querySelector('[data-testid="CodeIcon"], [data-testid="TitleIcon"], [data-testid="ImageIcon"]'),
+      );
+      expect(canvas).toBeDefined();
+      return canvas as HTMLElement;
+    }
+
+    // Только сфокусированный math-блок показывает поле ввода; остальные —
+    // свёрнутый KaTeX-превью («Нажмите, чтобы ввести пример»). Поэтому число
+    // пример-блоков = фокусированные inputs + свёрнутые превью.
+    function mathBlockCount() {
+      const focused = screen.queryAllByPlaceholderText(MATH_INPUT_PLACEHOLDER).length;
+      const blurred = screen.queryAllByText('Нажмите, чтобы ввести пример').length;
+      return focused + blurred;
+    }
+
+    async function renderNewQuestion() {
+      const user = userEvent.setup();
+      const rendered = renderInRouter(<QuestionComposer {...defaultProps} />);
+      await waitFor(() => {
+        expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+      });
+      // Новое состояние: SINGLE_CHOICE («Один правильный»), пустой холст.
+      expect(screen.getByText('Один правильный')).toBeInTheDocument();
+      expect(screen.getByText(/Здесь пока пусто/)).toBeInTheDocument();
+      return { user, unmount: rendered.unmount };
+    }
+
+    function formatCombobox() {
+      const combos = screen.getAllByRole('combobox');
+      const format = combos.find((c) => c.textContent?.includes('Числовой ответ') || c.textContent?.includes('Один правильный'));
+      expect(format).toBeDefined();
+      return format as HTMLElement;
+    }
+
+    it('Test 1 — add Пример creates math block and switches format to Числовой ответ', async () => {
+      const { user } = await renderNewQuestion();
+      await user.click(canvasAddButton('Пример'));
+
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('Один правильный')).not.toBeInTheDocument();
+      // Пример-блок создан.
+      expect(screen.getByPlaceholderText(MATH_INPUT_PLACEHOLDER)).toBeInTheDocument();
+    });
+
+    it('Test 2 — selector shows Числовой ответ immediately and stays enabled for manual override', async () => {
+      const { user } = await renderNewQuestion();
+      await user.click(canvasAddButton('Пример'));
+
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+      // Без перезагрузки: тот же диалог, селектор не заблокирован.
+      expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+      expect(formatCombobox()).not.toBeDisabled();
+    });
+
+    it('Test 3 — add Text does not change answer format', async () => {
+      const { user } = await renderNewQuestion();
+      await user.click(canvasAddButton('Текст'));
+
+      await waitFor(() => {
+        expect(screen.queryByText(/Здесь пока пусто/)).not.toBeInTheDocument();
+      });
+      expect(screen.getByText('Один правильный')).toBeInTheDocument();
+      expect(screen.queryByText('Числовой ответ')).not.toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+    });
+
+    it('Test 4 — add Image does not change answer format', async () => {
+      const { user } = await renderNewQuestion();
+      await user.click(canvasAddButton('Картинка'));
+
+      await waitFor(() => {
+        expect(screen.queryByText(/Здесь пока пусто/)).not.toBeInTheDocument();
+      });
+      expect(screen.getByText('Один правильный')).toBeInTheDocument();
+      expect(screen.queryByText('Числовой ответ')).not.toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+    });
+
+    it('Test 5 — existing numeric format stays numeric when Пример is added again', async () => {
+      const { user } = await renderNewQuestion();
+      await user.click(canvasAddButton('Пример'));
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+      expect(mathBlockCount()).toBe(1);
+
+      await user.click(canvasAddButton('Пример'));
+      await waitFor(() => {
+        expect(mathBlockCount()).toBe(2);
+      });
+      expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+    });
+
+    it('Test 6 — manual override after auto-switch is preserved', async () => {
+      const { user } = await renderNewQuestion();
+      await user.click(canvasAddButton('Пример'));
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+
+      // Вручную выбираем другой контентный формат — холст остаётся видимым.
+      await user.click(formatCombobox());
+      await user.click(await screen.findByRole('option', { name: 'Короткий текст' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Короткий текст')).toBeInTheDocument();
+      });
+      // Пользовательский выбор сохранён (не возвращается в NUMBER),
+      // пример-блок на месте (фокус мог уйти в селектор — считаем оба состояния),
+      // correctAnswer по-прежнему не заполнен автоматически.
+      expect(screen.queryByText('Числовой ответ')).not.toBeInTheDocument();
+      expect(mathBlockCount()).toBe(1);
+      expect((screen.getByPlaceholderText('Введите ответ') as HTMLInputElement).value).toBe('');
+    });
+
+    it('Test 7 — multiple Пример blocks keep Числовой ответ', async () => {
+      const { user } = await renderNewQuestion();
+      for (let i = 0; i < 3; i++) {
+        await user.click(canvasAddButton('Пример'));
+      }
+      await waitFor(() => {
+        expect(mathBlockCount()).toBe(3);
+      });
+      expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+    });
+
+    it('Test 8 — numeric format persists in save payload and restores on reopen', async () => {
+      const { user, unmount } = await renderNewQuestion();
+      await user.click(canvasAddButton('Пример'));
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+
+      // correctAnswer автоматически НЕ заполняется — заполняем вручную для валидного сохранения.
+      const answerInput = screen.getByPlaceholderText('Например: 42') as HTMLInputElement;
+      expect(answerInput.value).toBe('');
+      await user.type(answerInput, '42');
+
+      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      await waitFor(() => {
+        expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
+      });
+      const payload = mockCreateQuestion.mock.calls[0][0] as { questionType: string; content: unknown; correctAnswer: string; questionText: string };
+      expect(payload.questionType).toBe('NUMBER');
+      // Backend QuestionContentValidator отклоняет `content` для NUMBER
+      // ("NUMBER question must not have content. Use correctAnswer instead."),
+      // поэтому холст уходит только в questionText, а ответ — в correctAnswer.
+      expect(payload.correctAnswer).toBe('42');
+      expect(payload.content).toBeUndefined();
+      expect('content' in payload).toBe(false);
+      expect(payload.questionText).not.toBe('');
+
+      // Переоткрытие сохранённого вопроса восстанавливает формат из данных без авто-переключений.
+      // Форма NUMBER приходит без `content` (его backend не принимает) — холст
+      // восстанавливается из questionText через `$…$`-проекцию.
+      unmount();
+      mockGetQuestion.mockReturnValue({
+        id: 'q1',
+        currentVersion: {
+          id: 'v1',
+          title: 'Test Question',
+          questionType: 'NUMBER',
+          questionText: '$14 - x = 7$',
+          explanation: '',
+          points: 1,
+          difficultyLevel: 3,
+          status: 'DRAFT',
+          version: 1,
+          content: null,
+          options: [{ id: 'o1', text: '42', correct: true, orderNumber: 1 }],
+        },
+      });
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+      expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      // Холст вернул математический блок из questionText через `$…$`-проекцию,
+      // а correctAnswer — из options[].text.
+      expect(screen.getByTestId('equation-preview')).toHaveTextContent('14 - x = 7');
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
+    });
+
+    it('switches to NUMBER from another existing format and drops orphan placeholders', async () => {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(inputQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q2" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+      expect(screen.getByText('Поле ввода')).toBeInTheDocument();
+
+      await user.click(canvasAddButton('Пример'));
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('Поле ввода')).not.toBeInTheDocument();
+      expect(screen.queryByText('Правильные ответы по полям')).not.toBeInTheDocument();
+      // Новый пример может быть свёрнут (фокус остался на старом блоке) —
+      // фокусируем кликом и проверяем поле ввода.
+      if (screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER) === null) {
+        await user.click(screen.getByText('Нажмите, чтобы ввести пример'));
+      }
+      expect(screen.getByPlaceholderText(MATH_INPUT_PLACEHOLDER)).toBeInTheDocument();
     });
   });
 
@@ -594,6 +1045,152 @@ describe('QuestionComposer', () => {
       await waitFor(() => {
         expect(screen.getByText('Добавьте блок «Ответ» в холст, чтобы связать поле ввода с правильным значением.')).toBeInTheDocument();
       });
+    });
+  });
+
+  /* Regression: `POST /api/v1/questions` returned
+     400 "NUMBER question must not have content. Use correctAnswer instead."
+     for a NUMBER question built with the math editor. The composer branched on a
+     UI predicate ("renders the block canvas") to decide whether to send
+     `content`, and NUMBER renders that canvas too. The payload must follow the
+     backend contract instead: `correctAnswer` for the answer, `questionText` for
+     the expression, `explanation` for the step solution, `content` never. */
+  describe('NUMBER payload follows the backend contract (create)', () => {
+    const MATH_INPUT_PLACEHOLDER = 'Введите пример, например: 10 + x = 15';
+
+    // Панель «Условие задания» и ExplanationVisualEditor содержат одноимённые
+    // кнопки («Текст»/«Пример»): берём кнопку холста по иконке CodeIcon.
+    function canvasAddButton(name: 'Пример') {
+      const button = screen
+        .getAllByRole('button', { name })
+        .find((b) => b.querySelector('[data-testid="CodeIcon"]'));
+      expect(button).toBeDefined();
+      return button as HTMLElement;
+    }
+
+    /** Новый вопрос + блок «Пример» (авто-переключение формата на NUMBER). */
+    async function newQuestionWithExample() {
+      const user = userEvent.setup();
+      renderInRouter(<QuestionComposer {...defaultProps} />);
+      await waitFor(() => {
+        expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+      });
+      await user.click(canvasAddButton('Пример'));
+      await waitFor(() => {
+        expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+      });
+      return user;
+    }
+
+    /** Ввод выражения в сфокусированный math-блок (state → вычисление). */
+    async function typeExample(latex: string) {
+      const input = await screen.findByPlaceholderText(MATH_INPUT_PLACEHOLDER);
+      fireEvent.change(input, { target: { value: latex } });
+      await waitFor(() => {
+        expect((input as HTMLInputElement).value).toBe(latex);
+      });
+    }
+
+    function lastCreatePayload(): Record<string, unknown> {
+      expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
+      return mockCreateQuestion.mock.calls[0][0] as Record<string, unknown>;
+    }
+
+    it('Test 1 — 2/5 × 3/7 = assigns 6/35 and sends no content', async () => {
+      const user = await newQuestionWithExample();
+      await typeExample('2/5 × 3/7 =');
+
+      // Явное действие — единственный путь от вычисленного результата к ответу.
+      await waitFor(() => {
+        expect(screen.getByTestId('math-computed-formula')).toBeInTheDocument();
+      });
+      await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+      await waitFor(() => {
+        expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('6/35');
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      const payload = lastCreatePayload();
+      expect(payload.questionType).toBe('NUMBER');
+      expect(payload.correctAnswer).toBe('6/35');
+      // Backend QuestionContentValidator отклоняет `content` для NUMBER.
+      expect('content' in payload).toBe(false);
+      // Выражение едет как $…$ в questionText — единственное контрактное место.
+      expect(payload.questionText).toBe('$2/5 × 3/7 =$');
+    });
+
+    it('Test 2 — 10/2 + 10/2 = assigns 10 and sends no content', async () => {
+      const user = await newQuestionWithExample();
+      await typeExample('10/2 + 10/2 =');
+
+      await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+      await waitFor(() => {
+        expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('10');
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      const payload = lastCreatePayload();
+      expect(payload.correctAnswer).toBe('10');
+      expect('content' in payload).toBe(false);
+    });
+
+    it('Test 3 — a computed result alone never becomes the answer', async () => {
+      await newQuestionWithExample();
+      await typeExample('2/5 × 3/7 =');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('math-computed-answer')).toBeInTheDocument();
+      });
+      // Результат показан, но ответ НЕ заполнен автоматически.
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
+
+      // Кнопка сохранения заблокирована валидацией — запрос не уходит вовсе,
+      // холст не подставляется вместо отсутствующего ответа.
+      expect(screen.getByRole('button', { name: 'Создать' })).toBeDisabled();
+      expect(mockCreateQuestion).not.toHaveBeenCalled();
+    });
+
+    it('Test 4 — the step solution goes to explanation, never to content', async () => {
+      const user = await newQuestionWithExample();
+      await typeExample('10/2 + 10/2 =');
+
+      await user.click(await screen.findByRole('button', { name: 'Вставить шаги Примера 1' }));
+
+      await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+      await user.click(screen.getByRole('button', { name: 'Создать' }));
+
+      const payload = lastCreatePayload();
+      // Пошаговое решение осталось в explanation (отдельная сущность) и НЕ стало
+      // question content.
+      expect(payload.explanation).toContain('Пример 1:');
+      expect(payload.explanation).toContain('10/2 + 10/2');
+      expect(payload.correctAnswer).toBe('10');
+      expect('content' in payload).toBe(false);
+    });
+
+    it('Test 5 — removing the math block leaves the answer intact and still sends no content', async () => {
+      const user = await newQuestionWithExample();
+      await typeExample('2/5 × 3/7 =');
+      await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+      await waitFor(() => {
+        expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('6/35');
+      });
+
+      // Удаление блока «Пример» (иконка Delete в шапке блока).
+      const removeBlock = screen.getAllByTestId('DeleteIcon')[0].closest('button');
+      expect(removeBlock).not.toBeNull();
+      await user.click(removeBlock as HTMLElement);
+      await waitFor(() => {
+        expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      const payload = lastCreatePayload();
+      // Пустой холст не превращается в мусорный `content`, удалённое выражение не
+      // остаётся в questionText, а ответ переживает блок.
+      expect(payload.questionText).not.toContain('2/5');
+      expect(payload.correctAnswer).toBe('6/35');
+      expect('content' in payload).toBe(false);
     });
   });
 });

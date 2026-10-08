@@ -13,10 +13,30 @@ import type { InputType } from '../../content-studio/questions/types/Question';
 
 import type { CalloutVariant } from './calloutRegistry';
 import type { InlineIconDefinition } from './inlineIconRegistry';
+import type { PdfRect } from '../../pdf-form/model/types';
+import type { PdfAnnotation } from '../../pdf-form/model/annotationTypes';
 
 export const DOCUMENT_SCHEMA_VERSION = 1 as const;
 
 export const BLOCK_VERSION = 1 as const;
+
+/** Maximum persisted fields per PDF block (protects the 512KB document budget). */
+export const MAX_PDF_FIELDS_PER_BLOCK = 1000;
+
+/** Maximum persisted annotations per PDF block (protects the 512KB document budget). */
+export const MAX_PDF_ANNOTATIONS_PER_BLOCK = 2000;
+
+/** Maximum source page indices stored on a PDF block. */
+export const MAX_PDF_SOURCE_PAGES = 2000;
+
+/** Maximum length of a generic PDF field name. */
+export const MAX_PDF_FIELD_NAME_LENGTH = 128;
+
+/** Maximum length of a PDF block display title (mirrors backend MAX_TITLE_LENGTH). */
+export const MAX_PDF_TITLE_LENGTH = 255;
+
+/** Maximum length of a generic PDF field default value. */
+export const MAX_PDF_FIELD_VALUE_LENGTH = 2000;
 
 /* ── Block types ─────────────────────────────────────────────────────────── */
 
@@ -37,6 +57,8 @@ export const LESSON_BLOCK_TYPES = [
   'YOUTUBE',
   'IMAGE',
   'FILE',
+  'AUDIO',
+  'PDF',
   'DRAWING',
   'EXCALIDRAW',
   'CALCULATOR',
@@ -204,11 +226,114 @@ export interface ImageBlockData {
   assetId: string;
   alt?: string;
   caption?: string;
+  /**
+   * Display width in CSS px (optional). Height is always derived from the
+   * natural aspect ratio (`height: auto`), so only the width is persisted —
+   * the aspect ratio survives reload without storing redundant dimensions.
+   * Backend contract: integer 1..4000 (block-image.json).
+   */
+  width?: number;
 }
 
 export interface FileBlockData {
   assetId: string;
   title?: string;
+}
+
+/**
+ * AUDIO block data — mirrors the backend `block-audio.json` schema:
+ * required `assetId` (UUID of the media asset), optional `title`
+ * (max 255). Only the reference is persisted: audio bytes, peaks,
+ * playback position and every other runtime concern stay in
+ * `SchoolPointAudioPlayer` and are never written to the document.
+ */
+export interface AudioBlockData {
+  assetId: string;
+  title?: string;
+}
+
+/* ── PDF block data (generic lesson PDF, NOT exercise-bound) ─────────────── */
+
+/**
+ * Generic PDF form field for a lesson PDF block.
+ *
+ * Deliberately NOT `PdfExerciseField`: the exercise type carries
+ * exercise-only concerns (grading, correctAnswers, points, explanations,
+ * detector/import metadata, runtime fill values) that must never leak into
+ * the generic lesson document. Only authoring geometry + an optional
+ * prefill default are persisted here.
+ *
+ * Geometry reuses the canonical `PdfRect` (PDF page coordinates,
+ * bottom-left origin, points) — no second coordinate system.
+ */
+export type PdfBlockFieldType = 'TEXT' | 'CHECKBOX';
+
+export interface PdfBlockField {
+  /** Stable UUID (per-field identity, survives reload/duplication). */
+  id: string;
+  /** Zero-based source PDF page index (single source of page association). */
+  pageIndex: number;
+  /** Field geometry in PDF page coordinates (points, bottom-left origin). */
+  rect: PdfRect;
+  fieldType: PdfBlockFieldType;
+  /** Human-readable field name (1..128 chars). */
+  name: string;
+  required?: boolean;
+  readOnly?: boolean;
+  /**
+   * Authoring display typography (PDF points / CSS color), mirrored from the
+   * shared `PdfExerciseField` subset. Additive optional: absent = the shared
+   * pipeline default. The lesson surface offers no field-typography editing,
+   * so these stay `undefined` for lesson-authored fields; the adapter
+   * round-trips them so a commit/mapping never silently resets typography
+   * that arrived from elsewhere.
+   *
+   * NOTE: the backend `block-pdf.json` field schema currently declares
+   * `additionalProperties: false` without these keys — persisting a field
+   * with non-`undefined` typography requires an additive backend schema
+   * change (out of scope). Values stay `undefined` in all lesson flows.
+   */
+  fontSize?: number;
+  textColor?: string;
+  /**
+   * Authoring prefill default shown to the student. This is NOT the student's
+   * answer: runtime fill values (`FillValuesMap`) are ephemeral and are never
+   * written to the document.
+   */
+  value?: string | boolean;
+}
+
+/**
+ * PDF block data — mirrors the backend `block-pdf.json` schema.
+ *
+ * Persisted (canonical, serializable only):
+ * - `assetId` — UUID of the lesson media asset holding the PDF bytes
+ *   (same abstraction as IMAGE/AUDIO; bytes never live in the document);
+ * - `title` — display name;
+ * - `pageCount` — cached page count (absent = unknown, asset not loaded yet);
+ * - `sourcePageIndices` — null/absent = all pages (same semantics as
+ *   exercise PDF documents);
+ * - `initialPageIndex` — authoring default for the first visible page.
+ *   This is NOT the runtime current page: page navigation state
+ *   (`currentPageIndex`, zoom, selection, undo/redo, loading) stays
+ *   ephemeral in the viewer and is never persisted;
+ * - `fields` / `annotations` — flat arrays with per-entry `pageIndex`
+ *   (same organization as the pdf-form `EditorState` and the backend
+ *   `pdf_exercise_fields` / `pdf_exercise_annotations` tables). There is
+ *   exactly ONE page-state organization — no competing `pages[]` wrapper.
+ *
+ * Never persisted here: PDFDocumentProxy, page proxies, loading tasks, blob
+ * URLs, PDF bytes, PageViewport, DOM refs, history stacks, selection, zoom,
+ * pointer or loading/error state.
+ */
+export interface PdfBlockData {
+  assetId: string;
+  title?: string;
+  pageCount?: number;
+  sourcePageIndices?: number[] | null;
+  initialPageIndex?: number;
+  fields: PdfBlockField[];
+  annotations: PdfAnnotation[];
 }
 
 /**
@@ -276,6 +401,8 @@ export type EditorBlockData =
   | YoutubeBlockData
   | ImageBlockData
   | FileBlockData
+  | AudioBlockData
+  | PdfBlockData
   | DrawingBlockData
   | ExcalidrawBlockData
   | CalculatorBlockData
@@ -346,6 +473,16 @@ export interface FileBlock extends BaseBlock {
   data: FileBlockData;
 }
 
+export interface AudioBlock extends BaseBlock {
+  type: 'AUDIO';
+  data: AudioBlockData;
+}
+
+export interface PdfBlock extends BaseBlock {
+  type: 'PDF';
+  data: PdfBlockData;
+}
+
 export interface DrawingBlock extends BaseBlock {
   type: 'DRAWING';
   data: DrawingBlockData;
@@ -381,6 +518,8 @@ export type LessonBlock =
   | YoutubeBlock
   | ImageBlock
   | FileBlock
+  | AudioBlock
+  | PdfBlock
   | DrawingBlock
   | ExcalidrawBlock
   | CalculatorBlock
@@ -402,6 +541,8 @@ export type LessonBlockByType = {
   YOUTUBE: YoutubeBlock;
   IMAGE: ImageBlock;
   FILE: FileBlock;
+  AUDIO: AudioBlock;
+  PDF: PdfBlock;
   DRAWING: DrawingBlock;
   EXCALIDRAW: ExcalidrawBlock;
   CALCULATOR: CalculatorBlock;

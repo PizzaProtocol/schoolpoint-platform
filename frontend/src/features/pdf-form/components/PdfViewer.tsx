@@ -1,12 +1,21 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useMemo, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { EditorMode, PdfExerciseField } from '../model/types';
 import type { FillValuesMap, FieldValue } from '../model/fillTypes';
+import type { TextLayerResponse } from '../api/textLayerClient';
+import type { PdfAnnotation } from '../model/annotationTypes';
+import { ANNOTATION_DEFAULTS } from '../model/annotationTypes';
+import { usePdfTextSelection } from '../hooks/usePdfTextSelection';
+import { usePdfSearch } from '../hooks/usePdfSearch';
+import { PdfSearchPanel, PdfSearchTrigger } from './PdfSearchPanel';
+import { PdfTextSelectionActions } from './PdfTextSelectionActions';
 import { PdfPage } from './PdfPage';
+import type { TextBoxPlacementRequest } from './PdfTextAnnotationLayer';
 
 interface PdfViewerProps {
   pdf: PDFDocumentProxy;
   fields: PdfExerciseField[];
+  annotations?: PdfAnnotation[];
   mode: EditorMode;
   selectedFieldId: string | null;
   /** Source PDF page indices included in the exercise. null = all pages. */
@@ -29,11 +38,28 @@ interface PdfViewerProps {
   onFillClearActiveField: () => void;
   onPageChange?: (pageIndex: number) => void;
   zoom?: number;
+  textLayer?: TextLayerResponse | null;
+  isStudentPreview?: boolean;
+  onOpenAnswerSettings?: (fieldId: string) => void;
+  onPageDimensionsChange?: (pageIndex: number, width: number, height: number) => void;
+  annotationTool?: import('../model/annotationTypes').AnnotationTool;
+  onAnnotationAdd?: (annotation: PdfAnnotation) => void;
+  onAnnotationUpdate?: (annotation: PdfAnnotation) => void;
+  onAnnotationDelete?: (annotationId: string) => void;
+  annotationStyles?: { PENCIL: import('../model/annotationTypes').AnnotationStyle; BRUSH: import('../model/annotationTypes').AnnotationStyle; TEXT_BOX: import('../model/annotationTypes').AnnotationStyle };
+  eraserRadiusPx?: number;
+  /** Programmatic TEXT_BOX placement (toolbar instant-create). Null = no request. */
+  placementRequest?: TextBoxPlacementRequest | null;
+  /** Fired when a programmatic placement is cancelled via Escape. */
+  onPlacementCancel?: () => void;
+  /** Fired whenever the selected TEXT_BOX changes on any page. */
+  onTextBoxSelectionChange?: (annotationId: string | null) => void;
 }
 
 export function PdfViewer({
   pdf,
   fields,
+  annotations,
   mode,
   selectedFieldId,
   sourcePageIndices,
@@ -54,12 +80,95 @@ export function PdfViewer({
   onFillClearActiveField,
   onPageChange,
   zoom = 1,
+  textLayer,
+  isStudentPreview = false,
+  onOpenAnswerSettings,
+  onPageDimensionsChange,
+  annotationTool = 'SELECT',
+  onAnnotationAdd,
+  onAnnotationUpdate,
+  onAnnotationDelete,
+  annotationStyles,
+  eraserRadiusPx = 12,
+  placementRequest = null,
+  onPlacementCancel,
+  onTextBoxSelectionChange,
 }: PdfViewerProps): React.JSX.Element {
   const effectiveSourcePageIndices =
     sourcePageIndices ?? Array.from({ length: pdf.numPages }, (_, i) => i);
   const currentSourcePageIndex = effectiveSourcePageIndices[currentPageIndex];
 
+  const textPages = textLayer?.pages ?? [];
+  // Declared before the selection hook: the viewer root scopes text
+  // selection ownership when several viewers show the same document.
   const containerRef = useRef<HTMLDivElement>(null);
+  const { selection, clearSelection } = usePdfTextSelection(textPages, containerRef);
+
+  // Existing search engine (single source of truth — no second implementation).
+  const {
+    query: searchQuery,
+    setQuery: setSearchQuery,
+    currentIndex: searchCurrentIndex,
+    setCurrentIndex: setSearchCurrentIndex,
+    activeResult: searchActiveResult,
+    resultCount: searchResultCount,
+    open: searchOpen,
+    setOpen: setSearchOpen,
+    nextResult: searchNextResult,
+    previousResult: searchPreviousResult,
+    clearSearch,
+  } = usePdfSearch(textLayer ?? null);
+
+  const handleCopy = useCallback(() => {
+    const text = selection?.text;
+    if (text) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    clearSelection();
+  }, [selection, clearSelection]);
+
+  const handleSearch = useCallback(
+    (query: string) => {
+      setSearchCurrentIndex(0);
+      setSearchQuery(query);
+      setSearchOpen(true);
+      clearSelection();
+    },
+    [setSearchCurrentIndex, setSearchQuery, setSearchOpen, clearSelection],
+  );
+
+  const handleSearchQueryChange = useCallback(
+    (query: string) => {
+      setSearchCurrentIndex(0);
+      setSearchQuery(query);
+    },
+    [setSearchCurrentIndex, setSearchQuery],
+  );
+
+  const handleCloseActions = useCallback(() => {
+    clearSelection();
+  }, [clearSelection]);
+
+  // Ephemeral highlight for the active search result (existing HIGHLIGHT annotation type).
+  // Ordering is fully determined by sortOrder (-1 = below authoring strokes);
+  // createdAt is a stable placeholder since the annotation is derived, not authored.
+  const searchHighlights = useMemo<PdfAnnotation[]>(() => {
+    if (!searchOpen || !searchActiveResult) return [];
+    return [
+      {
+        id: `search-${searchActiveResult.pageIndex}-${searchActiveResult.lineIndex}`,
+        pageIndex: searchActiveResult.pageIndex,
+        type: 'HIGHLIGHT',
+        color: ANNOTATION_DEFAULTS.HIGHLIGHT.color,
+        opacity: ANNOTATION_DEFAULTS.HIGHLIGHT.opacity,
+        rects: [{ ...searchActiveResult.lineBbox }],
+        sortOrder: -1,
+        createdAt: 0,
+      },
+    ];
+  }, [searchOpen, searchActiveResult]);
+
+  const [searchAnchor, setSearchAnchor] = useState<HTMLElement | null>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const isProgrammaticScrollRef = useRef(false);
   const programmaticTimeoutRef = useRef<number | null>(null);
@@ -142,6 +251,15 @@ export function PdfViewer({
     return () => window.clearTimeout(id);
   }, [effectiveSourcePageIndices, isViewMode]);
 
+  // Jump to the page containing the active search result (source page index → relative index).
+  useEffect(() => {
+    if (!searchOpen || !searchActiveResult || !onPageChange) return;
+    const relativeIdx = effectiveSourcePageIndices.indexOf(searchActiveResult.pageIndex);
+    if (relativeIdx >= 0 && relativeIdx !== currentPageIndex) {
+      onPageChange(relativeIdx);
+    }
+  }, [searchOpen, searchActiveResult, effectiveSourcePageIndices, currentPageIndex, onPageChange]);
+
   if (effectiveSourcePageIndices.length === 0) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: 16 }}>
@@ -158,13 +276,14 @@ export function PdfViewer({
     );
   }
 
-  // Stable container: same PDFDocumentProxy and same PdfPage keys across
-  // VIEW <-> FILL <-> DESIGN. Only visibility changes, not identity.
-  // This keeps PDF.js transport alive and Page Canvas shared.
   return (
     <div
-      ref={containerRef}
+      ref={(el) => {
+        containerRef.current = el;
+        setSearchAnchor(el);
+      }}
       style={{
+        position: 'relative',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -175,6 +294,21 @@ export function PdfViewer({
         width: '100%',
       }}
     >
+      <div style={{ position: 'absolute', top: 8, right: 8, zIndex: 5 }}>
+        <PdfSearchTrigger onClick={() => setSearchOpen(true)} />
+      </div>
+      <PdfSearchPanel
+        open={searchOpen}
+        anchorEl={searchAnchor}
+        onClose={clearSearch}
+        query={searchQuery}
+        onQueryChange={handleSearchQueryChange}
+        currentIndex={searchCurrentIndex}
+        resultCount={searchResultCount}
+        onNext={searchNextResult}
+        onPrevious={searchPreviousResult}
+        activeResult={searchActiveResult}
+      />
       {effectiveSourcePageIndices.map((sourceIdx, relativeIdx) => {
         const isCurrent = relativeIdx === currentPageIndex;
         const shouldRender = isViewMode || isCurrent;
@@ -191,6 +325,7 @@ export function PdfViewer({
               pdf={pdf}
               pageIndex={sourceIdx}
               fields={fields}
+              annotations={annotations}
               mode={mode}
               selectedFieldId={selectedFieldId}
               onFieldSelect={onFieldSelect}
@@ -208,10 +343,32 @@ export function PdfViewer({
               onFillSetFieldRef={onFillSetFieldRef}
               onFillClearActiveField={onFillClearActiveField}
               zoom={zoom}
+              textLayerPage={textPages.find((p) => p.pageIndex === sourceIdx) ?? null}
+              isStudentPreview={isStudentPreview}
+              onOpenAnswerSettings={onOpenAnswerSettings}
+              onPageDimensionsChange={onPageDimensionsChange}
+              annotationTool={annotationTool}
+              onAnnotationAdd={onAnnotationAdd}
+              onAnnotationUpdate={onAnnotationUpdate}
+              onAnnotationDelete={onAnnotationDelete}
+              annotationStyles={annotationStyles}
+              eraserRadiusPx={eraserRadiusPx}
+              searchHighlights={searchHighlights}
+              placementRequest={placementRequest}
+              onPlacementCancel={onPlacementCancel}
+              onTextBoxSelectionChange={onTextBoxSelectionChange}
             />
           </div>
         );
       })}
+      {selection?.text.trim() && (
+        <PdfTextSelectionActions
+          selection={selection}
+          onCopy={handleCopy}
+          onSearch={handleSearch}
+          onClose={handleCloseActions}
+        />
+      )}
     </div>
   );
 }

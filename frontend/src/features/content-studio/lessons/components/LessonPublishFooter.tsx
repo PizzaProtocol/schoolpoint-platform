@@ -7,20 +7,18 @@ import { checklistItemShortLabel } from '../../lifecycle/checklistLabels';
 import type { ContentViewModel } from '../../lifecycle/types';
 
 export interface LessonPublishFooterProps {
-  /** Модель родительской темы — она несёт публикацию урока (ADR-014). */
+  /** Модель родительской темы — футер показывает её публикационное состояние. */
   topicModel: ContentViewModel;
-  /** Действие «Открыть тему» — публикация выполняется там. */
+  /** Действие «Открыть тему» — публикация темы выполняется там. */
   onOpenTopic: () => void;
 }
 
 /**
  * Компактный футер «Публикация» на странице урока.
  * <p>
- * Урок не имеет собственного publish/archive (ADT: публикация на уровне темы),
- * поэтому футер честно отсылает к состоянию родительской темы: показывает её
- * готовность (чек-лист) и ведёт к теме, где выполняется публикация. Так
- * сохраняется единый паттерн страницы (Header → Workspace → sticky Publish),
- * не создавая ложных кнопок для несуществующего метода.
+ * Показывает публикационное состояние родительской темы и ведёт к теме.
+ * Статус самого урока (собственный lifecycle DRAFT / PUBLISHED / ARCHIVED)
+ * отображается отдельно в header и здесь не используется.
  */
 export const LessonPublishFooter: React.FC<LessonPublishFooterProps> = ({ topicModel, onOpenTopic }) => {
   const { done, total, percent } = topicModel.readiness;

@@ -39,6 +39,8 @@ class LessonServiceCreateTest {
     private Audit audit;
     @Mock
     private LessonDocumentPublicationService lessonDocumentPublicationService;
+    @Mock
+    private LessonReadinessService lessonReadinessService;
 
     private LessonService service;
 
@@ -53,7 +55,8 @@ class LessonServiceCreateTest {
     void setUp() {
         service = new LessonService(
                 editableStructureService, lessonCommandService, lessonQueryService,
-                new LessonAuditService(audit), lessonDocumentPublicationService
+                new LessonAuditService(audit), lessonDocumentPublicationService,
+                lessonReadinessService
         );
 
         auditDsl = mock(AuditDsl.class);

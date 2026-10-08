@@ -197,7 +197,7 @@ class LessonExportServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING"})
+    @ValueSource(strings = {"ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING", "AUDIO", "PDF"})
     void testUnsupportedBlocksThrowException(String blockType) {
         ObjectNode content = objectMapper.createObjectNode();
         ArrayNode blocks = content.putArray("blocks");

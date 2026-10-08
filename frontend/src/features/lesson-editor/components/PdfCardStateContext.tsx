@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export interface PdfCardPosition {
   x: number;
@@ -113,11 +113,19 @@ export function PdfCardStateProvider({
 }): React.JSX.Element {
   const [states, setStates] = useState<Map<string, PdfCardState>>(() => loadPdfCardStates(lessonId));
 
+  // Live mirror of `states` for the stable reader below. Synced in an effect
+  // (never read by render directly), so `getState` keeps a constant identity
+  // while always resolving the latest committed map.
+  const statesRef = useRef(states);
+  useEffect(() => {
+    statesRef.current = states;
+  }, [states]);
+
   const getState = useCallback(
     (blockId: string): PdfCardState => {
-      return states.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
+      return statesRef.current.get(blockId) ?? DEFAULT_PDF_CARD_STATE;
     },
-    [states],
+    [],
   );
 
   const setPinned = useCallback((blockId: string, pinned: boolean) => {
@@ -187,8 +195,18 @@ export function PdfCardStateProvider({
     setStates(loadPdfCardStates(lessonId));
   }, [lessonId]);
 
+  // Memoized context value: identity changes ONLY when the card states (or a
+  // setter, which never changes) change — never on unrelated provider
+  // re-renders (StrictMode replay, lessonId prop pass-through, parent churn).
+  // NOTE: `states` is a deliberate dep — without it consumers would never see
+  // pin/collapse/position updates (a fully frozen value never notifies).
+  const ctxValue = useMemo<PdfCardStateContextValue>(
+    () => ({ getState, setPinned, setCollapsed, togglePinned, toggleCollapsed, setPosition, setPositionMode }),
+    [states, getState, setPinned, setCollapsed, togglePinned, toggleCollapsed, setPosition, setPositionMode],
+  );
+
   return (
-    <PdfCardStateContext.Provider value={{ getState, setPinned, setCollapsed, togglePinned, toggleCollapsed, setPosition, setPositionMode }}>
+    <PdfCardStateContext.Provider value={ctxValue}>
       {children}
     </PdfCardStateContext.Provider>
   );
@@ -216,3 +234,14 @@ export function usePdfCardStateOptional(blockId: string): PdfCardState | undefin
   const ctx = useContext(PdfCardStateContext);
   return ctx?.getState(blockId);
 }
+
+export function usePdfCardPinState(blockId: string): { pinned: boolean; togglePinned: () => void } | undefined {
+  const ctx = useContext(PdfCardStateContext);
+  if (!ctx) return undefined;
+  const state = ctx.getState(blockId);
+  return { pinned: state.pinned, togglePinned: () => ctx.togglePinned(blockId) };
+}
+
+// Generic alias — pinned state is now shared for any canvas card (PDF, SENTENCE_BUILDER, …)
+export const useCardPinState = usePdfCardPinState;
+export const useCardPinStateOptional = usePdfCardStateOptional;

@@ -100,6 +100,22 @@ public class PdfExerciseDocumentEntity {
     @Convert(converter = IntegerListConverter.class)
     private List<Integer> sourcePageIndices;
 
+    /**
+     * Source document type: {@code PDF} (multi-page, PDF coordinates) or
+     * {@code IMAGE} (single image, original-pixel coordinates, page_count = 1).
+     * Phase 9 M1: the field/annotation tables are reused unchanged for IMAGE.
+     */
+    @Column(name = "source_type", nullable = false, length = 10)
+    private String sourceType = "PDF";
+
+    /** Original image width in pixels. {@code null} for PDF documents. */
+    @Column(name = "image_width")
+    private Integer imageWidth;
+
+    /** Original image height in pixels. {@code null} for PDF documents. */
+    @Column(name = "image_height")
+    private Integer imageHeight;
+
     public PdfExerciseDocumentEntity(Exercise exercise, MediaAsset mediaAsset,
                                      Integer pageCount, Long createdBy) {
         this(exercise, mediaAsset, pageCount, createdBy, mediaAsset.getOriginalName());
@@ -144,6 +160,39 @@ public class PdfExerciseDocumentEntity {
         this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
     }
 
+    public boolean isImage() {
+        return "IMAGE".equals(sourceType);
+    }
+
+    /**
+     * Configures this document as an IMAGE source after construction.
+     * Image documents always represent a single page; field/annotation
+     * {@code pageIndex} must be 0 everywhere (enforced in the service).
+     */
+    public void configureImageSource(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("image dimensions must be positive");
+        }
+        this.sourceType = "IMAGE";
+        this.imageWidth = width;
+        this.imageHeight = height;
+        this.pageCount = 1;
+        this.sourcePageIndices = null;
+    }
+
+    /**
+     * Replaces the binary of an IMAGE document. Dimensions are re-derived
+     * server-side from the new bytes (see service layer).
+     */
+    public void updateImageFile(MediaAsset newAsset, int width, int height, Long userId) {
+        if (!isImage()) {
+            throw new IllegalStateException("updateImageFile requires an IMAGE document");
+        }
+        this.mediaAsset = Objects.requireNonNull(newAsset, "mediaAsset must not be null");
+        configureImageSource(width, height);
+        this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
+    }
+
     public void markDeleted(Long userId) {
         this.deletedAt = Instant.now();
         this.isDeleted = true;
@@ -170,7 +219,7 @@ public class PdfExerciseDocumentEntity {
         if (mediaAsset != null && mediaAsset.getOriginalName() != null) {
             return mediaAsset.getOriginalName();
         }
-        return "Интерактивный PDF";
+        return isImage() ? "Интерактивное изображение" : "Интерактивный PDF";
     }
 
     private static String normalizeTitle(String raw) {

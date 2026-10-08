@@ -7,9 +7,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.education.application.dto.LessonDraftResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest;
+import ru.ildar.schoolpoint.education.application.dto.LessonReadinessResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
+import ru.ildar.schoolpoint.education.application.dto.UpdateLessonReadinessRequest;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 
@@ -38,6 +40,7 @@ public class LessonService {
     private final LessonQueryService lessonQueryService;
     private final LessonAuditService lessonAuditService;
     private final LessonDocumentPublicationService lessonDocumentPublicationService;
+    private final LessonReadinessService lessonReadinessService;
 
     public Page<LessonResponse> findByTopic(Long topicId, String search, Pageable pageable) {
         return lessonQueryService.findByTopic(topicId, search, pageable);
@@ -140,5 +143,32 @@ public class LessonService {
         Lesson saved = lessonCommandService.persist(lesson);
         lessonAuditService.recordRestored(saved, userId);
         return lessonQueryService.toResponse(saved);
+    }
+
+    // ─── Readiness (MIN_EXERCISES) ────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public LessonReadinessResponse getReadiness(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        return lessonReadinessService.getReadiness(lesson);
+    }
+
+    @Transactional
+    public LessonReadinessResponse updateReadiness(
+            Long topicId, Long id, UpdateLessonReadinessRequest request, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        return lessonReadinessService.updateRequirements(lesson, request.getMinExercises(), userId);
+    }
+
+    @Transactional
+    public LessonReadinessResponse confirmAuthorReadiness(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        return lessonReadinessService.confirmAuthorReadiness(lesson, userId);
+    }
+
+    @Transactional
+    public LessonReadinessResponse unconfirmAuthorReadiness(Long topicId, Long id, Long userId) {
+        Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
+        return lessonReadinessService.unconfirmAuthorReadiness(lesson, userId);
     }
 }

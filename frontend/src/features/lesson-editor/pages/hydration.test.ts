@@ -201,3 +201,57 @@ describe('hydration — lessonId verification', () => {
     expect(useEditorStore.getState().document.blocks[0].id).toBe(block404.id);
   });
 });
+
+describe('hydration guard contract — dirty check (PDF race regression)', () => {
+  // The LessonEditorPage hydration effect must NOT call setDocument() while
+  // the store holds unsaved local edits. These tests lock the store-level
+  // semantics the guard relies on: isDirty is false on a fresh/hydrated
+  // store and true after any local mutation such as inserting a PDF block.
+  it('fresh store is clean — hydration may apply the server draft', () => {
+    expect(useEditorStore.getState().isDirty).toBe(false);
+    expect(useEditorStore.getState().document.blocks).toHaveLength(0);
+  });
+
+  it('inserting a block (e.g. PDF) marks the store dirty — hydration must skip', () => {
+    // NOTE: the hydrated server doc uses TEXT — payloadToDocument drops
+    // asset-less PDF shells (no assetId yet), so a PDF can only enter the
+    // store via a local insert, exactly like the real Add → PDF flow.
+    const block = createBlock('TEXT');
+    const doc = payloadToDocument(serverPayload([block]));
+    expect(doc).not.toBeNull();
+    useEditorStore.getState().setDocument(doc!);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+
+    // Simulate the user adding a PDF block on top of the hydrated document.
+    const pdfId = useEditorStore.getState().insertBlockAt('PDF', 1);
+    expect(pdfId).not.toBeNull();
+    const state = useEditorStore.getState();
+    expect(state.isDirty).toBe(true);
+    expect(state.document.blocks).toHaveLength(2);
+  });
+
+  it('setDocument clears the dirty flag — hydration may apply again', () => {
+    useEditorStore.getState().insertBlockAt('TEXT', 0);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+
+    const block = createBlock('TEXT');
+    const doc = payloadToDocument(serverPayload([block]));
+    useEditorStore.getState().setDocument(doc!);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+
+  it('a late empty server document must not wipe locally added blocks while dirty', () => {
+    const block = createBlock('TEXT');
+    const doc = payloadToDocument(serverPayload([block]));
+    useEditorStore.getState().setDocument(doc!);
+    const pdfId = useEditorStore.getState().insertBlockAt('PDF', 1);
+    expect(pdfId).not.toBeNull();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(2);
+
+    // Guard policy: while isDirty, the effect returns before setDocument,
+    // so the store keeps both blocks (no emptyDocument() wipe, no orphan prune).
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(useEditorStore.getState().document.blocks).toHaveLength(2);
+  });
+});

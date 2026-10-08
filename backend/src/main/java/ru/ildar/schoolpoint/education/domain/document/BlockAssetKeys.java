@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Извлечение ссылок на asset'ы из документа (RFC: IMAGE/FILE — {@code data.assetId}).
+ * Извлечение ссылок на asset'ы из документа (RFC: IMAGE/FILE/AUDIO/PDF — {@code data.assetId}).
  * <p>
  * Используется {@code MediaAssetOwnershipGuard}, чтобы запретить документу
  * ссылаться на файлы, загруженные в другой урок (cross-lesson access).
@@ -24,7 +24,8 @@ public final class BlockAssetKeys {
         }
         for (JsonNode block : blocks) {
             BlockType type = BlockRegistry.lookupType(block.path("type").asText());
-            if (type != BlockType.IMAGE && type != BlockType.FILE) {
+            if (type != BlockType.IMAGE && type != BlockType.FILE && type != BlockType.AUDIO
+                    && type != BlockType.PDF) {
                 continue;
             }
             String key = block.path("data").path("assetId").asText();

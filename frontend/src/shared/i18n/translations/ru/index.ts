@@ -1,6 +1,7 @@
 import { navigation } from './navigation';
 import { workspace } from './workspace';
 import { workspaceError } from './workspaceError';
+import { appError } from './appError';
 import { breadcrumbs } from './breadcrumbs';
 import { common } from './common';
 import { emailSettings } from './emailSettings';
@@ -49,11 +50,13 @@ import { education } from './education';
 import { gradeLevels } from './gradeLevels';
 import { topic } from './topic';
 import { tags } from './tags';
+import { audioPlayer } from './audioPlayer';
 
 export const ru = {
   navigation,
   workspace,
   workspaceError,
+  appError,
   breadcrumbs,
   common,
   emailSettings,
@@ -102,4 +105,5 @@ export const ru = {
   gradeLevels,
   topic,
   tags,
+  audioPlayer,
 };

@@ -26,9 +26,9 @@ function plural(n: number, one: string, few: string, many: string): string {
 }
 
 /**
- * «Продолжить работу»: реальные темы текущего контекста (не архив), отсортированные
- * по updatedAt с backend. Прогресс — готовность к публикации из доменного чеклиста
- * жизненного цикла; счётчики уроков/активностей агрегирует backend.
+ * «Продолжить работу»: темы в работе (только DRAFT), отсортированные
+ * по updatedAt с backend. Прогресс — готовность темы к публикации из доменного
+ * чеклиста жизненного цикла; счётчики уроков/активностей агрегирует backend.
  */
 export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items }) => {
   const navigate = useNavigate();
@@ -37,7 +37,7 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
     return (
       <Paper variant="outlined" sx={{ p: 3, borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Продолжить работу</Typography>
-        <Typography variant="body2" color="text.secondary">Пока нет контента для продолжения.</Typography>
+        <Typography variant="body2" color="text.secondary">Нет тем, требующих доработки.</Typography>
       </Paper>
     );
   }
@@ -87,7 +87,7 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
               {readiness.total > 0 && (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
                   <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: '0.65rem' }}>
-                    Готовность к публикации
+                    Готовность темы к публикации
                   </Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <LinearProgress

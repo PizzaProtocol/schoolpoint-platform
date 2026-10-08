@@ -188,6 +188,26 @@ describe('payloadToDocument', () => {
     expect(doc?.blocks[0]?.type).toBe('FILE');
   });
 
+  it('preserves a valid IMAGE width through load and payload', () => {
+    const doc = payloadToDocument(
+      validPayload([{ id: UUID, type: 'IMAGE', version: 1, data: { assetId: UUID, width: 640 } }]),
+    );
+    expect((doc?.blocks[0] as { data: { width?: number } }).data.width).toBe(640);
+    const payload = documentToPayload(doc ?? { schemaVersion: 1, blocks: [] });
+    expect((payload.blocks[0] as { data: { width?: number } }).data.width).toBe(640);
+  });
+
+  it('clamps an out-of-range IMAGE width and drops non-numeric width', () => {
+    const doc = payloadToDocument(
+      validPayload([
+        { id: UUID, type: 'IMAGE', version: 1, data: { assetId: UUID, width: 99999 } },
+        { id: '4f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f', type: 'IMAGE', version: 1, data: { assetId: UUID, width: 'huge' } },
+      ]),
+    );
+    expect((doc?.blocks[0] as { data: { width?: number } }).data.width).toBe(4000);
+    expect((doc?.blocks[1] as { data: { width?: number } }).data.width).toBeUndefined();
+  });
+
   it('caps 128 blocks', () => {
     const blocks = Array.from({ length: 200 }, () => ({ id: UUID, type: 'DIVIDER', version: 1, data: {} }));
     const doc = payloadToDocument(validPayload(blocks));

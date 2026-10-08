@@ -23,11 +23,14 @@ import {
   CheckBoxOutlineBlank as CheckBoxOutlineBlankIcon,
   CheckBox as CheckBoxIcon,
   PictureAsPdf as PictureAsPdfIcon,
+  Image as ImageIcon,
   QuestionAnswer as QuestionAnswerIcon,
   ArrowDropDown as ArrowDropDownIcon,
 } from '@mui/icons-material';
 import { DocumentPreview } from '../../../document-export/components/DocumentPreview';
 import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
+import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
+import { formTypeToDtoFieldType } from '../../../pdf-form/model/pdfFieldDisplay';
 import type { ExportScope } from '../../../document-export/components/ExportPdfButton';
 import { useDocumentExport } from '../../../document-export/hooks/useDocumentExport';
 import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
@@ -47,11 +50,15 @@ import { useQuestionsByExercise, useDeleteQuestion, useUpdateQuestion } from '..
 import { AttachExerciseToLessonDialog } from '../components/AttachExerciseToLessonDialog';
 import { QuestionComposer } from '../components/QuestionComposer';
 import { PdfQuestionComposer, type PdfExerciseDraft } from '../components/PdfQuestionComposer';
+import { ExerciseSolverDialog } from '../components/ExerciseSolverDialog';
+import { ImageQuestionComposer, type ImageExerciseDraft } from '../components/ImageQuestionComposer';
 import { pdfExerciseDocumentApi } from '../api/pdfExerciseDocument.api';
 import type { PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
 import { usePdfExerciseDocuments, useUpdatePdfDocumentTitle } from '../hooks/usePdfExerciseDocuments';
 import { questionsApi } from '../../questions/api/questions.api';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { hasArmedTextBoxDelete } from '../../../pdf-form/model/textBoxDeleteClaim';
+import { hasArmedFieldDelete } from '../../../pdf-form/model/fieldDeleteClaim';
 import { CONTENT_ROUTES, contentExerciseEditRoute } from '../../../../app/router/routes';
 import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import type { QuestionResponse } from '../../questions/types/Question';
@@ -106,6 +113,7 @@ export const ExerciseEditorPage: React.FC = () => {
 
   const { data: questions } = useQuestionsByExercise(exerciseId);
   const deleteQuestion = useDeleteQuestion();
+  const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
 
   const totalPoints = useMemo(
     () => questions?.reduce((sum, q) => sum + (Number(q.currentVersion?.points) || 0), 0) ?? 0,
@@ -144,11 +152,16 @@ export const ExerciseEditorPage: React.FC = () => {
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewAudience, setPreviewAudience] = useState<ExportAudience>('TEACHER');
+  const [solverOpen, setSolverOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set());
   const [pdfComposerOpen, setPdfComposerOpen] = useState(false);
   const [pdfDrafts, setPdfDrafts] = useState<PdfExerciseDraft[]>([]);
   const [editingPdfDocumentId, setEditingPdfDocumentId] = useState<string | null>(null);
+  // Phase 9 M2: interactive image drafts (mirror of the PDF immediate flow).
+  const [imageComposerOpen, setImageComposerOpen] = useState(false);
+  const [imageDrafts, setImageDrafts] = useState<ImageExerciseDraft[]>([]);
+  const [editingImageDocumentId, setEditingImageDocumentId] = useState<string | null>(null);
   const [addMenuAnchor, setAddMenuAnchor] = useState<null | HTMLElement>(null);
   const { data: persistedPdfDocuments } = usePdfExerciseDocuments(exerciseId);
   const updatePdfTitleMutation = useUpdatePdfDocumentTitle(exerciseId ?? 0);
@@ -163,6 +176,10 @@ export const ExerciseEditorPage: React.FC = () => {
     if (!editingPdfDocumentId) return null;
     return persistedPdfDocuments?.find(doc => doc.id === editingPdfDocumentId) ?? null;
   }, [persistedPdfDocuments, editingPdfDocumentId]);
+  const editingImageDocument = useMemo(() => {
+    if (!editingImageDocumentId) return null;
+    return persistedPdfDocuments?.find(doc => doc.id === editingImageDocumentId) ?? null;
+  }, [persistedPdfDocuments, editingImageDocumentId]);
   const documentExport = useDocumentExport({ kind: 'exercise', audience: previewAudience });
   const pdfExport = usePdfExport();
 
@@ -244,6 +261,7 @@ export const ExerciseEditorPage: React.FC = () => {
 
   const isDirty = useMemo(() => {
     if (pdfDrafts.length > 0) return true;
+    if (imageDrafts.length > 0) return true;
     if (isCreateMode) {
       return Boolean(
         title.trim() ||
@@ -272,7 +290,7 @@ export const ExerciseEditorPage: React.FC = () => {
       JSON.stringify(topicIds) !== JSON.stringify(exercise.topicIds ?? []) ||
       JSON.stringify(tagIds) !== JSON.stringify(exercise.tagIds ?? [])
     );
-  }, [isCreateMode, exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, pdfDrafts]);
+  }, [isCreateMode, exercise, title, description, exerciseType, estimatedTimeMinutes, subjectId, purpose, language, visibilityScope, gradeIds, topicIds, tagIds, pdfDrafts, imageDrafts]);
 
   // ── Navigation guard: block SPA navigation while there are unsaved
   //    changes. The browser close/reload case is covered by beforeunload.
@@ -362,12 +380,12 @@ export const ExerciseEditorPage: React.FC = () => {
             y: f.rect.y,
             width: f.rect.width,
             height: f.rect.height,
-            fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+            fieldType: formTypeToDtoFieldType(f.type),
             name: f.name,
             required: f.required,
             readOnly: f.readOnly,
             value: f.value == null || f.value === '' ? null : String(f.value),
-            fontSize: f.fontSize ?? 12,
+            fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
             textColor: f.textColor ?? '#000000',
           }));
           await pdfExerciseDocumentApi.replaceFields(exerciseId, doc.id, fieldDtos);
@@ -388,6 +406,7 @@ export const ExerciseEditorPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseId) });
       queryClient.invalidateQueries({ queryKey: questionKeys.all });
     } else if (drafts.length > 0) {
+      // Intentionally empty: nothing to prune when no draft succeeded.
     }
   }, [pdfDrafts, queryClient]);
 
@@ -429,12 +448,12 @@ export const ExerciseEditorPage: React.FC = () => {
           y: f.rect.y,
           width: f.rect.width,
           height: f.rect.height,
-          fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+          fieldType: formTypeToDtoFieldType(f.type),
           name: f.name,
           required: f.required,
           readOnly: f.readOnly,
           value: f.value == null || f.value === '' ? null : String(f.value),
-          fontSize: f.fontSize ?? 12,
+          fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
           textColor: f.textColor ?? '#000000',
         }));
         await pdfExerciseDocumentApi.replaceFields(exerciseIdNum, doc.id, fieldDtos);
@@ -466,6 +485,97 @@ export const ExerciseEditorPage: React.FC = () => {
     }
   }, [exerciseId, queryClient]);
 
+  // Phase 9 M2: Single-save Interactive Image → immediate Question creation.
+  // Mirrors handleCreatePdfImmediate; IMAGE documents carry server-side dims.
+  const handleCreateImageImmediate = useCallback(async (draft: ImageExerciseDraft) => {
+    if (!exerciseId) throw new Error('Exercise not loaded');
+    const exerciseIdNum = exerciseId;
+    let createdQuestionId: string | null = null;
+    try {
+      const questionTitle = `Интерактивное изображение: ${draft.fileName}`.slice(0, 255);
+      const questionText = `Интерактивное изображение ${draft.imageWidth}×${draft.imageHeight} с ${draft.fields.length} полями`;
+      const createdQuestion = await questionsApi.create({
+        title: questionTitle,
+        questionText,
+        explanation: '',
+        questionType: 'INTERACTIVE_IMAGE',
+        difficultyLevel: 1,
+        points: 10,
+        exerciseId: exerciseIdNum,
+        tagIds: [],
+      });
+      createdQuestionId = createdQuestion.id;
+
+      const file = new File([draft.imageBuffer], draft.fileName, { type: draft.mimeType });
+      const doc = await pdfExerciseDocumentApi.createDocument(
+        exerciseIdNum,
+        file,
+        1,
+        null,
+        createdQuestion.id,
+        'IMAGE',
+      );
+
+      if (draft.fields.length > 0) {
+        const fieldDtos = draft.fields.map((f, idx) => ({
+          id: f.id,
+          pageIndex: 0,
+          sortOrder: idx,
+          x: f.rect.x,
+          y: f.rect.y,
+          width: f.rect.width,
+          height: f.rect.height,
+          fieldType: formTypeToDtoFieldType(f.type),
+          name: f.name,
+          required: f.required,
+          readOnly: f.readOnly,
+          value: f.value == null || f.value === '' ? null : String(f.value),
+          fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
+          textColor: f.textColor ?? '#000000',
+          correctAnswers: f.correctAnswers && f.correctAnswers.length > 0 ? JSON.stringify(f.correctAnswers) : null,
+          caseSensitive: !!f.caseSensitive,
+          exactMatch: !!f.exactMatch,
+        }));
+        await pdfExerciseDocumentApi.replaceFields(exerciseIdNum, doc.id, fieldDtos);
+      }
+      if (draft.annotations.length > 0) {
+        const annotationDtos = draft.annotations.map((a, idx) => ({
+          id: a.id,
+          pageIndex: 0,
+          sortOrder: idx,
+          type: a.type,
+          color: a.color,
+          opacity: a.opacity,
+          width: a.width ?? null,
+          points: a.points ? JSON.stringify(a.points) : null,
+          rects: a.rects ? JSON.stringify(a.rects) : null,
+        }));
+        await pdfExerciseDocumentApi.replaceAnnotations(exerciseIdNum, doc.id, annotationDtos);
+      }
+      setImageDrafts((prev) => prev.filter((d) => d.id !== draft.id));
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseIdNum] });
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents'] });
+      const { questionKeys } = await import('../../questions/hooks/useQuestions');
+      queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseIdNum) });
+      queryClient.invalidateQueries({ queryKey: questionKeys.all });
+    } catch (err) {
+      console.error('Failed to persist Image as Question (immediate):', err);
+      if (createdQuestionId) {
+        try {
+          await questionsApi.delete(createdQuestionId);
+        } catch (cleanupErr) {
+          console.warn('Failed to cleanup orphan question', cleanupErr);
+        }
+        const { questionKeys } = await import('../../questions/hooks/useQuestions');
+        queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseIdNum) });
+        queryClient.invalidateQueries({ queryKey: questionKeys.all });
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      setPdfSaveError(`Не удалось сохранить изображение "${draft.fileName}": ${msg}`);
+      throw err;
+    }
+  }, [exerciseId, queryClient]);
+
   const handleUpdatePersistedPdf = useCallback(async (documentId: string, fields: import('../../../pdf-form/model/types').PdfExerciseField[], sourcePageIndices: number[] | null) => {
     if (!exerciseId) return;
     try {
@@ -477,12 +587,12 @@ export const ExerciseEditorPage: React.FC = () => {
         y: f.rect.y,
         width: f.rect.width,
         height: f.rect.height,
-        fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+        fieldType: formTypeToDtoFieldType(f.type),
         name: f.name,
         required: f.required,
         readOnly: f.readOnly,
         value: f.value == null || f.value === '' ? null : String(f.value),
-        fontSize: f.fontSize ?? 12,
+        fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
         textColor: f.textColor ?? '#000000',
       }));
       console.log('[PDF SAVE API START] ' + JSON.stringify({ documentId, fieldCount: fieldDtos.length, fieldsWithValue: fieldDtos.filter((f) => f.value != null).length, sampleValues: fieldDtos.slice(0, 3).map((f) => ({ id: f.id, value: f.value })) }));
@@ -503,6 +613,50 @@ export const ExerciseEditorPage: React.FC = () => {
       console.error('Failed to update persisted PDF:', err);
     }
   }, [exerciseId, persistedPdfDocuments, queryClient]);
+
+  // Phase 9 M2: fields-only update for a persisted IMAGE document
+  // (binary replacement happens inside ImageQuestionComposer).
+  // Annotations travel alongside when the composer supplies them.
+  const handleUpdatePersistedImage = useCallback(async (documentId: string, fields: import('../../../pdf-form/model/types').PdfExerciseField[], annotations: import('../../../pdf-form/model/annotationTypes').PdfAnnotation[] = []) => {
+    if (!exerciseId) return;
+    try {
+      const fieldDtos = fields.map((f, idx) => ({
+        id: f.id,
+        pageIndex: 0,
+        sortOrder: idx,
+        x: f.rect.x,
+        y: f.rect.y,
+        width: f.rect.width,
+        height: f.rect.height,
+        fieldType: formTypeToDtoFieldType(f.type),
+        name: f.name,
+        required: f.required,
+        readOnly: f.readOnly,
+        value: f.value == null || f.value === '' ? null : String(f.value),
+        fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
+        textColor: f.textColor ?? '#000000',
+        correctAnswers: f.correctAnswers && f.correctAnswers.length > 0 ? JSON.stringify(f.correctAnswers) : null,
+        caseSensitive: !!f.caseSensitive,
+        exactMatch: !!f.exactMatch,
+      }));
+      await pdfExerciseDocumentApi.replaceFields(exerciseId, documentId, fieldDtos);
+      const annotationDtos = annotations.map((a, idx) => ({
+        id: a.id,
+        pageIndex: 0,
+        sortOrder: idx,
+        type: a.type,
+        color: a.color,
+        opacity: a.opacity,
+        width: a.width ?? null,
+        points: a.points ? JSON.stringify(a.points) : null,
+        rects: a.rects ? JSON.stringify(a.rects) : null,
+      }));
+      await pdfExerciseDocumentApi.replaceAnnotations(exerciseId, documentId, annotationDtos);
+      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
+    } catch (err) {
+      console.error('Failed to update persisted image:', err);
+    }
+  }, [exerciseId, queryClient]);
 
   const handleStartEditTitle = useCallback((e: React.MouseEvent, doc: PdfExerciseDocumentDto) => {
     e.stopPropagation();
@@ -799,10 +953,72 @@ export const ExerciseEditorPage: React.FC = () => {
 
     try {
       await deleteQuestion.mutateAsync(question.id);
+      // Очистить selection / закрыть composer если удалён открытый вопрос
+      setFocusedQuestionId((prev) => (prev === question.id ? null : prev));
+      if (editingQuestionId === question.id) {
+        // /content/exercises/:exerciseId/edit?question=... -> /content/exercises/:exerciseId/edit
+        if (exerciseId != null) {
+          navigate(contentExerciseEditRoute(exerciseId), { replace: true });
+        } else {
+          setSearchParams({}, { replace: true });
+        }
+      }
     } catch {
       // Error handled by mutation's onError
     }
-  }, [deleteQuestion]);
+  }, [deleteQuestion, editingQuestionId, exerciseId, navigate, setSearchParams]);
+
+  // ── Delete via keyboard (Delete / Backspace) for selected Question ──
+  useEffect(() => {
+    const isEditableTarget = (target: HTMLElement | null): boolean => {
+      if (!target) return false;
+      if (target.isContentEditable) return true;
+      if (target.closest('input, textarea, select, [contenteditable="true"], [data-slate-editor]')) return true;
+      const tag = target.tagName?.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select';
+    };
+
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (isEditableTarget(e.target as HTMLElement | null)) return;
+      // TEXT_BOX owns Delete while armed (PdfTextAnnotationLayer capture
+      // interception deletes the box + stops propagation). This guard covers
+      // the cases the layer cannot (listener not registered: disabled layer,
+      // no local selection, unmount race) — priority TEXT_BOX > QUESTION, so
+      // a selected TEXT_BOX never opens the "Удалить вопрос" confirm.
+      if (hasArmedTextBoxDelete()) return;
+      // A selected form FIELD in DESIGN owns Delete the same way
+      // (PdfFieldWidget / ImagePage delete the field). Priority
+      // FIELD DELETE > QUESTION DELETE, so deleting a selected field never
+      // opens the "Удалить вопрос" confirm.
+      if (hasArmedFieldDelete()) return;
+      if (selectionMode) return; // multi-select режим имеет свою логику
+      const targetId = focusedQuestionId ?? editingQuestionId;
+      if (!targetId) return;
+      const q = questions?.find((qq) => qq.id === targetId);
+      if (!q) return;
+      // Не удалять если QuestionComposer открыт в редактировании поля — editable уже отсеян
+      e.preventDefault();
+      if (!window.confirm(`Удалить вопрос "${q?.currentVersion?.title || q.id}"?`)) return;
+      void (async () => {
+        try {
+          await deleteQuestion.mutateAsync(targetId);
+          setFocusedQuestionId((prev) => (prev === targetId ? null : prev));
+          if (editingQuestionId === targetId) {
+            if (exerciseId != null) {
+              navigate(contentExerciseEditRoute(exerciseId), { replace: true });
+            } else {
+              setSearchParams({}, { replace: true });
+            }
+          }
+        } catch {
+          // Error handled by mutation's onError.
+        }
+      })();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [focusedQuestionId, editingQuestionId, questions, selectionMode, deleteQuestion, exerciseId, navigate, setSearchParams]);
 
   if (!isCreateMode && isLoading) {
     return (
@@ -928,6 +1144,15 @@ export const ExerciseEditorPage: React.FC = () => {
                 }}
               >
                 <PreviewIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+
+            <Tooltip title="Режим заполнения — предпросмотр решения">
+              <IconButton
+                size="small"
+                onClick={() => setSolverOpen(true)}
+              >
+                <QuestionAnswerIcon fontSize="small" />
               </IconButton>
             </Tooltip>
           </>
@@ -1171,6 +1396,18 @@ export const ExerciseEditorPage: React.FC = () => {
                       </ListItemIcon>
                       <ListItemText primary="Интерактивный PDF" secondary="Рабочий лист с полями" />
                     </MenuItem>
+                    <MenuItem
+                      onClick={() => {
+                        setAddMenuAnchor(null);
+                        setEditingImageDocumentId(null);
+                        setImageComposerOpen(true);
+                      }}
+                    >
+                      <ListItemIcon>
+                        <ImageIcon fontSize="small" color="primary" />
+                      </ListItemIcon>
+                      <ListItemText primary="Интерактивное изображение" secondary="Картинка с полями (PNG, JPEG, WebP)" />
+                    </MenuItem>
                   </Menu>
                 </Box>
               </Box>
@@ -1193,10 +1430,16 @@ export const ExerciseEditorPage: React.FC = () => {
                       const cv = q.currentVersion;
                       const isSelected = selectedQuestionIds.has(q.id);
                       const isPdfQuestion = cv?.questionType === 'INTERACTIVE_PDF';
-                      const linkedDoc = isPdfQuestion ? pdfDocumentsByQuestionId.get(q.id) ?? null : null;
+                      const isImageQuestion = cv?.questionType === 'INTERACTIVE_IMAGE';
+                      const linkedDoc = (isPdfQuestion || isImageQuestion) ? pdfDocumentsByQuestionId.get(q.id) ?? null : null;
+                      const isFocused = !selectionMode && focusedQuestionId === q.id;
                       return (
                         <Box
                           key={q.id}
+                          tabIndex={selectionMode ? -1 : 0}
+                          onFocus={() => {
+                            if (!selectionMode) setFocusedQuestionId(q.id);
+                          }}
                           sx={{
                             display: 'flex',
                             alignItems: 'center',
@@ -1204,16 +1447,29 @@ export const ExerciseEditorPage: React.FC = () => {
                             p: 1.5,
                             borderBottom: idx < questions.length - 1 ? '1px solid' : 'none',
                             borderColor: 'divider',
+                            borderLeft: isFocused ? '3px solid' : '3px solid transparent',
+                            borderLeftColor: isFocused ? 'primary.main' : 'transparent',
+                            bgcolor: selectionMode && isSelected ? 'action.selected' : isFocused ? 'action.hover' : undefined,
+                            outline: 'none',
                             '&:hover': { bgcolor: 'action.hover' },
+                            '&:focus-visible': { borderLeftColor: 'primary.main', bgcolor: 'action.hover' },
                             cursor: 'pointer',
-                            bgcolor: selectionMode && isSelected ? 'action.selected' : undefined,
                           }}
                           onClick={() => {
                             if (selectionMode) {
                               toggleQuestionSelection(q.id);
                               return;
                             }
-                            if (isPdfQuestion) {
+                            setFocusedQuestionId(q.id);
+                            if (isImageQuestion) {
+                              // Open image editor for linked document
+                              if (linkedDoc) {
+                                setEditingImageDocumentId(linkedDoc.id);
+                              } else {
+                                setEditingImageDocumentId(null);
+                              }
+                              setImageComposerOpen(true);
+                            } else if (isPdfQuestion) {
                               // Open PDF editor for linked document
                               if (linkedDoc) {
                                 setEditingPdfDocumentId(linkedDoc.id);
@@ -1241,6 +1497,9 @@ export const ExerciseEditorPage: React.FC = () => {
                           </Typography>
                           {isPdfQuestion && (
                             <PictureAsPdfIcon color="error" sx={{ fontSize: 20, flexShrink: 0 }} />
+                          )}
+                          {isImageQuestion && (
+                            <ImageIcon color="primary" sx={{ fontSize: 20, flexShrink: 0 }} />
                           )}
                            <Box sx={{ flex: 1, minWidth: 0 }}>
                              {isPdfQuestion ? (
@@ -1302,7 +1561,25 @@ export const ExerciseEditorPage: React.FC = () => {
                                   sx={{ height: 20 }}
                                 />
                               )}
-                              {isPdfQuestion ? (
+                              {isImageQuestion ? (
+                                linkedDoc ? (
+                                  <Chip
+                                    label={`${linkedDoc.imageWidth ?? '?'}×${linkedDoc.imageHeight ?? '?'} • ${linkedDoc.fields.length} полей`}
+                                    size="small"
+                                    variant="outlined"
+                                    color="info"
+                                    sx={{ height: 20 }}
+                                  />
+                                ) : (
+                                  <Chip
+                                    label="Интерактивное изображение • загрузка..."
+                                    size="small"
+                                    variant="outlined"
+                                    color="info"
+                                    sx={{ height: 20 }}
+                                  />
+                                )
+                              ) : isPdfQuestion ? (
                                 linkedDoc ? (
                                   <>
                                     <Chip
@@ -1360,13 +1637,16 @@ export const ExerciseEditorPage: React.FC = () => {
                             </Box>
                           </Box>
                           {!selectionMode && (
-                            <IconButton
-                              size="small"
-                              onClick={(e) => handleDeleteClick(e, q)}
-                              color="error"
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
+                            <Tooltip title="Удалить задание">
+                              <IconButton
+                                size="small"
+                                aria-label="Удалить задание"
+                                onClick={(e) => handleDeleteClick(e, q)}
+                                color="error"
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
                           )}
                         </Box>
                       );
@@ -1377,10 +1657,11 @@ export const ExerciseEditorPage: React.FC = () => {
             </Card>
           )}
 
-          {((orphanPdfDocuments.length > 0) || pdfDrafts.length > 0) && (
+          {((orphanPdfDocuments.length > 0) || pdfDrafts.length > 0 || imageDrafts.length > 0) && (
             <Box sx={{ mt: 3 }}>
               <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1, fontWeight: 600 }}>
                 Интерактивные PDF-материалы {pdfDrafts.length > 0 ? `(${orphanPdfDocuments.length + pdfDrafts.length})` : orphanPdfDocuments.length > 0 ? `(legacy ${orphanPdfDocuments.length})` : ''}
+                {imageDrafts.length > 0 ? ` • Изображения (${imageDrafts.length})` : ''}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block' }}>
                 Черновики и не связанные legacy-документы. Сохранённые PDF теперь отображаются как вопросы выше.
@@ -1463,6 +1744,22 @@ export const ExerciseEditorPage: React.FC = () => {
                   </CardContent>
                 </Card>
               ))}
+              {imageDrafts.map((draft) => (
+                <Card key={draft.id} sx={{ mb: 1.5, border: '1px solid #e2e8f0', bgcolor: '#e8f5e9' }}>
+                  <CardContent sx={{ display: 'flex', alignItems: 'center', py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <ImageIcon color="primary" sx={{ mr: 2, fontSize: 32 }} />
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="subtitle2" fontWeight={600}>
+                        {draft.fileName} (не сохранено)
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {`Изображение: ${draft.imageWidth}×${draft.imageHeight} • Интерактивных полей: ${draft.fields.length}`}
+                      </Typography>
+                    </Box>
+                    <Chip label="Изображение Черновик" size="small" color="warning" variant="outlined" />
+                  </CardContent>
+                </Card>
+              ))}
             </Box>
           )}
 
@@ -1539,6 +1836,23 @@ export const ExerciseEditorPage: React.FC = () => {
         />
       )}
 
+      {imageComposerOpen && exerciseId != null && (
+        <ImageQuestionComposer
+          open={imageComposerOpen}
+          exerciseId={exerciseId}
+          existingDocument={editingImageDocument}
+          onClose={() => { setImageComposerOpen(false); setEditingImageDocumentId(null); }}
+          onSaveDraft={async (draft) => {
+            await handleCreateImageImmediate(draft);
+          }}
+          onSaveExisting={async (docId, fields, annotations) => {
+            await handleUpdatePersistedImage(docId, fields, annotations);
+            setImageComposerOpen(false);
+            setEditingImageDocumentId(null);
+          }}
+        />
+      )}
+
       <TagDialog
         open={tagDialogOpen}
         isPending={createTagMutation.isPending}
@@ -1596,6 +1910,15 @@ export const ExerciseEditorPage: React.FC = () => {
         }
         isExporting={pdfExport.isExporting}
       />
+
+      {!isCreateMode && exercise && (
+        <ExerciseSolverDialog
+          open={solverOpen}
+          onClose={() => setSolverOpen(false)}
+          exerciseId={exercise.id}
+          previewOnly={exercise.status !== 'PUBLISHED'}
+        />
+      )}
     </Box>
   );
 };

@@ -31,6 +31,8 @@ export type AddBlockTool =
   | 'DIVIDER'
   | 'MATH'
   | 'IMAGE'
+  | 'AUDIO'
+  | 'PDF'
   | 'YOUTUBE'
   | 'ANSWER_INPUT'
   | 'NEW_QUESTION'

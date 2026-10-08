@@ -92,7 +92,7 @@ public class QuestionCommandService {
             assertOneFillGapsPerExercise(exercise.getId(), null);
         }
 
-        contentValidator.validate(questionType, request.options(), request.correctAnswer(), request.content(), true);
+        contentValidator.validate(questionType, request.options(), request.correctAnswer(), request.content(), request.sentenceBuilderContent(), true);
 
         question.changeExercise(exercise);
 
@@ -111,7 +111,7 @@ public class QuestionCommandService {
                 ContentScope.PRIVATE, feedbackMode);
 
         contentValidator.applyContent(version, questionType, request.options(), request.correctAnswer());
-        applyStructuredContent(version, questionType, request.content());
+        applyStructuredContent(version, questionType, request.content(), request.sentenceBuilderContent());
         version.replaceTags(resolveTags(nullToEmpty(request.tagIds())));
 
         QuestionEntity saved = questionRepository.save(question);
@@ -158,7 +158,7 @@ public class QuestionCommandService {
             }
         }
 
-        contentValidator.validate(newType, request.options(), request.correctAnswer(), request.content(), true);
+        contentValidator.validate(newType, request.options(), request.correctAnswer(), request.content(), request.sentenceBuilderContent(), true);
 
         Long subjectId;
         Long topicId;
@@ -186,7 +186,7 @@ public class QuestionCommandService {
 
         version.clearOptions();
         contentValidator.applyContent(version, newType, request.options(), request.correctAnswer());
-        applyStructuredContent(version, newType, request.content());
+        applyStructuredContent(version, newType, request.content(), request.sentenceBuilderContent());
         version.replaceTags(resolveTags(nullToEmpty(request.tagIds())));
         questionRepository.flush();
 
@@ -358,30 +358,32 @@ public class QuestionCommandService {
     }
 
     /**
-     * Normalizes answerFeedbackMode: only INPUT and FILL_GAPS support non-IMMEDIATE modes.
+     * Normalizes answerFeedbackMode: only INPUT, FILL_GAPS and SENTENCE_BUILDER support non-IMMEDIATE modes.
      * For all other question types, the mode is forced to IMMEDIATE regardless of what was sent.
      */
     private AnswerFeedbackMode normalizeFeedbackMode(QuestionType type, AnswerFeedbackMode requested) {
-        if (type != QuestionType.INPUT && type != QuestionType.FILL_GAPS) {
+        if (type != QuestionType.INPUT && type != QuestionType.FILL_GAPS && type != QuestionType.SENTENCE_BUILDER) {
             return AnswerFeedbackMode.IMMEDIATE;
         }
         return requested != null ? requested : AnswerFeedbackMode.IMMEDIATE;
     }
 
-    /**
-     * Serializes structured content ({@link InputQuestionContent}) into JSON
-     * and stores it on the version entity.
-     *
-     * <p>Applies to INPUT and FILL_GAPS question types. For other types,
-     * clears any previously stored structured content.
-     */
     private void applyStructuredContent(QuestionVersionEntity version, QuestionType type,
                                         InputQuestionContent content) {
+        applyStructuredContent(version, type, content, null);
+    }
+
+    private void applyStructuredContent(QuestionVersionEntity version, QuestionType type,
+                                        InputQuestionContent content,
+                                        ru.ildar.schoolpoint.assessment.application.dto.sentence.SentenceBuilderContent sentenceBuilderContent) {
         if (type == QuestionType.INPUT || type == QuestionType.FILL_GAPS) {
             String serialized = serializeStructuredContent(content);
-            version.applyInputContent(serialized);
+            version.applyContentJson(serialized);
+        } else if (type == QuestionType.SENTENCE_BUILDER) {
+            String serialized = serializeSentenceBuilderContent(sentenceBuilderContent);
+            version.applyContentJson(serialized);
         } else {
-            version.clearInputContent();
+            version.clearContentJson();
         }
     }
 
@@ -393,6 +395,17 @@ public class QuestionCommandService {
             return objectMapper.writeValueAsString(content);
         } catch (JsonProcessingException e) {
             throw new BusinessException("Cannot serialize question content", e);
+        }
+    }
+
+    private String serializeSentenceBuilderContent(ru.ildar.schoolpoint.assessment.application.dto.sentence.SentenceBuilderContent content) {
+        if (content == null) {
+            throw new BusinessException("SentenceBuilder content must not be null");
+        }
+        try {
+            return objectMapper.writeValueAsString(content);
+        } catch (JsonProcessingException e) {
+            throw new BusinessException("Cannot serialize sentence builder content", e);
         }
     }
 }

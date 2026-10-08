@@ -27,6 +27,25 @@ export interface MathStepEvaluation {
 }
 
 /**
+ * Why the `=`-gate dropped the held evaluation. `equals-absent` — the `=` was
+ * deleted; `expression-changed` — the left part was edited after `=`.
+ */
+export type MathResetReason = 'equals-absent' | 'expression-changed';
+
+export interface MathStepEvaluationOptions {
+  /**
+   * Fired from the SAME effect that clears `evaluationState`/`evalAnchor`, and
+   * only on a real transition (never on mount, never on a no-op). Owners of
+   * content derived from a step sequence — the QuestionComposer's per-example
+   * explanation sections — use it to invalidate that content at the exact
+   * moment the sequence is dropped, instead of watching for the state.
+   *
+   * Optional and additive: `MathBlock` (lesson editor) does not pass it.
+   */
+  onEvaluationReset?: (reason: MathResetReason) => void;
+}
+
+/**
  * Single shared `=`-transition logic for every math input (MathBlock,
  * QuestionComposer): the explicit-`=` gate that starts the step sequence at
  * step 0 and advances it on every repeated `=`.
@@ -41,7 +60,10 @@ export interface MathStepEvaluation {
  * The engine owns the steps (`MathEvaluationResult.steps`); this hook only
  * owns which step is currently displayed. No math is computed here.
  */
-export function useMathStepEvaluation(live: string): MathStepEvaluation {
+export function useMathStepEvaluation(
+  live: string,
+  { onEvaluationReset }: MathStepEvaluationOptions = {},
+): MathStepEvaluation {
   // `evalAnchor` is the `=`-gate anchor — the left part (expression before
   // the first `=`) for which evaluation was EXPLICITLY started via `=`.
   // The result panel is visible only while the live input still contains `=`
@@ -61,6 +83,8 @@ export function useMathStepEvaluation(live: string): MathStepEvaluation {
   // `=`-gate lifecycle: introducing `=` starts the sequence at step 0,
   // removing `=` or editing the expression clears it (result hides until an
   // explicit `=` press re-anchors). While anchored, stepping state is kept.
+  // The two reset branches also notify `onEvaluationReset` — a step sequence
+  // that no longer exists must not stay described in the explanation.
   useEffect(() => {
     const { transition } = classifyLive(live, prevHasEqualsRef.current, evalAnchor);
     prevHasEqualsRef.current = hasExplicitEquals(live);
@@ -69,6 +93,7 @@ export function useMathStepEvaluation(live: string): MathStepEvaluation {
       if (evaluationState !== null || evalAnchor !== null) {
         setEvaluationState(null);
         setEvalAnchor(null);
+        onEvaluationReset?.('equals-absent');
       }
       return;
     }
@@ -81,8 +106,9 @@ export function useMathStepEvaluation(live: string): MathStepEvaluation {
     if (evaluationState !== null || evalAnchor !== null) {
       setEvaluationState(null);
       setEvalAnchor(null);
+      onEvaluationReset?.('expression-changed');
     }
-  }, [live, analysis, evaluationState, evalAnchor]);
+  }, [live, analysis, evaluationState, evalAnchor, onEvaluationReset]);
 
   const pressEquals = useCallback((): boolean => {
     if (!hasEquals) return false;

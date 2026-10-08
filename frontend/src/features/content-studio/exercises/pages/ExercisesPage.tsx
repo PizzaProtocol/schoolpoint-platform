@@ -463,14 +463,14 @@ export const ExercisesPage: React.FC = () => {
         title="Удаление упражнения"
         message={
           deleteTarget && deleteTarget.usageCount > 0
-            ? `Невозможно удалить упражнение, так как оно используется в уроках (активностей: ${deleteTarget.usageCount}). Сначала удалите активность из урока.`
+            ? `Упражнение используется в уроках (активностей: ${deleteTarget.usageCount}). Уроки продолжат работать — в них хранится снапшот. Из библиотеки упражнение будет удалено. Продолжить?`
             : `Вы уверены, что хотите удалить упражнение "${deleteTarget?.title}"?`
         }
         confirmLabel="Удалить"
         confirmColor="error"
         isPending={deleteExercise.isPending}
         onConfirm={() => {
-          if (deleteTarget && deleteTarget.usageCount === 0) {
+          if (deleteTarget) {
             deleteExercise.mutate(deleteTarget.id, {
               onSuccess: () => setDeleteTarget(null),
               onError: (error: Error & { response?: { status?: number; data?: { message?: string } } }) => {

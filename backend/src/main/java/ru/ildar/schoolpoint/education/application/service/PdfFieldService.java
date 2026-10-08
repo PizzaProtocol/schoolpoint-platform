@@ -9,15 +9,18 @@ import ru.ildar.schoolpoint.authorization.security.service.PermissionResolver;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.education.application.dto.pdf.PdfExerciseAnnotationDto;
 import ru.ildar.schoolpoint.education.application.dto.pdf.PdfExerciseDocumentDto;
 import ru.ildar.schoolpoint.education.application.dto.pdf.PdfExerciseFieldDto;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseAnnotationPersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseDocumentPersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseFieldPersistencePort;
 import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
+import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseAnnotationEntity;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseDocumentEntity;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseFieldEntity;
 import ru.ildar.schoolpoint.media.application.service.MediaStorage;
@@ -44,6 +47,7 @@ public class PdfFieldService {
 
     private final PdfExerciseDocumentPersistencePort pdfDocumentPort;
     private final PdfExerciseFieldPersistencePort pdfFieldPort;
+    private final PdfExerciseAnnotationPersistencePort pdfAnnotationPort;
     private final ExercisePersistencePort exercisePersistencePort;
     private final AssessmentQuestionRepository questionRepository;
     private final SchoolContext schoolContext;
@@ -58,7 +62,8 @@ public class PdfFieldService {
         requireExerciseVisible(exerciseId, currentUserId);
         PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
         List<PdfExerciseFieldDto> fields = mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(document.getId()));
-        return mapDocumentToDto(document, fields);
+        List<PdfExerciseAnnotationDto> annotations = mapAnnotationsToDto(pdfAnnotationPort.findByPdfDocumentId(document.getId()));
+        return mapDocumentToDto(document, fields, annotations);
     }
 
     @Transactional(readOnly = true)
@@ -68,7 +73,8 @@ public class PdfFieldService {
         return documents.stream()
                 .map(doc -> {
                     List<PdfExerciseFieldDto> fields = mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(doc.getId()));
-                    return mapDocumentToDto(doc, fields);
+                    List<PdfExerciseAnnotationDto> annotations = mapAnnotationsToDto(pdfAnnotationPort.findByPdfDocumentId(doc.getId()));
+                    return mapDocumentToDto(doc, fields, annotations);
                 })
                 .toList();
     }
@@ -80,6 +86,13 @@ public class PdfFieldService {
         return mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(document.getId()));
     }
 
+    @Transactional(readOnly = true)
+    public List<PdfExerciseAnnotationDto> getAnnotations(Long exerciseId, UUID documentId, Long currentUserId) {
+        requireExerciseVisible(exerciseId, currentUserId);
+        PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
+        return mapAnnotationsToDto(pdfAnnotationPort.findByPdfDocumentId(document.getId()));
+    }
+
     // ── Write ────────────────────────────────────────────────────────────
 
     @Transactional
@@ -89,6 +102,13 @@ public class PdfFieldService {
         requireExerciseEditable(exerciseId, currentUserId);
         PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
         validateFields(fields);
+        if (document.isImage()) {
+            for (PdfExerciseFieldDto field : fields) {
+                if (field.pageIndex() != 0) {
+                    throw new BusinessException("Image documents support only pageIndex 0");
+                }
+            }
+        }
 
         pdfFieldPort.deleteByPdfDocumentId(document.getId());
 
@@ -103,6 +123,25 @@ public class PdfFieldService {
 
         List<PdfExerciseFieldEntity> saved = pdfFieldPort.saveAll(newEntities);
         return mapFieldsToDto(saved);
+    }
+
+    @Transactional
+    public List<PdfExerciseAnnotationDto> bulkReplaceAnnotations(Long exerciseId, UUID documentId,
+                                                                List<PdfExerciseAnnotationDto> annotations,
+                                                                Long currentUserId) {
+        requireExerciseEditable(exerciseId, currentUserId);
+        PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
+        validateAnnotations(annotations);
+        pdfAnnotationPort.deleteByPdfDocumentId(document.getId());
+        List<PdfExerciseAnnotationEntity> newEntities = annotations.stream()
+                .map(dto -> new PdfExerciseAnnotationEntity(
+                        document,
+                        dto.pageIndex(), dto.sortOrder(),
+                        dto.type(), dto.color(), dto.opacity(), dto.width(),
+                        dto.points(), dto.rects(), dto.textContent(), dto.fontSize()))
+                .toList();
+        List<PdfExerciseAnnotationEntity> saved = pdfAnnotationPort.saveAll(newEntities);
+        return mapAnnotationsToDto(saved);
     }
 
     @Transactional
@@ -145,6 +184,54 @@ public class PdfFieldService {
         return mapDocumentToDto(saved, List.of());
     }
 
+    /**
+     * Creates an IMAGE exercise document (Phase 9 M1).
+     * <p>
+     * Dimensions are authoritative server-side values (derived from the stored
+     * bytes, never trusted from the client). The media asset must be an image
+     * (MIME {@code image/*}); {@code pageCount} is always normalized to 1.
+     */
+    @Transactional
+    public PdfExerciseDocumentDto createImageDocument(Long exerciseId, Long mediaAssetId,
+                                                      int imageWidth, int imageHeight,
+                                                      UUID questionId, Long currentUserId) {
+        requireExerciseEditable(exerciseId, currentUserId);
+        Exercise exercise = exercisePersistencePort.findByIdAndSchoolId(exerciseId, resolveSchoolId())
+                .orElseThrow(() -> new NotFoundException("Exercise not found: " + exerciseId));
+
+        MediaAsset mediaAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
+                .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        if (mediaAsset.getMimeType() == null || !mediaAsset.getMimeType().startsWith("image/")) {
+            throw new BusinessException("Media asset is not an image: " + mediaAssetId);
+        }
+        if (imageWidth <= 0 || imageHeight <= 0) {
+            throw new BusinessException("Image dimensions must be positive");
+        }
+
+        PdfExerciseDocumentEntity document = new PdfExerciseDocumentEntity(
+                exercise, mediaAsset, 1, currentUserId);
+        try {
+            document.configureImageSource(imageWidth, imageHeight);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(e.getMessage());
+        }
+
+        if (questionId != null) {
+            QuestionEntity question = questionRepository.findById(questionId)
+                    .orElseThrow(() -> new NotFoundException("Question not found: " + questionId));
+            if (!question.getExercise().getId().equals(exerciseId)) {
+                throw new BusinessException("Question does not belong to exercise " + exerciseId);
+            }
+            pdfDocumentPort.findByQuestionIdAndIsDeletedFalse(questionId).ifPresent(existing -> {
+                throw new BusinessException("Question already has a document: " + questionId);
+            });
+            document.setQuestion(question);
+        }
+
+        PdfExerciseDocumentEntity saved = pdfDocumentPort.save(document);
+        return mapDocumentToDto(saved, List.of());
+    }
+
     @Transactional
     public void softDeleteByQuestionId(UUID questionId, Long currentUserId) {
         pdfDocumentPort.findByQuestionIdAndIsDeletedFalse(questionId).ifPresent(doc -> {
@@ -155,9 +242,12 @@ public class PdfFieldService {
 
     @Transactional
     public PdfExerciseDocumentDto updateSourcePageIndices(Long exerciseId, UUID documentId,
-                                                           List<Integer> sourcePageIndices, Long currentUserId) {
+                                                            List<Integer> sourcePageIndices, Long currentUserId) {
         requireExerciseEditable(exerciseId, currentUserId);
         PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
+        if (document.isImage()) {
+            throw new BusinessException("Image documents have a single page; source pages cannot be changed");
+        }
 
         // Capture the OLD effective indices before updating
         List<Integer> oldEffectiveIndices = document.getEffectiveSourcePageIndices();
@@ -168,16 +258,18 @@ public class PdfFieldService {
         // Compute the NEW effective indices after update
         List<Integer> newEffectiveIndices = document.getEffectiveSourcePageIndices();
 
-        // Delete fields on pages that were removed
+        // Delete fields+annotations on pages that were removed
         List<Integer> removedPages = oldEffectiveIndices.stream()
                 .filter(idx -> !newEffectiveIndices.contains(idx))
                 .toList();
         if (!removedPages.isEmpty()) {
             pdfFieldPort.deleteByPdfDocumentIdAndPageIndexIn(document.getId(), removedPages);
+            pdfAnnotationPort.deleteByPdfDocumentIdAndPageIndexIn(document.getId(), removedPages);
         }
 
         List<PdfExerciseFieldDto> fields = mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(document.getId()));
-        return mapDocumentToDto(document, fields);
+        List<PdfExerciseAnnotationDto> annotations = mapAnnotationsToDto(pdfAnnotationPort.findByPdfDocumentId(document.getId()));
+        return mapDocumentToDto(document, fields, annotations);
     }
 
     /**
@@ -197,6 +289,9 @@ public class PdfFieldService {
                                              int sourcePageIndex, Long currentUserId) {
         requireExerciseEditable(exerciseId, currentUserId);
         PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
+        if (document.isImage()) {
+            throw new BusinessException("Image documents have a single page; pages cannot be deleted");
+        }
 
         List<Integer> effectiveIndices = document.getEffectiveSourcePageIndices();
         if (!effectiveIndices.contains(sourcePageIndex)) {
@@ -213,12 +308,14 @@ public class PdfFieldService {
         document.setSourcePageIndices(updatedIndices);
         pdfDocumentPort.save(document);
 
-        // Delete fields on the removed page
+        // Delete fields+annotations on the removed page
         pdfFieldPort.deleteByPdfDocumentIdAndPageIndexIn(document.getId(), List.of(sourcePageIndex));
+        pdfAnnotationPort.deleteByPdfDocumentIdAndPageIndexIn(document.getId(), List.of(sourcePageIndex));
 
         // Return updated document
         List<PdfExerciseFieldDto> fields = mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(document.getId()));
-        return mapDocumentToDto(document, fields);
+        List<PdfExerciseAnnotationDto> annotations = mapAnnotationsToDto(pdfAnnotationPort.findByPdfDocumentId(document.getId()));
+        return mapDocumentToDto(document, fields, annotations);
     }
 
     @Transactional
@@ -227,6 +324,9 @@ public class PdfFieldService {
                                                      List<Integer> sourcePageIndices, Long currentUserId) {
         requireExerciseEditable(exerciseId, currentUserId);
         PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
+        if (document.isImage()) {
+            throw new BusinessException("Use the image file endpoint for IMAGE documents");
+        }
         MediaAsset newAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
         document.updateFile(newAsset, pageCount, currentUserId);
@@ -240,16 +340,64 @@ public class PdfFieldService {
         return mapDocumentToDto(saved, fields);
     }
 
+    /**
+     * Replaces the binary of an IMAGE document (Phase 9 M1).
+     * Dimensions are authoritative server-side values derived from the new bytes.
+     */
+    @Transactional
+    public PdfExerciseDocumentDto updateImageDocumentFile(Long exerciseId, UUID documentId,
+                                                          Long mediaAssetId, int imageWidth, int imageHeight,
+                                                          Long currentUserId) {
+        requireExerciseEditable(exerciseId, currentUserId);
+        PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
+        if (!document.isImage()) {
+            throw new BusinessException("Use the PDF file endpoint for PDF documents");
+        }
+        MediaAsset newAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
+                .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        if (newAsset.getMimeType() == null || !newAsset.getMimeType().startsWith("image/")) {
+            throw new BusinessException("Media asset is not an image: " + mediaAssetId);
+        }
+        try {
+            document.updateImageFile(newAsset, imageWidth, imageHeight, currentUserId);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new BusinessException(e.getMessage());
+        }
+        PdfExerciseDocumentEntity saved = pdfDocumentPort.save(document);
+        List<PdfExerciseFieldDto> fields = mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(saved.getId()));
+        return mapDocumentToDto(saved, fields);
+    }
+
     @Transactional(readOnly = true)
     public byte[] getDocumentFile(Long exerciseId, UUID documentId, Long currentUserId) {
+        return getDocumentDownload(exerciseId, documentId, currentUserId).bytes();
+    }
+
+    /**
+     * File download with content metadata (Phase 9 M1).
+     * IMAGE documents stream the original image bytes with the stored MIME type;
+     * PDF documents keep the previous behavior.
+     */
+    public record DocumentDownload(byte[] bytes, String contentType, String filename) {
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentDownload getDocumentDownload(Long exerciseId, UUID documentId, Long currentUserId) {
         requireExerciseVisible(exerciseId, currentUserId);
         PdfExerciseDocumentEntity document = requireDocumentInExercise(exerciseId, documentId);
         MediaAsset asset = document.getMediaAsset();
+        final byte[] bytes;
         try (InputStream is = mediaStorage.open(asset.getStorageKey())) {
-            return is.readAllBytes();
+            bytes = is.readAllBytes();
         } catch (IOException e) {
-            throw new BusinessException("Failed to read PDF file", e);
+            throw new BusinessException("Failed to read document file", e);
         }
+        if (document.isImage()) {
+            String contentType = asset.getMimeType() != null ? asset.getMimeType() : "image/png";
+            String filename = asset.getOriginalName() != null ? asset.getOriginalName() : "image";
+            return new DocumentDownload(bytes, contentType, filename);
+        }
+        return new DocumentDownload(bytes, "application/pdf", "document.pdf");
     }
 
     // ── Authorization ────────────────────────────────────────────────────
@@ -319,6 +467,20 @@ public class PdfFieldService {
         }
     }
 
+    private void validateAnnotations(List<PdfExerciseAnnotationDto> annotations) {
+        if (annotations == null) return;
+        for (PdfExerciseAnnotationDto a : annotations) {
+            if (a.type() == null || a.type().isBlank()) throw new BusinessException("annotation type must not be blank");
+            if (!List.of("PENCIL", "BRUSH", "HIGHLIGHT", "TEXT_BOX").contains(a.type())) throw new BusinessException("invalid annotation type: " + a.type());
+            if (a.color() == null || a.color().isBlank()) throw new BusinessException("annotation color must not be blank");
+            if ("TEXT_BOX".equals(a.type())) {
+                if (a.textContent() == null || a.textContent().isBlank()) throw new BusinessException("text annotation content must not be blank");
+                if (a.fontSize() != null && (Double.isNaN(a.fontSize()) || a.fontSize() <= 0)) throw new BusinessException("text annotation font size must be positive");
+                if (a.points() == null || a.points().isBlank()) throw new BusinessException("text annotation position must not be blank");
+            }
+        }
+    }
+
     @Transactional
     public PdfExerciseDocumentDto updateDocumentTitle(Long exerciseId, UUID documentId,
                                                       String rawTitle, Long currentUserId) {
@@ -345,6 +507,12 @@ public class PdfFieldService {
 
     private PdfExerciseDocumentDto mapDocumentToDto(PdfExerciseDocumentEntity document,
                                                      List<PdfExerciseFieldDto> fields) {
+        return mapDocumentToDto(document, fields, List.of());
+    }
+
+    private PdfExerciseDocumentDto mapDocumentToDto(PdfExerciseDocumentEntity document,
+                                                     List<PdfExerciseFieldDto> fields,
+                                                     List<PdfExerciseAnnotationDto> annotations) {
         UUID questionId = document.getQuestion() != null ? document.getQuestion().getId() : null;
         return new PdfExerciseDocumentDto(
                 document.getId(),
@@ -353,8 +521,12 @@ public class PdfFieldService {
                 document.getPageCount(),
                 document.getEffectiveSourcePageIndices(),
                 fields,
+                annotations,
                 questionId,
-                document.getEffectiveTitle());
+                document.getEffectiveTitle(),
+                document.getSourceType(),
+                document.getImageWidth(),
+                document.getImageHeight());
     }
 
     private List<PdfExerciseFieldDto> mapFieldsToDto(List<PdfExerciseFieldEntity> entities) {
@@ -380,5 +552,24 @@ public class PdfFieldService {
                 e.getCorrectAnswers(),
                 e.getCaseSensitive(),
                 e.getExactMatch());
+    }
+
+    private List<PdfExerciseAnnotationDto> mapAnnotationsToDto(List<PdfExerciseAnnotationEntity> entities) {
+        return entities.stream().map(this::annotationEntityToDto).toList();
+    }
+
+    private PdfExerciseAnnotationDto annotationEntityToDto(PdfExerciseAnnotationEntity e) {
+        return new PdfExerciseAnnotationDto(
+                e.getId(),
+                e.getPageIndex(),
+                e.getSortOrder(),
+                e.getType(),
+                e.getColor(),
+                e.getOpacity(),
+                e.getWidth(),
+                e.getPoints(),
+                e.getRects(),
+                e.getTextContent(),
+                e.getFontSize());
     }
 }

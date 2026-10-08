@@ -1,7 +1,7 @@
 package ru.ildar.schoolpoint.question.service;
 
 import org.junit.jupiter.api.Test;
-import ru.ildar.schoolpoint.question.enums.QuestionType;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.question.dto.CreateOptionRequest;
 

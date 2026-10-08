@@ -175,6 +175,7 @@ public class ActivityController {
                 request.options(),
                 request.correctAnswer(),
                 request.content(),
+                request.sentenceBuilderContent(),
                 null
         );
         log.info("[QuestionCreate][Controller] CALLING SERVICE with exerciseId={}", exerciseId);

@@ -44,6 +44,12 @@ public final class DocumentLimits {
 
     public static final int MAX_TITLE_LENGTH = 255;
 
+    /** Минимальная display-ширина IMAGE-блока (px). */
+    public static final int MIN_IMAGE_WIDTH = 1;
+
+    /** Максимальная display-ширина IMAGE-блока (px). */
+    public static final int MAX_IMAGE_WIDTH = 4000;
+
     /** Разрешённые URL-схемы (по RFC: http/https; javascript:/data:/vbscript: — reject). */
     public static final java.util.Set<String> ALLOWED_URL_SCHEMES = java.util.Set.of("http", "https");
 
@@ -80,6 +86,51 @@ public final class DocumentLimits {
     /** Максимальная ширина штриха (условные единицы холста; frontend-дефолт — 3). */
     public static final int MAX_STROKE_WIDTH = 100;
 
+    /* ── PDF block limits (block-pdf.json должна оставаться синхронизированной) ── */
+
+    /** Максимальное количество полей в PDF-блоке. */
+    public static final int MAX_PDF_FIELDS_PER_BLOCK = 1000;
+
+    /** Максимальное количество аннотаций в PDF-блоке. */
+    public static final int MAX_PDF_ANNOTATIONS_PER_BLOCK = 2000;
+
+    /** Максимальное количество точек в одной PDF-аннотации. */
+    public static final int MAX_PDF_ANNOTATION_POINTS = 5000;
+
+    /**
+     * Максимальное суммарное количество точек во всех аннотациях PDF-блока.
+     * Аннотация ≈ точка {x,y} ≈ 20–30 байт JSON; 20 000 точек ≈ 400–600 KB,
+     * поэтому лимит держится ниже общего бюджета {@link #MAX_DOCUMENT_BYTES}.
+     */
+    public static final int MAX_PDF_TOTAL_ANNOTATION_POINTS = 20_000;
+
+    /** Максимальное количество rects в одной PDF-аннотации (highlight-зоны). */
+    public static final int MAX_PDF_ANNOTATION_RECTS = 500;
+
+    /** Максимальная длина имени generic PDF-поля. */
+    public static final int MAX_PDF_FIELD_NAME_LENGTH = 128;
+
+    /** Максимальная длина prefill-значения generic PDF-поля. */
+    public static final int MAX_PDF_FIELD_VALUE_LENGTH = 2000;
+
+    /** Максимальное количество страниц PDF-документа блока. */
+    public static final int MAX_PDF_PAGES = 2000;
+
+    /** Максимальное количество записей в sourcePageIndices. */
+    public static final int MAX_PDF_SOURCE_PAGES = 2000;
+
+    /** Максимальная длина отображаемого названия PDF-блока. */
+    public static final int MAX_PDF_TITLE_LENGTH = 255;
+
+    /** Максимальная длина текста TEXT_BOX-аннотации. */
+    public static final int MAX_PDF_TEXT_BOX_LENGTH = 2000;
+
+    /**
+     * Допустимый диапазон координат PDF-геометрии: |x|,|y| ≤ значения.
+     * Координаты — PDF points (не screen); A0 при 72dpi ≈ 2384×3370pt,
+     * запас взят с кратным покрытием под нестандартные страницы.
+     */
+    public static final BigDecimal MAX_PDF_COORDINATE_ABSOLUTE_VALUE = BigDecimal.valueOf(100_000);
     /**
      * Допустимый диапазон координат точек рисунка: |x|,|y| ≤ значения.
      * Координаты — CANVAS/FLOW (не screen); разумный предел для холста урока.

@@ -200,6 +200,7 @@ export async function extractAcroFieldsRobust(
       readOnly: field.isReadOnly(),
       fontSize,
       importedFromAcroForm: true,
+      detectionSource: 'ACROFORM',
     });
   }
 

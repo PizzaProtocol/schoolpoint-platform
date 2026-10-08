@@ -35,7 +35,10 @@ import {
   useTaskEditorSelectedIds,
   useTaskEditorFocusedBlockId,
   useTaskEditorStore,
+  useTaskEditorDocument,
 } from '../model/editorStore';
+import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
+import { SentenceBuilderPlayer } from '../../question-player/ui/SentenceBuilderPlayer';
 import { taskNodesToCanvasNodes, type TaskCanvasNodeData } from '../model/canvasAdapter';
 import {
   calculateBounds,
@@ -43,6 +46,7 @@ import {
   type Bounds,
   type AlignmentGuide,
 } from '../model/alignmentEngine';
+import { reportAsyncFailure } from '../../../shared/lib/browser/thirdPartyExtensionErrors';
 
 const nodeTypes: NodeTypes = {
   text: TaskTextNode,
@@ -88,7 +92,7 @@ function TaskCanvasContent(): ReactNode {
   const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
   const [activeTool, setActiveTool] = useState<EditorTool>('select');
 
-  const { activeEditorTool, handleToolSwitch } = useCanvasHotkeys({ toolMode: activeTool, setToolMode: setActiveTool });
+  const { activeEditorTool, handleToolSwitch } = useCanvasHotkeys({ toolMode: activeTool, setEditorTool: setActiveTool });
   const addBlock = useAddBlockCommand();
 
   // Tracks initial positions of ALL selected nodes when a multi-drag begins.
@@ -451,7 +455,69 @@ function TaskCanvasContent(): ReactNode {
     focusNode(null);
   }, [clearSelection, focusNode]);
 
-  const isEmpty = blocks.length === 0;
+  const doc = useTaskEditorDocument();
+  const { data: currentQuestion } = useQuestion(doc.questionId);
+  const isSentenceBuilder = currentQuestion?.currentVersion?.questionType === 'SENTENCE_BUILDER';
+  const hasQuestion = Boolean(doc.questionId);
+  const isEmpty = !hasQuestion && blocks.length === 0;
+
+  // Practice interactive preview state (local, не сохраняется в QuestionVersion)
+  const [practiceAnswer, setPracticeAnswer] = useState<{ tokenIds: string[] }>({ tokenIds: [] });
+  const [practiceResult, setPracticeResult] = useState<'correct' | 'incorrect' | null>(null);
+
+  // Сброс практики при смене вопроса
+  useEffect(() => {
+    setPracticeAnswer({ tokenIds: [] });
+    setPracticeResult(null);
+  }, [currentQuestion?.id]);
+
+  if (hasQuestion && isSentenceBuilder) {
+    const version: any = currentQuestion?.currentVersion;
+    const tokens = version?.sentenceBuilderContent?.tokens ?? [];
+    const questionText = version?.questionText ?? doc.questionText ?? 'I work every day';
+    const canonicalIds = tokens.map((t: any) => t.id);
+    const handleCheck = () => {
+      const isCorrect = JSON.stringify(practiceAnswer.tokenIds) === JSON.stringify(canonicalIds);
+      setPracticeResult(isCorrect ? 'correct' : 'incorrect');
+    };
+    const handleReset = () => {
+      setPracticeAnswer({ tokenIds: [] });
+      setPracticeResult(null);
+    };
+    return (
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', p: 3, position: 'relative', overflowY: 'auto' }}>
+        <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
+          Вопрос 1
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          Собрать предложение · 1 балл
+        </Typography>
+        <Typography variant="body1" sx={{ mb: 2, fontWeight: 500 }}>
+          {questionText}
+        </Typography>
+        <SentenceBuilderPlayer tokens={tokens} value={practiceAnswer} onChange={setPracticeAnswer} />
+        <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
+          <Button variant="contained" onClick={handleCheck} disabled={practiceAnswer.tokenIds.length !== tokens.length}>
+            Проверить
+          </Button>
+          <Button variant="outlined" onClick={handleReset}>
+            Попробовать снова
+          </Button>
+        </Box>
+        {practiceResult && (
+          <Typography
+            variant="body2"
+            sx={{ mt: 1.5, fontWeight: 600, color: practiceResult === 'correct' ? 'success.main' : 'error.main' }}
+          >
+            {practiceResult === 'correct' ? '✓ Правильно!' : '✗ Неверный порядок'}
+          </Typography>
+        )}
+        <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+          Порядок слов задаётся в упражнении — изменения применяются к исходному упражнению
+        </Typography>
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -484,9 +550,9 @@ function TaskCanvasContent(): ReactNode {
 
       {/* ── Canvas zoom controls (outside ReactFlow to avoid viewport transform) ── */}
       <CanvasControls
-        onZoomIn={() => void zoomIn({ duration: 200 })}
-        onZoomOut={() => void zoomOut({ duration: 200 })}
-        onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
+        onZoomIn={() => void zoomIn({ duration: 200 }).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR zoom-in', err))}
+        onZoomOut={() => void zoomOut({ duration: 200 }).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR zoom-out', err))}
+        onFitView={() => void fitView({ padding: 0.2, duration: 300 }).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR fit-view', err))}
         isCollapsed={isNavCollapsed}
         onToggleCollapse={handleToggleNavCollapse}
       />

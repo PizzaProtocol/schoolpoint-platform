@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useMathStepEvaluation } from './useMathStepEvaluation';
 
@@ -114,5 +114,82 @@ describe('useMathStepEvaluation — repeated = walks the engine steps', () => {
     const hook = setup('1/0 =');
     expect(hook.result.current.analysis.status).toBe('invalid');
     expect(hook.result.current.evaluationState).toBeNull();
+  });
+});
+
+/* The owner of content derived from a step sequence (the QuestionComposer's
+   per-example explanation sections) must be able to invalidate that content at
+   the exact moment the sequence is dropped — without watching for state. */
+describe('useMathStepEvaluation — onEvaluationReset fires on the real reset only', () => {
+  function setupWithSpy(initial: string) {
+    const onEvaluationReset = vi.fn();
+    const hook = renderHook(
+      ({ value }: { value: string }) => useMathStepEvaluation(value, { onEvaluationReset }),
+      { initialProps: { value: initial } },
+    );
+    return { hook, onEvaluationReset };
+  }
+
+  it('does NOT fire on mount, even with `=` present (no mount-time wipe)', () => {
+    const { onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    expect(onEvaluationReset).not.toHaveBeenCalled();
+  });
+
+  it('does NOT fire when `=` is introduced (the sequence is created, not dropped)', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2');
+    hook.rerender({ value: '10/2 + 10/2=' });
+    expect(onEvaluationReset).not.toHaveBeenCalled();
+    expect(hook.result.current.anchored).toBe(true);
+  });
+
+  it('fires with `equals-absent` when the `=` is deleted', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    hook.rerender({ value: '10/2 + 10/2' });
+    expect(onEvaluationReset).toHaveBeenCalledWith('equals-absent');
+    expect(hook.result.current.evaluationState).toBeNull();
+  });
+
+  it('fires with `expression-changed` when the left part is edited after `=`', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    // Scenario 4: the formula is replaced by another evaluable one, `=` kept.
+    hook.rerender({ value: '2/5 \\times 3/7=' });
+    expect(onEvaluationReset).toHaveBeenCalledWith('expression-changed');
+  });
+
+  it('does NOT fire while anchored on repeated `=` presses (stepping is not a reset)', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    act(() => {
+      hook.result.current.pressEquals();
+    });
+    act(() => {
+      hook.result.current.pressEquals();
+    });
+    expect(onEvaluationReset).not.toHaveBeenCalled();
+  });
+
+  it('does NOT fire on a no-op rerender (same input) — the reset is idempotent', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    hook.rerender({ value: '10/2 + 10/2=' });
+    hook.rerender({ value: '10/2 + 10/2=' });
+    expect(onEvaluationReset).not.toHaveBeenCalled();
+  });
+
+  it('fires once per real transition, not on every render afterwards', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    hook.rerender({ value: '10/2 + 10/2' });
+    const callsAfterDrop = onEvaluationReset.mock.calls.length;
+    hook.rerender({ value: '10/2 + 10/2' });
+    hook.rerender({ value: '10/2 + 10/2' });
+    expect(onEvaluationReset.mock.calls.length).toBe(callsAfterDrop);
+  });
+
+  it('fires again after a re-anchoring (remove `=`, add it back, remove again)', () => {
+    const { hook, onEvaluationReset } = setupWithSpy('10/2 + 10/2=');
+    hook.rerender({ value: '10/2 + 10/2' });
+    expect(onEvaluationReset).toHaveBeenCalledTimes(1);
+    hook.rerender({ value: '10/2 + 10/2=' });
+    expect(onEvaluationReset).toHaveBeenCalledTimes(1);
+    hook.rerender({ value: '10/2 + 10/2' });
+    expect(onEvaluationReset).toHaveBeenCalledTimes(2);
   });
 });

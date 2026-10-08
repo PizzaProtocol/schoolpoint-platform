@@ -21,6 +21,73 @@ export interface UsePdfDocumentResult {
   resetDocument: () => void;
 }
 
+/**
+ * Single teardown primitive for every PDF.js resource owned by this hook
+ * (loading tasks and loaded documents). Null-safe and sync-safe: `null` /
+ * `undefined` is a no-op, a throwing `destroy()`/`cleanup()` never escapes,
+ * and a rejected destroy promise is swallowed so it can never surface as an
+ * unhandled rejection.
+ *
+ * `destroy()` wins when present; the legacy `cleanup()` fallback is kept for
+ * document-like objects that predate `destroy()`. The structural parameter
+ * type matches both `PDFDocumentLoadingTask.destroy(): Promise<void>` and
+ * `PDFDocumentProxy.destroy(): void / cleanup(): Promise<unknown>`, so no
+ * call-site assertion is needed.
+ *
+ * NOTE: this helper alone is NOT idempotent — passing the same live resource
+ * twice would call `destroy()` twice. Idempotency is ensured by the lifecycle
+ * owner: every call site clears its ref (`loadingTaskRef` / `activePdfRef`)
+ * immediately after teardown, so a resource is never handed over twice.
+ */
+type PdfTeardownTarget = {
+  destroy?: () => unknown;
+  cleanup?: () => unknown;
+};
+
+function teardownPdfResource(target: PdfTeardownTarget | null | undefined): void {
+  if (target == null) return;
+  try {
+    const result =
+      typeof target.destroy === 'function'
+        ? target.destroy()
+        : typeof target.cleanup === 'function'
+          ? target.cleanup()
+          : undefined;
+    if (isPromiseLike(result)) {
+      result.then(undefined, () => {});
+    }
+  } catch {
+    // Игнорируем синхронные ошибки отмены/очистки
+  }
+}
+
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value != null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
+/**
+ * pdf.js assigns `fingerprint` on the loaded document at runtime, but the
+ * installed pdfjs-dist typings only declare `fingerprints`
+ * (`Array<string | null>`). Minimal adapter: the untyped legacy field is
+ * accepted only after a runtime string check; the typed `fingerprints[0]`
+ * is then authoritative per typings ("the first element will always be
+ * defined"). Priority is unchanged: `fingerprint` → `fingerprints[0]` →
+ * `pdf_<timestamp>` fallback.
+ */
+type PdfDocumentWithLegacyFingerprint = PDFDocumentProxy & { fingerprint?: unknown };
+
+function resolvePdfFingerprint(doc: PDFDocumentProxy): string {
+  const legacy = (doc as PdfDocumentWithLegacyFingerprint).fingerprint;
+  if (typeof legacy === 'string') return legacy;
+  const first: string | null | undefined = doc.fingerprints?.[0];
+  if (typeof first === 'string') return first;
+  return `pdf_${Date.now()}`;
+}
+
 export function usePdfDocument(): UsePdfDocumentResult {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [fields, setFields] = useState<PdfExerciseField[]>([]);
@@ -32,39 +99,20 @@ export function usePdfDocument(): UsePdfDocumentResult {
 
   const loadingTaskRef = useRef<ReturnType<typeof pdfjs.getDocument> | null>(null);
   const activePdfRef = useRef<PDFDocumentProxy | null>(null);
+  // Phase 7 generation guard: every loadDocument()/resetDocument() call bumps
+  // the sequence. Async continuations (success, failure, extraction, finally)
+  // apply ONLY when their sequence is still the latest — a stale load must
+  // neither write state NOR destroy the newer loading task / PDFDocumentProxy.
+  const loadSeqRef = useRef(0);
 
   const cleanupActivePdf = useCallback(() => {
     if (loadingTaskRef.current) {
-      try {
-        if (typeof loadingTaskRef.current.destroy === 'function') {
-          const res = loadingTaskRef.current.destroy();
-          if (res && typeof (res as Promise<unknown>).catch === 'function') {
-            (res as Promise<unknown>).catch(() => {});
-          }
-        }
-      } catch {
-        // Игнорируем синхронные ошибки отмены
-      }
+      teardownPdfResource(loadingTaskRef.current);
       loadingTaskRef.current = null;
     }
 
     if (activePdfRef.current) {
-      try {
-        const doc = activePdfRef.current as unknown as Record<string, unknown>;
-        if (typeof doc.destroy === 'function') {
-          const res = (doc.destroy as () => unknown)();
-          if (res && typeof (res as Promise<unknown>).catch === 'function') {
-            (res as Promise<unknown>).catch(() => {});
-          }
-        } else if (typeof doc.cleanup === 'function') {
-          const res = (doc.cleanup as () => unknown)();
-          if (res && typeof (res as Promise<unknown>).catch === 'function') {
-            (res as Promise<unknown>).catch(() => {});
-          }
-        }
-      } catch {
-        // Игнорируем синхронные ошибки очистки
-      }
+      teardownPdfResource(activePdfRef.current);
       activePdfRef.current = null;
     }
   }, []);
@@ -81,26 +129,38 @@ export function usePdfDocument(): UsePdfDocumentResult {
   }, []);
 
   const resetDocument = useCallback(() => {
+    // Invalidate every in-flight load: their continuations become stale and
+    // must not touch state or destroy the (next) document.
+    loadSeqRef.current += 1;
     cleanupRef.current();
-    setPdf(null);
-    setFields([]);
-    setDiagnostics(null);
-    setIsLoading(false);
-    setError(null);
-    setNumPages(0);
-    setFingerprint(null);
+    // Idempotent state reset: each updater returns the previous reference
+    // when already at the reset value, so React bails out without a re-render.
+    // Without this, every reset fires 7 setStates (×2 under StrictMode just
+    // for mounting), amplifying the mount storm into a render loop.
+    setPdf((prev) => (prev === null ? prev : null));
+    setFields((prev) => (prev.length === 0 ? prev : []));
+    setDiagnostics((prev) => (prev === null ? prev : null));
+    setIsLoading((prev) => (prev === false ? prev : false));
+    setError((prev) => (prev === null ? prev : null));
+    setNumPages((prev) => (prev === 0 ? prev : 0));
+    setFingerprint((prev) => (prev === null ? prev : null));
   }, []);
 
   const loadDocument = useCallback(
     async (inputBuffer: ArrayBuffer | Uint8Array) => {
-      const docTraceId = crypto.randomUUID().slice(0, 8);
-      console.log('[PDF DOC TRACE] LOAD START', { traceId: docTraceId, byteLength: (inputBuffer as ArrayBuffer)?.byteLength ?? (inputBuffer as Uint8Array)?.byteLength });
+      // Own this generation. Any older load that settles after this point is
+      // stale: it must not write state and — critically — must not run the
+      // error-path cleanup, which would destroy THIS load's task/document.
+      const seq = (loadSeqRef.current += 1);
+      const isCurrent = (): boolean => seq === loadSeqRef.current;
       setIsLoading(true);
-      console.log('[PDF DOC TRACE] SET LOADING TRUE', { traceId: docTraceId });
       setError(null);
 
       cleanupActivePdf();
-      console.log('[PDF DOC TRACE] CLEANUP done', { traceId: docTraceId });
+
+      // The task created by THIS call (for identity-safe ref cleanup: a stale
+      // finally must not clear a newer task from the ref).
+      let ownTask: ReturnType<typeof pdfjs.getDocument> | null = null;
 
       try {
         const rawBytes =
@@ -120,32 +180,48 @@ export function usePdfDocument(): UsePdfDocumentResult {
         const loadingTask = pdfjs.getDocument({
           data: new Uint8Array(pdfJsBuffer),
         });
+        ownTask = loadingTask;
+        if (!isCurrent()) {
+          // Superseded before the task was even registered: destroy only the
+          // own task, leave the newer generation untouched.
+          teardownPdfResource(loadingTask);
+          return;
+        }
         loadingTaskRef.current = loadingTask;
 
         const loadedPdf = await loadingTask.promise;
-        console.log('[PDF DOC TRACE] LOAD SUCCESS', { traceId: docTraceId, numPages: loadedPdf.numPages });
+        if (!isCurrent()) {
+          // Stale success (a newer load owns the lifecycle now): drop the
+          // result WITHOUT touching current state/refs — destroy only the
+          // stale document so it can neither leak nor kill the new document.
+          teardownPdfResource(loadedPdf);
+          return;
+        }
         activePdfRef.current = loadedPdf;
 
         setPdf(loadedPdf);
         setNumPages(loadedPdf.numPages);
-        const fp = (loadedPdf as any).fingerprint ?? (loadedPdf as any).fingerprints?.[0] ?? `pdf_${Date.now()}`;
-        setFingerprint(fp);
-        console.log('[PDF DOC TRACE] SET DOCUMENT', { traceId: docTraceId, numPages: loadedPdf.numPages, fingerprint: fp });
+        setFingerprint(resolvePdfFingerprint(loadedPdf));
 
         // Extraction is non-blocking for rendering: run after pdf is displayed
         try {
           const pdfLibBuffer = rawBytes.slice().buffer;
           const extractionResult = await extractAcroFieldsRobust(pdfLibBuffer);
+          if (!isCurrent()) return;
           setFields(extractionResult.fields);
           setDiagnostics(extractionResult.diagnostics);
-        } catch (extractErr) {
+        } catch {
+          if (!isCurrent()) return;
           setFields([]);
           setDiagnostics(null);
         }
       } catch (err) {
-        console.log('[PDF DOC TRACE] ERROR', { traceId: docTraceId, error: err instanceof Error ? err.message : String(err) });
+        if (!isCurrent()) {
+          // Stale failure (e.g. the previous task destroyed by a replace):
+          // the newer generation owns error/state — do NOT cleanup here.
+          return;
+        }
         cleanupRef.current();
-        console.log('[PDF DOC TRACE] CLEANUP after error', { traceId: docTraceId });
         setPdf(null);
         setFields([]);
         setDiagnostics(null);
@@ -159,9 +235,12 @@ export function usePdfDocument(): UsePdfDocumentResult {
           setError(message);
         }
       } finally {
-        setIsLoading(false);
-        console.log('[PDF DOC TRACE] SET LOADING FALSE', { traceId: docTraceId });
-        loadingTaskRef.current = null;
+        if (ownTask != null && loadingTaskRef.current === ownTask) {
+          loadingTaskRef.current = null;
+        }
+        if (isCurrent()) {
+          setIsLoading(false);
+        }
       }
     },
     []

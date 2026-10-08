@@ -33,4 +33,15 @@ public class MediaAssetQueryService {
         return mediaAssetRepository.findByIdAndIsDeletedFalse(assetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + assetId));
     }
+
+    /**
+     * Resolves an asset by its server-generated storage key (the UUID the
+     * lesson document persists as the block's {@code assetId}).
+     *
+     * @throws NotFoundException no non-deleted asset owns this storage key
+     */
+    public MediaAsset requireAssetByStorageKey(String storageKey) {
+        return mediaAssetRepository.findByStorageKeyAndIsDeletedFalse(storageKey)
+                .orElseThrow(() -> new NotFoundException("Media asset not found for storage key: " + storageKey));
+    }
 }

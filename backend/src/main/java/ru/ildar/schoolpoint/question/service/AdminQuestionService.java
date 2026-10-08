@@ -5,10 +5,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
-import ru.ildar.schoolpoint.question.enums.QuestionType;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.question.dto.CreateOptionRequest;
 import ru.ildar.schoolpoint.question.dto.CreateQuestionRequest;
@@ -157,6 +157,10 @@ public class AdminQuestionService {
                 }
                 return;
             }
+            case INPUT, FILL_GAPS, SENTENCE_BUILDER, INTERACTIVE_PDF, INTERACTIVE_IMAGE ->
+                throw new BusinessException(
+                        type + " questions are not supported via legacy /api/admin/questions. "
+                                + "Use /api/v1/questions (assessment) with structured content (contentJson).");
         }
 
         long correctCount = options.stream().filter(CreateOptionRequest::correct).count();
@@ -210,7 +214,7 @@ public class AdminQuestionService {
             }
             case MATCHING, ORDERING -> "";
             case EXPRESSION, FILL_IN_BLANKS -> correctAnswer != null ? correctAnswer : "";
-            case INTERACTIVE_PDF -> "";
+            case INPUT, FILL_GAPS, INTERACTIVE_PDF, INTERACTIVE_IMAGE, SENTENCE_BUILDER -> "";
         };
     }
 }

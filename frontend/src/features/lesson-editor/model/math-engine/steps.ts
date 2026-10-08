@@ -45,6 +45,8 @@ function explanationFor(rule: CalculationRule): StepExplanation {
       return { title: 'Integer result' };
     case 'CONVERT_TO_MIXED_NUMBER':
       return { title: 'Convert to mixed number' };
+    case 'WRITE_AS_FRACTION':
+      return { title: 'Write as fraction' };
     case 'ADD_FRACTIONS':
       return { title: 'Add fractions' };
     case 'SUBTRACT_FRACTIONS':
@@ -180,7 +182,11 @@ export function buildCalculationSteps(ast: MathNode): CalculationStep[] {
   } else if (root.kind === 'multiply') {
     buildMultiplySteps(builder, root);
   } else if (root.kind === 'divide' || root.kind === 'fraction') {
-    buildDivideSteps(builder, root);
+    // `3 × 2/9` arrives here as a division with a multiplied numerator
+    // (`3 × 2 / 9`); teach it as the multiplication the author wrote.
+    const rewritten = integerTimesFractionRoot(root);
+    if (rewritten != null) buildMultiplySteps(builder, rewritten);
+    else buildDivideSteps(builder, root);
   } else {
     // Negated (or otherwise wrapped) fraction expression: single result + tail.
     const value = mustEval(root);
@@ -275,12 +281,68 @@ function fractionTimes(node: MathNode, mult: bigint): { display: string; num: Ma
   };
 }
 
+/**
+ * A plain integer written as a fraction — the opening move of the school
+ * `integer × fraction` algorithm (`3` → `3/1`).
+ *
+ * This is the minimal extension the step model needed: `before`/`after`
+ * already express the rewrite exactly (a `number` node becomes a `fraction`
+ * node with denominator 1), so no new mathematical structure was introduced —
+ * only a rule name, so the step is never confused with a REDUCTION
+ * (`NORMALIZE_FRACTION`) and keeps its own pedagogical caption.
+ *
+ * Returns `null` for anything that is not a bare integer literal, so a
+ * compound operand (`(1+2) × 3/4`) keeps the generic path instead of being
+ * silently relabelled.
+ */
+function numberAsFraction(node: MathNode): { node: MathNode; latex: string } | null {
+  const stripped = stripParentheses(node);
+  if (stripped.kind !== 'number') return null;
+  return {
+    node: { kind: 'fraction', numerator: stripped, denominator: num(1n) },
+    latex: `\\frac{${String(stripped.value)}}{1}`,
+  };
+}
+
 function buildMultiplySteps(builder: StepBuilder, root: { left: MathNode; right: MathNode }): void {
   const leftVal = mustEval(root.left);
   const rightVal = mustEval(root.right);
   if (leftVal == null || rightVal == null) return;
-  const leftParts = asFractionParts(root.left);
-  const rightParts = asFractionParts(root.right);
+
+  let left = root.left;
+  let right = root.right;
+
+  /* `integer × fraction` AND `fraction × integer` — one algorithm, not two.
+     Exactly one operand is a fraction and the other is a bare integer, so the
+     school sequence is: write the integer as a fraction (`3` → `3/1`), then
+     multiply two ordinary fractions (`3/1 × 2/9` → `\frac{3\times2}{1\times9}`).
+     The rewrite is operand-order symmetric, which is what makes `3 × 2/9` and
+     `2/9 × 3` produce the SAME steps instead of two divergent explanations. */
+  const leftIsFraction = asFractionParts(left) != null;
+  const rightIsFraction = asFractionParts(right) != null;
+  if (leftIsFraction !== rightIsFraction) {
+    const integerIsLeft = !leftIsFraction;
+    const asFraction = numberAsFraction(integerIsLeft ? left : right);
+    if (asFraction != null) {
+      if (integerIsLeft) left = asFraction.node;
+      else right = asFraction.node;
+      builder.push(
+        'WRITE_AS_FRACTION',
+        integerIsLeft ? root.left : root.right,
+        asFraction.node,
+        asFraction.latex,
+      );
+    }
+  }
+
+  const leftParts = asFractionParts(left);
+  const rightParts = asFractionParts(right);
+  // After the rewrite the first step's `before` is the NORMALIZED expression
+  // (`\frac{3}{1} × \frac{2}{9}`), so every step transforms the previous one.
+  const before: MathNode =
+    left === root.left && right === root.right
+      ? (root as MathNode)
+      : { kind: 'multiply', left, right };
   let after: MathNode;
   let latex: string;
   if (leftParts != null && rightParts != null) {
@@ -295,15 +357,52 @@ function buildMultiplySteps(builder: StepBuilder, root: { left: MathNode; right:
   } else {
     after = {
       kind: 'fraction',
-      numerator: { kind: 'multiply', left: numOperand(root.left), right: numOperand(root.right) },
-      denominator: { kind: 'multiply', left: denOperand(root.left), right: denOperand(root.right) },
+      numerator: { kind: 'multiply', left: numOperand(left), right: numOperand(right) },
+      denominator: { kind: 'multiply', left: denOperand(left), right: denOperand(right) },
     };
-    latex = `\\frac{${formatNodeLatex(root.left)}\\times${formatNodeLatex(root.right)}}{1}`;
+    latex = `\\frac{${formatNodeLatex(left)}\\times${formatNodeLatex(right)}}{1}`;
   }
-  builder.push('MULTIPLY_FRACTIONS', root as MathNode, after, latex);
+  builder.push('MULTIPLY_FRACTIONS', before, after, latex);
   const product: Rational = { n: leftVal.n * rightVal.n, d: leftVal.d * rightVal.d };
   builder.push('MULTIPLY', after, valueNode(product), rationalToLatex(product));
   builder.tail(product);
+}
+
+/**
+ * `integer × fraction` written WITHOUT parentheses: `×` and `/` share one
+ * precedence level, so `3 × 2/9` arrives as a division with a multiplied
+ * numerator — `3 × 2 / 9` (a `fraction` node) or, for `3 × 2 ÷ 9`, a `divide`
+ * node with a multiplied dividend — and never reaches the multiply builder.
+ * The divide builder would then explain a MULTIPLICATION as «multiply by
+ * reciprocal» (`(3\times2)\times\frac{1}{9}`).
+ *
+ * Both readings are the same number, so the root is rebuilt as the school one —
+ * `3 × (2/9)` — and the explanation follows the multiply algorithm.
+ *
+ * Deliberately narrow, so nothing else changes meaning:
+ * - the first factor must be a bare integer; a chain (`2 × 3 × 4 / 5`) or a
+ *   compound operand (`(1+2) × 3/4`) has a real grouping decision and keeps
+ *   the existing divide path;
+ * - the multiplied numerator must NOT be parenthesized — `(3 × 2)/9` was
+ *   grouped by the author on purpose and is a division they asked for.
+ */
+function integerTimesFractionRoot(root: MathNode): { left: MathNode; right: MathNode } | null {
+  const asIntegerTimes = (product: MathNode, denominator: MathNode): { left: MathNode; right: MathNode } | null => {
+    if (product.kind !== 'multiply') return null;
+    if (stripParentheses(product.left).kind !== 'number') return null;
+    return {
+      left: product.left,
+      right: { kind: 'fraction', numerator: product.right, denominator },
+    };
+  };
+  if (root.kind === 'divide') {
+    const dividend = stripParentheses(root.left);
+    return dividend.kind === 'multiply' ? asIntegerTimes(dividend, root.right) : null;
+  }
+  if (root.kind === 'fraction') {
+    return asIntegerTimes(root.numerator, root.denominator);
+  }
+  return null;
 }
 
 function buildDivideSteps(builder: StepBuilder, root: MathNode): void {

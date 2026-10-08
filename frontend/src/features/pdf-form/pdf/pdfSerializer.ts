@@ -9,6 +9,7 @@ import {
   PDFRef,
 } from 'pdf-lib';
 import type { EditorSnapshot } from '../model/types';
+import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 
 export type ExportMode = 'FILLABLE' | 'FLATTEN';
 
@@ -264,7 +265,7 @@ export async function serializePdf(
         font: helvetica,
       });
 
-      textField.setFontSize(field.fontSize ?? 12);
+      textField.setFontSize(field.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT);
       textField.updateAppearances(helvetica);
       textField.setText(String(field.value ?? ''));
       textField.updateAppearances(helvetica);

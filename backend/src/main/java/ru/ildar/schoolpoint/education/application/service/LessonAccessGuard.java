@@ -3,6 +3,7 @@ package ru.ildar.schoolpoint.education.application.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.context.SchoolContext;
 import ru.ildar.schoolpoint.context.SchoolContextData;
@@ -36,6 +37,7 @@ public class LessonAccessGuard {
      * @throws NotFoundException      if lesson not found in topic
      * @throws AccessDeniedException  if user's school cannot access this lesson's program
      */
+    @Transactional(readOnly = true)
     public Lesson requireLessonReadable(Long lessonId, Long topicId, Long currentUserId) {
         Lesson lesson = lessonRepository.findByIdAndTopicIdAndIsDeletedFalse(lessonId, topicId)
                 .orElseThrow(() -> new NotFoundException(

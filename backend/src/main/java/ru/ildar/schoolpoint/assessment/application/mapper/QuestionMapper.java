@@ -2,19 +2,27 @@ package ru.ildar.schoolpoint.assessment.application.mapper;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.springframework.beans.factory.annotation.Autowired;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionVersionResponse;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring", uses = InputContentJsonMapper.class)
-public interface QuestionMapper {
+@Mapper(componentModel = "spring", uses = {InputContentJsonMapper.class, SentenceBuilderContentJsonMapper.class})
+public abstract class QuestionMapper {
+
+    @Autowired
+    protected InputContentJsonMapper inputContentJsonMapper;
+
+    @Autowired
+    protected SentenceBuilderContentJsonMapper sentenceBuilderContentJsonMapper;
 
     @Mapping(source = "id", target = "id")
     @Mapping(source = "createdBy", target = "createdBy")
-    @Mapping(source = "exercise.id", target = "exerciseId")
+    @Mapping(target = "exerciseId", expression = "java(question.getExercise() != null ? question.getExercise().getId() : null)")
     @Mapping(target = "currentVersion", expression = "java(toCurrentVersionResponse(question))")
     @Mapping(target = "publishedVersion", expression = "java(toPublishedVersionResponse(question))")
     @Mapping(source = "snapshotId", target = "snapshotId")
@@ -22,9 +30,9 @@ public interface QuestionMapper {
     @Mapping(source = "updatedAt", target = "updatedAt")
     @Mapping(source = "version", target = "version")
     @Mapping(source = "versions", target = "versions")
-    QuestionResponse toResponse(QuestionEntity question);
+    public abstract QuestionResponse toResponse(QuestionEntity question);
 
-    default QuestionResponse toResponse(QuestionEntity question, QuestionVersionEntity currentVersion) {
+    public QuestionResponse toResponse(QuestionEntity question, QuestionVersionEntity currentVersion) {
         QuestionResponse response = toResponse(question);
         return new QuestionResponse(
             response.id(), response.createdBy(), response.exerciseId(),
@@ -34,39 +42,69 @@ public interface QuestionMapper {
         );
     }
 
-    default QuestionVersionResponse toCurrentVersionResponse(QuestionEntity question) {
+    public QuestionVersionResponse toCurrentVersionResponse(QuestionEntity question) {
         return question.getCurrentVersion()
                 .map(this::toVersionResponse)
                 .orElse(null);
     }
 
-    default QuestionVersionResponse toPublishedVersionResponse(QuestionEntity question) {
+    public QuestionVersionResponse toPublishedVersionResponse(QuestionEntity question) {
         return question.getPublishedVersion()
                 .map(this::toVersionResponse)
                 .orElse(null);
     }
 
-    @Mapping(source = "id", target = "id")
-    @Mapping(source = "versionNumber", target = "versionNumber")
-    @Mapping(source = "title", target = "title")
-    @Mapping(source = "questionText", target = "questionText")
-    @Mapping(source = "explanation", target = "explanation")
-    @Mapping(source = "questionType", target = "questionType")
-    @Mapping(source = "difficultyLevel", target = "difficultyLevel")
-    @Mapping(source = "points", target = "points")
-    @Mapping(source = "xpReward", target = "xpReward")
-    @Mapping(source = "status", target = "status")
-    @Mapping(source = "contentScope", target = "contentScope")
-    @Mapping(source = "subjectId", target = "subjectId")
-    @Mapping(source = "topicId", target = "topicId")
-    @Mapping(source = "chapterId", target = "chapterId")
-    @Mapping(source = "version", target = "version")
-    @Mapping(source = "tags", target = "tags")
-    @Mapping(source = "options", target = "options")
-    @Mapping(source = "contentJson", target = "content")
-    @Mapping(source = "answerFeedbackMode", target = "answerFeedbackMode")
-    @Mapping(source = "createdAt", target = "createdAt")
-    QuestionVersionResponse toVersionResponse(QuestionVersionEntity version);
+    public QuestionVersionResponse toVersionResponse(QuestionVersionEntity version) {
+        if (version == null) return null;
+        if (version.getQuestionType() == QuestionType.SENTENCE_BUILDER) {
+            return new QuestionVersionResponse(
+                version.getId(),
+                version.getVersionNumber(),
+                version.getTitle(),
+                version.getQuestionText(),
+                version.getExplanation(),
+                version.getQuestionType().name(),
+                version.getDifficultyLevel(),
+                version.getPoints(),
+                version.getXpReward(),
+                version.getStatus().name(),
+                version.getContentScope().name(),
+                version.getSubjectId(),
+                version.getTopicId(),
+                version.getChapterId(),
+                version.getVersion(),
+                version.getTags().stream().map(t -> new ru.ildar.schoolpoint.assessment.application.dto.TagResponse(t.getId(), t.getName(), t.getColor())).toList(),
+                version.getOptions().stream().map(o -> new ru.ildar.schoolpoint.assessment.application.dto.QuestionOptionResponse(o.getId(), o.getText(), o.isCorrect(), o.getOrderNumber())).toList(),
+                null,
+                sentenceBuilderContentJsonMapper.mapContent(version.getContentJson()),
+                version.getAnswerFeedbackMode(),
+                version.getCreatedAt()
+            );
+        }
+        return new QuestionVersionResponse(
+            version.getId(),
+            version.getVersionNumber(),
+            version.getTitle(),
+            version.getQuestionText(),
+            version.getExplanation(),
+            version.getQuestionType().name(),
+            version.getDifficultyLevel(),
+            version.getPoints(),
+            version.getXpReward(),
+            version.getStatus().name(),
+            version.getContentScope().name(),
+            version.getSubjectId(),
+            version.getTopicId(),
+            version.getChapterId(),
+            version.getVersion(),
+            version.getTags().stream().map(t -> new ru.ildar.schoolpoint.assessment.application.dto.TagResponse(t.getId(), t.getName(), t.getColor())).toList(),
+            version.getOptions().stream().map(o -> new ru.ildar.schoolpoint.assessment.application.dto.QuestionOptionResponse(o.getId(), o.getText(), o.isCorrect(), o.getOrderNumber())).toList(),
+            inputContentJsonMapper.mapContent(version.getContentJson()),
+            null,
+            version.getAnswerFeedbackMode(),
+            version.getCreatedAt()
+        );
+    }
 
-    List<QuestionVersionResponse> toVersionResponseList(List<QuestionVersionEntity> versions);
+    public abstract List<QuestionVersionResponse> toVersionResponseList(List<QuestionVersionEntity> versions);
 }

@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PDF Block",
+  "description": "Интерактивный PDF-документ урока: ссылка на PDF-asset в media-модуле (assetId — storage key, как у IMAGE/FILE/AUDIO; байты PDF в документе не хранятся) + постраничное авторское состояние. Геометрия — PDF page coordinates (points, bottom-left origin). Runtime PDF.js/editor состояние (current page, zoom, selection, undo/redo, blob URL) не персистится.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assetId"],
+  "properties": {
+    "assetId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "title": { "type": "string", "maxLength": 255 },
+    "pageCount": { "type": "integer", "minimum": 1, "maximum": 2000 },
+    "sourcePageIndices": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": { "type": "integer", "minimum": 0, "maximum": 1999 }
+    },
+    "initialPageIndex": { "type": "integer", "minimum": 0, "maximum": 1999 },
+    "fields": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pageIndex", "rect", "fieldType", "name"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "pageIndex": { "type": "integer", "minimum": 0, "maximum": 1999 },
+          "rect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "width", "height"],
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "width": { "type": "number", "exclusiveMinimum": 0 },
+              "height": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          },
+          "fieldType": { "type": "string", "enum": ["TEXT", "CHECKBOX"] },
+          "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "required": { "type": "boolean" },
+          "readOnly": { "type": "boolean" },
+          "value": { "type": ["string", "boolean"], "maxLength": 2000 }
+        }
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pageIndex", "type", "color", "opacity", "sortOrder"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "pageIndex": { "type": "integer", "minimum": 0, "maximum": 1999 },
+          "type": { "type": "string", "enum": ["PENCIL", "BRUSH", "HIGHLIGHT", "TEXT_BOX"] },
+          "color": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+          "width": { "type": "number", "exclusiveMinimum": 0 },
+          "points": {
+            "type": "array",
+            "maxItems": 5000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x", "y"],
+              "properties": {
+                "x": { "type": "number" },
+                "y": { "type": "number" }
+              }
+            }
+          },
+          "rects": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x", "y", "width", "height"],
+              "properties": {
+                "x": { "type": "number" },
+                "y": { "type": "number" },
+                "width": { "type": "number", "exclusiveMinimum": 0 },
+                "height": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            }
+          },
+          "text": { "type": "string", "maxLength": 2000 },
+          "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+          "sortOrder": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

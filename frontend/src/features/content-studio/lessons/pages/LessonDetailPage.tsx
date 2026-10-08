@@ -7,6 +7,7 @@ import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectI
 import { useTopicDetail, useTopicContext } from '../../topics/hooks/useTopics';
 import { useLesson, usePatchLesson, useDeleteLesson } from '../hooks/useLessons';
 import { LessonDetailHeader } from '../components/LessonDetailHeader';
+import { LessonReadinessPanel } from '../components/LessonReadinessPanel';
 import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspace';
 import { LessonHomeworkWorkspace } from '../../homework/components/LessonHomeworkWorkspace';
 import { LessonPublishFooter } from '../components/LessonPublishFooter';
@@ -99,7 +100,6 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
   const topicModel = topic ? buildTopicContentViewModel(topic, { readOnly }) : null;
   const lessonModel = lesson ? buildLessonContentViewModel(lesson, {
     readOnly,
-    parentStatus: topic?.status ?? 'DRAFT',
   }) : null;
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -169,6 +169,8 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
             onEdit={openEdit}
             onDelete={() => setDeleteOpen(true)}
           />
+
+          <LessonReadinessPanel topicId={topicId} lessonId={lesson.id} readOnly={readOnly} />
 
           <Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
             <Tabs

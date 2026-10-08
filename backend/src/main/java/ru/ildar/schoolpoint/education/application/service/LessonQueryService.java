@@ -7,12 +7,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.LessonDraftResponse;
+import ru.ildar.schoolpoint.education.application.dto.LessonReadinessSummaryResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.mapper.LessonMapper;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Единственное место построения {@link LessonResponse} (CQRS: read side).
@@ -27,11 +30,22 @@ public class LessonQueryService {
 
     private final EducationLessonRepository lessonRepository;
     private final LessonMapper lessonMapper;
+    private final LessonReadinessSummaryService readinessSummaryService;
 
     public Page<LessonResponse> findByTopic(Long topicId, String search, Pageable pageable) {
         String searchPattern = search != null ? "%" + search.toLowerCase(Locale.ROOT) + "%" : null;
-        return lessonRepository.searchByTopicId(topicId, searchPattern, pageable)
-                .map(lessonMapper::toResponse);
+        Page<Lesson> lessons = lessonRepository.searchByTopicId(topicId, searchPattern, pageable);
+        if (!lessons.hasContent()) {
+            return lessons.map(lessonMapper::toResponse);
+        }
+        Map<Long, LessonReadinessSummaryResponse> summaries =
+                readinessSummaryService.summariesFor(lessonIds(lessons.getContent()));
+        return new org.springframework.data.domain.PageImpl<>(
+                lessons.getContent().stream()
+                        .map(lesson -> withSummary(lessonMapper.toResponse(lesson),
+                                summaries.get(lesson.getId())))
+                        .toList(),
+                pageable, lessons.getTotalElements());
     }
 
     public LessonResponse findById(Long topicId, Long id) {
@@ -39,12 +53,40 @@ public class LessonQueryService {
     }
 
     public LessonResponse toResponse(Lesson lesson) {
-        return lessonMapper.toResponse(lesson);
+        LessonResponse response = lessonMapper.toResponse(lesson);
+        return withSummary(response,
+                readinessSummaryService.summariesFor(List.of(lesson.getId())).get(lesson.getId()));
     }
 
     public Page<LessonDraftResponse> findDraftLessons(Long userId, Pageable pageable) {
-        return lessonRepository.findDraftLessonsByUserId(userId, pageable)
-                .map(lessonMapper::toDraftResponse);
+        Page<Lesson> lessons = lessonRepository.findDraftLessonsByUserId(userId, pageable);
+        if (!lessons.hasContent()) {
+            return lessons.map(lessonMapper::toDraftResponse);
+        }
+        Map<Long, LessonReadinessSummaryResponse> summaries =
+                readinessSummaryService.summariesFor(lessonIds(lessons.getContent()));
+        return new org.springframework.data.domain.PageImpl<>(
+                lessons.getContent().stream()
+                        .map(lesson -> withSummary(lessonMapper.toDraftResponse(lesson),
+                                summaries.get(lesson.getId())))
+                        .toList(),
+                pageable, lessons.getTotalElements());
+    }
+
+    private static List<Long> lessonIds(List<Lesson> lessons) {
+        return lessons.stream().map(Lesson::getId).toList();
+    }
+
+    private static LessonResponse withSummary(LessonResponse response,
+                                              LessonReadinessSummaryResponse summary) {
+        response.setReadinessSummary(summary);
+        return response;
+    }
+
+    private static LessonDraftResponse withSummary(LessonDraftResponse response,
+                                                   LessonReadinessSummaryResponse summary) {
+        response.setReadinessSummary(summary);
+        return response;
     }
 
     private Lesson requireLesson(Long topicId, Long id) {

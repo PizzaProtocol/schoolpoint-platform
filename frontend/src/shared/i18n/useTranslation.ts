@@ -20,16 +20,23 @@ type NestedKeyOf<ObjectType extends object> = {
 
 export type TranslationKeys = NestedKeyOf<typeof en>;
 
-const getDictionaries = () => ({
+/**
+ * Module-level dictionary table: `en`/`ru` imports are themselves stable, so
+ * looking them up through a stable container keeps `dictionary` (and hence
+ * the memoized `t`) referentially stable across renders until the selected
+ * language actually changes. A per-render factory here produced a new `t`
+ * identity on every render, re-triggering any `useEffect(..., [t, ...])`
+ * downstream.
+ */
+const DICTIONARIES = {
   en: en as unknown as Record<string, unknown>,
   ru: ru as unknown as Record<string, unknown>,
-});
+};
 
 export const useTranslation = () => {
   const { language } = useLanguage();
   const dictKey = LANGUAGE_TO_DICT[language] || 'en';
-  const dictionaries = getDictionaries();
-  const dictionary = (dictionaries as Record<string, Record<string, unknown>>)[dictKey] ?? dictionaries.en;
+  const dictionary = (DICTIONARIES as Record<string, Record<string, unknown>>)[dictKey] ?? DICTIONARIES.en;
 
   const t = useCallback((key: string, params?: Record<string, string | number>): string => {
     const keys = key.split('.');

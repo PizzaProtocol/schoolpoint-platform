@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker, useParams } from 'react-router-dom';
+import { useBlocker, useParams, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Box, Alert, Skeleton } from '@mui/material';
 import { useIsAcademicContextReadOnly } from '@/shared/context/academic/useAcademicContext';
 import { PermissionCode, usePermissions } from '@/shared/rbac';
 import { useLesson } from '../../content-studio/lessons/hooks/useLessons';
 import { useLessonDocument } from '../hooks/useLessonDocument';
-import { useLessonAutosave } from '../hooks/useLessonAutosave';
+import { useLessonAutosave, type LessonAutosaveSavedInfo } from '../hooks/useLessonAutosave';
 import { useLessonTitleAutosave } from '../hooks/useLessonTitleAutosave';
 import { useLessonPublishing } from '../hooks/useLessonPublishing';
 import { useEditorStore, emptyDocument } from '../model/editorStore';
@@ -44,6 +44,22 @@ export function LessonEditorPage() {
   const { data: lesson, isLoading: lessonLoading } = useLesson(topicId, lessonId);
   const docQuery = useLessonDocument(topicId, lessonId);
   const document = docQuery.data;
+
+  // Remount guard (no globals, no query/refetch changes): once a lesson has
+  // been observed for the current lessonId, a transient loading/empty query
+  // state (background refetch) must not destroy the already-mounted editor
+  // for the SAME lesson — that remount would restart CanvasViewport
+  // hydration and the PDF download pipeline. A genuinely different lessonId
+  // starts unseen and follows the normal Skeleton → editor path; the keyed
+  // LessonEditor below then remounts exactly once for the new lesson, so no
+  // PDF state leaks across lessons.
+  const seenLessonIdsRef = useRef<Set<number>>(new Set());
+  if (lesson != null && lessonId != null) {
+    // eslint-disable-next-line react-hooks/refs -- intentional: ref set mutation during render, never read by effects
+    seenLessonIdsRef.current.add(lessonId);
+  }
+  // eslint-disable-next-line react-hooks/refs -- intentional: render-time read of the observed-lesson set
+  const hasSeenLesson = lessonId != null && seenLessonIdsRef.current.has(lessonId);
 
   const publishing = useLessonPublishing(topicId ?? -1, lessonId ?? -1);
   const published = publishing.published;
@@ -99,12 +115,62 @@ export function LessonEditorPage() {
     // eslint-disable-next-line react-hooks/refs -- intentional: reading ref updated above for setState
     setLifecycleGeneration(lifecycleGenerationRef.current);
   }
-
   /** Check whether a captured lifecycle still matches the current one. */
   const isCurrentLifecycle = useCallback(
     (captured: { topicId: number; lessonId: number; generation: number }) =>
       lessonIdRef.current === captured.lessonId &&
       lifecycleGenerationRef.current === captured.generation,
+    [],
+  );
+
+  // ── Hydration marker: which server draft version the store already holds.
+  // Declared before the autosave hook so the own-save handler below can sync
+  // it (marking the just-saved version applied BEFORE its echo lands in the
+  // query cache).  Mutation sites stay inside deferred callbacks only.
+  const appliedRef = useRef<{ lessonId: number; documentVersion: number | null } | null>(null);
+
+  // FIX (StrictMode remount guard, corrected): per-lesson hydration marker.
+  // FIX: unlike a never-reset boolean, this is keyed by lessonId and cleared
+  // FIX: in LESSON_CHANGE_EFFECT together with appliedRef — otherwise SPA
+  // FIX: navigation 403 → 404 (same mounted instance, only params change)
+  // FIX: would never hydrate the second lesson. Refs already survive StrictMode
+  // FIX: mount → unmount → remount (same fiber), so no extra machinery is needed
+  // FIX: for replay stability; the lesson key is what makes the guard correct.
+  const hydratedRef = useRef<{ lessonId: number } | null>(null);
+
+  // FIX (dead-component guard): tracks real mount state.
+  // FIX: setup MUST set true — a cleanup-only effect would leave the flag false
+  // FIX: forever after StrictMode's simulated unmount (setup re-runs on remount,
+  // FIX: so the flag recovers to true). Declared before all passive effects so
+  // FIX: its setup runs before LOAD_EFFECT on every pass.
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // NOTE (no currentGenerationRef by design): generation staleness is already
+  // covered, more correctly, by lifecycleGenerationRef (bumped synchronously in
+  // the render body, lines above) + isCurrentLifecycle(). An async-synced
+  // duplicate ref would always equal the render-scope value within the same
+  // commit, making its check a tautology — so it is intentionally not added.
+
+  // Own PUT succeeded: the server echo about to land in the query cache
+  // carries nothing the store does not already have, so mark it applied.
+  // Without this, the hydration effect mistakes the echo for a new server
+  // version and replaces the local document — wiping local-only state such
+  // as a fresh IMAGE shell (omitted from the payload as backend-invalid
+  // until its upload commits an assetId).  Refs only: no stale closures.
+  const handleAutosaveSaved = useCallback(
+    ({ lessonId: savedLessonId, generation, documentVersion }: LessonAutosaveSavedInfo): void => {
+      if (savedLessonId === lessonIdRef.current && generation === lifecycleGenerationRef.current) {
+        appliedRef.current = { lessonId: savedLessonId, documentVersion };
+        // FIX: own-save echo carries nothing new — keep the per-lesson hydrated marker in sync.
+        hydratedRef.current = { lessonId: savedLessonId };
+      }
+    },
     [],
   );
 
@@ -114,6 +180,7 @@ export function LessonEditorPage() {
     lessonId: lessonId ?? -1,
     lifecycleGeneration,
     enabled: !editorReadOnly,
+    onSaved: handleAutosaveSaved,
     onReloadServer: () => {
       // Read the CURRENT document from the query cache (not the stale closure).
       // A stale closure may hold data from a previous lesson lifecycle.
@@ -135,7 +202,10 @@ export function LessonEditorPage() {
       if (!isCurrentLifecycle(capturedLifecycle)) return;
       const draft = currentDoc?.draft;
       if (draft != null) {
-        applyServerDraftRef.current(draft.documentVersion, draft.content, generation);
+        // FIX: explicit user decision ("load server version") — force the apply
+        // FIX: even when the server draft has the same block structure, otherwise
+        // FIX: the store shape-guard would swallow same-shape content edits.
+        applyServerDraftRef.current(draft.documentVersion, draft.content, generation, { force: true });
       } else {
         // Confirmed: current lesson has no draft — apply empty document.
         useEditorStore.getState().setDocument(emptyDocument());
@@ -153,7 +223,7 @@ export function LessonEditorPage() {
   // (when React has committed the state updates from setLastError /
   // setSaveState), autosaveRef.current holds the correct values.
   const autosaveRef = useRef(autosave);
-  // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale closure in async handlers
+  // eslint-disable-next-line react-hooks/refs
   autosaveRef.current = autosave;
 
   // ── Navigation guard: block SPA navigation while there are unsaved
@@ -215,7 +285,8 @@ export function LessonEditorPage() {
   }, [editorReadOnly, flushDocument]);
 
   // ── Store wiring: apply the server draft exactly once per lesson+version ──
-  const appliedRef = useRef<{ lessonId: number; documentVersion: number | null } | null>(null);
+  // (appliedRef itself is declared above the autosave hook so the own-save
+  // handler can sync it; see there.)
 
   // Reset the editor store and hydration marker when the lesson changes.
   // This ensures the old lesson's content is never visible as the new lesson's
@@ -227,29 +298,59 @@ export function LessonEditorPage() {
   // NOTE: lifecycle generation is bumped synchronously in the render body
   // above — NOT here.  This effect only handles store reset and marker cleanup.
   useEffect(() => {
-    if (lessonId == null) return;
+    if (lessonId == null) {
+      return;
+    }
     if (appliedRef.current != null && appliedRef.current.lessonId !== lessonId) {
       useEditorStore.getState().reset();
     }
-    // Always clear the marker so the hydration effect re-applies for the
-    // current lesson, even when returning to a previously visited one.
-    appliedRef.current = null;
+    // Invalidate the markers ONLY on a real lesson change (same criterion as
+    // the reset() path above): a StrictMode replay for the same lesson must
+    // preserve an already-established marker so LOAD_EFFECT takes the
+    // version-match skip branch instead of re-applying. Fresh mounts start
+    // with null markers (useRef initial), so first hydration is unaffected.
+    if (appliedRef.current?.lessonId !== lessonId) {
+      appliedRef.current = null;
+      // FIX: clear the per-lesson hydrated marker in the same place — the next
+      // FIX: lesson must hydrate from scratch in this instance.
+      hydratedRef.current = null;
+    }
   }, [lessonId]);
 
   const applyServerDraft = useCallback(
-    (documentVersion: number | null, payload: unknown, generation: number): void => {
+    (documentVersion: number | null, payload: unknown, generation: number, options?: { force?: boolean }): void => {
       // CRITICAL: lifecycle check BEFORE any store mutation.
       // A stale callback from a previous lifecycle must NEVER write to editorStore.
       // Checking after setDocument() is too late — the damage is already done.
       const capturedLifecycle = { topicId: topicId!, lessonId: lessonId!, generation };
-      if (!isCurrentLifecycle(capturedLifecycle)) return;
+      if (!isCurrentLifecycle(capturedLifecycle)) {
+        return;
+      }
       const parsed = payloadToDocument(payload);
-      if (parsed == null) return;
+      if (parsed == null) {
+        return;
+      }
       // Double-check: the lifecycle may have changed during payloadToDocument
       // (which is synchronous, but defensive programming is warranted here).
-      if (!isCurrentLifecycle(capturedLifecycle)) return;
-      useEditorStore.getState().setDocument(parsed);
+      if (!isCurrentLifecycle(capturedLifecycle)) {
+        return;
+      }
+      // Idempotency guard: this exact server version is already applied —
+      // re-applying would only rewrite the same refs and re-arm persistence
+      // tracking (lastSaved reset) for zero new content. Explicit user loads
+      // (conflict resolution, force:true) always go through: same-shape
+      // content edits must still be restored over the shape-guard.
+      if (
+        options?.force !== true &&
+        appliedRef.current?.lessonId === lessonId &&
+        appliedRef.current?.documentVersion === documentVersion
+      ) {
+        return;
+      }
+      useEditorStore.getState().setDocument(parsed, options?.force === true ? { force: true } : undefined);
       appliedRef.current = { lessonId: lessonId!, documentVersion };
+      // FIX: record that this lesson hydrated in this instance (StrictMode-guard fast-path reads it).
+      hydratedRef.current = { lessonId: lessonId! };
       setExpectedVersion(documentVersion, capturedLifecycle);
     },
     [topicId, lessonId, setExpectedVersion, isCurrentLifecycle],
@@ -265,19 +366,25 @@ export function LessonEditorPage() {
   });
 
   useEffect(() => {
-    if (lessonId == null) return;
+    if (lessonId == null) {
+      return;
+    }
     // CRITICAL: verify the document belongs to the CURRENT lessonId before
     // applying. The API response LessonDocumentResponseDto contains lessonId;
     // React Query may briefly hold stale data from a previous queryKey during
     // transitions. Checking document.lessonId prevents applying the wrong
     // lesson's content to the editor store.
     const docLessonId = document?.lessonId;
-    if (docLessonId != null && docLessonId !== lessonId) return;
+    if (docLessonId != null && docLessonId !== lessonId) {
+      return;
+    }
 
     // CRITICAL: skip while the query is still loading (document === undefined).
     // A missing document during loading must NOT be interpreted as "server has
     // no draft" — that would wipe the editor store with emptyDocument().
-    if (document === undefined) return;
+    if (document === undefined) {
+      return;
+    }
 
     const draft = document?.draft ?? null;
 
@@ -289,7 +396,51 @@ export function LessonEditorPage() {
     // CRITICAL: lifecycle check BEFORE any store mutation.
     // This effect may fire from a stale React Query cache entry.
     // A stale lifecycle must NEVER write to editorStore.
-    if (!isCurrentLifecycle(capturedLifecycle)) return;
+    if (!isCurrentLifecycle(capturedLifecycle)) {
+      return;
+    }
+
+    // FIX (dead-component guard): never touch the store from an effect whose
+    // FIX: instance already started unmounting (late React Query echo racing
+    // FIX: a route departure).
+    if (!isMountedRef.current) {
+      return;
+    }
+
+    // FIX: dirty check — never clobber unsaved local edits with a passive server echo.
+    // FIX: a background refetch (or a StrictMode replay) may deliver a stale/empty draft
+    // FIX: AFTER the user already inserted a block (e.g. a PDF shell: insertBlockAt bumps
+    // FIX: revision and sets isDirty). Applying setDocument here would wipe those blocks and
+    // FIX: CanvasViewport would then prune their layouts as orphans. Explicit server loads
+    // FIX: (conflict resolution via onReloadServer → applyServerDraftRef) bypass this effect
+    // FIX: entirely, so an explicit user decision to load the server version still works.
+    // FIX: version guard — ignore a server draft that is not newer than what was applied.
+    // FIX: both values are read via getState()/ref (no subscription), so no new effect deps
+    // FIX: are introduced and no extra re-renders are caused; the dep array stays unchanged.
+    const localStore = useEditorStore.getState();
+    const localDirty = localStore.isDirty;
+    const serverVersion = draft?.documentVersion ?? null;
+    const appliedForLesson = appliedRef.current?.lessonId === lessonId ? appliedRef.current : null;
+    const appliedVersion = appliedForLesson?.documentVersion ?? null;
+    const serverIsStale =
+      appliedForLesson != null && serverVersion != null && appliedVersion != null && serverVersion <= appliedVersion;
+    // FIX (StrictMode replay fast-path): this lesson already hydrated in this
+    // FIX: instance AND the server state still equals what was applied (version
+    // FIX: equality required — a genuinely newer draft falls through and applies
+    // FIX: normally). This is a strict subset of cases the old version-match
+    // FIX: branches already skipped, so behavior is preserved by construction;
+    // FIX: replays just exit earlier.
+    if (
+      hydratedRef.current?.lessonId === lessonId &&
+      appliedForLesson != null &&
+      serverVersion === appliedVersion &&
+      !localDirty
+    ) {
+      return;
+    }
+    if (localDirty || serverIsStale) {
+      return;
+    }
 
     if (draft != null && (appliedRef.current == null || appliedRef.current.lessonId !== lessonId || appliedRef.current.documentVersion !== draft.documentVersion)) {
       applyServerDraft(draft.documentVersion, draft.content, capturedLifecycle.generation);
@@ -303,8 +454,12 @@ export function LessonEditorPage() {
       if (appliedRef.current == null || appliedRef.current.lessonId !== lessonId || appliedRef.current.documentVersion !== null) {
         useEditorStore.getState().setDocument(emptyDocument());
         appliedRef.current = { lessonId, documentVersion: null };
+        // FIX: an applied empty document also counts as hydrated for this lesson.
+        hydratedRef.current = { lessonId };
         setExpectedVersion(null, capturedLifecycle);
       }
+    } else {
+      // Own-save echo already applied: nothing to do.
     }
   }, [document, document?.draft, document?.lessonId, lessonId, applyServerDraft, setExpectedVersion, isCurrentLifecycle]);
 
@@ -313,12 +468,22 @@ export function LessonEditorPage() {
     useEditorStore.getState().setReadOnly(editorReadOnly);
   }, [editorReadOnly]);
 
-  // purge editor state when leaving the page
+  // purge editor state when leaving the editor context
+  // Architecture: do NOT rely on React effect cleanup (StrictMode double-invoke).
+  // Instead, reset when we actually leave the editor route or when lesson changes.
+  // Lesson change is already handled above; route departure handled here.
+  const location = useLocation();
+  const prevPathRef = useRef(location.pathname);
   useEffect(() => {
-    return () => {
+    const prev = prevPathRef.current;
+    const curr = location.pathname;
+    prevPathRef.current = curr;
+    // If we left the lesson edit route for this lesson/topic, reset store
+    const isEditorPath = (p: string) => p.includes('/lessons/') && p.endsWith('/edit');
+    if (isEditorPath(prev) && !isEditorPath(curr)) {
       useEditorStore.getState().reset();
-    };
-  }, []);
+    }
+  }, [location.pathname]);
 
   const handleLifecycle = async (action: LifecycleAction): Promise<void> => {
     if (lessonId == null || topicId == null) return;
@@ -383,17 +548,28 @@ export function LessonEditorPage() {
           titleSaving={titleAutosave.saving}
           titleSaveError={titleAutosave.error}
         />
-        {lessonLoading ? (
-          <Box sx={{ p: 4 }}>
-            <Skeleton variant="rounded" height={320} />
-          </Box>
-        ) : lesson == null ? (
-          <Box sx={{ p: 3 }}>
-            <Alert severity="warning">Урок не найден</Alert>
-          </Box>
-        ) : (
-          <LessonEditor />
-        )}
+        {/* FIX (remount-loop): the editor surface stays mounted unconditionally —
+            Skeleton / not-found are overlays on top. The previous ternary
+            (Skeleton ↔ Alert ↔ LessonEditor) unmounted the whole editor
+            subtree (CanvasContent, PdfCardState, all nodes incl.
+            LessonPdfHost → PDF re-download) on every loading-flag flap. */}
+        <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <LessonEditor key={lessonId ?? 'lesson'} />
+          {lessonLoading && !hasSeenLesson && (
+            <Box
+              sx={{ position: 'absolute', inset: 0, p: 4, zIndex: 10, bgcolor: 'background.default' }}
+            >
+              <Skeleton variant="rounded" height={320} />
+            </Box>
+          )}
+          {!lessonLoading && !hasSeenLesson && lesson == null && (
+            <Box
+              sx={{ position: 'absolute', inset: 0, p: 3, zIndex: 10, bgcolor: 'background.default' }}
+            >
+              <Alert severity="warning">Урок не найден</Alert>
+            </Box>
+          )}
+        </Box>
         <ConflictDialog
           open={autosave.conflict != null}
           conflict={autosave.conflict}

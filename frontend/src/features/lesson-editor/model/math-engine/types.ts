@@ -52,6 +52,7 @@ export type CalculationRule =
   | 'REDUCE_FRACTION'
   | 'CONVERT_TO_INTEGER'
   | 'CONVERT_TO_MIXED_NUMBER'
+  | 'WRITE_AS_FRACTION'
   | 'NORMALIZE_FRACTION';
 
 /**

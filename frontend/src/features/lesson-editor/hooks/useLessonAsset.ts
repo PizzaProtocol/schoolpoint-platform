@@ -12,6 +12,45 @@ import type { MediaAssetDto } from '../api/lessonDocumentDto';
 
 const blobUrlCache = new Map<string, string>();
 
+/**
+ * Shared asset-bytes cache (lesson PDF pipeline).
+ *
+ * `LessonPdfHost` mounts once per canvas node lifecycle: every remount
+ * (StrictMode replay, HMR module reload, guard flip, lesson switch back and
+ * forth) re-ran `downloadAsset` + `pdfjs.getDocument` for the SAME assetId,
+ * so a remounting subtree produced an unbounded `{lesson GET, asset
+ * download, worker boot}` group per cycle. An asset UUID is content-addressed
+ * (replace/upload always mints a new UUID), therefore cached bytes can never
+ * go stale — same key ⇒ same bytes. Concurrent mounts share one in-flight
+ * download (single-flight); every caller receives its OWN ArrayBuffer copy
+ * (`slice`), so PDF.js buffer detachment can never poison the cache.
+ * Mirrors the existing `blobUrlCache` / `InteractivePdfCard.pdfCache` pattern.
+ */
+const assetBufferCache = new Map<string, ArrayBuffer>();
+const assetBufferInflight = new Map<string, Promise<ArrayBuffer>>();
+
+/** Download asset bytes with cross-mount dedup (one network fetch per UUID). */
+export async function downloadAssetBufferShared(assetUuid: string): Promise<ArrayBuffer> {
+  const cached = assetBufferCache.get(assetUuid);
+  if (cached) return cached.slice(0);
+  const inflight = assetBufferInflight.get(assetUuid);
+  if (inflight) return inflight.then((buffer) => buffer.slice(0));
+  const promise = lessonDocumentApi
+    .downloadAsset(assetUuid)
+    .then((blob) => blob.arrayBuffer())
+    .then((buffer) => {
+      // Store a private copy: the caller's slice below stays independent.
+      const stored = buffer.slice(0);
+      assetBufferCache.set(assetUuid, stored);
+      return stored;
+    })
+    .finally(() => {
+      assetBufferInflight.delete(assetUuid);
+    });
+  assetBufferInflight.set(assetUuid, promise);
+  return promise.then((buffer) => buffer.slice(0));
+}
+
 function revokeEntry(assetUuid: string): void {
   const existing = blobUrlCache.get(assetUuid);
   if (existing) {

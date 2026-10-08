@@ -889,3 +889,61 @@ describe('useLessonAutosave — runtime verification', () => {
     });
   });
 });
+
+describe('useLessonAutosave — hydration / dirty-flag regression (PDF autosave-loop)', () => {
+  it('hydration (setExpectedVersion) does not arm a spurious PUT for pre-hydration revisions', async () => {
+    saveDraftMock.mockResolvedValue(draftResponse(633));
+    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+    // Mount-time edits (e.g. CanvasViewport one-shots): revision 0 → 2.
+    useEditorStore.getState().insertBlock('TEXT');
+    useEditorStore.getState().insertBlock('TEXT');
+    await flush();
+    expect(useEditorStore.getState().revision).toBe(2);
+
+    // Server draft arrived and was applied — baseline the revision.
+    // (Covers the prod loop: lastSaved=0 + revision=2 → redundant PUT 633→634.)
+    act(() => {
+      result.current.setExpectedVersion(633, { topicId: undefined as unknown as number, lessonId: 1, generation: 0 });
+    });
+    vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS * 3);
+    await flush();
+
+    expect(saveDraftMock).not.toHaveBeenCalled();
+    expect(result.current.saveState).toBe('saved');
+  });
+
+  it('a successful full save clears the store dirty flag', async () => {
+    saveDraftMock.mockResolvedValue(draftResponse(1));
+    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+    useEditorStore.getState().insertBlock('TEXT');
+    await flush();
+    expect(useEditorStore.getState().isDirty).toBe(true);
+
+    vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+    await flush();
+
+    expect(saveDraftMock).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+  });
+
+  it('a save with an asset-less shell keeps the dirty flag (shell never reaches the server)', async () => {
+    saveDraftMock.mockResolvedValue(draftResponse(1));
+    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+
+    useEditorStore.getState().insertBlock('TEXT');
+    useEditorStore.getState().insertBlock('IMAGE');
+    await flush();
+
+    vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+    await flush();
+
+    expect(saveDraftMock).toHaveBeenCalledTimes(1);
+    // The IMAGE shell is omitted from the wire — only the TEXT block is sent.
+    const sentContent = saveDraftMock.mock.calls[0]?.[1]?.content as { blocks?: unknown[] };
+    expect(sentContent.blocks).toHaveLength(1);
+    // …so the store must stay dirty: server-unknown bytes remain locally.
+    expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+});

@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
+import ru.ildar.schoolpoint.assessment.application.dto.sentence.SentenceBuilderContent;
 import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
 import ru.ildar.schoolpoint.assessment.domain.QuestionType;
 
@@ -16,10 +17,22 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * @param questionType  тип вопроса (SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_TEXT, NUMBER, INPUT)
- * @param correctAnswer правильный ответ для SHORT_TEXT и NUMBER; должен быть null для choice-типов и INPUT
- * @param options       варианты ответа для SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE; должен быть null/пуст для SHORT_TEXT, NUMBER и INPUT
- * @param content       структурированный контент (content + inputs) для INPUT; должен быть null для остальных типов
+ * Запрос на обновление вопроса.
+ *
+ * @param title заголовок вопроса
+ * @param questionText текст вопроса
+ * @param explanation пояснение к вопросу
+ * @param questionType тип вопроса (SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_TEXT, NUMBER, INPUT, FILL_GAPS, SENTENCE_BUILDER и др.)
+ * @param difficultyLevel уровень сложности (1..5)
+ * @param points баллы за вопрос
+ * @param xpReward награда XP
+ * @param tagIds список тегов
+ * @param options варианты ответов для choice-типов (SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE); должен быть null или пуст для SHORT_TEXT, NUMBER, INPUT, FILL_GAPS, SENTENCE_BUILDER
+ * @param correctAnswer скалярный правильный ответ для SHORT_TEXT, NUMBER, EXPRESSION, FILL_IN_BLANKS; должен быть null для SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, INPUT, FILL_GAPS и SENTENCE_BUILDER (для SENTENCE_BUILDER правильный ответ инкапсулирован внутри sentenceBuilderContent)
+ * @param content структурированный контент для INPUT и FILL_GAPS; должен быть null для всех остальных типов, включая SENTENCE_BUILDER
+ * @param sentenceBuilderContent структурированный контент для SENTENCE_BUILDER; должен быть null для всех остальных типов. Порядок токенов в списке является каноническим верным ответом; id каждого токена обязаны быть уникальными внутри вопроса
+ * @param answerFeedbackMode режим обратной связи
+ * @param expectedVersion ожидаемая версия для оптимистической блокировки
  */
 public record UpdateQuestionRequest(
         @NotBlank @Size(max = 255) String title,
@@ -35,6 +48,7 @@ public record UpdateQuestionRequest(
         @Valid List<UpdateOptionRequest> options,
         @Size(max = 500) String correctAnswer,
         @Valid InputQuestionContent content,
+        @Valid SentenceBuilderContent sentenceBuilderContent,
         AnswerFeedbackMode answerFeedbackMode,
         @PositiveOrZero long expectedVersion
 ) {

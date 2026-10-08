@@ -16,9 +16,11 @@ export function useTaskDocument(exerciseId: number) {
     // useEffect and overwrite the user's live canvas with stale server data.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    refetchOnMount: false,
+    refetchOnMount: 'always',
     // Data stays fresh for the entire editor session.  A fresh fetch only
     // happens when the queryKey changes (lesson/activity navigation).
+    // refetchOnMount:'always' guarantees that after invalidation (e.g. new Question created)
+    // the next mount (opening Activity Editor) gets fresh data even though staleTime is Infinity.
     staleTime: Infinity,
   });
 }

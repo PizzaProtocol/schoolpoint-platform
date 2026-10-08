@@ -35,7 +35,7 @@ interface UseDocumentExportResult {
   /** Backend API: fetch exercise export document with server-side audience filtering */
   fetchExerciseFromApi: (exerciseId: number, questionIds?: string[], targetAudience?: ExportAudience) => Promise<void>;
   /** Backend API: fetch lesson export document */
-  fetchLessonFromApi: (lessonId: number, targetAudience?: ExportAudience) => Promise<void>;
+  fetchLessonFromApi: (lessonId: number, targetAudience?: ExportAudience, topicId?: number) => Promise<void>;
   /** Parameterized fetch: returns ExportDocument directly without updating preview state */
   fetchLessonForExport: (lessonId: number, audience: ExportAudience, topicId?: number) => Promise<ExportDocument | null>;
   /** Parameterized fetch: returns ExportDocument directly without updating preview state */
@@ -100,12 +100,12 @@ export function useDocumentExport(
   );
 
   const fetchLessonFromApi = useCallback(
-    async (lessonId: number, targetAudience?: ExportAudience) => {
+    async (lessonId: number, targetAudience?: ExportAudience, topicId?: number) => {
       const effectiveAudience = targetAudience ?? audience;
       setIsGenerating(true);
       setError(null);
       try {
-        const doc = await documentExportApi.getLessonExportDocument(lessonId, effectiveAudience);
+        const doc = await documentExportApi.getLessonExportDocument(lessonId, effectiveAudience, topicId);
         setDocument(doc);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch lesson document');

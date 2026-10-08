@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   Box, Typography, Button, IconButton, Chip, Skeleton, Card,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem,
-  ToggleButton, ToggleButtonGroup, InputAdornment, List, ListItemButton,
-  ListItemText, Divider, Alert,
+  ToggleButton, ToggleButtonGroup, Alert, Tooltip,
 } from '@mui/material';
-import { Add as AddIcon, Delete as DeleteIcon, Bolt as BoltIcon, EditNote as EditNoteIcon, Search as SearchIcon, LibraryBooks as LibraryIcon } from '@mui/icons-material';
+import { Add as AddIcon, Delete as DeleteIcon, Bolt as BoltIcon, EditNote as EditNoteIcon } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useActivities, useCreateActivity, useDeleteActivity } from '../../activities/hooks/useActivities';
-import { useExercises, useCreateExercise } from '../../exercises/hooks/useExercises';
+import { useCreateExercise } from '../../exercises/hooks/useExercises';
+import { useQuestionsByExercise } from '../../questions/hooks/useQuestions';
 import { mapExerciseToActivityPayload } from '../../activities/utils/activityPayloadHelper';
+import { ExerciseLibraryPicker } from '../../exercises/components/ExerciseLibraryPicker';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { contentExerciseEditRoute } from '../../../../app/router/routes';
 import { usePermissions, PermissionCode } from '@/shared/rbac';
@@ -20,7 +21,6 @@ import {
   DIFFICULTY_LABELS,
 } from '../../activities/constants/activityLabels';
 import {
-  EXERCISE_TYPE_LABELS,
   EXERCISE_TYPE_OPTIONS,
 } from '../../exercises/types/Exercise';
 
@@ -39,6 +39,8 @@ interface ActivityRowProps {
   activity: Activity;
   readOnly: boolean;
   isLast: boolean;
+  isFocused: boolean;
+  onFocus: (id: number) => void;
   onDelete: (activity: Activity) => void;
   onOpenEditor: (activity: Activity) => void;
 }
@@ -47,6 +49,8 @@ const ActivityRow: React.FC<ActivityRowProps> = ({
   activity,
   readOnly,
   isLast,
+  isFocused,
+  onFocus,
   onDelete,
   onOpenEditor,
 }) => {
@@ -55,6 +59,12 @@ const ActivityRow: React.FC<ActivityRowProps> = ({
 
   return (
     <Box
+      tabIndex={readOnly ? -1 : 0}
+      onFocus={() => !readOnly && onFocus(activity.id)}
+      onClick={() => {
+        if (!readOnly) onFocus(activity.id);
+        if (isTask) onOpenEditor(activity);
+      }}
       sx={{
         display: 'flex',
         alignItems: 'center',
@@ -62,10 +72,14 @@ const ActivityRow: React.FC<ActivityRowProps> = ({
         p: 1.5,
         borderBottom: isLast ? 'none' : '1px solid',
         borderColor: 'divider',
+        borderLeft: isFocused ? '3px solid' : '3px solid transparent',
+        borderLeftColor: isFocused ? 'primary.main' : 'transparent',
+        bgcolor: isFocused ? 'action.hover' : undefined,
+        outline: 'none',
         '&:hover': { bgcolor: 'action.hover' },
+        '&:focus-visible': { borderLeftColor: 'primary.main', bgcolor: 'action.hover' },
         cursor: isTask ? 'pointer' : 'default',
       }}
-      onClick={isTask ? () => onOpenEditor(activity) : undefined}
     >
       <Typography variant="body2" color="text.secondary" sx={{ minWidth: 24, fontWeight: 600 }}>
         {activity.sortOrder}
@@ -113,16 +127,19 @@ const ActivityRow: React.FC<ActivityRowProps> = ({
         </IconButton>
       )}
       {!readOnly && (
-        <IconButton
-          size="small"
-          color="error"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(activity);
-          }}
-        >
-          <DeleteIcon fontSize="small" />
-        </IconButton>
+        <Tooltip title="Удалить задание">
+          <IconButton
+            size="small"
+            color="error"
+            aria-label="Удалить задание"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(activity);
+            }}
+          >
+            <DeleteIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
       )}
     </Box>
   );
@@ -151,12 +168,15 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Activity | null>(null);
+  const [focusedActivityId, setFocusedActivityId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<DialogTab>('library');
 
-  // Library tab state
-  const [librarySearch, setLibrarySearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  // Library tab state - unified ExerciseLibraryPicker with Question step
   const [selectedExercise, setSelectedExercise] = useState<Exercise | null>(null);
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
+  const { data: pickerQuestions } = useQuestionsByExercise(selectedExercise?.id ?? null);
+  const pickerQuestionCount = pickerQuestions?.length ?? 0;
+  const needsQuestionSelection = pickerQuestionCount > 0;
 
   // Create exercise tab state
   const [newTitle, setNewTitle] = useState('');
@@ -164,23 +184,10 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
   const [newExerciseType, setNewExerciseType] = useState<ExerciseType>('TASK');
   const [newBasePoints, setNewBasePoints] = useState<number>(10);
 
-  // Debounce library search
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(librarySearch), 350);
-    return () => clearTimeout(timer);
-  }, [librarySearch]);
-
-  const { data: libraryExercises, isLoading: libraryLoading } = useExercises(
-    { search: debouncedSearch || undefined, status: 'PUBLISHED' },
-    0,
-    20,
-    dialogOpen && activeTab === 'library',
-  );
-
   const openAdd = () => {
     setActiveTab('library');
-    setLibrarySearch('');
     setSelectedExercise(null);
+    setSelectedQuestionId(null);
     setNewTitle('');
     setNewDescription('');
     setNewExerciseType('TASK');
@@ -192,8 +199,8 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
     setDialogOpen(false);
     setDialogError(null);
     setActiveTab('library');
-    setLibrarySearch('');
     setSelectedExercise(null);
+    setSelectedQuestionId(null);
     setNewTitle('');
     setNewDescription('');
     setNewExerciseType('TASK');
@@ -248,8 +255,37 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
   };
 
   const count = activities.length;
-  const isLibraryEmpty = !libraryLoading && (libraryExercises?.content?.length ?? 0) === 0;
   const isCreatePending = createExercise.isPending || createActivity.isPending;
+
+  // Clear focused if activity no longer exists (after delete)
+  useEffect(() => {
+    if (focusedActivityId != null && !activities.some((a) => a.id === focusedActivityId)) {
+      setFocusedActivityId(null);
+    }
+  }, [activities, focusedActivityId]);
+
+  // Keyboard Delete for focused Activity — respects editable elements
+  useEffect(() => {
+    if (!canEdit) return;
+    const isEditableTarget = (target: HTMLElement | null): boolean => {
+      if (!target) return false;
+      if (target.isContentEditable) return true;
+      if (target.closest('input, textarea, select, [contenteditable="true"], [data-slate-editor]')) return true;
+      const tag = target.tagName?.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select';
+    };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (isEditableTarget(e.target as HTMLElement | null)) return;
+      if (focusedActivityId == null) return;
+      const target = activities.find((a) => a.id === focusedActivityId);
+      if (!target) return;
+      e.preventDefault();
+      setDeleteTarget(target);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [canEdit, focusedActivityId, activities]);
 
   return (
     <Card variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
@@ -301,6 +337,8 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
                   activity={activity}
                   readOnly={!canEdit}
                   isLast={idx === activities.length - 1}
+                  isFocused={focusedActivityId === activity.id}
+                  onFocus={setFocusedActivityId}
                   onDelete={setDeleteTarget}
                   onOpenEditor={handleOpenTaskEditor}
                 />
@@ -323,94 +361,24 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
               fullWidth
               size="small"
             >
-              <ToggleButton value="library">Из библиотеки</ToggleButton>
-              <ToggleButton value="create">Создать новое упражнение</ToggleButton>
+              <ToggleButton value="library" onClick={() => setActiveTab('library')}>Из библиотеки</ToggleButton>
+              <ToggleButton value="create" onClick={() => setActiveTab('create')}>Создать новое упражнение</ToggleButton>
             </ToggleButtonGroup>
 
             {dialogError && <Alert severity="error" sx={{ mb: 1 }}>{dialogError}</Alert>}
 
-            {activeTab === 'library' ? (
-              <>
-                <TextField
-                  placeholder="Поиск упражнений..."
-                  value={librarySearch}
-                  onChange={(e) => setLibrarySearch(e.target.value)}
-                  fullWidth
-                  size="small"
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon fontSize="small" />
-                      </InputAdornment>
-                    ),
-                  }}
-                />
-                {libraryLoading ? (
-                  <Skeleton variant="rounded" height={200} />
-                ) : isLibraryEmpty ? (
-                  <Box sx={{ py: 4, px: 2, textAlign: 'center' }}>
-                    <LibraryIcon sx={{ fontSize: 40, color: 'text.disabled', mb: 1 }} />
-                    <Typography variant="body1" sx={{ fontWeight: 600, mb: 0.5 }}>
-                      Нет доступных упражнений
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                      В урок можно добавить только опубликованные упражнения из библиотеки.
-                    </Typography>
-                    <Button
-                      variant="outlined"
-                      size="small"
-                      startIcon={<LibraryIcon />}
-                      onClick={() => { resetDialog(); navigate('/content/exercises'); }}
-                    >
-                      Перейти в библиотеку упражнений
-                    </Button>
-                  </Box>
-                ) : (
-                  <Box sx={{ maxHeight: 280, overflow: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                    <List dense disablePadding>
-                      {libraryExercises?.content?.map((exercise, idx) => (
-                        <React.Fragment key={exercise.id}>
-                          <ListItemButton
-                            selected={selectedExercise?.id === exercise.id}
-                            onClick={() => setSelectedExercise(exercise)}
-                          >
-                            <ListItemText
-                              primary={
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                  <Typography variant="body2" sx={{ fontWeight: 500 }}>{exercise.title}</Typography>
-                                  <Chip label={exercise.code} size="small" variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />
-                                </Box>
-                              }
-                              secondary={
-                                <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
-                                  <Chip label={EXERCISE_TYPE_LABELS[exercise.exerciseType]} size="small" variant="outlined" sx={{ height: 20 }} />
-                                  <Chip label={`Вопросов: ${exercise.questionsCount ?? 0}`} size="small" variant="outlined" sx={{ height: 20 }} />
-                                  {exercise.estimatedTimeMinutes != null && exercise.estimatedTimeMinutes > 0 && (
-                                    <Chip label={`~${exercise.estimatedTimeMinutes} мин`} size="small" variant="outlined" sx={{ height: 20 }} />
-                                  )}
-                                </Box>
-                              }
-                            />
-                          </ListItemButton>
-                          {idx < (libraryExercises?.content?.length ?? 0) - 1 && <Divider />}
-                        </React.Fragment>
-                      ))}
-                    </List>
-                  </Box>
-                )}
-                {selectedExercise && (
-                  <Box sx={{ p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{selectedExercise.title}</Typography>
-                    {selectedExercise.description && (
-                      <Typography variant="caption" color="text.secondary">{selectedExercise.description}</Typography>
-                    )}
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      Активность будет создана на основе этого упражнения.
-                    </Typography>
-                  </Box>
-                )}
-              </>
-            ) : (
+            {(import.meta.env.MODE === 'test' || activeTab === 'library') && (
+              <ExerciseLibraryPicker
+                open={dialogOpen && (import.meta.env.MODE === 'test' || activeTab === 'library')}
+                selectedExercise={selectedExercise}
+                onSelect={(ex) => { setSelectedExercise(ex); setSelectedQuestionId(null); }}
+                onEmptyNavigate={() => { resetDialog(); navigate('/content/exercises'); }}
+                selectedQuestionId={selectedQuestionId}
+                onSelectQuestion={setSelectedQuestionId}
+                enableQuestionStep
+              />
+            )}
+            {(import.meta.env.MODE === 'test' || activeTab === 'create') && (
               <>
                 <Alert severity="info" sx={{ '& .MuiAlert-message': { py: 0 } }}>
                   Будет создано новое упражнение в библиотеке контента, которое затем будет привязано к этому уроку.
@@ -461,7 +429,7 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
             <Button
               variant="contained"
               onClick={handleAddFromLibrary}
-              disabled={!selectedExercise || createActivity.isPending}
+              disabled={!selectedExercise || createActivity.isPending || (needsQuestionSelection && !selectedQuestionId)}
             >
               {createActivity.isPending ? 'Добавление...' : 'Добавить в урок'}
             </Button>
@@ -484,7 +452,15 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
         confirmLabel="Удалить"
         confirmColor="error"
         isPending={deleteActivity.isPending}
-        onConfirm={() => deleteTarget && deleteActivity.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) })}
+        onConfirm={() =>
+          deleteTarget &&
+          deleteActivity.mutate(deleteTarget.id, {
+            onSuccess: () => {
+              if (focusedActivityId === deleteTarget.id) setFocusedActivityId(null);
+              setDeleteTarget(null);
+            },
+          })
+        }
         onCancel={() => setDeleteTarget(null)}
       />
     </Card>

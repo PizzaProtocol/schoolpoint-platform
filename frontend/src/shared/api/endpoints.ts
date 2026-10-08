@@ -111,6 +111,8 @@ export const API_ENDPOINTS = {
     lessonDocument: (topicId: number, lessonId: number) => `/api/v1/topics/${topicId}/lessons/${lessonId}/document`,
     lessonAssets: (lessonId: number) => `/api/v1/lessons/${lessonId}/assets`,
     assetDownload: (assetUuid: string) => `/api/v1/assets/${assetUuid}/download`,
+    /** AUDIO playback stream (Phase 2 backend: Range-capable, inline disposition). */
+    assetStream: (assetUuid: string) => `/api/v1/assets/${assetUuid}/stream`,
     lessonPublish: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/publish`,
     lessonUnpublish: (topicId: number, lessonId: number) =>
@@ -119,6 +121,11 @@ export const API_ENDPOINTS = {
       `/api/v1/topics/${topicId}/lessons/${lessonId}/archive`,
     lessonRestore: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/restore`,
+    /** Lesson readiness (system requirements + author confirmation). Backend is the source of truth. */
+    lessonReadiness: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/readiness`,
+    lessonReadinessAuthor: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/readiness/author`,
     /** Homework (lesson-scoped + homework-scoped) */
     lessonHomework: (lessonId: number) => `/api/v1/lessons/${lessonId}/homework`,
     homework: (homeworkId: number) => `/api/v1/homework/${homeworkId}`,
@@ -144,7 +151,10 @@ export const API_ENDPOINTS = {
     exercisePdfDocuments: (id: number) => `/api/v1/exercises/${id}/pdf-documents`,
     exercisePdfDocument: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}`,
     exercisePdfDocumentFields: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/fields`,
+    exercisePdfDocumentAnnotations: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/annotations`,
     exercisePdfDocumentSourcePages: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/source-page-indices`,
+    exercisePdfStudentDocuments: (id: number) => `/api/v1/exercises/${id}/pdf-documents/student-documents`,
+    exercisePdfSubmit: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/submit`,
     lessonExportDocument: (id: number) => `/api/v1/lessons/${id}/export-document`,
   },
 

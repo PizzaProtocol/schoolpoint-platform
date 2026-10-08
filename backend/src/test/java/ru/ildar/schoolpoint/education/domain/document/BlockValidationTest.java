@@ -396,6 +396,47 @@ class BlockValidationTest {
         assertThat(MeaningfulContentPolicy.isMeaningful(block)).isFalse();
     }
 
+    @Test
+    @DisplayName("IMAGE с валидным width проходит")
+    void imageWithValidWidthPasses() {
+        assertThatCode(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "IMAGE", "version": 1, "data": {"assetId": "a1b2c3d4-1111-2222-3333-444455556666", "width": 640}}
+                """))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("IMAGE без width проходит (опциональное поле)")
+    void imageWithoutWidthPasses() {
+        assertThatCode(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "IMAGE", "version": 1, "data": {"assetId": "a1b2c3d4-1111-2222-3333-444455556666"}}
+                """))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("IMAGE с width вне диапазона отклоняется")
+    void imageWithOutOfRangeWidthRejected() {
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "IMAGE", "version": 1, "data": {"assetId": "a1b2c3d4-1111-2222-3333-444455556666", "width": 0}}
+                """)))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("width out of range");
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "IMAGE", "version": 1, "data": {"assetId": "a1b2c3d4-1111-2222-3333-444455556666", "width": 4001}}
+                """)))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("width out of range");
+    }
+
+    @Test
+    @DisplayName("IMAGE с нецелочисленным width отклоняется")
+    void imageWithNonIntegerWidthRejected() {
+        assertThatThrownBy(() -> BlockRegistry.validateBlock(json("""
+                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "IMAGE", "version": 1, "data": {"assetId": "a1b2c3d4-1111-2222-3333-444455556666", "width": 640.5}}
+                """)))
+                .isInstanceOf(BlockValidationException.class)
+                .hasMessageContaining("width must be an integer");
+    }
+
     private static void validateYoutubeUrl(String url) {
         BlockRegistry.validateBlock(json("""
                 {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {"url": "%s"}}

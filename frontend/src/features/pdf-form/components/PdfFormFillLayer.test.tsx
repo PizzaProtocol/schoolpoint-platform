@@ -1,16 +1,32 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, screen } from '@testing-library/react';
 import { PdfFormFillLayer } from './PdfFormFillLayer';
 import type { PdfExerciseField } from '../model/types';
 
-vi.mock('../pdf/pdfCoordinates', () => ({
-  pdfRectToDomRect: (rect: { x: number; y: number; width: number; height: number }) => ({
-    left: rect.x,
-    top: rect.y,
-    width: rect.width,
-    height: rect.height,
-  }),
-}));
+vi.mock('../pdf/pdfCoordinates', async () => {
+  const actual = await vi.importActual<typeof import('../pdf/pdfCoordinates')>('../pdf/pdfCoordinates');
+  return {
+    ...actual,
+    pdfRectToDomRect: (rect: { x: number; y: number; width: number; height: number }) => ({
+      left: rect.x,
+      top: rect.y,
+      width: rect.width,
+      height: rect.height,
+    }),
+    getFieldVisualDomRect: (rect: { x: number; y: number; width: number; height: number }) => ({
+      left: rect.x,
+      top: rect.y,
+      width: rect.width,
+      height: rect.height,
+    }),
+    getFieldInteractionDomRect: (rect: { x: number; y: number; width: number; height: number }) => ({
+      left: rect.x,
+      top: rect.y,
+      width: rect.width,
+      height: rect.height,
+    }),
+  };
+});
 
 function makeField(overrides: Partial<PdfExerciseField> & Pick<PdfExerciseField, 'id' | 'pageIndex'>): PdfExerciseField {
   return {
@@ -730,5 +746,177 @@ describe('PdfFormFillLayer', () => {
     const previewA = queryPreview(container2, 'a');
     expect(previewA).not.toBeNull();
     expect(previewA!.textContent).toBe('valueA');
+  });
+});
+
+describe('PdfFormFillLayer — TRUE_FALSE selector', () => {
+  function renderTF(values: Record<string, string | boolean>, onFieldValueChange: (id: string, v: string | boolean) => void) {
+    return render(
+      <PdfFormFillLayer
+        pageIndex={0}
+        viewport={mockViewport}
+        fields={[makeField({ id: 'tf', pageIndex: 0, type: 'TRUE_FALSE', name: 'tf_1' })]}
+        values={values}
+        activeFieldId={null}
+        onFieldValueChange={onFieldValueChange}
+        onFieldFocus={vi.fn()}
+        onTabKey={vi.fn()}
+        setFieldRef={vi.fn()}
+        onClearActiveField={vi.fn()}
+      />
+    );
+  }
+
+  function tfTrigger(container: HTMLElement): HTMLElement | null {
+    return container.querySelector('[data-field-id="tf"][role="combobox"]');
+  }
+
+  function pickOption(container: HTMLElement, name: string): void {
+    fireEvent.click(tfTrigger(container)!);
+    fireEvent.click(screen.getByRole('option', { name }));
+  }
+
+  it('renders a compact T/F dropdown trigger over the frame instead of a free-text input', () => {
+    const { container } = renderTF({}, vi.fn());
+    expect(tfTrigger(container)).not.toBeNull();
+    fireEvent.click(tfTrigger(container)!);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['—', 'T', 'F']);
+    // A logical field never offers free-text entry…
+    expect(container.querySelector('input[data-field-id="tf"]')).toBeNull();
+    // …and the hit-area carries no checkbox semantics (single tab stop = trigger).
+    expect(queryByFieldId(container, 'tf')!.getAttribute('role')).toBeNull();
+  });
+
+  it('menu picks T / F / empty', () => {
+    const onFieldValueChange = vi.fn();
+    const { container } = renderTF({}, onFieldValueChange);
+    pickOption(container, 'T');
+    expect(onFieldValueChange).toHaveBeenCalledWith('tf', 'T');
+    pickOption(container, 'F');
+    expect(onFieldValueChange).toHaveBeenCalledWith('tf', 'F');
+    pickOption(container, 'Без ответа');
+    expect(onFieldValueChange).toHaveBeenCalledWith('tf', '');
+  });
+
+  it('selected value is shown and colored; readOnly disables the trigger', () => {
+    const { container, rerender } = renderTF({ tf: 'T' }, vi.fn());
+    const trigger = tfTrigger(container)!;
+    expect(trigger.textContent).toBe('T');
+    expect(trigger.style.color).toContain('22, 163, 74');
+
+    rerender(
+      <PdfFormFillLayer
+        pageIndex={0}
+        viewport={mockViewport}
+        fields={[makeField({ id: 'tf', pageIndex: 0, type: 'TRUE_FALSE', name: 'tf_1', readOnly: true })]}
+        values={{ tf: 'F' }}
+        activeFieldId={null}
+        onFieldValueChange={vi.fn()}
+        onFieldFocus={vi.fn()}
+        onTabKey={vi.fn()}
+        setFieldRef={vi.fn()}
+        onClearActiveField={vi.fn()}
+      />
+    );
+    const roTrigger = tfTrigger(container)!;
+    expect(roTrigger.textContent).toBe('F');
+    expect(roTrigger).toBeDisabled();
+    expect(roTrigger.style.color).toContain('234, 88, 12');
+    fireEvent.click(roTrigger);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('separate per-type logic: CHECKBOX toggles boolean, TEXT keeps the text input', () => {
+    const onFieldValueChange = vi.fn();
+    const { container } = render(
+      <PdfFormFillLayer
+        pageIndex={0}
+        viewport={mockViewport}
+        fields={[
+          makeField({ id: 'cb', pageIndex: 0, type: 'CHECKBOX', name: 'cb_1' }),
+          makeField({ id: 'tx', pageIndex: 0, type: 'TEXT', name: 'tx_1' }),
+          makeField({ id: 'tf', pageIndex: 0, type: 'TRUE_FALSE', name: 'tf_1' }),
+        ]}
+        values={{}}
+        activeFieldId="tx"
+        onFieldValueChange={onFieldValueChange}
+        onFieldFocus={vi.fn()}
+        onTabKey={vi.fn()}
+        setFieldRef={vi.fn()}
+        onClearActiveField={vi.fn()}
+      />
+    );
+    fireEvent.pointerDown(queryByFieldId(container, 'cb')!);
+    expect(onFieldValueChange).toHaveBeenCalledWith('cb', true);
+    expect(queryVisualInput(container, 'tx')).not.toBeNull();
+    expect(tfTrigger(container)).not.toBeNull();
+  });
+
+  it('TEXT fill visuals are transparent so native PDF lines show through', () => {
+    const fields = [
+      makeField({ id: 'active', pageIndex: 0 }),
+      makeField({ id: 'filled', pageIndex: 0 }),
+    ];
+    const { container } = render(
+      <PdfFormFillLayer
+        pageIndex={0}
+        viewport={mockViewport}
+        fields={fields}
+        values={{ active: '', filled: 'hello' }}
+        activeFieldId="active"
+        onFieldValueChange={vi.fn()}
+        onFieldFocus={vi.fn()}
+        onTabKey={vi.fn()}
+        setFieldRef={vi.fn()}
+        onClearActiveField={vi.fn()}
+      />
+    );
+    // Active input: no opaque white fill (faint focus tint only).
+    const input = queryVisualInput(container, 'active')!;
+    expect(input).not.toBeNull();
+    expect(input.style.backgroundColor).toBe('rgba(0, 102, 204, 0.05)');
+    // Inactive preview with a value: fully transparent, no white block.
+    const preview = queryPreview(container, 'filled')!;
+    expect(preview).not.toBeNull();
+    expect(preview.style.backgroundColor).toBe('transparent');
+    expect(preview.classList.contains('pdf-fill-preview-text')).toBe(true);
+  });
+
+  it('TEXT hit-area carries hover class and selection marker', () => {
+    const fields = [makeField({ id: 'tx', pageIndex: 0 })];
+    const { container, rerender } = render(
+      <PdfFormFillLayer
+        pageIndex={0}
+        viewport={mockViewport}
+        fields={fields}
+        values={{}}
+        activeFieldId={null}
+        onFieldValueChange={vi.fn()}
+        onFieldFocus={vi.fn()}
+        onTabKey={vi.fn()}
+        setFieldRef={vi.fn()}
+        onClearActiveField={vi.fn()}
+      />
+    );
+    const hit = queryByFieldId(container, 'tx')!;
+    expect(hit.classList.contains('pdf-fill-hit-text')).toBe(true);
+    expect(hit.getAttribute('data-selected')).toBeNull();
+
+    rerender(
+      <PdfFormFillLayer
+        pageIndex={0}
+        viewport={mockViewport}
+        fields={fields}
+        values={{}}
+        activeFieldId={null}
+        selectedFieldId="tx"
+        onFieldValueChange={vi.fn()}
+        onFieldFocus={vi.fn()}
+        onTabKey={vi.fn()}
+        setFieldRef={vi.fn()}
+        onClearActiveField={vi.fn()}
+      />
+    );
+    expect(queryByFieldId(container, 'tx')!.getAttribute('data-selected')).toBe('');
   });
 });

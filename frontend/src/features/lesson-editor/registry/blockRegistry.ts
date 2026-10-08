@@ -52,10 +52,42 @@ const registry = new Map<LessonBlockType, AnyBlockDefinition>();
 const dispatch = new Map<LessonBlockType, RegisteredAdapters>();
 
 /**
- * Safety cap on registry size. The closed `LessonBlockType` union (11
- * members) cannot physically reach this through the typed `defineBlock` API;
- * the cap is defense-in-depth for future union growth and guards against
- * runaway extension registration.
+ * Built-in bootstrap state. All registry state (maps + this flag) lives in
+ * this module, so `resetRegistry` restores a deterministic baseline for both
+ * production and tests. The registrar is plugged once by `registry/index`
+ * (which owns the definition list); until then lookups behave exactly as
+ * before (empty maps, no throw).
+ */
+let builtinRegistrar: (() => void) | null = null;
+let builtinsEnsured = false;
+
+/**
+ * Called once by `registry/index` at module scope to plug the built-in
+ * definitions bootstrap. Stores a function reference only — no call, so no
+ * circular-import TDZ risk at evaluation time.
+ */
+export function setBuiltinRegistrar(registrar: () => void): void {
+  builtinRegistrar = registrar;
+}
+
+/**
+ * Guarantees the built-in definitions are registered. Every public lookup
+ * calls this first: a fresh page load that restores an existing document
+ * (setDocument, no insertBlockAt yet) must already resolve
+ * editors/renderers/palette. Idempotent; deferred to lookup time, never at
+ * module evaluation (import-safe despite the registry/definition cycle).
+ */
+function ensureBuiltins(): void {
+  if (builtinsEnsured) return;
+  builtinsEnsured = true;
+  builtinRegistrar?.();
+}
+
+/**
+ * Safety cap on registry size. The closed `LessonBlockType` union
+ * (a small, fixed set) cannot physically reach this through the typed
+ * `defineBlock` API; the cap is defense-in-depth for future union growth and
+ * guards against runaway extension registration.
  */
 export const MAX_REGISTRY_ENTRIES = 64;
 
@@ -72,13 +104,16 @@ export function assertRegistryCapacity(size: number, max: number): void {
 
 /**
  * TEST ONLY — restores the pristine registry state by dropping every entry
- * from both maps. Used exclusively by unit tests (see beforeEach in
+ * from both maps and arming the built-in bootstrap again, so the next lookup
+ * deterministically re-registers the built-ins (extension definitions never
+ * come back by themselves). Used exclusively by unit tests (see beforeEach in
  * blockRegistry.test.ts) for test isolation; production code must never call
  * it. Not re-exported through any barrel.
  */
 export function resetRegistry(): void {
   registry.clear();
   dispatch.clear();
+  builtinsEnsured = false;
 }
 
 /**
@@ -89,6 +124,7 @@ export function resetRegistry(): void {
 function getDefinition<TType extends LessonBlockType>(
   type: TType,
 ): BlockDefinition<LessonBlockByType[TType]> | undefined {
+  ensureBuiltins();
   return registry.get(type) as BlockDefinition<LessonBlockByType[TType]> | undefined;
 }
 
@@ -138,10 +174,12 @@ export function defineBlock<TType extends LessonBlockType>(
  * type-correlated variant).
  */
 export function getBlockDefinition(type: LessonBlockType): AnyBlockDefinition | undefined {
+  ensureBuiltins();
   return registry.get(type);
 }
 
 export function hasBlockDefinition(type: LessonBlockType): boolean {
+  ensureBuiltins();
   return registry.has(type);
 }
 
@@ -162,6 +200,7 @@ export function createBlock<TType extends LessonBlockType>(type: TType): LessonB
 
 /** Ordered definitions for the palette/slash menu (registration order). */
 export function getPaletteDefinitions(): readonly AnyBlockDefinition[] {
+  ensureBuiltins();
   return [...registry.values()];
 }
 
@@ -170,6 +209,7 @@ export function getPaletteDefinitions(): readonly AnyBlockDefinition[] {
  * host renders. Absent when the definition has no editor.
  */
 export function getEditorAny(type: LessonBlockType): ComponentType<BlockEditorProps<LessonBlock>> | undefined {
+  ensureBuiltins();
   return dispatch.get(type)?.editorAny;
 }
 
@@ -185,5 +225,6 @@ export function getBlockEditor<TType extends LessonBlockType>(
  * is needed (or allowed) here: a newly registered type renders immediately.
  */
 export function renderBlock(block: LessonBlock): ReactNode | null {
+  ensureBuiltins();
   return dispatch.get(block.type)?.renderAny(block) ?? null;
 }

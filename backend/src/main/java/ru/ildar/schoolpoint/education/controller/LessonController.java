@@ -13,9 +13,11 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.education.application.dto.LessonPatchRequest;
+import ru.ildar.schoolpoint.education.application.dto.LessonReadinessResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonResponse;
 import ru.ildar.schoolpoint.education.application.dto.LessonUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
+import ru.ildar.schoolpoint.education.application.dto.UpdateLessonReadinessRequest;
 import ru.ildar.schoolpoint.education.application.service.LessonService;
 
 @RestController
@@ -177,5 +179,64 @@ public class LessonController {
             CurrentUser currentUser
     ) {
         return lessonService.restore(topicId, id, currentUser.userId());
+    }
+
+    @GetMapping("/{id}/readiness")
+    @Operation(summary = "Get lesson readiness",
+            description = "Computes the lesson readiness state: system requirements, "
+                    + "actual exercise count, per-criterion satisfied flags, systemReady, "
+                    + "and author readiness confirmation state (authorReady, authorConfirmedBy, "
+                    + "authorConfirmedAt). Nothing is persisted by this endpoint.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
+    public LessonReadinessResponse getReadiness(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.getReadiness(topicId, id, currentUser.userId());
+    }
+
+    @PutMapping("/{id}/readiness")
+    @Operation(summary = "Update lesson readiness requirements",
+            description = "Sets the per-lesson readiness requirements "
+                    + "(first criterion: minExercises, 0..1000). "
+                    + "Creates the requirements row on first update.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public LessonReadinessResponse updateReadiness(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateLessonReadinessRequest request,
+            CurrentUser currentUser
+    ) {
+        return lessonService.updateReadiness(topicId, id, request, currentUser.userId());
+    }
+
+    @PutMapping("/{id}/readiness/author")
+    @Operation(summary = "Confirm lesson author readiness",
+            description = "Records the current user as the confirmer with the current "
+                    + "timestamp. Idempotent: repeated confirms update the confirmer "
+                    + "and timestamp without creating a new row. Independent of "
+                    + "systemReady; does not change lesson status.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public LessonReadinessResponse confirmAuthorReadiness(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.confirmAuthorReadiness(topicId, id, currentUser.userId());
+    }
+
+    @DeleteMapping("/{id}/readiness/author")
+    @Operation(summary = "Withdraw lesson author readiness confirmation",
+            description = "Withdraws the author readiness confirmation: sets confirmed=false "
+                    + "and clears confirmedBy/confirmedAt. Does not change lesson status. "
+                    + "If no confirmation exists, the operation is a no-op.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public LessonReadinessResponse unconfirmAuthorReadiness(
+            @PathVariable Long topicId,
+            @PathVariable Long id,
+            CurrentUser currentUser
+    ) {
+        return lessonService.unconfirmAuthorReadiness(topicId, id, currentUser.userId());
     }
 }

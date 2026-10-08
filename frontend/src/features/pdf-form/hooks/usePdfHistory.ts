@@ -10,6 +10,14 @@ interface UsePdfHistoryProps {
 export function usePdfHistory({ dispatch, canUndo, canRedo }: UsePdfHistoryProps): void {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      // Never hijack native text undo inside editable controls
+      // (answer inputs, sidebars, search fields).
+      const target = e.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (target.isContentEditable) return;
+      }
       const isMeta = e.metaKey || e.ctrlKey;
       if (!isMeta) return;
 

@@ -102,12 +102,75 @@ feature-name/
 └── services/     Business logic
 ```
 
+### Audio Player (`shared/audio/`)
+
+`SchoolPointAudioPlayer` is a self-contained, reusable playback component. It
+receives an asset reference and knows nothing about lessons, lesson ASTs,
+exercises or any Zustand store — all state it produces is ephemeral UI state.
+
+| File | Role |
+|---|---|
+| `types.ts` | `AudioPlaybackSnapshot`, `AudioPlaybackHandle`, failure reasons |
+| `streamAuth.ts` | Stream URL + `Authorization`/`X-School-Id` headers, `ApiClient`-parity HTTP error mapping (401 logout, 403 bus) |
+| `mediaStreamSource.ts` | `MediaSource` transport: authenticated `fetch` → `SourceBuffer.appendBuffer` → object URL on a private `<audio>` |
+| `peaksProvider.ts` | `PeaksProvider` interface (future server-side peaks) |
+| `clientSidePeaksProvider.ts` | Phase 3 provider: one deferred fetch, `OfflineAudioContext` decode at 8 kHz, downsample, 24 MB budget, LRU cache |
+| `wavesurferAdapter.ts` | Owns the transport, lazily imports wavesurfer.js, renders peaks, exposes `AudioPlaybackHandle` |
+| `SchoolPointAudioPlayer.tsx` | MUI surface: play/pause, waveform, time, status/error text, keyboard + ARIA |
+
+**Why MSE instead of `<audio src>`:** backend auth is a stateless
+`Authorization: Bearer` header, and media elements cannot attach headers — the
+same limitation that forces image/PDF previews through a blob URL
+(`useLessonAsset`). Downloading the whole asset first is not acceptable for long
+recordings, so `fetch` owns the request and bytes are appended to a `SourceBuffer`
+as they arrive. Playback starts after the first segment; no whole-asset blob is
+created.
+
+**Why wavesurfer.js is constructed without a URL:** `Player.setSrc` removes the
+element's `src` whenever the incoming URL differs from the current one, which
+would detach the MediaSource. The adapter therefore constructs wavesurfer with
+`peaks` + `duration` + the transport's element as `media`; the deferred
+constructor `load()` then short-circuits in `setSrc`. wavesurfer.js is used for
+rendering and click/drag seeking only — play/pause go straight to the media
+element, so a renderer failure cannot break playback. Note that
+`load(url)` must never be used here: it calls `Fetcher.fetchBlob` and downloads
+the entire file.
+
+**Scope:** Phase 3 delivers the player only. Lesson/Exercise AUDIO integration and
+server-side waveform generation are not part of it.
+
 ### Design System
 
 - CSS custom properties for accent color
 - Light/dark themes with full MUI customization
 - Role-specific colors (student, teacher, parent, administrator)
 - Design tokens: spacing, radii, fonts, elevations, motion
+
+### Render-Failure Guard (`AppErrorBoundary`)
+
+`AppErrorBoundary` wraps the whole app in `AppRouter` (above `AppProviders`, so
+a provider failure is caught too) and is mounted a second time in the workspace
+slot (`WorkspaceErrorBoundary`, a thin subclass — one implementation only).
+It also installs the page-level `error` / `unhandledrejection` listeners via
+`shared/lib/browser/globalErrorHandlers.ts`.
+
+Two failure classes are handled differently, classified by
+`shared/lib/browser/thirdPartyExtensionErrors.ts` (`isThirdPartyExtensionError`):
+- **Our own bug** → `console.error` with the component stack, fallback is
+  `AppCrashScreen` («Что-то пошло не так» + «Перезагрузить»), localized via the
+  `appError` dictionary and safe to render above the providers.
+- **Third-party browser extension signature** (`chrome-extension://` /
+  `moz-extension://`, a `content.js` / `background.js` / `popup.js` /
+  `page.js` frame, a canary-only `useCache` call, the React DevTools global
+  hook) → `console.warn` + a bounded silent remount of the subtree
+  (`MAX_EXTENSION_RECOVERIES = 2`), because an extension that patches shared
+  globals (`fetch`, `Promise`, timers, DevTools hook) can leave React's
+  internals unable to finish the current render pass. Matching is strict so a
+  real bug is never downgraded to a warning.
+
+Not interceptable: an extension's **own** isolated-world exceptions (e.g.
+`Uncaught (in promise) … at content.js:18`) never reach the page's listeners or
+the React tree, so that console line stays. See `docs/ai/known-issues.md`.
 
 ### Testing
 

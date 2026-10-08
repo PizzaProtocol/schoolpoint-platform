@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import {
   createBrowserRouter,
   RouterProvider,
@@ -7,9 +7,8 @@ import {
   useLocation,
   type RouteObject,
 } from 'react-router-dom';
-import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import { AppProviders } from '../providers/AppProviders';
+import { AppErrorBoundary } from '../layouts/AppErrorBoundary';
 import { ProtectedRoute } from '../../shared/ui/ProtectedRoute';
 import { AuthLayout } from '../layouts/AuthLayout';
 import { MainLayout } from '../layouts/MainLayout';
@@ -59,12 +58,6 @@ const LocationTracker: React.FC = () => {
   return null;
 };
 
-const PageLoader: React.FC = () => (
-  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
-    <CircularProgress />
-  </Box>
-);
-
 const RootLayout: React.FC = () => (
   <>
     <LocationTracker />
@@ -110,7 +103,10 @@ const appRoutes: RouteObject[] = [
             element: <WorkspaceAccessGuard />,
             children: [
               {
-                element: <Suspense fallback={<PageLoader />}><WorkspaceRouter /></Suspense>,
+                // No Suspense here by design: the boundary lives inside
+                // WorkspaceLayout (around the outlet content only), so a
+                // suspending lazy chunk never unmounts the workspace shell.
+                element: <WorkspaceRouter />,
                 children: [
                   { path: 'system/*', element: <SystemAdminRoutes /> },
                   { path: 'admin/*', element: <PlatformAdminRoutes /> },
@@ -161,8 +157,14 @@ const router = createBrowserRouter(appRoutes);
 
 export const AppRouter: React.FC = () => {
   return (
-    <AppProviders>
-      <RouterProvider router={router} />
-    </AppProviders>
+    // Outermost guard: it also covers the providers below, so a render failure
+    // in Auth/Theme/Query setup still ends on a recovery screen instead of a
+    // blank page. It also installs the page-level error / unhandledrejection
+    // filters used to isolate third-party extension failures.
+    <AppErrorBoundary>
+      <AppProviders>
+        <RouterProvider router={router} />
+      </AppProviders>
+    </AppErrorBoundary>
   );
 };

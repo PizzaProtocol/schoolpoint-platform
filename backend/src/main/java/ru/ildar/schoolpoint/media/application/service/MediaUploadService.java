@@ -85,6 +85,57 @@ public class MediaUploadService {
         return mediaAssetRepository.save(asset);
     }
 
+    /**
+     * Authoritative result of an exercise image upload (Phase 9 M1).
+     * Dimensions are read server-side from the stored bytes and are the
+     * single source of truth for {@code image_width}/{@code image_height}.
+     */
+    public record ExerciseImageUpload(MediaAsset asset, int width, int height) {
+    }
+
+    private static final java.util.Set<String> EXERCISE_IMAGE_EXTENSIONS =
+            java.util.Set.of("png", "jpg", "jpeg", "webp");
+
+    /**
+     * Uploads an image for an interactive-image exercise document.
+     * <p>
+     * Accepts only PNG/JPEG/WebP (by extension AND magic bytes), enforces the
+     * IMAGE size limit, and derives dimensions server-side via
+     * {@link ImageDimensionReader} (header-only parse + pixel caps).
+     */
+    @Transactional
+    public ExerciseImageUpload uploadExerciseImage(MultipartFile file, Long userId) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Uploaded file is empty");
+        }
+
+        String extension = extensionOf(file.getOriginalFilename());
+        if (!EXERCISE_IMAGE_EXTENSIONS.contains(extension)) {
+            throw new BusinessException(
+                    "Only PNG, JPEG and WebP images are accepted for exercise images");
+        }
+        AssetType assetType = FileTypePolicy.resolveType(extension);
+        if (assetType != AssetType.IMAGE) {
+            throw new BusinessException("Only image files are accepted for exercise images");
+        }
+        enforceSizeLimit(assetType, file.getSize());
+        String mime = verifyContent(assetType, extension, file);
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new BusinessException("Failed to read uploaded image", e);
+        }
+        ImageDimensionReader.ImageDimensions dims = ImageDimensionReader.readDimensions(bytes);
+        String storageKey = UUID.randomUUID().toString();
+        String sha256 = writeAndHash(file, storageKey);
+
+        MediaAsset asset = new MediaAsset(assetType,
+                sanitizeFilename(file.getOriginalFilename()), storageKey,
+                mime, file.getSize(), sha256, userId);
+        return new ExerciseImageUpload(mediaAssetRepository.save(asset), dims.width(), dims.height());
+    }
+
     private void enforceSizeLimit(AssetType type, long sizeBytes) {
         long limit = mediaProperties.maxBytesFor(type);
         if (sizeBytes > limit) {

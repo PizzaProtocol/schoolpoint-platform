@@ -1,9 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   Dialog,
-  AppBar,
-  Toolbar,
-  IconButton,
   Typography,
   Button,
   Box,
@@ -11,16 +8,19 @@ import {
   Paper,
   Alert,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
-import RefreshIcon from '@mui/icons-material/Refresh';
 
 import { usePdfDocument } from '../../../pdf-form/hooks/usePdfDocument';
 import { PdfFormEditor } from '../../../pdf-form/components/PdfFormEditor';
 import type { PdfExerciseField } from '../../../pdf-form/model/types';
-import { arePdfFieldsSemanticallyEqual, arePdfFieldsStructurallyEqual } from '../../../pdf-form/model/arePdfFieldsEqual';
+import { arePdfFieldsSemanticallyEqual } from '../../../pdf-form/model/arePdfFieldsEqual';
+import { ExerciseComposerHeader } from './ExerciseComposerHeader';
+import { ComposerOverflowMenu } from './ComposerOverflowMenu';
 import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
+import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
+import { dtoFieldTypeToFormType } from '../../../pdf-form/model/pdfFieldDisplay';
+import { normalizeTrueFalse } from '../../../pdf-form/model/trueFalse';
 
 export interface PdfExerciseDraft {
   id: string;
@@ -37,19 +37,25 @@ export interface PdfExerciseDraft {
 
 function mapDtoToField(dto: PdfExerciseDocumentDto['fields'][number]): PdfExerciseField {
   const rawValue = (dto as unknown as { value?: string | null }).value;
-  const isCheckbox = dto.fieldType === 'CHECKBOX';
-  const value: string | boolean = rawValue == null ? '' : isCheckbox ? rawValue === 'true' : rawValue;
+  const type = dtoFieldTypeToFormType(dto.fieldType);
+  const value: string | boolean = rawValue == null
+    ? ''
+    : type === 'CHECKBOX'
+      ? rawValue === 'true'
+      : type === 'TRUE_FALSE'
+        ? (normalizeTrueFalse(rawValue) ?? '')
+        : rawValue;
   const dtoWithStyle = dto as unknown as { fontSize?: number | null; textColor?: string | null };
   return {
     id: dto.id,
     name: dto.name,
-    type: (isCheckbox ? 'CHECKBOX' : 'TEXT') as PdfExerciseField['type'],
+    type,
     pageIndex: dto.pageIndex,
     rect: { x: dto.x, y: dto.y, width: dto.width, height: dto.height },
     value,
     required: dto.required,
     readOnly: dto.readOnly,
-    fontSize: dtoWithStyle.fontSize ?? 12,
+    fontSize: dtoWithStyle.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
     textColor: dtoWithStyle.textColor ?? '#000000',
   };
 }
@@ -108,12 +114,14 @@ export function PdfQuestionComposer({
   const wrappedSetCurrentFields = useCallback((nextFields: PdfExerciseField[]) => {
     const prev = currentFieldsRef.current;
     if (prev && arePdfFieldsSemanticallyEqual(prev, nextFields)) return;
+    currentFieldsRef.current = nextFields;
     setCurrentFields(nextFields);
   }, []);
 
   const wrappedSetSourceIndices = useCallback((next: number[] | null) => {
     const prev = currentSourceRef.current;
     if (JSON.stringify(prev) === JSON.stringify(next)) return;
+    currentSourceRef.current = next;
     setCurrentSourcePageIndices(next);
   }, []);
 
@@ -124,7 +132,7 @@ export function PdfQuestionComposer({
     }
     if (pdf && currentFields && existingDocument && !isLoadingExisting) {
       const mappedExisting = existingDocument.fields.map(mapDtoToField);
-      if (arePdfFieldsStructurallyEqual(currentFields, mappedExisting)) {
+      if (arePdfFieldsSemanticallyEqual(currentFields, mappedExisting)) {
         return;
       }
     }
@@ -235,7 +243,8 @@ export function PdfQuestionComposer({
   );
 
   const handleSave = useCallback(async () => {
-    const fieldsToSave = structuredClone(currentFields ?? initialExtractedFields);
+    // Use ref to avoid stale closure when Save clicked immediately after typing
+    const fieldsToSave = structuredClone(currentFieldsRef.current ?? currentFields ?? initialExtractedFields);
     console.log('[PDF SAVE VALUES] ' + JSON.stringify({ fieldCount: fieldsToSave.length, textValuesCount: fieldsToSave.filter((f) => f.type === 'TEXT' && typeof f.value === 'string' && f.value.trim() !== '').length, checkedCount: fieldsToSave.filter((f) => f.type === 'CHECKBOX' && f.value === true).length, sample: fieldsToSave[0] ? { id: fieldsToSave[0].id, type: fieldsToSave[0].type, value: fieldsToSave[0].value } : null, sampleWithTest: fieldsToSave.find((f) => f.value === 'Test') ? { id: fieldsToSave.find((f) => f.value === 'Test')!.id, value: 'Test' } : null, isEditingExisting, existingDocumentId: existingDocument?.id ?? null, hasOnSaveExisting: !!onSaveExisting, isSaving, isLoadingExisting }));
     setSaveError(null);
 
@@ -252,11 +261,11 @@ export function PdfQuestionComposer({
             existingDocument.id,
             file,
             currentPageCount,
-            currentSourcePageIndices,
+            currentSourceRef.current ?? currentSourcePageIndices,
           );
         }
         console.log('[PDF SAVE API START] ' + JSON.stringify({ documentId: existingDocument.id, fieldCount: fieldsToSave.length, fieldsWithValue: fieldsToSave.filter((f) => f.value != null && f.value !== '' && f.value !== false).length, sampleValues: fieldsToSave.slice(0, 3).map((f) => ({ id: f.id, value: f.value })) }));
-        await onSaveExisting(existingDocument.id, fieldsToSave, currentSourcePageIndices);
+        await onSaveExisting(existingDocument.id, fieldsToSave, currentSourceRef.current ?? currentSourcePageIndices);
         console.log('[PDF SAVE API SUCCESS] ' + JSON.stringify({ documentId: existingDocument.id }));
         handleClose();
       } catch (err) {
@@ -276,7 +285,7 @@ export function PdfQuestionComposer({
       fileName,
       pageCount: numPages,
       fields: fieldsToSave,
-      sourcePageIndices: currentSourcePageIndices,
+      sourcePageIndices: currentSourceRef.current ?? currentSourcePageIndices,
       pdfBuffer,
       createdAt: new Date().toISOString(),
     };
@@ -307,56 +316,43 @@ export function PdfQuestionComposer({
 
   return (
     <Dialog fullScreen open={open} onClose={handleClose}>
-      <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
-        <Toolbar sx={{ gap: 0.5, minHeight: 56, px: { xs: 1, md: 1.5 } }}>
-          <IconButton edge="start" onClick={handleClose} aria-label="Закрыть" size="small">
-            <CloseIcon fontSize="small" />
-          </IconButton>
-
-          <Box sx={{ minWidth: 0, flex: '1 1 auto', pr: 1 }}>
-            <Typography noWrap variant="subtitle1" sx={{ fontWeight: 600, fontSize: '1rem', lineHeight: 1.3 }}>
-              {isEditingExisting
-                ? `Интерактивный PDF: редактирование`
-                : fileName ? `Интерактивный PDF: ${fileName}` : 'Новое интерактивное PDF-задание'}
-            </Typography>
-          </Box>
-
-          {pdf && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Button
-                color="inherit"
-                size="small"
-                startIcon={<RefreshIcon />}
-                onClick={handleChangeFile}
-                disabled={isSaving}
-              >
-                Сменить файл
-              </Button>
-              <Button
-                variant="contained"
-                color="primary"
-                size="small"
-                onClick={handleSave}
-                disabled={isSaving || isLoadingExisting}
-              >
-                {isSaving ? <CircularProgress size={16} color="inherit" sx={{ mr: 1 }} /> : null}
-                {isEditingExisting ? 'Сохранить изменения' : 'Сохранить задание'}
-              </Button>
-              <input
-                ref={headerFileInputRef}
-                type="file"
-                accept=".pdf,application/pdf"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleFileSelect(f);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </Box>
-          )}
-        </Toolbar>
-      </AppBar>
+      <ExerciseComposerHeader
+        title={isEditingExisting
+          ? `Интерактивный PDF: редактирование`
+          : fileName ? `Интерактивный PDF: ${fileName}` : 'Новое интерактивное PDF-задание'}
+        onClose={handleClose}
+        actions={pdf && (
+          <>
+            {/* Единый правый край шапки: слева ⋯, справа зелёная «Сохранить».
+                «Сменить файл» живёт в ⋯, как в Image-композере. */}
+            <ComposerOverflowMenu
+              fieldsCount={(currentFields ?? initialExtractedFields)?.length ?? 0}
+              onChangeFile={handleChangeFile}
+            />
+            <Button
+              variant="contained"
+              color="success"
+              size="small"
+              onClick={handleSave}
+              disabled={isSaving || isLoadingExisting}
+            >
+              {isSaving ? <CircularProgress size={16} color="inherit" sx={{ mr: 1 }} /> : null}
+              {isEditingExisting ? 'Сохранить изменения' : 'Сохранить задание'}
+            </Button>
+            <input
+              ref={headerFileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleFileSelect(f);
+                e.currentTarget.value = '';
+              }}
+            />
+          </>
+        )}
+      />
 
       <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', overflow: 'hidden' }}>
         {(error || existingLoadError || saveError) && (

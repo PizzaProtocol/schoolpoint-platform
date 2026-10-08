@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { activitiesApi } from '../api/activities.api';
 import { activityKeys } from './activityKeys';
+import { invalidateLessonReadiness } from '../../lessons/hooks/useLessonReadiness';
 import type { CreateActivityRequest, UpdateActivityRequest, ActivityPatchRequest } from '../types/Activity';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
@@ -25,8 +26,14 @@ export function useCreateActivity() {
   return useMutation({
     mutationFn: ({ lessonId, data }: { lessonId: number; data: CreateActivityRequest }) =>
       activitiesApi.create(lessonId, data),
-    onSuccess: (_result, { lessonId }) => {
+    onSuccess: (_result, { lessonId, data }) => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
+      // Backend counts only activities linked to an exercise
+      // (countExercisesByLessonId: exerciseId OR exerciseReferenceId).
+      // A plain activity never changes the count — no invalidation for it.
+      if (data.exerciseId != null) {
+        invalidateLessonReadiness(queryClient, lessonId);
+      }
     },
   });
 }
@@ -59,6 +66,10 @@ export function useDeleteActivity(lessonId: number) {
     mutationFn: (id: number) => activitiesApi.delete(lessonId, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
+      // Soft-delete removes the row from the backend count when it was linked.
+      // The frontend Activity DTO carries no exerciseReferenceId, so link
+      // status is not reliably provable here — invalidate for this lesson.
+      invalidateLessonReadiness(queryClient, lessonId);
     },
   });
 }

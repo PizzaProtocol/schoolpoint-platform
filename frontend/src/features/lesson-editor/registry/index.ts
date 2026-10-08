@@ -7,7 +7,7 @@
  * dependencies between block definitions and the editor store.
  */
 
-import { defineBlock } from './blockRegistry';
+import { defineBlock, setBuiltinRegistrar } from './blockRegistry';
 import { textBlockDefinition } from '../blocks/text/TextBlock';
 import { headingBlockDefinition } from '../blocks/heading/HeadingBlock';
 import { quoteBlockDefinition } from '../blocks/quote/QuoteBlock';
@@ -17,11 +17,13 @@ import { mathBlockDefinition } from '../blocks/math/MathBlock';
 import { youtubeBlockDefinition } from '../blocks/youtube/YoutubeBlock';
 import { imageBlockDefinition } from '../blocks/image/ImageBlock';
 import { fileBlockDefinition } from '../blocks/file/FileBlock';
+import { audioBlockDefinition } from '../blocks/audio/AudioBlock';
+import { pdfBlockDefinition } from '../blocks/pdf/PdfBlock';
 import { drawingBlockDefinition } from '../blocks/drawing/DrawingBlock';
 import { activityReferenceBlockDefinition } from '../blocks/activity-reference/ActivityReferenceBlock';
 import { questionReferenceBlockDefinition } from '../blocks/question-reference/QuestionReferenceBlock';
 
-let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition)[] | null = null;
+let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof audioBlockDefinition | typeof pdfBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition)[] | null = null;
 
 /**
  * Lazily-built ordered definitions list. Accessing this after all block
@@ -39,6 +41,8 @@ export function getRegisteredDefinitions() {
       youtubeBlockDefinition,
       imageBlockDefinition,
       fileBlockDefinition,
+      audioBlockDefinition,
+      pdfBlockDefinition,
       drawingBlockDefinition,
       activityReferenceBlockDefinition,
       questionReferenceBlockDefinition,
@@ -62,6 +66,8 @@ export {
   youtubeBlockDefinition,
   imageBlockDefinition,
   fileBlockDefinition,
+  audioBlockDefinition,
+  pdfBlockDefinition,
   drawingBlockDefinition,
   activityReferenceBlockDefinition,
   questionReferenceBlockDefinition,
@@ -91,6 +97,8 @@ export function registerAllBlocks(): void {
   defineBlock(youtubeBlockDefinition);
   defineBlock(imageBlockDefinition);
   defineBlock(fileBlockDefinition);
+  defineBlock(audioBlockDefinition);
+  defineBlock(pdfBlockDefinition);
   defineBlock(drawingBlockDefinition);
   defineBlock(activityReferenceBlockDefinition);
   defineBlock(questionReferenceBlockDefinition);
@@ -109,3 +117,12 @@ export function ensureBlocksRegistered(): void {
     registerAllBlocks();
   }
 }
+
+// Plug the built-in bootstrap into the registry so ITS lookups resolve
+// definitions even when no store mutation ran first (a page load that
+// restores an existing document never calls `insertBlockAt`, so
+// `ensureBlocksRegistered` would otherwise not run before the first
+// `getEditorAny` / `renderBlock` / palette read). Only a function reference
+// is stored here — the actual registration is deferred to lookup time, which
+// keeps this import cycle TDZ-safe.
+setBuiltinRegistrar(ensureBlocksRegistered);

@@ -3,11 +3,13 @@ import { Box, Typography, Paper, Stack } from '@mui/material';
 import { Image as ImageIcon } from '@mui/icons-material';
 import { useEditorBlocks } from '../model/editorStore';
 import type { LessonBlock, InlineNode } from '../model/types';
+import { renderBlock } from '../registry/blockRegistry';
 import { InlineNodesView, ParagraphNodesView } from './InlineNodesView';
 import { useAssetObjectUrl } from '../hooks/useLessonAsset';
 import { CALLOUT_DEFINITIONS } from '../model/calloutRegistry';
 import { DividerLine } from '../blocks/divider/DividerBlock';
 import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
+import { SchoolPointAudioPlayer } from '../../../shared/audio';
 import katex from 'katex';
 import type { KatexOptions } from 'katex';
 
@@ -59,12 +61,32 @@ function YoutubeView({ url }: { url: string }): ReactNode {
   );
 }
 
-function ImageView({ assetId, alt, caption }: { assetId: string; alt: string; caption?: string }): ReactNode {
+function ImageView({
+  assetId,
+  alt,
+  caption,
+  width,
+}: {
+  assetId: string;
+  alt: string;
+  caption?: string;
+  width?: number;
+}): ReactNode {
   const url = useAssetObjectUrl(assetId) ?? undefined;
   return (
     <Box sx={{ my: 1 }}>
       {url != null ? (
-        <Box component="img" src={url} alt={alt} loading="lazy" sx={{ maxWidth: '100%', borderRadius: 1.5, display: 'block' }} />
+        <Box
+          component="img"
+          src={url}
+          alt={alt}
+          loading="lazy"
+          sx={{
+            borderRadius: 1.5,
+            display: 'block',
+            ...(width != null ? { width, maxWidth: '100%', height: 'auto' } : { maxWidth: '100%' }),
+          }}
+        />
       ) : (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'text.disabled' }}>
           <ImageIcon fontSize="small" />
@@ -154,11 +176,27 @@ export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
     case 'YOUTUBE':
       return <YoutubeView url={block.data.url} />;
     case 'IMAGE':
-      return <ImageView assetId={block.data.assetId} alt={block.data.alt ?? ''} caption={block.data.caption} />;
+      return (
+        <ImageView assetId={block.data.assetId} alt={block.data.alt ?? ''} caption={block.data.caption} width={block.data.width} />
+      );
     case 'FILE':
       return <FileView title={block.data.title} />;
+    case 'AUDIO':
+      // Defensive: an asset-less shell is omitted from the save payload, but the
+      // renderer reads the in-memory store and must never start a stream with an
+      // empty asset UUID. Same guard as `AudioBlockRenderer`.
+      if (!block.data.assetId) return null;
+      return (
+        <Box sx={{ my: 1 }}>
+          <SchoolPointAudioPlayer assetUuid={block.data.assetId} title={block.data.title} />
+        </Box>
+      );
     case 'QUESTION_REFERENCE':
       return <QuestionReferenceCard block={block} />;
+    case 'PDF':
+      // Phase 2: no canvas renderer yet — the registry placeholder keeps the
+      // block visible (instead of silently dropping it) in preview surfaces.
+      return <>{renderBlock(block)}</>;
     default:
       return null;
   }

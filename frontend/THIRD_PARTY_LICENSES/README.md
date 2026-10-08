@@ -26,3 +26,20 @@
 
 These icons are licensed under the MIT License by Microsoft Corporation.
 See `MICROSOFT_FLUENT_EMOJI_LICENSE.txt` for the full license text.
+
+## wavesurfer.js
+
+- **Package**: `wavesurfer.js` (npm dependency, not vendored)
+- **Source**: https://github.com/katspaugh/wavesurfer.js
+- **License**: BSD-3-Clause License
+- **Copyright**: Copyright (c) 2012-2023, katspaugh and contributors
+- **Files used**: waveform rendering + seek interaction for the reusable audio
+  player (`src/shared/audio/`). The library is bundled as an npm dependency
+  and loaded lazily; no source code is copied into this repository.
+
+### License
+
+BSD-3-Clause requires that the copyright notice and the conditions and
+disclaimer appear in redistributions (both source and binary form). The
+library ships its full license text in the npm package and it is reproduced
+here. See `WAVESURFER_JS_LICENSE.txt` for the full license text.

@@ -20,6 +20,17 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    // TEMP DIAGNOSTIC ONLY (prod loop check): mirror dev /api proxy.
+    // TODO: REMOVE after verification.
+    port: 3002,
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_BASE_URL || 'http://localhost:8080',
+        changeOrigin: true,
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

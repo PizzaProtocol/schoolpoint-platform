@@ -1,4 +1,5 @@
 import { Box, IconButton, Paper, Tooltip, alpha, type SxProps, type Theme } from '@mui/material';
+import type { ReactNode } from 'react';
 import {
   Add as AddIcon,
   CenterFocusStrong as FitViewIcon,
@@ -26,6 +27,9 @@ export interface CanvasControlsProps {
   readonly maxZoomReached?: boolean;
   /** Disable zoom-out when min zoom is reached. */
   readonly minZoomReached?: boolean;
+  /** Optional live zoom indicator (e.g. `<CanvasZoomLabel />`) rendered
+   *  between Zoom In and Zoom Out. Pure display slot — no state lives here. */
+  readonly zoomIndicator?: ReactNode;
   /** Extra CSS class on the root element. */
   readonly className?: string;
   /** MUI sx overrides for the root wrapper. */
@@ -59,6 +63,8 @@ const BUTTON_SX: SxProps<Theme> = {
  *   ┌─────────┐               ┌─────────┐
  *   │    +    │  Zoom In      │    ›    │  Expand
  *   ├─────────┤               └─────────┘
+ *   │  100%   │  Zoom indicator (optional `zoomIndicator` slot)
+ *   ├─────────┤
  *   │    −    │  Zoom Out
  *   ├─────────┤
  *   │    ⛶    │  Fit View
@@ -74,6 +80,7 @@ export function CanvasControls({
   onToggleCollapse,
   maxZoomReached = false,
   minZoomReached = false,
+  zoomIndicator,
   className,
   sx,
 }: CanvasControlsProps) {
@@ -136,6 +143,9 @@ export function CanvasControls({
                 </IconButton>
               </span>
             </Tooltip>
+
+            {/* ── Live zoom indicator (optional slot) ─────── */}
+            {zoomIndicator}
 
             {/* ── Zoom Out ───────────────────────────────── */}
             <Tooltip title="Отдалить" placement="right" arrow>

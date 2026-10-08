@@ -45,7 +45,7 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   MULTIPLE_CHOICE: 'Несколько правильных',
   TRUE_FALSE: 'Верно/Неверно',
   SHORT_TEXT: 'Короткий текст',
-  NUMBER: 'Число',
+  NUMBER: 'Числовой ответ',
   INPUT: 'Поле ввода',
   MATCHING: 'Соответствие',
   ORDERING: 'Порядок',
@@ -53,6 +53,8 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   FILL_IN_BLANKS: 'Заполнить пропуски',
   FILL_GAPS: 'Заполнить пропуски',
   INTERACTIVE_PDF: 'Интерактивный PDF',
+  INTERACTIVE_IMAGE: 'Интерактивное изображение',
+  SENTENCE_BUILDER: 'Собрать предложение',
 };
 
 export const INPUT_TYPE_OPTIONS: { value: InputType; label: string }[] = [

@@ -12,9 +12,11 @@ import ru.ildar.schoolpoint.authorization.security.service.PermissionResolver;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.context.SchoolContext;
 import ru.ildar.schoolpoint.context.SchoolContextData;
+import ru.ildar.schoolpoint.education.application.dto.pdf.PdfExerciseAnnotationDto;
 import ru.ildar.schoolpoint.education.application.dto.pdf.PdfExerciseDocumentDto;
 import ru.ildar.schoolpoint.education.application.dto.pdf.PdfExerciseFieldDto;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseAnnotationPersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseDocumentPersistencePort;
 import ru.ildar.schoolpoint.education.application.port.out.PdfExerciseFieldPersistencePort;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
@@ -50,6 +52,8 @@ class PdfFieldServiceTest {
     @Mock
     private PdfExerciseFieldPersistencePort pdfFieldPort;
     @Mock
+    private PdfExerciseAnnotationPersistencePort pdfAnnotationPort;
+    @Mock
     private ExercisePersistencePort exercisePersistencePort;
     @Mock
     private SchoolContext schoolContext;
@@ -74,7 +78,7 @@ class PdfFieldServiceTest {
     @BeforeEach
     void setUp() {
         service = new PdfFieldService(
-                pdfDocumentPort, pdfFieldPort, exercisePersistencePort, questionRepository,
+                pdfDocumentPort, pdfFieldPort, pdfAnnotationPort, exercisePersistencePort, questionRepository,
                 schoolContext, permissionResolver, mediaAssetRepository, mediaStorage);
         exercise = mock(Exercise.class);
         lenient().when(exercise.getId()).thenReturn(EXERCISE_ID);
@@ -133,6 +137,98 @@ class PdfFieldServiceTest {
         }).when(doc).updateTitle(any(), any());
 
         return doc;
+    }
+
+    @Nested
+    @DisplayName("bulkReplaceAnnotations")
+    class BulkReplaceAnnotationsTests {
+
+        private void stubAnnotationsSaveAll() {
+            lenient().when(pdfAnnotationPort.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        }
+
+        private PdfExerciseAnnotationDto textBoxDto() {
+            return new PdfExerciseAnnotationDto(
+                    UUID.randomUUID(), 0, 0, "TEXT_BOX", "#ef4444", 1.0, null,
+                    "[{\"x\":10.0,\"y\":20.0}]", null, "Hello", 16.0);
+        }
+
+        @Test
+        @DisplayName("accepts TEXT_BOX and maps text content through")
+        void acceptsTextBox() {
+            stubAuthorizeForEdit();
+            stubAnnotationsSaveAll();
+            UUID docId = UUID.randomUUID();
+            PdfExerciseDocumentEntity doc = mockDocument(docId, 3, List.of(0, 1, 2));
+
+            when(pdfDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(docId, EXERCISE_ID))
+                    .thenReturn(Optional.of(doc));
+
+            List<PdfExerciseAnnotationDto> result =
+                    service.bulkReplaceAnnotations(EXERCISE_ID, docId, List.of(textBoxDto()), USER_ID);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).type()).isEqualTo("TEXT_BOX");
+            assertThat(result.get(0).textContent()).isEqualTo("Hello");
+            assertThat(result.get(0).fontSize()).isEqualTo(16.0);
+            verify(pdfAnnotationPort).deleteByPdfDocumentId(docId);
+        }
+
+        @Test
+        @DisplayName("rejects TEXT_BOX with blank content")
+        void rejectsBlankTextContent() {
+            stubAuthorizeForEdit();
+            UUID docId = UUID.randomUUID();
+            PdfExerciseDocumentEntity doc = mockDocument(docId, 3, List.of(0, 1, 2));
+
+            when(pdfDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(docId, EXERCISE_ID))
+                    .thenReturn(Optional.of(doc));
+
+            PdfExerciseAnnotationDto blank = new PdfExerciseAnnotationDto(
+                    UUID.randomUUID(), 0, 0, "TEXT_BOX", "#000000", 1.0, null,
+                    "[{\"x\":1.0,\"y\":2.0}]", null, "   ", 16.0);
+
+            assertThatThrownBy(() -> service.bulkReplaceAnnotations(EXERCISE_ID, docId, List.of(blank), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("text annotation content must not be blank");
+        }
+
+        @Test
+        @DisplayName("rejects TEXT_BOX with non-positive font size")
+        void rejectsNonPositiveFontSize() {
+            stubAuthorizeForEdit();
+            UUID docId = UUID.randomUUID();
+            PdfExerciseDocumentEntity doc = mockDocument(docId, 3, List.of(0, 1, 2));
+
+            when(pdfDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(docId, EXERCISE_ID))
+                    .thenReturn(Optional.of(doc));
+
+            PdfExerciseAnnotationDto badSize = new PdfExerciseAnnotationDto(
+                    UUID.randomUUID(), 0, 0, "TEXT_BOX", "#000000", 1.0, null,
+                    "[{\"x\":1.0,\"y\":2.0}]", null, "Hi", 0.0);
+
+            assertThatThrownBy(() -> service.bulkReplaceAnnotations(EXERCISE_ID, docId, List.of(badSize), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("text annotation font size must be positive");
+        }
+
+        @Test
+        @DisplayName("rejects unknown annotation type")
+        void rejectsUnknownType() {
+            stubAuthorizeForEdit();
+            UUID docId = UUID.randomUUID();
+            PdfExerciseDocumentEntity doc = mockDocument(docId, 3, List.of(0, 1, 2));
+
+            when(pdfDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(docId, EXERCISE_ID))
+                    .thenReturn(Optional.of(doc));
+
+            PdfExerciseAnnotationDto unknown = new PdfExerciseAnnotationDto(
+                    UUID.randomUUID(), 0, 0, "STAMP", "#000000", 1.0, null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.bulkReplaceAnnotations(EXERCISE_ID, docId, List.of(unknown), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("invalid annotation type");
+        }
     }
 
     @Nested

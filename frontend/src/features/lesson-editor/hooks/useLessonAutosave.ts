@@ -59,6 +59,13 @@ export interface ConflictInfo {
   serverDocumentVersion: number | null;
 }
 
+export interface LessonAutosaveSavedInfo {
+  topicId: number;
+  lessonId: number;
+  generation: number;
+  documentVersion: number | null;
+}
+
 export interface UseLessonAutosaveOptions {
   topicId: number;
   lessonId: number;
@@ -69,6 +76,12 @@ export interface UseLessonAutosaveOptions {
   lifecycleGeneration?: number;
   enabled?: boolean;
   onReloadServer?: () => void;
+  /** Fired once per successful PUT (2xx), before the response is written to
+   *  the React Query cache.  Lets the page mark the saved version as already
+   *  applied, so the hydration effect does not clobber local-only state
+   *  (e.g. a fresh IMAGE shell omitted from the payload as backend-invalid)
+   *  with the own-save server echo.  Optional; defaults to no-op. */
+  onSaved?: (info: LessonAutosaveSavedInfo) => void;
 }
 
 export interface UseLessonAutosaveResult {
@@ -95,7 +108,7 @@ export interface UseLessonAutosaveResult {
   discardChanges(): void;
 }
 
-export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, enabled = true, onReloadServer }: UseLessonAutosaveOptions): UseLessonAutosaveResult {
+export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, enabled = true, onReloadServer, onSaved }: UseLessonAutosaveOptions): UseLessonAutosaveResult {
   const queryClient = useQueryClient();
   const revision = useStore(useEditorStore, (s) => s.revision);
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -158,6 +171,13 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
   // creates a window where the ref is stale between render and effect execution.
   // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale callback window
   onReloadServerRef.current = onReloadServer;
+
+  // Same stale-callback protection for onSaved: runSave may complete long
+  // after the render that scheduled it; the ref always holds the latest
+  // page handler without changing runSave's identity.
+  const onSavedRef = useRef(onSaved);
+  // eslint-disable-next-line react-hooks/refs -- intentional: sync ref in render to avoid stale callback window
+  onSavedRef.current = onSaved;
 
   // ── Lesson identity change detection ─────────────────────────────────────
   // When the user navigates between lessons, React reuses the hook instance.
@@ -289,6 +309,12 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
         setLastError(null);
         setConflict(null);
         setLastSavedAt(new Date());
+        // Mark the saved version as already applied BEFORE it lands in the
+        // query cache: the page hydration effect reacts to the cache change
+        // and would otherwise replace the local document with this own-save
+        // echo — deleting local-only state the payload legitimately omits
+        // (fresh IMAGE shell without assetId, see documentToPayload).
+        onSavedRef.current?.({ ...capturedLifecycle, documentVersion: expectedVersionRef.current });
         // CRITICAL: write the PUT response into the React Query cache so that
         // SPA re-entry within staleTime reads the latest persisted document
         // instead of the stale initial GET. Use capturedLifecycle (not the
@@ -306,6 +332,17 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
         } else {
           setHasUnsavedChanges(false);
           setSaveState('saved');
+          // The store content just reached the server — clear the dirty flag
+          // so the hydration guard stops treating the own-save echo as a
+          // threat. ONLY when the payload covered the whole store document:
+          // asset-less IMAGE/AUDIO/PDF shells are legitimately omitted from
+          // the wire (documentToPayload) and stay server-unknown, so a doc
+          // holding them must remain dirty to keep its passive-hydration
+          // protection (and the onSaved/appliedRef echo-skip still guards the
+          // own-save case). markClean is a strict no-op when already clean.
+          if (payload.blocks.length === document.blocks.length) {
+            useEditorStore.getState().markClean();
+          }
         }
         return true;
       } catch (error) {
@@ -535,15 +572,18 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     // NEVER mix closure-lessonId with ref-generation.
     if (!isCurrentLifecycle(capturedLifecycle)) return;
     expectedVersionRef.current = version;
-    // Hydration: the caller has just REPLACED the local document with the
-    // server snapshot (applyServerDraft), but `revision` is a monotonic
-    // counter and still carries the pre-hydration value. Marking THAT value
-    // as persisted would swallow the debounced save of the new document
-    // (runSave early-returns on lastSavedRevisionRef >= revision and no PUT
-    // is ever sent). The fresh baseline is 0: the pending debounce timer
-    // still fires and syncs the hydrated document through the current
-    // revision, and every later edit triggers a normal save.
-    lastSavedRevisionRef.current = 0;
+    // Hydration baseline: the caller has just REPLACED the local document with
+    // the server snapshot (applyServerDraft), so the current revision is
+    // persisted by construction — there is nothing to re-PUT. Marking it as
+    // saved prevents the armed debounce (lastSaved=0 < revision) from sending
+    // a redundant PUT of byte-identical content that only churns the server
+    // version (633 → 634 → …) and re-triggers the hydration effect.
+    // Edits made AFTER this call bump the revision past the baseline and
+    // trigger a normal save, so nothing is ever swallowed: the only
+    // server-unknown bytes are payload-omitted shells (IMAGE/AUDIO/PDF without
+    // assetId), which must never be PUT back. Conflict force-reload is covered
+    // by the same reasoning — the user explicitly chose the server version.
+    lastSavedRevisionRef.current = useEditorStore.getState().revision;
     setSaveState('saved');
     setHasUnsavedChanges(false);
     setLastError(null);

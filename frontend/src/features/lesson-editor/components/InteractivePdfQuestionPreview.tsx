@@ -9,6 +9,7 @@ import { PdfPage } from '../../pdf-form/components/PdfPage';
 import { usePdfExerciseDocuments } from '../../content-studio/exercises/hooks/usePdfExerciseDocuments';
 import { pdfExerciseDocumentApi } from '../../content-studio/exercises/api/pdfExerciseDocument.api';
 import type { EditorMode, PdfExerciseField } from '../../pdf-form/model/types';
+import { dtoFieldTypeToFormType } from '../../pdf-form/model/pdfFieldDisplay';
 import { usePdfFullscreenStore } from '../model/pdfFullscreenStore';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -25,7 +26,7 @@ function toPdfFields(dtoFields: import('../../content-studio/exercises/api/pdfEx
   return dtoFields.map((f) => ({
     id: f.id,
     name: f.name,
-    type: (f.fieldType === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT') as PdfExerciseField['type'],
+    type: dtoFieldTypeToFormType(f.fieldType),
     pageIndex: f.pageIndex,
     rect: { x: f.x, y: f.y, width: f.width, height: f.height },
     value: f.value ?? '',

@@ -61,14 +61,19 @@ const DEFAULT_DATA_FACTORY: { [TType in LessonBlockType]: () => LessonBlockByTyp
   TEXT: () => ({ children: [] }),
   HEADING: () => ({ level: 2, children: [] }),
   QUOTE: () => ({ children: [] }),
-  CALLOUT: () => ({ children: [] }),
+  CALLOUT: () => ({ variant: 'idea', children: [] }),
   DIVIDER: () => ({}),
   MATH: () => ({ latex: '' }),
   YOUTUBE: () => ({ url: '' }),
   IMAGE: () => ({ assetId: '' }),
   FILE: () => ({ assetId: '' }),
+  AUDIO: () => ({ assetId: '' }),
+  PDF: () => ({ assetId: '', fields: [], annotations: [] }),
+  DRAWING: () => ({ strokes: [] }),
   EXCALIDRAW: () => ({}),
   CALCULATOR: () => ({}),
+  ACTIVITY_REFERENCE: () => ({ activityId: 0 }),
+  QUESTION_REFERENCE: () => ({ activityId: 0, questionId: '' }),
 };
 
 /**
@@ -97,8 +102,11 @@ describe('blockRegistry', () => {
     resetRegistry();
   });
 
-  it('tests are isolated: no state leaks between cases without registration', () => {
-    expect(getPaletteDefinitions()).toHaveLength(0);
+  it('tests are isolated: no extension state leaks between cases', () => {
+    // NOTE: a fresh module bootstraps the built-ins on first lookup
+    // (ensureBuiltins), so the palette holds exactly the built-ins — the
+    // isolation guarantee is about EXTENSIONS never leaking, not emptiness.
+    expect(getPaletteDefinitions()).toHaveLength(14);
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(false);
   });
 
@@ -108,8 +116,8 @@ describe('blockRegistry', () => {
     // may run before or after it. `beforeEach → resetRegistry` guarantees it
     // never observes case A's entries.
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(false);
-    expect(hasBlockDefinition('TEXT')).toBe(false);
-    expect(getPaletteDefinitions()).toHaveLength(0);
+    expect(hasBlockDefinition('CALCULATOR')).toBe(false);
+    expect(getPaletteDefinitions().every((d) => d.type !== 'EXCALIDRAW')).toBe(true);
   });
 
   it('resetRegistry restores the pristine state: registry and dispatch cleared', () => {
@@ -117,7 +125,7 @@ describe('blockRegistry', () => {
     defineBlock(sampleDefinition('EXCALIDRAW'));
     expect(hasBlockDefinition('TEXT')).toBe(true);
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(true);
-    expect(getPaletteDefinitions().length).toBe(13);
+    expect(getPaletteDefinitions().length).toBe(15);
 
     resetRegistry();
 
@@ -131,16 +139,16 @@ describe('blockRegistry', () => {
     expect(getEditorAny('TEXT')).toBeUndefined();
   });
 
-  it('registry boots with the twelve active V1 definitions', () => {
+  it('registry boots with the fourteen active definitions (incl. AUDIO + PDF)', () => {
     registerAllBlocks();
 
     expect(getRegisteredDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
     ]);
     for (const type of getRegisteredDefinitions().map((d) => d.type)) {
       expect(hasBlockDefinition(type), `${type} должен быть зарегистрирован`).toBe(true);
     }
-    expect(getPaletteDefinitions().length).toBe(12);
+    expect(getPaletteDefinitions().length).toBe(14);
   });
 
   it('palette preserves registration order, extensions appended last', () => {
@@ -149,7 +157,7 @@ describe('blockRegistry', () => {
 
     const paletteTypes = getPaletteDefinitions().map((d) => d.type);
     expect(paletteTypes).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE', 'EXCALIDRAW',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE', 'EXCALIDRAW',
     ]);
   });
 
@@ -160,7 +168,7 @@ describe('blockRegistry', () => {
     expect(() => registerAllBlocks()).not.toThrow();
     // Registry remains consistent: palette order untouched.
     expect(getPaletteDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
     ]);
   });
 
@@ -226,9 +234,9 @@ describe('blockRegistry', () => {
     expect(getPaletteDefinitions()).toHaveLength(1);
   });
 
-  it('rejects duplicate registrations', () => {
+  it('duplicate registrations are silently skipped (HMR-safe)', () => {
     defineBlock(sampleDefinition('TEXT'));
-    expect(() => defineBlock(sampleDefinition('TEXT'))).toThrow(/already registered/);
+    expect(() => defineBlock(sampleDefinition('TEXT'))).not.toThrow();
     expect(getPaletteDefinitions()).toHaveLength(1);
   });
 

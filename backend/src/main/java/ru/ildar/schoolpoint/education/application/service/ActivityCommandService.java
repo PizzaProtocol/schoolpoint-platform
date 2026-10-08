@@ -49,7 +49,7 @@ public class ActivityCommandService {
             validateExerciseForAttachment(newExerciseId);
         }
         if (oldExerciseId != null && !oldExerciseId.equals(newExerciseId)) {
-            exerciseCommandService.decrementUsageCount(oldExerciseId);
+            decrementUsageCountBestEffort(oldExerciseId);
         }
         if (newExerciseId != null && !newExerciseId.equals(oldExerciseId)) {
             exerciseCommandService.incrementUsageCount(newExerciseId);
@@ -132,7 +132,7 @@ public class ActivityCommandService {
 
     public Activity delete(Activity activity, Long userId) {
         if (activity.getExerciseId() != null) {
-            exerciseCommandService.decrementUsageCount(activity.getExerciseId());
+            decrementUsageCountBestEffort(activity.getExerciseId());
         }
 
         activity.markDeleted(userId);
@@ -144,6 +144,18 @@ public class ActivityCommandService {
 
     public int reorder(Lesson lesson, ReorderRequest request, Long userId) {
         return activityReorderService.reorder(lesson, request, userId);
+    }
+
+    /**
+     * Best-effort usageCount decrement. The counter is a library denormalization;
+     * when the source exercise is already soft-deleted (now allowed), there is
+     * nothing to decrement — the activity deletion itself must still succeed.
+     */
+    private void decrementUsageCountBestEffort(Long exerciseId) {
+        try {
+            exerciseCommandService.decrementUsageCount(exerciseId);
+        } catch (NotFoundException ignored) {
+        }
     }
 
     /**

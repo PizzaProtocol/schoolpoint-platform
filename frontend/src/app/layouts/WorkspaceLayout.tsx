@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, Suspense } from 'react';
 import { AppBar, Box, Drawer, Toolbar, Typography, alpha } from '@mui/material';
 import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -7,6 +7,7 @@ import { Sidebar } from '../../features/sidebar/components/Sidebar';
 import { tokens } from '../../shared/design-system';
 import { useSettings } from '../../app/providers/SettingsProvider';
 import { useTranslation, type TranslationKeys } from '../../shared/i18n/useTranslation';
+import { PageLoader } from './PageLoader';
 interface WorkspaceLayoutProps {
   titleKey: string;
   children: React.ReactNode;
@@ -110,7 +111,11 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
           transition={{ duration: 0.2, ease: 'easeOut' }}
           style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}
         >
-          {children}
+          {/* Suspense lives HERE (not above WorkspaceRouter): a suspending lazy
+              chunk swaps only the outlet content with the loader — the layout,
+              the guards and the editor subtree stay mounted. A boundary above
+              the router unmounted the whole workspace tree on every suspend. */}
+          <Suspense fallback={<PageLoader />}>{children}</Suspense>
         </motion.div>
       </Box>
     </Box>

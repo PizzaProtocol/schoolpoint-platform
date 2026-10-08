@@ -190,6 +190,25 @@ class LessonDocumentCommandServiceTest {
     }
 
     @Test
+    @DisplayName("PDF-блок: assetId отправляется на проверку принадлежности уроку")
+    void pdfAssetIdCheckedByOwnershipGuard() {
+        String assetUuid = "11111111-1111-1111-1111-111111111111";
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.empty());
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "22222222-2222-2222-2222-222222222222", "type": "PDF", "version": 1, "data": {
+                  "assetId": "%s", "title": "lecture.pdf", "fields": [], "annotations": []}}]}
+                """.formatted(assetUuid))), USER_ID);
+
+        org.mockito.Mockito.verify(mediaAssetOwnershipGuard)
+                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.argThat(keys -> keys.contains(assetUuid)));
+    }
+
+    @Test
     @DisplayName("Ссылка на asset другого урока → BusinessException (cross-lesson rejected)")
     void foreignAssetRejected() {
         Lesson lesson = mock(Lesson.class);

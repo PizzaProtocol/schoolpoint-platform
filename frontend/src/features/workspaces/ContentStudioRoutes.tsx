@@ -1,7 +1,5 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import { useRoutes, type RouteObject } from 'react-router-dom';
-import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import { ContentStudioLayout } from '../content-studio/layout/ContentStudioLayout';
 import { ContentStudioDashboardPage } from '../content-studio/dashboard/pages/ContentStudioDashboardPage';
 import { CONTENT_ROUTE_SEGMENTS } from '../../app/router/routes';
@@ -23,12 +21,6 @@ const TaskEditorPage = React.lazy(() => import('../task-editor/components/TaskEd
 const ContentStudioLessonsPage = React.lazy(() => import('../content-studio/pages/ContentStudioLessonsPage'));
 const ExercisesPage = React.lazy(() => import('../content-studio/exercises/pages/ExercisesPage'));
 const ExerciseEditorPage = React.lazy(() => import('../content-studio/exercises/pages/ExerciseEditorPage'));
-
-const PageLoader: React.FC = () => (
-  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
-    <CircularProgress />
-  </Box>
-);
 
 const contentRoutes = [
   {
@@ -141,13 +133,16 @@ const contentRoutes = [
     ],
   },
   {
-    // Editor opens outside ContentStudioLayout: isolated Suspense prevents LessonEditorPage suspend from bubbling to WorkspaceRouter
+    // Editor opens outside ContentStudioLayout. No local Suspense by design:
+    // the only suspend-capable child was the lazy page itself (resolved once
+    // at first open; no useSuspenseQuery / suspense:true / use() anywhere in
+    // the subtree — verified), so a local boundary only added a fallback-swap
+    // remount vector. Cold load falls back to the WorkspaceRouter Suspense
+    // (identical PageLoader) one level up.
     path: CONTENT_ROUTE_SEGMENTS.lessonEdit,
     element: (
       <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования урока выберите рабочий контекст.">
-        <Suspense fallback={<PageLoader />}>
-          <LessonEditorPage />
-        </Suspense>
+        <LessonEditorPage />
       </AcademicContextGuard>
     ),
   },

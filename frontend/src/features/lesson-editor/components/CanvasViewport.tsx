@@ -24,11 +24,17 @@ import { EditorToolbar } from '../../../shared/editor/toolbar';
 import type { AddBlockTool } from '../../../shared/editor/toolbar';
 import { CanvasControls } from '../../../shared/editor/canvas';
 import { addBlockToolToLessonType } from './addBlockToolAdapter';
+import { requestImagePick } from '../blocks/image/imagePickRequest';
+import { requestAudioPick } from '../blocks/audio/audioPickRequest';
+import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 import { TextNode } from './TextNode';
 import { MathNode } from './MathNode';
 import { HeadingNode } from './HeadingNode';
 import { DividerNode } from './DividerNode';
 import { StaticBlockNode } from './StaticBlockNode';
+import { ImageNode } from './ImageNode';
+import { AudioNode } from './AudioNode';
+import { PdfNode } from './PdfNode';
 import { DrawingNode } from './DrawingNode';
 import { QuestionReferenceNode } from './QuestionReferenceNode';
 import { QuestionPickerModal } from './QuestionPickerModal';
@@ -56,6 +62,7 @@ import {
 } from '../model/blockLayout';
 import { consumeTextSelectionConversion } from '../model/textSelectionSnapshot';import { clearMathInsertionAll, setMathDragging, setMathInsertionPreview, useMathInsertionStore } from '../model/mathInsertion';
 import { useViewportPersistence } from '../hooks/useViewportPersistence';
+import { loadViewport } from '../model/viewportPersistence'; // TEMP-VIEWPORT-DIAG-4416 (remove after diagnosis)
 import { PdfOverlayProvider } from './InteractivePdfOverlayContext';
 import { PdfCardStateProvider } from './PdfCardStateContext';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
@@ -85,11 +92,77 @@ const nodeTypes: NodeTypes = {
   divider: DividerNode,
   block: StaticBlockNode,
   drawing: DrawingNode,
+  image: ImageNode,
+  audio: AudioNode,
+  pdf: PdfNode,
   question_reference: QuestionReferenceNode,
 };
 
 const EMPTY_EDGES: never[] = [];
 const PRO_OPTIONS = { hideAttribution: true } as const;
+
+/**
+ * Shared snap pipeline for canvas drags (generic — no node-type branches).
+ *
+ * React Flow's controlled mode treats `onNodesChange` as a notification: it
+ * snapshots its internals (dragItems/nodeLookup) BEFORE invoking the callback,
+ * so an in-place `change.position` adjustment (the live snap below) reaches
+ * ONLY our `nodes` state — never RF's dragItems/lookup. The drop commit reads
+ * the lookup (unsnapped pointer positions) while the live frames rendered
+ * snapped, so without re-snapping at commit the canonical rebuild visibly
+ * jumps back by the snap delta (≤ SNAP_THRESHOLD per axis). Both the live
+ * path (`handleNodesChange`) and the commit path (`handleNodeDragStop`) go
+ * through these two pure helpers, so the committed position always equals
+ * the last rendered frame.
+ */
+interface SnapRawPosition {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface StaticNodeBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Static (non-dragged) node bounds from RF internals; zero-size/unmeasured entries excluded. */
+function collectStaticBounds(
+  lookup: ReadonlyMap<string, { position: { x: number; y: number }; measured?: { width?: number; height?: number } | null }>,
+  excludeIds: ReadonlySet<string>,
+): Map<string, StaticNodeBounds> {
+  const staticBounds = new Map<string, StaticNodeBounds>();
+  for (const [id, internal] of lookup) {
+    if (excludeIds.has(id)) continue;
+    const w = internal.measured?.width ?? 0;
+    const h = internal.measured?.height ?? 0;
+    if (w <= 0 || h <= 0) continue;
+    if (!Number.isFinite(internal.position.x) || !Number.isFinite(internal.position.y)) continue;
+    staticBounds.set(id, { x: internal.position.x, y: internal.position.y, width: w, height: h });
+  }
+  return staticBounds;
+}
+
+/** Guide-snap deltas for raw pointer positions (clamped, zero when out of range). */
+function snapDeltasForRawPositions(
+  rawPositions: ReadonlyArray<SnapRawPosition>,
+  staticBounds: ReadonlyMap<string, StaticNodeBounds>,
+): { dx: number; dy: number; result: import('../utils/alignmentGuides').SnapResult } {
+  const result = getSnappedPosition(rawPositions, staticBounds);
+  const dx =
+    typeof result?.snappedDeltaX === 'number' && Number.isFinite(result.snappedDeltaX) && Math.abs(result.snappedDeltaX) <= 10
+      ? result.snappedDeltaX
+      : 0;
+  const dy =
+    typeof result?.snappedDeltaY === 'number' && Number.isFinite(result.snappedDeltaY) && Math.abs(result.snappedDeltaY) <= 10
+      ? result.snappedDeltaY
+      : 0;
+  return { dx, dy, result };
+}
 
 /**
  * The Add-block Menu unmounts asynchronously (close transition). While its
@@ -461,6 +534,12 @@ function CanvasContent(): ReactNode {
   // Viewport persistence: restores the last saved viewport on mount and
   // debounces writes on pan/zoom gestures.
   const defaultCenteringFn = useCallback(() => {
+    // TEMP-VIEWPORT-DIAG (remove after diagnosis): read-only, logs viewport before initial fit.
+    try {
+      console.log('[PDF-VIEWPORT-DIAG][fit]', JSON.stringify(reactFlow.getViewport()));
+    } catch {
+      /* diag must never break */
+    }
     void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5 });
   }, [reactFlow]);
   const { onMoveEnd, restoreSavedViewport } = useViewportPersistence(
@@ -574,9 +653,58 @@ function CanvasContent(): ReactNode {
 
     initialFitDone.current = true;
 
+    // TEMP-VIEWPORT-DIAG-4416 (remove after diagnosis): read-only restore snapshot.
+    try {
+      console.log(
+        '[PDF-VIEWPORT-DIAG][restore]',
+        JSON.stringify({ phase: 'before', lessonId, saved: loadViewport(lessonId), current: reactFlow.getViewport() }),
+      );
+    } catch {
+      /* diag must never break */
+    }
     // Restore the user's last saved viewport; fall back to fitView when
     // there is no saved position (first visit, new lesson, or corrupted data).
     restoreSavedViewport();
+    // TEMP-VIEWPORT-DIAG-4416 (remove after diagnosis): read-only applied snapshot.
+    try {
+      console.log(
+        '[PDF-VIEWPORT-DIAG][restore]',
+        JSON.stringify({ phase: 'after', lessonId, current: reactFlow.getViewport() }),
+      );
+    } catch {
+      /* diag must never break */
+    }
+    // TEMP-ROOT-CAUSE-DIAG-716 (remove after diagnosis): read-only load snapshot.
+    // Compares canonical store positions vs persisted overlay vs live RF nodes
+    // for blocks with anomalous coordinates. Never writes anything.
+    try {
+      const snapBlocks = useEditorStore.getState().document.blocks;
+      const snapOverlay = loadBlockLayouts(lessonId);
+      const snapAnomalous = snapBlocks
+        .filter((b) => Math.abs(b.position.x) > 2000 || Math.abs(b.position.y) > 2000)
+        .map((b) => {
+          const snapRf = reactFlow.getNode(b.id);
+          return {
+            id: b.id,
+            type: b.type,
+            canonical: b.position,
+            overlay: snapOverlay.get(b.id) ?? null,
+            reactFlowNode: snapRf?.position ?? null,
+          };
+        });
+      console.log(
+        '[PDF-ROOT-CAUSE-DIAG]',
+        JSON.stringify({
+          lessonId,
+          savedViewport: loadViewport(lessonId),
+          currentViewport: reactFlow.getViewport(),
+          blockCount: snapBlocks.length,
+          anomalousBlocks: snapAnomalous,
+        }),
+      );
+    } catch {
+      /* diag must never break */
+    }
   }, [containerReady, allBlocksMeasured, reactFlow, lessonId, restoreSavedViewport]);
 
   // True while a React Flow drag gesture is active (handleNodeDragStart →
@@ -586,6 +714,12 @@ function CanvasContent(): ReactNode {
   // effect re-runs when the gesture ends and resolves the deferred rebuild.
   const [dragGestureActive, setDragGestureActive] = useState(false);
   const dragGestureActiveRef = useRef(false);
+  /**
+   * Ids that produced `position` changes during the CURRENT drag gesture.
+   * The drop commit re-applies the snap to exactly this set (the same set
+   * the live path snapped frame-by-frame). Cleared at gesture end.
+   */
+  const draggedIdsRef = useRef<ReadonlySet<string>>(new Set());
 
   // Alignment guide lines active during a drag gesture. Cleared on drag stop.
   const [activeGuides, setActiveGuides] = useState<{
@@ -617,7 +751,6 @@ function CanvasContent(): ReactNode {
     // Во время драга позиции контролирует handleNodesChange через
     // applyNodeChanges — пересоздание canonical здесь запрещено.
     if (dragGestureActiveRef.current) {
-      console.log(`🟡 [CanvasViewport effect] SKIP canonical rebuild — dragGestureActiveRef.current=true blocks=${blocks.length}`);
       return;
     }
 
@@ -637,7 +770,6 @@ function CanvasContent(): ReactNode {
     const stable =
       canonical.length === prev.length &&
       canonical.every((node, index) => node === prev[index]);
-    console.log(`🔵 [CanvasViewport effect] canonical stable=${String(stable)} prevLen=${prev.length} nextLen=${canonical.length} dragRef=${String(dragGestureActiveRef.current)} dragState=${String(dragGestureActive)}`);
     if (stable) return;
 
     prevNodesRef.current = canonical;
@@ -693,7 +825,6 @@ function CanvasContent(): ReactNode {
   const resizeAxesRef = useRef(new Map<string, { width: boolean; height: boolean }>());
   const handleNodesChange = useCallback(
     (changes: Parameters<OnNodesChange>[0]): void => {
-      console.log(`🟠 [handleNodesChange] incoming=${changes.length} dragRef=${String(dragGestureActiveRef.current)}`, changes);
       // 1. Если идет драг — вычисляем snap и аккуратно модифицируем change.position ВНУТРИ исходных changes:
       // НЕ создаём искусственный snappedChanges! Сохраняем все поля ReactFlow (dragging:true, positionAbsolute и т.д.),
       // иначе ReactFlow сбрасывает measured в undefined -> visibility:hidden + Error #015.
@@ -704,8 +835,10 @@ function CanvasContent(): ReactNode {
         );
 
         if (dragPositionChanges.length > 0) {
+          const dragIds = new Set(dragPositionChanges.map((c) => c.id));
+          draggedIdsRef.current = dragIds;
           // Подготовка данных для snap:
-          const rawPositions = dragPositionChanges.map((c) => {
+          const rawPositions: SnapRawPosition[] = dragPositionChanges.map((c) => {
             const internal = lookup.get(c.id);
             return {
               id: c.id,
@@ -717,21 +850,10 @@ function CanvasContent(): ReactNode {
           });
 
           // Собираем статические границы для направляющих (исключаем_drag)
-          const dragIds = new Set(dragPositionChanges.map((c) => c.id));
-          const staticBounds = new Map<string, { x: number; y: number; width: number; height: number }>();
-          for (const [id, internal] of lookup) {
-            if (dragIds.has(id)) continue;
-            const w = internal.measured?.width ?? 0;
-            const h = internal.measured?.height ?? 0;
-            if (w <= 0 || h <= 0) continue;
-            if (!Number.isFinite(internal.position.x) || !Number.isFinite(internal.position.y)) continue;
-            staticBounds.set(id, { x: internal.position.x, y: internal.position.y, width: w, height: h });
-          }
+          const staticBounds = collectStaticBounds(lookup, dragIds);
 
-          // Расчет snap:
-          const result = getSnappedPosition(rawPositions, staticBounds);
-          const snapDeltaX = (typeof result?.snappedDeltaX === 'number' && Number.isFinite(result.snappedDeltaX) && Math.abs(result.snappedDeltaX) <= 10) ? result.snappedDeltaX : 0;
-          const snapDeltaY = (typeof result?.snappedDeltaY === 'number' && Number.isFinite(result.snappedDeltaY) && Math.abs(result.snappedDeltaY) <= 10) ? result.snappedDeltaY : 0;
+          // Расчет snap (shared helper — тот же расчет повторяется в handleNodeDragStop):
+          const { dx: snapDeltaX, dy: snapDeltaY, result } = snapDeltasForRawPositions(rawPositions, staticBounds);
 
           // Модифицируем координаты ПРЯМО В ИСХОДНЫХ changes, сохраняя dragging:true и все остальные поля!
           for (const c of dragPositionChanges) {
@@ -753,14 +875,12 @@ function CanvasContent(): ReactNode {
             }
           }
 
-          console.log(`✨ [handleNodesChange] snapDeltaX=${snapDeltaX} snapDeltaY=${snapDeltaY} modified changes dragging preserved`);
           setActiveGuides({ vertical: result.verticalGuide, horizontal: result.horizontalGuide });
         }
       }
 
       // 2. Передаем оригинальный массив changes в applyNodeChanges (сохраняя dragging:true, positionAbsolute):
       setNodes((nds) => applyNodeChanges(changes, nds));
-      console.log(`🔵 [handleNodesChange] applyNodeChanges called with original changes (dragging preserved)`);
 
       // 3. Обработка dimensions (ресайз) как раньше — сохраняем в layout overlay:
       for (const change of changes) {
@@ -849,13 +969,26 @@ function CanvasContent(): ReactNode {
     const next = nodes.map((node) => node.id);
     const current = store.selectedBlockIds;
 
+    // Normalize the RF report into the store's domain BEFORE comparing:
+    // selectManyBlocks persists only ids present in the document, so a raw
+    // report must be filtered first. Otherwise a transitional report (e.g. an
+    // echo fired while the document swaps on lesson open) compares as
+    // "different" and forwards a write that the store immediately normalizes
+    // away — a useless store update + node projection + RF adoption + echo
+    // per event, i.e. the re-entry burst behind "Maximum update depth
+    // exceeded". Comparing normalized values makes the forward decision agree
+    // with the stored value by construction: an echo of our own projection is
+    // then always a fixed point, never a new write.
+    const present = new Set(store.document.blocks.map((block) => block.id));
+    const valid = next.filter((id) => present.has(id));
+
     // Suppress programmatic echo: nodes were just derived from store
     // via the projection effect (storeSyncPendingRef). The echo has the
     // same ids as the pending store sync — do not feed back.
     const pending = storeSyncPendingRef.current;
     if (pending != null) {
       const sameAsPending =
-        pending.length === next.length && pending.every((id) => next.includes(id)) && next.every((id) => pending.includes(id));
+        pending.length === valid.length && pending.every((id) => valid.includes(id)) && valid.every((id) => pending.includes(id));
       if (sameAsPending) {
         storeSyncPendingRef.current = null;
         return;
@@ -863,7 +996,7 @@ function CanvasContent(): ReactNode {
       // Pending exists but incoming differs: check if incoming already
       // equals current store (another echo) — also suppress.
       const sameAsCurrent =
-        current.length === next.length && next.every((id) => current.includes(id)) && current.every((id) => next.includes(id));
+        current.length === valid.length && valid.every((id) => current.includes(id)) && current.every((id) => valid.includes(id));
       if (sameAsCurrent) {
         storeSyncPendingRef.current = null;
         return;
@@ -874,9 +1007,9 @@ function CanvasContent(): ReactNode {
     }
 
     const same =
-      current.length === next.length && next.every((id) => current.includes(id)) && current.every((id) => next.includes(id));
+      current.length === valid.length && valid.every((id) => current.includes(id)) && current.every((id) => valid.includes(id));
     if (same) return;
-    store.selectManyBlocks(next);
+    store.selectManyBlocks(valid);
   }, []);
 
   /**
@@ -1076,14 +1209,11 @@ function CanvasContent(): ReactNode {
    */
   const handleNodeDragStart: OnNodeDrag = useCallback(
     (_, node) => {
-      console.log(`🟠 [handleNodeDragStart] id=${node.id} type=${node.type} pos=${JSON.stringify(node.position)} dragRefBefore=${String(dragGestureActiveRef.current)}`);
       dragGestureActiveRef.current = true;
       setDragGestureActive(true);
-      console.log(`🟠 [handleNodeDragStart] dragRefAfter=true dragState will be true`);
       useEditorStore.getState().beginHistoryTransaction();
       const store = useEditorStore.getState();
       const selected = store.selectedBlockIds;
-      console.log(`🟠 [handleNodeDragStart] selectedBefore=${JSON.stringify(selected)} willSelect=${node.id}`);
       // MATH drag state must initialize on EVERY math drag start, before the
       // selection early-returns below (a re-drag of an already-selected node
       // would otherwise skip the tracking).
@@ -1092,17 +1222,14 @@ function CanvasContent(): ReactNode {
       }
       if (selected.includes(node.id) && selected.length > 1) {
         // Multi-drag: React Flow handles group movement internally.
-        console.log(`🟠 [handleNodeDragStart] multi-drag keep selection ${JSON.stringify(selected)}`);
         return;
       }
       if (selected.length === 1 && selected[0] === node.id) {
         // Single re-drag: nothing to capture — snap is computed in
         // handleNodesChange from the raw pointer positions.
-        console.log(`🟠 [handleNodeDragStart] single re-drag no selection change`);
         return;
       }
       // New selection: select the grabbed node.
-      console.log(`🟠 [handleNodeDragStart] selectManyBlocks([${node.id}])`);
       store.selectManyBlocks([node.id]);
     },
     [],
@@ -1445,11 +1572,51 @@ function CanvasContent(): ReactNode {
           fx = fallback?.x ?? DEFAULT_BLOCK_POSITION.x;
           fy = fallback?.y ?? DEFAULT_BLOCK_POSITION.y;
         }
-        // Снап уже применён; берём позицию как есть.
-        // Если нода не двигалась (нет change), её позиция уже в lookup, но она равна старой —
-        // всё равно валидна, но persisting чужой ноды не нужен? Сохраняем только если
-        // позиция отличается от stored или это dragged id? Для группы — сохраняем все.
+        // Collect the validated drop coordinates. Snap-at-commit (if any)
+        // runs once over all collected entries after the loop — never
+        // per-iteration over a partially built array.
         finalPositions.push({ id, x: fx, y: fy });
+      }
+
+      // Snap-at-commit (spring-back fix): RF internals never observe the live
+      // snap — our onNodesChange mutates RF's change objects AFTER RF
+      // snapshotted them into dragItems/lookup (controlled mode), so the
+      // lookup positions collected above are the UNSNAPPED pointer positions
+      // while the live frames rendered SNAPPED. Re-apply the IDENTICAL snap
+      // (same helper, same inputs shape) to the collected final positions so
+      // the commit matches the last rendered frame; otherwise the canonical
+      // rebuild visibly jumps back by the snap delta. Only ids that actually
+      // moved in this gesture (draggedIdsRef) take part — exactly the set the
+      // live path snapped frame-by-frame.
+      // Если нода не двигалась (нет change), её позиция уже в lookup, но она равна старой —
+      // всё равно валидна, но persisting чужой ноды не нужен? Сохраняем только если
+      // позиция отличается от stored или это dragged id? Для группы — сохраняем все.
+      {
+        const commitIds = draggedIdsRef.current.size > 0 ? draggedIdsRef.current : ids;
+        const commitRaw: SnapRawPosition[] = [];
+        for (const fp of finalPositions) {
+          if (!commitIds.has(fp.id)) continue;
+          const internal = lookup.get(fp.id);
+          commitRaw.push({
+            id: fp.id,
+            x: fp.x,
+            y: fp.y,
+            width: internal?.measured?.width ?? 200,
+            height: internal?.measured?.height ?? 40,
+          });
+        }
+        if (commitRaw.length > 0) {
+          const { dx, dy } = snapDeltasForRawPositions(commitRaw, collectStaticBounds(lookup, commitIds));
+          if (dx !== 0 || dy !== 0) {
+            for (const fp of finalPositions) {
+              if (!commitIds.has(fp.id)) continue;
+              const nx = fp.x + dx;
+              const ny = fp.y + dy;
+              if (Number.isFinite(nx) && nx >= -10000 && nx <= 50000) fp.x = nx;
+              if (Number.isFinite(ny) && ny >= -10000 && ny <= 50000) fp.y = ny;
+            }
+          }
+        }
       }
 
       // Validate before persisting — filter any remaining non-finite
@@ -1558,13 +1725,29 @@ function CanvasContent(): ReactNode {
           // center when the source has no saved layout).
           const sourceLayout = loadBlockLayouts(lessonId).get(conversion.sourceId);
           const base = sourceLayout ?? viewportCenter;
+          // Placement first (pure computation chained over the live layout
+          // map), persistence second, React state last: the setLayouts
+          // updater below must stay a pure prev → next transformation with
+          // no external side effects (no saveBlockLayout / store mutation
+          // inside — render-phase mutation triggers the
+          // LessonEditorHeader-while-rendering-CanvasContent warning).
+          const cursor = new Map(layoutsRef.current);
+          for (const extraId of result.extraIds) {
+            const extraPosition = findFreeBlockPlacement(cursor, base);
+            cursor.set(extraId, extraPosition);
+            saveBlockLayout(lessonId, extraId, extraPosition);
+          }
+          // Advance the live map synchronously so a second creation landing
+          // in the same frame chains over these placements instead of
+          // reusing their coordinates. The sync effect reconciles the ref
+          // with state on the next commit (convergent: the updater below
+          // merges exactly these entries).
+          layoutsRef.current = cursor;
           setLayouts((prev) => {
-            let next: Map<string, BlockLayout> = new Map(prev);
-            for (const id of result.extraIds) {
-              const position = findFreeBlockPlacement(next, base);
-              saveBlockLayout(lessonId, id, position);
-              next = new Map(next);
-              next.set(id, position);
+            const next = new Map(prev);
+            for (const extraId of result.extraIds) {
+              const extraPosition = cursor.get(extraId);
+              if (extraPosition != null) next.set(extraId, extraPosition);
             }
             return next;
           });
@@ -1575,30 +1758,46 @@ function CanvasContent(): ReactNode {
       }
 
       const id = store.insertBlockAt(type, store.document.blocks.length);
+      // One-click media flows (IMAGE/AUDIO/PDF): open the native picker
+      // synchronously in this click handler — the `input.click()` MUST stay
+      // here (user activation); moving it into an effect/async continuation
+      // makes Chrome reject the dialog. Same contract as BlockPalette.
+      if (type === 'IMAGE' && id != null) {
+        requestImagePick(id);
+      }
+      if (type === 'AUDIO' && id != null) {
+        requestAudioPick(id);
+      }
+      if (type === 'PDF' && id != null) {
+        requestPdfPick(id);
+      }
       if (id != null) {
         // After the Add flow the canvas returns to SELECT (Task 5).
         setCanvasTool('select');
         // New blocks open straight in editing mode (Add → Text/MATH → type).
         store.focusBlock(id);
         // The new block's position is computed from the LIVE layout map
-        // (inside the functional update, chained over every queued update),
-        // never from a render-time closure: the viewport center when free,
-        // otherwise the first free cascade offset. Two blocks can never be
-        // placed on the same coordinates — even when two creations land in
-        // one frame. Existing entries are never touched: only the new id is
+        // (layoutsRef, synchronously advanced below so two creations in one
+        // frame never share coordinates), never from a render-time closure:
+        // the viewport center when free, otherwise the first free cascade
+        // offset. Existing entries are never touched: only the new id is
         // added, so every existing block keeps its exact position.
+        const position = findFreeBlockPlacement(layoutsRef.current, viewportCenter);
+        // The canvas adapter renders resting nodes from the CANONICAL
+        // block.position only (the layout overlay is applied exclusively
+        // during a live gesture), so the placement chosen here must be
+        // committed to the document — otherwise the new node is born at
+        // defaultBlockPosition() far outside the current viewport.
+        // Idempotent: an unchanged batch is a store-level no-op, so a
+        // repeated call cannot double-bump the revision. These external
+        // mutations run here in the event handler — never inside the
+        // setLayouts updater below (a store set inside a state updater
+        // executes during render and triggers the
+        // LessonEditorHeader-while-rendering-CanvasContent warning).
+        useEditorStore.getState().setBlockPositions([{ id, x: position.x, y: position.y }]);
+        saveBlockLayout(lessonId, id, position);
+        layoutsRef.current = new Map(layoutsRef.current).set(id, position);
         setLayouts((prev) => {
-          const position = findFreeBlockPlacement(prev, viewportCenter);
-          // The canvas adapter renders resting nodes from the CANONICAL
-          // block.position only (the layout overlay is applied exclusively
-          // during a live gesture), so the placement chosen here must be
-          // committed to the document — otherwise the new node is born at
-          // defaultBlockPosition() far outside the current viewport.
-          // Idempotent: an unchanged batch is a store-level no-op, so a
-          // StrictMode double-invocation of this updater cannot double-bump
-          // the revision.
-          useEditorStore.getState().setBlockPositions([{ id, x: position.x, y: position.y }]);
-          saveBlockLayout(lessonId, id, position);
           const next = new Map(prev);
           next.set(id, position);
           return next;
@@ -1626,6 +1825,27 @@ function CanvasContent(): ReactNode {
       saveBlockLayout(lessonId, drawingId, origin);
     },
     [lessonId],
+  );
+
+  // TEMP-VIEWPORT-DIAG (remove after diagnosis): logs every viewport transition
+  // with cause class (user gesture vs programmatic), then delegates unchanged.
+  const diagOnMoveEnd = useCallback(
+    (event: MouseEvent | TouchEvent | null, viewport: { x: number; y: number; zoom: number }): void => {
+      try {
+        console.log(
+          '[PDF-VIEWPORT-DIAG][change]',
+          JSON.stringify({
+            user: event != null,
+            eventType: (event as Event | null)?.type ?? null,
+            viewport,
+          }),
+        );
+      } catch {
+        /* diag must never break */
+      }
+      onMoveEnd(event, viewport);
+    },
+    [onMoveEnd],
   );
 
   // Handle question selection from the QuestionPickerModal
@@ -1690,8 +1910,16 @@ function CanvasContent(): ReactNode {
               onNodeDragStop={handleNodeDragStop}
               onPaneClick={handlePaneClick}
               onSelectionChange={handleSelectionChange}
-              onMoveEnd={onMoveEnd}
+              onMoveEnd={diagOnMoveEnd}
               panOnDrag={tool === 'hand' || temporaryPan}
+              // Edge auto-pan during node drag: the viewport follows the cursor
+              // when a dragged block approaches the canvas edge, so a block
+              // taken above the visible area stays under the pointer and can be
+              // dragged back down within the same gesture. Pinned explicitly
+              // (matches the React Flow default) so the retrieval contract does
+              // not depend on an inherited implicit default. No coordinate,
+              // persistence or viewport-model changes: negative Y stays allowed.
+              autoPanOnNodeDrag
               selectionOnDrag={canSelect}
               selectionKeyCode="Shift"
               multiSelectionKeyCode="Shift"

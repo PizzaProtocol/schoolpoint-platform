@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ReactFlowProvider } from '@xyflow/react';
 import { TextNode } from './TextNode';
 import { useEditorStore } from '../model/editorStore';
 import { useCanvasToolStore, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
@@ -35,18 +36,26 @@ beforeEach(() => {
 
 function renderTextNode(blockId: string): HTMLElement {
   const { container } = render(
-    <TextNode
-      id={blockId}
-      data={{ kind: 'text', blockId } as CanvasNodeData}
-      selected={false}
-      type="text"
-      zIndex={1}
-      positionAbsoluteX={0}
-      positionAbsoluteY={0}
-      dragging={false}
-      width={320}
-      height={48}
-    />,
+    // React Flow context: TextNode reads the node store for the MATH spacer
+    // heights, so a bare render has no flow to read from.
+    <ReactFlowProvider>
+      <TextNode
+        id={blockId}
+        data={{ kind: 'text', blockId } as CanvasNodeData}
+        selected={false}
+        selectable
+        deletable
+        draggable
+        isConnectable={false}
+        type="text"
+        zIndex={1}
+        positionAbsoluteX={0}
+        positionAbsoluteY={0}
+        dragging={false}
+        width={320}
+        height={48}
+      />
+    </ReactFlowProvider>,
   );
   return container;
 }
@@ -65,7 +74,8 @@ function editable(container: HTMLElement): HTMLElement {
 
 function enterEditing(id: string): HTMLElement {
   const container = renderTextNode(id);
-  fireEvent.doubleClick(nodeBox(container));
+  // ONE click inside the text area is the editing gesture (no dblclick).
+  fireEvent.click(nodeBox(container));
   return container;
 }
 
@@ -91,7 +101,7 @@ describe('TextNode (canvas TEXT block) — editing interaction model', () => {
     const container = renderTextNode(id);
     expect(container.querySelector('[contenteditable="true"]')).toBeNull();
 
-    fireEvent.doubleClick(nodeBox(container));
+    fireEvent.click(nodeBox(container));
     const editableEl = editable(container);
     expect(editableEl.getAttribute('data-placeholder')).toBe('Введите текст…');
     expect(editableEl.getAttribute('aria-label')).toBe('Введите текст…');
@@ -119,16 +129,16 @@ describe('TextNode (canvas TEXT block) — editing interaction model', () => {
     expect(useEditorStore.getState().revision).toBeGreaterThan(1);
   });
 
-  it('a plain click selects the block without entering editing mode', () => {
+  it('a plain click selects the block and opens the editing session', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     const container = renderTextNode(id);
     fireEvent.click(nodeBox(container));
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
-    expect(useEditorStore.getState().focusedBlockId).toBeNull();
-    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    expect(container.querySelector('[contenteditable="true"]')).not.toBeNull();
   });
 
-  it('double click enters editing mode and focuses the editor', () => {
+  it('one click enters editing mode and focuses the editor', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     const container = enterEditing(id);
     expect(useEditorStore.getState().focusedBlockId).toBe(id);
@@ -157,9 +167,91 @@ describe('TextNode (canvas TEXT block) — editing interaction model', () => {
     act(() => {
       useEditorStore.getState().focusBlock(null);
     });
-    fireEvent.doubleClick(nodeBox(container));
+    fireEvent.click(nodeBox(container));
     expect(useEditorStore.getState().focusedBlockId).toBe(id);
     expect(document.activeElement).toBe(editable(container));
+  });
+
+  it('a single click inside the text area enters editing with the caret (no dblclick)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    const box = nodeBox(container);
+    // the idle placeholder is the text area the user aims at
+    expect(box.textContent).toContain('Введите текст…');
+
+    fireEvent.pointerDown(box, { pointerId: 1, clientX: 40, clientY: 30 });
+    fireEvent.pointerUp(box, { pointerId: 1, clientX: 40, clientY: 30 });
+    fireEvent.click(box, { clientX: 40, clientY: 30 });
+
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    expect(document.activeElement).toBe(editable(container));
+  });
+
+  it('one click on the block is enough to type — no second click', async () => {
+    const user = userEvent.setup();
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+
+    fireEvent.click(nodeBox(container));
+    await user.keyboard('abc');
+
+    const block = useEditorStore.getState().document.blocks.find((b) => b.id === id)!;
+    expect(allInlineTexts(block).join(' ')).toContain('abc');
+  });
+
+  it('a click that ends a drag does NOT enter editing (drag stays a drag)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    const box = nodeBox(container);
+    // React Flow suppresses the click after a real drag; if a click ever does
+    // survive it, the travel must still be recognised as a drag.
+    fireEvent.pointerDown(box, { pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(box, { pointerId: 1, clientX: 90, clientY: 60 });
+    fireEvent.pointerUp(box, { pointerId: 1, clientX: 90, clientY: 60 });
+    fireEvent.click(box, { clientX: 90, clientY: 60 });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('a short press (movement below the slop) still enters editing', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    const box = nodeBox(container);
+    fireEvent.pointerDown(box, { pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(box, { pointerId: 1, clientX: 13, clientY: 12 });
+    fireEvent.pointerUp(box, { pointerId: 1, clientX: 13, clientY: 12 });
+    fireEvent.click(box, { clientX: 13, clientY: 12 });
+
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+  });
+
+  it('Shift+click stays a selection gesture and does not open the editor', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    fireEvent.click(nodeBox(container), { shiftKey: true });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('a click on the delete button does not open the editor', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    fireEvent.click(container.querySelector('button[aria-label="Удалить"]')!);
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('does not start editing in read-only mode', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().setReadOnly(true);
+    const container = renderTextNode(id);
+    fireEvent.click(nodeBox(container));
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
   });
 
   it('does not start editing from drag gestures (pointer down/move/up)', () => {
@@ -437,6 +529,9 @@ describe('TextNode — canvas resize handles (Task «Text node resize»)', () =>
   it('unselected node shows nothing; hovering reveals only the corner handle', async () => {
     const user = userEvent.setup();
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    // The node draws its ring from the editor store, and inserting a block
+    // selects it — this test is about the UNSELECTED state.
+    useEditorStore.getState().clearSelection();
     const container = renderTextNode(id);
     expect(resizeControls(container)).toHaveLength(0);
 
@@ -498,5 +593,108 @@ describe('TextNode — canvas resize handles (Task «Text node resize»)', () =>
     fireEvent.pointerDown(handle, { pointerId: 1, clientX: 10, clientY: 10 });
     fireEvent.pointerDown(handle, { pointerId: 1, clientX: 11, clientY: 11 });
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
+  });
+});
+
+/**
+ * Moving a TEXT block vs editing its text — the two gestures must not block
+ * each other. React Flow's own node drag is d3-drag's `mousedown` listener on
+ * the NODE WRAPPER (an ancestor of this component), so a press that must stay
+ * draggable is verified by watching a real listener on an ancestor of the
+ * React root: React's capture-phase `stopPropagation` cancels the native
+ * propagation, exactly as it would cancel React Flow's drag start.
+ */
+describe('TextNode — block drag is never blocked by the editing session', () => {
+  function press(target: HTMLElement): void {
+    // One physical press produces `pointerdown` (React capture handler) and
+    // `mousedown` (d3-drag) — both are needed to reproduce the real path.
+    fireEvent.pointerDown(target);
+    fireEvent.mouseDown(target);
+  }
+
+  function countAncestorPresses(target: HTMLElement): number {
+    let seen = 0;
+    const listener = (): void => {
+      seen += 1;
+    };
+    document.body.addEventListener('mousedown', listener);
+    try {
+      press(target);
+    } finally {
+      document.body.removeEventListener('mousedown', listener);
+    }
+    return seen;
+  }
+
+  it('an idle node (with its UI-only placeholder) is draggable', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    const placeholder = screen.getByText('Введите текст…');
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(countAncestorPresses(nodeBox(container))).toBe(1);
+    expect(countAncestorPresses(placeholder)).toBe(1);
+  });
+
+  it('while editing, a press on the node frame starts the node drag', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    expect(container.querySelector('[contenteditable="true"]')).not.toBeNull();
+
+    expect(countAncestorPresses(nodeBox(container))).toBe(1);
+  });
+
+  it('while editing, the move grip is a drag affordance', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    const grip = container.querySelector('[data-testid="text-node-move-handle"]') as HTMLElement | null;
+    expect(grip).not.toBeNull();
+
+    expect(countAncestorPresses(grip!)).toBe(1);
+  });
+
+  it('while editing, a press inside the text surface never reaches the node drag', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    const surface = editable(container);
+
+    // Text selection must keep working: the gesture is consumed by the editor.
+    expect(countAncestorPresses(surface)).toBe(0);
+  });
+
+  it('while editing, a press on a formatting control never reaches the node drag', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    const shell = container.querySelector('[data-editor-shell]') as HTMLElement | null;
+    expect(shell).not.toBeNull();
+
+    expect(countAncestorPresses(shell!)).toBe(0);
+  });
+
+  it('the move grip exists only inside an editing session', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    expect(container.querySelector('[data-testid="text-node-move-handle"]')).toBeNull();
+
+    act(() => {
+      useEditorStore.getState().focusBlock(id);
+    });
+    expect(container.querySelector('[data-testid="text-node-move-handle"]')).not.toBeNull();
+
+    act(() => {
+      useEditorStore.getState().focusBlock(null);
+    });
+    expect(container.querySelector('[data-testid="text-node-move-handle"]')).toBeNull();
+  });
+
+  it('a press on the grip keeps the editing session open', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    const grip = container.querySelector('[data-testid="text-node-move-handle"]') as HTMLElement;
+
+    fireEvent.click(grip);
+
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
   });
 });

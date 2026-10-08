@@ -5,7 +5,7 @@ import { MenuBook as TopicsIcon, School as LessonsIcon, FitnessCenter as Exercis
 import { KPIStrip } from '../components/KPIStrip';
 import { QuickActions } from '../components/QuickActions';
 import { ContinueWorkingCard } from '../components/ContinueWorkingCard';
-import { LessonDraftsCard } from '../components/LessonDraftsCard';
+import { LessonAttentionCard } from '../components/LessonAttentionCard';
 import { EmptyState } from '../../../../shared/design-system/components/States';
 import { LoadErrorState } from '../../../../shared/design-system/components/LoadErrorState';
 import { AuditTimeline } from '../../../../shared/audit/AuditTimeline';
@@ -150,7 +150,7 @@ const DashboardStats: React.FC<{ context: TopicContext; readOnly: boolean }> = (
             <ContinueWorkingCard items={data.continueWorking} />
           </Grid2>
           <Grid2 size={{ xs: 12, lg: 5 }}>
-            <LessonDraftsCard items={lessonDrafts?.content ?? []} />
+            <LessonAttentionCard items={lessonDrafts?.content ?? []} />
           </Grid2>
         </Grid2>
       )}

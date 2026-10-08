@@ -2,9 +2,16 @@ import {
   BLOCK_VERSION,
   DOCUMENT_SCHEMA_VERSION,
   LESSON_BLOCK_TYPES,
+  MAX_PDF_ANNOTATIONS_PER_BLOCK,
+  MAX_PDF_FIELDS_PER_BLOCK,
+  MAX_PDF_FIELD_NAME_LENGTH,
+  MAX_PDF_FIELD_VALUE_LENGTH,
+  MAX_PDF_SOURCE_PAGES,
+  MAX_PDF_TITLE_LENGTH,
 } from './types';
 import type {
   ActivityReferenceBlock,
+  AudioBlock,
   BlockChildNode,
   BlockPosition,
   CalloutBlock,
@@ -23,11 +30,18 @@ import type {
   LessonDocumentPayload,
   MathBlock,
   ParagraphNode,
+  PdfBlock,
+  PdfBlockData,
+  PdfBlockField,
+  PdfBlockFieldType,
   QuestionReferenceBlock,
   QuoteBlock,
   TextBlock,
   YoutubeBlock,
 } from './types';
+import type { PdfRect } from '../../pdf-form/model/types';
+import { normalizeAnnotation } from '../../pdf-form/model/annotationTypes';
+import type { PdfAnnotation } from '../../pdf-form/model/annotationTypes';
 import { inlineNodesHaveContent } from './textAst';
 import { normalizeMarks } from './textMarks';
 import { drawingHasMeaningfulContent, sanitizeDrawingStrokes } from './drawing';
@@ -219,6 +233,129 @@ function sanitizePosition(value: unknown): BlockPosition {
   return { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
 }
 
+/* ── PDF block sanitization ─────────────────────────────────────────────── */
+
+/**
+ * Canonical PDF geometry guard (PDF page coordinates, points, bottom-left
+ * origin — the same `PdfRect` contract as pdf-form). Non-finite or
+ * non-positive geometry is rejected (the entry is dropped, never invented).
+ */
+function sanitizePdfRect(value: unknown): PdfRect | null {
+  if (!isPlainObject(value)) return null;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  if (
+    typeof x !== 'number' || !Number.isFinite(x)
+    || typeof y !== 'number' || !Number.isFinite(y)
+    || typeof width !== 'number' || !Number.isFinite(width) || width <= 0
+    || typeof height !== 'number' || !Number.isFinite(height) || height <= 0
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+/**
+ * Page association guard. A `pageIndex` must be a non-negative integer; when
+ * the document page count is known the index must also address an existing
+ * page — otherwise the entry is dropped (stale annotations pointing at
+ * removed pages never resurrect). Unknown page count keeps the entry.
+ */
+function sanitizePdfPageIndex(value: unknown, pageCount: number | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
+  if (pageCount !== undefined && value >= pageCount) return null;
+  return value;
+}
+
+function sanitizePdfBlockField(value: unknown, pageCount: number | undefined): PdfBlockField | null {
+  if (!isPlainObject(value)) return null;
+  if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
+  const pageIndex = sanitizePdfPageIndex(value.pageIndex, pageCount);
+  if (pageIndex == null) return null;
+  const rect = sanitizePdfRect(value.rect);
+  if (rect == null) return null;
+  if (value.fieldType !== 'TEXT' && value.fieldType !== 'CHECKBOX') return null;
+  const fieldType: PdfBlockFieldType = value.fieldType;
+  if (typeof value.name !== 'string' || value.name.trim().length === 0) return null;
+  const name = value.name.slice(0, MAX_PDF_FIELD_NAME_LENGTH);
+  const field: PdfBlockField = { id: value.id, pageIndex, rect, fieldType, name };
+  if (typeof value.required === 'boolean' && value.required) field.required = true;
+  if (typeof value.readOnly === 'boolean' && value.readOnly) field.readOnly = true;
+  if (typeof value.value === 'string') {
+    if (value.value.length > 0) field.value = value.value.slice(0, MAX_PDF_FIELD_VALUE_LENGTH);
+  } else if (typeof value.value === 'boolean') {
+    field.value = value.value;
+  }
+  return field;
+}
+
+/**
+ * Annotation guard: page association first (drop stale pages), then the
+ * shared `normalizeAnnotation` validator (geometry, TEXT_BOX content,
+ * sortOrder). Invalid entries are dropped — never repaired with invented
+ * coordinates or text.
+ */
+function sanitizePdfAnnotation(value: unknown, pageCount: number | undefined): PdfAnnotation | null {
+  if (!isPlainObject(value)) return null;
+  if (sanitizePdfPageIndex(value.pageIndex, pageCount) == null) return null;
+  return normalizeAnnotation(value as unknown as PdfAnnotation);
+}
+
+function sanitizePdfSourcePageIndices(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<number>();
+  for (const entry of value) {
+    if (typeof entry !== 'number' || !Number.isInteger(entry) || entry < 0) continue;
+    seen.add(entry);
+    if (seen.size >= MAX_PDF_SOURCE_PAGES) break;
+  }
+  if (seen.size === 0) return undefined;
+  return [...seen].sort((a, b) => a - b);
+}
+
+/**
+ * Full sanitization for a persisted PDF block. Returns `null` (drop the
+ * whole block, IMAGE precedent) when the asset reference is missing/invalid:
+ * a PDF block without bytes can never render or validate backend-side.
+ * Unknown/runtime-only properties (proxies, blob URLs, zoom, selection,
+ * history) are stripped by construction — the result is built field by
+ * field from the canonical contract only.
+ */
+function sanitizePdfBlockData(value: unknown): PdfBlockData | null {
+  if (!isPlainObject(value)) return null;
+  if (typeof value.assetId !== 'string' || !isUuid(value.assetId)) return null;
+  const pageCount = clampInt(value.pageCount, 1, 2000);
+  const data: PdfBlockData = {
+    assetId: value.assetId,
+    fields: [],
+    annotations: [],
+  };
+  const title = asString(value.title, MAX_PDF_TITLE_LENGTH);
+  if (title != null) data.title = title;
+  if (pageCount != null) data.pageCount = pageCount;
+  const sourcePageIndices = sanitizePdfSourcePageIndices(value.sourcePageIndices);
+  if (sourcePageIndices != null) data.sourcePageIndices = sourcePageIndices;
+  if (typeof value.initialPageIndex === 'number' && Number.isInteger(value.initialPageIndex) && value.initialPageIndex >= 0) {
+    // Out-of-range initial page against a known page count is normalized to
+    // absent (first page wins) — never persisted as a dangling pointer.
+    if (pageCount === undefined || value.initialPageIndex < pageCount) {
+      data.initialPageIndex = value.initialPageIndex;
+    }
+  }
+  if (Array.isArray(value.fields)) {
+    for (const raw of value.fields.slice(0, MAX_PDF_FIELDS_PER_BLOCK)) {
+      const field = sanitizePdfBlockField(raw, pageCount);
+      if (field) data.fields.push(field);
+    }
+  }
+  if (Array.isArray(value.annotations)) {
+    for (const raw of value.annotations.slice(0, MAX_PDF_ANNOTATIONS_PER_BLOCK)) {
+      const annotation = sanitizePdfAnnotation(raw, pageCount);
+      if (annotation) data.annotations.push(annotation);
+    }
+  }
+  return data;
+}
+
 function sanitizeBlock(value: unknown): LessonBlock | null {
   if (!isPlainObject(value)) return null;
   if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
@@ -283,6 +420,7 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
     }
     case 'IMAGE': {
       if (!isUuid(data.assetId)) return null;
+      const width = clampInt(data.width, 1, 4000);
       const block: ImageBlock = {
         id,
         type,
@@ -292,6 +430,7 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
           assetId: data.assetId,
           alt: asString(data.alt, 500),
           caption: asString(data.caption, 1000),
+          ...(width != null ? { width } : {}),
         },
       };
       return block;
@@ -305,6 +444,23 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         position,
         data: { assetId: data.assetId, title: asString(data.title, 255) },
       };
+      return block;
+    }
+    case 'AUDIO': {
+      if (!isUuid(data.assetId)) return null;
+      const block: AudioBlock = {
+        id,
+        type,
+        version: BLOCK_VERSION,
+        position,
+        data: { assetId: data.assetId, title: asString(data.title, 255) },
+      };
+      return block;
+    }
+    case 'PDF': {
+      const pdfData = sanitizePdfBlockData(data);
+      if (pdfData == null) return null;
+      const block: PdfBlock = { id, type, version: BLOCK_VERSION, position, data: pdfData };
       return block;
     }
     case 'DRAWING': {
@@ -387,7 +543,7 @@ function latexForPayload(latex: string): string {
   return trimmed.length > 0 ? latex.slice(0, 4000) : BLANK_MARKER;
 }
 
-function blockForPayload(block: LessonBlock): LessonBlock {
+function blockForPayload(block: LessonBlock): LessonBlock | null {
   switch (block.type) {
     case 'TEXT': {
       const data: TextBlock['data'] = { children: block.data.children };
@@ -410,10 +566,47 @@ function blockForPayload(block: LessonBlock): LessonBlock {
       if (block.data.startAt != null) data.startAt = clampInt(block.data.startAt, 0, 86_400);
       return { ...block, data };
     }
-    case 'IMAGE':
-      return { ...block, data: { assetId: block.data.assetId, alt: block.data.alt, caption: block.data.caption } };
+    case 'IMAGE': {
+      // An IMAGE without an asset (fresh block while the picker/upload is
+      // still pending, or a cancelled pick) can never validate backend-side:
+      // block-image.json requires assetId (UUID pattern) and
+      // AssetRefValidator rejects blank/non-UUID values with 400 — which
+      // poisons the WHOLE document save, not just this block. The load path
+      // already drops such blocks (sanitizeBlock: !isUuid → null), so the
+      // save path must be symmetric: omit the shell here, keep it in the
+      // editor. Once the upload commits a real assetId the block is sent
+      // normally (assetId + canonical data.width + position).
+      if (!isUuid(block.data.assetId)) return null;
+      const data: ImageBlock['data'] = { assetId: block.data.assetId };
+      if (block.data.alt != null) data.alt = block.data.alt;
+      if (block.data.caption != null) data.caption = block.data.caption;
+      const width = clampInt(block.data.width, 1, 4000);
+      if (width != null) data.width = width;
+      return { ...block, data };
+    }
     case 'FILE':
       return { ...block, data: { assetId: block.data.assetId, title: block.data.title } };
+    case 'AUDIO': {
+      // Same reasoning as IMAGE: an AUDIO shell without an asset (fresh block,
+      // pending upload, cancelled picker) can never validate backend-side
+      // (block-audio.json requires a UUID assetId) and would 400 the WHOLE
+      // document save. Keep the shell in the editor, omit it from the wire.
+      if (!isUuid(block.data.assetId)) return null;
+      const data: AudioBlock['data'] = { assetId: block.data.assetId };
+      if (block.data.title != null) data.title = block.data.title;
+      return { ...block, data };
+    }
+    case 'PDF': {
+      // Same shell-omission rule as IMAGE/AUDIO: a fresh PDF block without a
+      // committed assetId can never validate backend-side (block-pdf.json
+      // requires a UUID assetId). The shell stays in the editor; the wire
+      // never sees it. Re-sanitization also strips any runtime-only junk
+      // that may have been attached in memory (proxies, blob URLs, zoom).
+      if (!isUuid(block.data.assetId)) return null;
+      const sanitized = sanitizePdfBlockData(block.data);
+      if (sanitized == null) return null;
+      return { ...block, data: sanitized };
+    }
     case 'DRAWING':
       return { ...block, data: { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: [...stroke.points] })) } };
     case 'ACTIVITY_REFERENCE':
@@ -428,12 +621,42 @@ function blockForPayload(block: LessonBlock): LessonBlock {
   }
 }
 
-/** Convert editor state to a backend-safe payload. */
+/** Convert editor state to a backend-safe payload. Blocks that can never
+ * validate (currently: asset-less IMAGE shells) are omitted — see
+ * blockForPayload. The editor keeps them locally; the wire never sees them. */
 export function documentToPayload(document: EditorDocument): LessonDocumentPayload {
+  const blocks: LessonBlock[] = [];
+  for (const block of document.blocks) {
+    const out = blockForPayload(block);
+    if (out != null) blocks.push(out);
+  }
   return {
     schemaVersion: DOCUMENT_SCHEMA_VERSION,
-    blocks: document.blocks.map(blockForPayload),
+    blocks,
   };
+}
+
+/**
+ * Local-only shell check (persistence boundary).
+ *
+ * An IMAGE/AUDIO/PDF block without a committed UUID `assetId` is
+ * editor-transient: `blockForPayload` omits it from the wire (it can never
+ * validate backend-side) and `sanitizeBlock` drops it on load, so a server
+ * snapshot can never contain it. Such blocks must survive passive
+ * server-snapshot applies (see `editorStore.setDocument`) until their upload
+ * commits an assetId or the user explicitly deletes them / loads the server
+ * version. The predicate mirrors the omission rule — a single source of truth
+ * for "the backend cannot know this block yet".
+ */
+export function isLocalOnlyBlock(block: LessonBlock): boolean {
+  switch (block.type) {
+    case 'IMAGE':
+    case 'AUDIO':
+    case 'PDF':
+      return !isUuid(block.data.assetId);
+    default:
+      return false;
+  }
 }
 
 /** Convert editor state back to editor state, round-tripped through payload rules. */
@@ -492,6 +715,23 @@ export function createImageBlock(): ImageBlock {
 
 export function createFileBlock(): FileBlock {
   return { id: createBlockId(), type: 'FILE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
+}
+
+export function createAudioBlock(): AudioBlock {
+  return { id: createBlockId(), type: 'AUDIO', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
+}
+
+export function createPdfBlock(): PdfBlock {
+  // Fresh shell without an asset (mirrors createImageBlock): the shell stays
+  // in the editor while the asset picker/upload is pending and is omitted
+  // from the save payload until a real assetId is committed.
+  return {
+    id: createBlockId(),
+    type: 'PDF',
+    version: BLOCK_VERSION,
+    position: defaultBlockPosition(),
+    data: { assetId: '', fields: [], annotations: [] },
+  };
 }
 
 export function createActivityReferenceBlock(activityId: number): ActivityReferenceBlock {
@@ -587,6 +827,25 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
       return { ...block.data };
     case 'FILE':
       return { ...block.data };
+    case 'AUDIO':
+      return { ...block.data };
+    case 'PDF':
+      // Deep-clone every level: duplication (duplicateBlock → cloneBlock)
+      // must never share field/annotation/point/rect references with the
+      // original. Asset bytes are NOT duplicated — only the reference.
+      return {
+        assetId: block.data.assetId,
+        ...(block.data.title != null ? { title: block.data.title } : {}),
+        ...(block.data.pageCount != null ? { pageCount: block.data.pageCount } : {}),
+        ...(block.data.sourcePageIndices != null ? { sourcePageIndices: [...block.data.sourcePageIndices] } : {}),
+        ...(block.data.initialPageIndex != null ? { initialPageIndex: block.data.initialPageIndex } : {}),
+        fields: block.data.fields.map((field) => ({ ...field, rect: { ...field.rect } })),
+        annotations: block.data.annotations.map((annotation) => ({
+          ...annotation,
+          points: annotation.points ? annotation.points.map((point) => ({ ...point })) : undefined,
+          rects: annotation.rects ? annotation.rects.map((rect) => ({ ...rect })) : undefined,
+        })),
+      };
     case 'DRAWING':
       return { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => ({ ...point })) })) };
     case 'ACTIVITY_REFERENCE':
@@ -623,6 +882,9 @@ export function blockHasMeaningfulContent(block: LessonBlock): boolean {
       return block.data.url.trim().length > 0;
     case 'IMAGE':
     case 'FILE':
+    case 'AUDIO':
+      return block.data.assetId.length > 0;
+    case 'PDF':
       return block.data.assetId.length > 0;
     case 'DRAWING':
       return drawingHasMeaningfulContent(block.data.strokes);

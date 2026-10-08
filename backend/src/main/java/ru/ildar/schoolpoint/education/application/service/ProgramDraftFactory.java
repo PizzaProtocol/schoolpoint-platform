@@ -171,7 +171,7 @@ public class ProgramDraftFactory {
                         sourceVersion.getContentScope());
 
                 if (sourceVersion.getContentJson() != null) {
-                    copiedVersion.applyInputContent(sourceVersion.getContentJson());
+                    copiedVersion.applyContentJson(sourceVersion.getContentJson());
                 }
 
                 for (QuestionOptionEntity sourceOption : sourceVersion.getOptions()) {

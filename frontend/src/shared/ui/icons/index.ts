@@ -54,4 +54,6 @@ export {
   Square,
   CheckSquare,
   Radio,
+  Play,
+  Pause,
 } from 'lucide-react';

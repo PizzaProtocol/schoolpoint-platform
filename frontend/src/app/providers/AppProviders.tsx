@@ -26,7 +26,8 @@ interface AppProvidersProps {
   children: ReactNode;
 }
 
-export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => (
+export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => {
+  return (
   <QueryClientProvider client={queryClient}>
     <NotifierProvider>
       <AuthProvider>
@@ -45,4 +46,5 @@ export const AppProviders: React.FC<AppProvidersProps> = ({ children }) => (
       </AuthProvider>
     </NotifierProvider>
   </QueryClientProvider>
-);
+  );
+};

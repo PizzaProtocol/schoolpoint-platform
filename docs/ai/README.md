@@ -23,6 +23,7 @@ This directory contains structured documentation for OpenCode agents working on 
 | Homework | `homework.md` |
 | Assessment/Quiz | `assessment.md` |
 | Audit system | `audit.md` |
+| PDF Detector Service (Python/FastAPI/OpenCV) | `pdf-detector-service.md` |
 | Navigation | `navigation.md` |
 | Testing | `testing.md` |
 | Known issues | `known-issues.md` |

@@ -39,6 +39,37 @@ describe('engine — exact evaluation', () => {
     expect(resultOf('10/2 + 11/2')).toEqual({ n: 21n, d: 2n });
   });
 
+  it('integer × fraction: the RESULT is unchanged by the school step rewrite', () => {
+    // The steps now teach 3 → 3/1 first; the exact computed value is identical
+    // to what the previous divide-based path produced.
+    expect(resultOf('3 × 2/9')).toEqual({ n: 6n, d: 9n });
+    expect(resultOf('2/9 × 3')).toEqual({ n: 6n, d: 9n });
+    expect(resultOf('10 × 1/2')).toEqual({ n: 10n, d: 2n });
+    expect(resultOf('4 × 3/8')).toEqual({ n: 12n, d: 8n });
+    expect(resultOf('5 × 2/3')).toEqual({ n: 10n, d: 3n });
+    expect(resultOf('3/2 × 6')).toEqual({ n: 18n, d: 2n });
+  });
+
+  it('integer × fraction: the final step is the reduced fraction / integer', () => {
+    for (const [input, rule, latex] of [
+      ['3 × 2/9', 'REDUCE_FRACTION', '\\frac{2}{3}'],
+      ['2/9 × 3', 'REDUCE_FRACTION', '\\frac{2}{3}'],
+      ['10 × 1/2', 'CONVERT_TO_INTEGER', '5'],
+      ['3/2 × 6', 'CONVERT_TO_INTEGER', '9'],
+    ] as const) {
+      const res = evaluateExpression(input);
+      if (!res.ok) throw new Error(`failed: ${input}`);
+      expect(res.steps!.at(-1)!.rule).toBe(rule);
+      expect(res.steps!.at(-1)!.latex).toBe(latex);
+    }
+  });
+
+  it('division keeps its own algorithm (1/2 ÷ 3/4 is NOT taught as a product)', () => {
+    const res = evaluateExpression('1/2 ÷ 3/4');
+    if (!res.ok) throw new Error('unreachable');
+    expect(res.steps!.map((s) => s.rule)).toEqual(['DIVIDE_FRACTIONS', 'DIVIDE', 'REDUCE_FRACTION']);
+  });
+
   it('edge cases: 0/5, negatives, chains', () => {
     expect(resultOf('0/5')).toEqual({ n: 0n, d: 5n });
     expect(resultOf('-1/2')).toEqual({ n: -1n, d: 2n });

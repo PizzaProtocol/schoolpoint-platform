@@ -3,17 +3,31 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter } from 'react-router-dom';
 import { AddHomeworkItemDialog } from '../components/AddHomeworkItemDialog';
 
-vi.mock('../../activities/hooks/useActivities', () => ({
-  useActivities: (lessonId: number | null) => ({
-    data: lessonId ? [
-      { id: 1, title: 'Сложение чисел', description: 'Упражнение по математике', activityType: 'EXERCISE' },
-      { id: 2, title: 'Вычитание чисел', description: null, activityType: 'EXERCISE' },
-      { id: 3, title: 'Умножение', description: 'Продвинутое', activityType: 'EXERCISE' },
-    ] : [],
+vi.mock('../../exercises/hooks/useExercises', () => ({
+  useExercises: () => ({
+    data: {
+      content: [
+        { id: 1, code: 'EX-001', title: 'Сложение чисел', description: 'Упражнение по математике', exerciseType: 'TASK', questionsCount: 1, estimatedTimeMinutes: 10 },
+        { id: 2, code: 'EX-002', title: 'Вычитание чисел', description: null, exerciseType: 'TASK', questionsCount: 0, estimatedTimeMinutes: 5 },
+        { id: 3, code: 'EX-003', title: 'Умножение', description: 'Продвинутое', exerciseType: 'TASK', questionsCount: 2, estimatedTimeMinutes: 15 },
+      ],
+      totalElements: 3,
+      totalPages: 1,
+      page: 0,
+      size: 20,
+    },
     isLoading: false,
   }),
+  useCreateExercise: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+vi.mock('../../questions/hooks/useQuestions', () => ({
+  useQuestionsByExercise: () => ({ data: [], isLoading: false, error: null }),
+  useQuestions: () => ({ data: [], isLoading: false }),
+  useQuestion: () => ({ data: null, isLoading: false }),
 }));
 
 vi.mock('../hooks/useQuizList', () => ({
@@ -39,7 +53,7 @@ function wrapper({ children }: { children: React.ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={theme}>{children}</ThemeProvider>
+      <ThemeProvider theme={theme}><BrowserRouter>{children}</BrowserRouter></ThemeProvider>
     </QueryClientProvider>
   );
 }
@@ -64,7 +78,7 @@ describe('AddHomeworkItemDialog', () => {
     render(<AddHomeworkItemDialog {...defaultProps} />, { wrapper });
     expect(screen.getByText('Добавить задание')).toBeInTheDocument();
     expect(screen.getByText('Упражнение')).toBeInTheDocument();
-    expect(screen.getByText('Выберите упражнение')).toBeInTheDocument();
+    expect(screen.getByText('Выберите упражнение из библиотеки')).toBeInTheDocument();
   });
 
   it('displays exercise list', async () => {
@@ -94,9 +108,10 @@ describe('AddHomeworkItemDialog', () => {
     await waitFor(() => {
       expect(screen.getByText('Сложение чисел')).toBeInTheDocument();
     });
-    const radio = screen.getByRole('radio', { name: /Сложение чисел/i });
-    fireEvent.click(radio);
-    expect(radio).toBeChecked();
+    fireEvent.click(screen.getByText('Сложение чисел'));
+    await waitFor(() => {
+      expect(screen.getByText('Активность будет создана на основе этого упражнения.')).toBeInTheDocument();
+    });
   });
 
   it('calls onConfirm with exercise when confirmed', async () => {
@@ -105,7 +120,7 @@ describe('AddHomeworkItemDialog', () => {
     await waitFor(() => {
       expect(screen.getByText('Сложение чисел')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('radio', { name: /Сложение чисел/i }));
+    fireEvent.click(screen.getByText('Сложение чисел'));
     fireEvent.click(screen.getByText('Добавить'));
     expect(onConfirm).toHaveBeenCalledWith('EXERCISE', 1, null);
   });
@@ -155,7 +170,7 @@ describe('AddHomeworkItemDialog', () => {
     await waitFor(() => {
       expect(screen.getByText('Сложение чисел')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('radio', { name: /Сложение чисел/i }));
+    fireEvent.click(screen.getByText('Сложение чисел'));
     expect(screen.getByText('Добавить')).not.toBeDisabled();
   });
 
@@ -164,7 +179,7 @@ describe('AddHomeworkItemDialog', () => {
     await waitFor(() => {
       expect(screen.getByText('Сложение чисел')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('radio', { name: /Сложение чисел/i }));
+    fireEvent.click(screen.getByText('Сложение чисел'));
     expect(screen.getByText('Добавить')).toBeDisabled();
   });
 
@@ -177,7 +192,7 @@ describe('AddHomeworkItemDialog', () => {
       { wrapper },
     );
     await waitFor(() => {
-      expect(screen.getByText('В этом уроке нет доступных упражнений.')).toBeInTheDocument();
+      expect(screen.getByText('Нет доступных упражнений')).toBeInTheDocument();
     });
   });
 

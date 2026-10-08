@@ -1,13 +1,15 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Box, Typography, Button, Dialog, DialogTitle, DialogContent, DialogActions,
   Radio, RadioGroup, FormControlLabel, FormControl, FormLabel, Skeleton, Alert,
   TextField, Chip,
 } from '@mui/material';
 import { Search as SearchIcon } from '@mui/icons-material';
-import { useActivities } from '../../activities/hooks/useActivities';
 import { useQuizList } from '../hooks/useQuizList';
 import { useDebounce } from '../../../../shared/hooks/useDebounce';
+import { ExerciseLibraryPicker } from '../../exercises/components/ExerciseLibraryPicker';
+import { useQuestionsByExercise } from '../../questions/hooks/useQuestions';
+import type { Exercise } from '../../exercises/types/Exercise';
 import type { HomeworkItemType } from '../types/Homework';
 
 interface AddHomeworkItemDialogProps {
@@ -32,46 +34,45 @@ export const AddHomeworkItemDialog: React.FC<AddHomeworkItemDialogProps> = ({
   onCancel,
 }) => {
   const [selectedType, setSelectedType] = useState<HomeworkItemType>('EXERCISE');
-  const [selectedExerciseId, setSelectedExerciseId] = useState<number | null>(null);
+  const [selectedExercise, setSelectedExercise] = useState<Exercise | null>(null);
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
   const [searchValue, setSearchValue] = useState('');
   const debouncedSearch = useDebounce(searchValue, 300);
 
-  const { data: activities, isLoading: activitiesLoading } = useActivities(
-    open ? lessonId : null,
-  );
+  // Keep lessonId param for potential future use / API context (not used directly after unification, but required by task spec)
+  void lessonId;
 
   const { data: quizPage, isLoading: quizzesLoading, isError: quizzesError } = useQuizList(
     open && selectedType === 'TEST' ? { search: debouncedSearch || undefined, size: 20 } : undefined,
   );
 
-  const exercises = useMemo(
-    () => (activities ?? []).filter((a) => !existingItemIds.has(a.id)),
-    [activities, existingItemIds],
-  );
-
-  const quizzes = useMemo(
+  const quizzes = React.useMemo(
     () => (quizPage?.content ?? []).filter((q) => !existingTestIds.has(q.id)),
     [quizPage, existingTestIds],
   );
 
+  const { data: pickerQuestions } = useQuestionsByExercise(selectedExercise?.id ?? null);
+  const needsQuestionSelection = (pickerQuestions?.length ?? 0) > 0;
+
   const resetState = useCallback(() => {
     setSelectedType('EXERCISE');
-    setSelectedExerciseId(null);
+    setSelectedExercise(null);
+    setSelectedQuestionId(null);
     setSelectedTestId(null);
     setSearchValue('');
   }, []);
 
   const handleConfirm = () => {
-    if (selectedType === 'EXERCISE' && selectedExerciseId != null) {
-      onConfirm('EXERCISE', selectedExerciseId, null);
+    if (selectedType === 'EXERCISE' && selectedExercise != null) {
+      onConfirm('EXERCISE', selectedExercise.id, null);
     } else if (selectedType === 'TEST' && selectedTestId != null) {
       onConfirm('TEST', null, selectedTestId);
     }
   };
 
   const canSubmit =
-    (selectedType === 'EXERCISE' && selectedExerciseId != null) ||
+    (selectedType === 'EXERCISE' && selectedExercise != null && (!needsQuestionSelection || !!selectedQuestionId)) ||
     (selectedType === 'TEST' && selectedTestId != null);
 
   return (
@@ -93,7 +94,8 @@ export const AddHomeworkItemDialog: React.FC<AddHomeworkItemDialogProps> = ({
             value={selectedType}
             onChange={(e) => {
               setSelectedType(e.target.value as HomeworkItemType);
-              setSelectedExerciseId(null);
+              setSelectedExercise(null);
+              setSelectedQuestionId(null);
               setSelectedTestId(null);
               setSearchValue('');
             }}
@@ -109,42 +111,18 @@ export const AddHomeworkItemDialog: React.FC<AddHomeworkItemDialogProps> = ({
         {selectedType === 'EXERCISE' && (
           <Box sx={{ mt: 2 }}>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Выберите упражнение
+              Выберите упражнение из библиотеки
             </Typography>
-            {activitiesLoading ? (
-              <Skeleton variant="rounded" height={120} />
-            ) : exercises.length === 0 ? (
-              <Alert severity="info">
-                В этом уроке нет доступных упражнений.
-              </Alert>
-            ) : (
-              <RadioGroup
-                value={selectedExerciseId ?? ''}
-                onChange={(e) => setSelectedExerciseId(Number(e.target.value))}
-                aria-label="Выберите упражнение"
-              >
-                {exercises.map((activity) => (
-                  <FormControlLabel
-                    key={activity.id}
-                    value={activity.id}
-                    control={<Radio size="small" />}
-                    label={
-                      <Box>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {activity.title}
-                        </Typography>
-                        {activity.description && (
-                          <Typography variant="caption" color="text.secondary">
-                            {activity.description}
-                          </Typography>
-                        )}
-                      </Box>
-                    }
-                    sx={{ alignItems: 'flex-start', my: 0.5 }}
-                  />
-                ))}
-              </RadioGroup>
-            )}
+            {/* Единый переиспользуемый компонент выбора из библиотеки — тот же, что в LessonActivitiesWorkspace (Практика), с обязательным шагом выбора вопроса */}
+            <ExerciseLibraryPicker
+              open={open && selectedType === 'EXERCISE'}
+              selectedExercise={selectedExercise}
+              onSelect={(ex) => { setSelectedExercise(ex); setSelectedQuestionId(null); }}
+              existingExerciseIds={existingItemIds}
+              selectedQuestionId={selectedQuestionId}
+              onSelectQuestion={setSelectedQuestionId}
+              enableQuestionStep
+            />
           </Box>
         )}
 

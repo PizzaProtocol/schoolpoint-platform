@@ -53,7 +53,12 @@ export const lessonDocumentApi = {
 
   /** Download asset bytes (auth-gated; returns a Blob — object-URL mapping is the consumer's job). */
   async downloadAsset(assetUuid: string): Promise<Blob> {
-    return apiClient.download(API_ENDPOINTS.content.assetDownload(assetUuid));
+    const url = API_ENDPOINTS.content.assetDownload(assetUuid);
+    // NOTE: ApiClient.download exposes only the Blob body — HTTP status and
+    // response headers stay inside axios. Status + headers → DevTools Network
+    // tab + backend [PDF-ASSET-DOWNLOAD] log.
+    const blob = await apiClient.download(url);
+    return blob;
   },
 };
 

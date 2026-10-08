@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 /**
  * Real-browser smoke of the Lesson Editor canvas (TEXT block interaction).
@@ -54,10 +54,39 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     return node;
   }
 
-  test('Add → Текст opens editing: editor focused, placeholder active, typing works', async ({ page }) => {
-    const node = await addTextBlock(page);
+  /**
+   * Add → Текст leaves the block selected and IDLE (never focused
+   * automatically), so the editing session is opened explicitly — ONE click
+   * inside the text area, not from the Add itself.
+   */
+  async function openTextEditor(page: Page, node: Locator) {
+    await node.click();
     const editable = page.locator('[contenteditable="true"]');
     await expect(editable).toHaveCount(1);
+    return editable;
+  }
+
+  test('Add → Текст keeps the block selected and idle; one click opens the editor', async ({ page }) => {
+    const node = await addTextBlock(page);
+    // No forced editing after Add: the block is draggable on the canvas.
+    await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
+    await expect(node).toContainText('Введите текст…');
+
+    // The block is born as a real block: the canonical initial size is stored
+    // in the layout overlay and the rendered box is well past the old
+    // one-line-input size (asserted as a floor — the harness may apply a zoom).
+    const seededLayout = await page.evaluate((key) => {
+      const raw = localStorage.getItem(key);
+      if (raw == null) return null;
+      return Object.values(JSON.parse(raw) as Record<string, { width?: number; height?: number }>)[0] ?? null;
+    }, STORAGE_LAYOUT_KEY);
+    expect(seededLayout?.width).toBeGreaterThanOrEqual(320);
+    expect(seededLayout?.height).toBeGreaterThanOrEqual(120);
+    const box = (await node.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(300);
+    expect(box.height).toBeGreaterThanOrEqual(110);
+
+    const editable = await openTextEditor(page, node);
 
     // editor has the focus (caret inside), user can type immediately
     expect(
@@ -95,6 +124,7 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
 
   test('Escape exits editing without deleting the node or closing the editor', async ({ page }) => {
     const node = await addTextBlock(page);
+    await openTextEditor(page, node);
     await page.keyboard.type('Привет', { delay: 30 });
     await page.keyboard.press('Escape');
 
@@ -115,6 +145,7 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
 
   test('Enter re-enters editing of the selected node; editing again + Escape keeps edits', async ({ page }) => {
     const node = await addTextBlock(page);
+    await openTextEditor(page, node);
     await page.keyboard.type('Привет', { delay: 30 });
     await page.keyboard.press('Escape');
     await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
@@ -145,7 +176,8 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
   });
 
   test('Cmd/Ctrl+A inside the editor selects text, Delete inside deletes text only', async ({ page }) => {
-    await addTextBlock(page);
+    const node = await addTextBlock(page);
+    await openTextEditor(page, node);
     await page.keyboard.type('Привет', { delay: 30 });
 
     // select all inside the editor
@@ -176,13 +208,14 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     ).not.toContain('Привет');
   });
 
-  test('double click re-enters editing of the node after Escape', async ({ page }) => {
+  test('one click re-enters editing of the node after Escape', async ({ page }) => {
     const node = await addTextBlock(page);
+    await openTextEditor(page, node);
     await page.keyboard.type('Привет', { delay: 30 });
     await page.keyboard.press('Escape');
     await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
 
-    await node.dblclick({ delay: 80 });
+    await node.click();
     await expect(page.locator('[contenteditable="true"]')).toHaveCount(1);
     expect(
       await page.evaluate(() => {
@@ -195,6 +228,7 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
 
   test('drag moves the node without entering editing; reload restores text and position', async ({ page }) => {
     const node = await addTextBlock(page);
+    await openTextEditor(page, node);
     await page.keyboard.type('Привет', { delay: 30 });
     await page.keyboard.press('Escape');
     await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
@@ -243,6 +277,64 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     expect(await page.locator('[contenteditable="true"]').count()).toBe(0);
   });
 
+  test('a fresh TEXT block is draggable straight after Add, and still draggable while editing', async ({ page }) => {
+    const node = await addTextBlock(page);
+
+    // 1. A new block is idle and never swallows the canvas gesture: a real
+    //    mouse drag on it (over its UI-only placeholder) moves the block.
+    const before = await node.boundingBox();
+    expect(before).not.toBeNull();
+    await page.mouse.move(before!.x + before!.width / 2, before!.y + before!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(before!.x + before!.width / 2 + 160, before!.y + before!.height / 2 + 90, { steps: 12 });
+    await page.mouse.up();
+    const afterFirstDrag = await node.boundingBox();
+    expect(afterFirstDrag!.x).toBeGreaterThan(before!.x + 80);
+    expect(afterFirstDrag!.y).toBeGreaterThan(before!.y + 40);
+    // dragging a fresh block must not open the editor
+    expect(await page.locator('[contenteditable="true"]').count()).toBe(0);
+
+    // 2. The editing session can be opened, typed into, and the block can be
+    //    moved through the move grip WITHOUT leaving the session.
+    await node.click();
+    await expect(page.locator('[contenteditable="true"]')).toHaveCount(1);
+    await page.keyboard.type('Текст', { delay: 30 });
+
+    const grip = node.locator('[data-testid="text-node-move-handle"]');
+    await expect(grip).toBeVisible();
+    const gripBox = await grip.boundingBox();
+    expect(gripBox).not.toBeNull();
+    const beforeGripDrag = await node.boundingBox();
+    await page.mouse.move(gripBox!.x + gripBox!.width / 2, gripBox!.y + gripBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(gripBox!.x + gripBox!.width / 2 + 120, gripBox!.y + gripBox!.height / 2 + 70, {
+      steps: 12,
+    });
+    await page.mouse.up();
+
+    // moved, and the editing session survived the move
+    const afterGripDrag = await node.boundingBox();
+    expect(afterGripDrag!.x).toBeGreaterThan(beforeGripDrag!.x + 60);
+    expect(afterGripDrag!.y).toBeGreaterThan(beforeGripDrag!.y + 30);
+    await expect(page.locator('[contenteditable="true"]')).toHaveCount(1);
+    await expect(node).toContainText('Текст');
+
+    // 3. A press on the TEXT itself never becomes a node drag (the caret stays
+    //    in the text and the position is unchanged).
+    const beforeTextPress = await node.boundingBox();
+    await page.keyboard.type('!', { delay: 30 });
+    const text = page.locator('[contenteditable="true"]');
+    const textBox = (await text.boundingBox())!;
+    await page.mouse.move(textBox.x + textBox.width / 2, textBox.y + textBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(textBox.x + textBox.width / 2 + 200, textBox.y + textBox.height / 2 + 140, { steps: 12 });
+    await page.mouse.up();
+    const afterTextPress = await node.boundingBox();
+    expect(Math.abs(afterTextPress!.x - beforeTextPress!.x)).toBeLessThan(5);
+    expect(Math.abs(afterTextPress!.y - beforeTextPress!.y)).toBeLessThan(5);
+    await expect(node).toContainText('Текст!');
+  });
+
   test('Delete removes the selected node; hover «Удалить» removes the node; deleted blocks never return', async ({
     page,
   }) => {
@@ -260,26 +352,33 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     await addText(1);
     // pin the locator while A is the only node (document order → first)
     const nodeA = textNodes.first();
+    await nodeA.click();
     await page.keyboard.type('Блок A', { delay: 20 });
     await page.keyboard.press('Escape');
+    // Drag clear of the centre by the block's OWN width: a fixed pixel delta
+    // does not separate two block-sized nodes any more.
     const boxA = await nodeA.boundingBox();
     expect(boxA).not.toBeNull();
+    const awayX = boxA!.width + 120;
     await page.mouse.move(boxA!.x + boxA!.width / 2, boxA!.y + boxA!.height / 2);
     await page.mouse.down();
-    await page.mouse.move(boxA!.x + boxA!.width / 2 + 300, boxA!.y + boxA!.height / 2 + 160, { steps: 12 });
+    await page.mouse.move(boxA!.x + boxA!.width / 2 + awayX, boxA!.y + boxA!.height / 2 + 120, { steps: 12 });
     await page.mouse.up();
     const afterDrag = await nodeA.boundingBox();
-    expect(afterDrag!.x).toBeGreaterThan(boxA!.x + 150);
+    expect(afterDrag!.x).toBeGreaterThan(boxA!.x + awayX * 0.75);
     expect(afterDrag!.y).toBeGreaterThan(boxA!.y + 80);
 
     // TEXT B at the center
     await addText(2);
+    await textNodes.last().click();
     await page.keyboard.type('Блок B', { delay: 20 });
     await page.keyboard.press('Escape');
     await expect(textNodes).toHaveCount(2);
 
-    // 1) keyboard: select A → Delete → A disappears, B stays
+    // 1) keyboard: click A (opens the editor) → Escape → Delete → A disappears
     await textNodes.first().click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
     await page.keyboard.press('Delete');
     await expect(textNodes).toHaveCount(1);
     await expect(textNodes).toContainText('Блок B');
@@ -311,6 +410,23 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     // the fresh node is last in document order; it overlaps B at the center,
     // but being rendered last it is the topmost element under the pointer
     const nodeA2 = textNodes.last();
+
+    // Move it clear of B: with block-sized nodes the top-right corner (where
+    // the floating «Удалить» button sits) would otherwise be covered by the
+    // overlapping node B — a user has to move B away first, too.
+    const boxA2 = (await nodeA2.boundingBox())!;
+    await page.mouse.move(boxA2.x + boxA2.width / 2, boxA2.y + boxA2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      boxA2.x + boxA2.width / 2 - (boxA2.width + 120),
+      boxA2.y + boxA2.height / 2 - 120,
+      { steps: 12 },
+    );
+    await page.mouse.up();
+    // park the pointer on empty canvas: the drag leaves it hovering the node,
+    // which would reveal the «Удалить» button before the hover step below
+    const vp = page.viewportSize()!;
+    await page.mouse.move(4, vp.height - 4);
 
     const deleteButton = nodeA2.getByRole('button', { name: 'Удалить' });
     await expect(deleteButton).toHaveCount(1);
@@ -362,13 +478,41 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
       return { id, node };
     }
 
+    /**
+     * Drag a node by (dx, dy) screen px from a point that is PROVABLY inside
+     * that node (topmost hit test). Block-sized nodes can stick out of the
+     * harness viewport or overlap a neighbour, and a press on the pane would
+     * pan the canvas instead of moving the block — which would silently turn
+     * this test into a viewport test.
+     */
     async function dragBy(node: ReturnType<Page['locator']>, dx: number, dy: number): Promise<void> {
-      const box = await node.boundingBox();
-      expect(box).not.toBeNull();
-      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      const grab = await node.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const candidates = [
+          [0.5, 0.5],
+          [0.25, 0.25],
+          [0.75, 0.25],
+          [0.25, 0.75],
+          [0.75, 0.75],
+        ];
+        for (const [fx, fy] of candidates) {
+          const x = r.x + r.width * fx;
+          const y = r.y + r.height * fy;
+          const hit = document.elementFromPoint(x, y);
+          if (hit != null && (hit === el || el.contains(hit))) return { x, y };
+        }
+        return null;
+      });
+      expect(grab, 'node must be reachable (not fully covered by another block)').not.toBeNull();
+      await page.mouse.move(grab!.x, grab!.y);
       await page.mouse.down();
-      await page.mouse.move(box!.x + box!.width / 2 + dx, box!.y + box!.height / 2 + dy, { steps: 12 });
+      await page.mouse.move(grab!.x + dx, grab!.y + dy, { steps: 12 });
       await page.mouse.up();
+    }
+
+    /** React Flow's own flow-space transform of a node (pan/zoom independent). */
+    async function nodeTransform(node: ReturnType<Page['locator']>): Promise<string> {
+      return node.evaluate((el) => el.style.transform);
     }
 
     async function blockPosition(blockId: string): Promise<{ x: number; y: number } | null> {
@@ -385,9 +529,13 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
 
     // TEXT A: type, Escape, drag far away from the center.
     const a = await addText(1);
+    await a.node.click();
     await page.keyboard.type('А', { delay: 20 });
     await page.keyboard.press('Escape');
-    await dragBy(a.node, 300, 160);
+    // Clear of the centre by the block's own width (screen px): a fixed delta
+    // would leave the two block-sized nodes overlapping.
+    const aBoxStart = (await a.node.boundingBox())!;
+    await dragBy(a.node, aBoxStart.width + 120, 120);
     const aBefore = await blockPosition(a.id);
     expect(aBefore).not.toBeNull();
 
@@ -395,6 +543,7 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     // store (insertBlockAt) — the exact state that used to make React Flow
     // collect the selected B into A's drag and move B with A.
     const b = await addText(2);
+    await b.node.click();
     await page.keyboard.type('Б', { delay: 20 });
     await page.keyboard.press('Escape');
 
@@ -405,27 +554,29 @@ test.describe('Lesson editor — TextNode interaction smoke', () => {
     // stored layout must remain untouched. (The harness viewport may apply a
     // zoom factor, so assert direction + magnitude, not exact deltas.)
     const boxB = await b.node.boundingBox();
+    const transformBBefore = await nodeTransform(b.node);
     await dragBy(a.node, 60, 40);
 
     await expect
       .poll(async () => blockPosition(a.id))
       .toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
     const aAfter = await blockPosition(a.id);
-    expect(aAfter!.x).toBeGreaterThan(aBefore!.x + 30);
-    expect(aAfter!.y).toBeGreaterThan(aBefore!.y + 20);
+    // Direction + a real flow-space delta; the screen→flow ratio depends on
+    // the harness zoom, so no exact pixel expectation here.
+    expect(aAfter!.x).toBeGreaterThan(aBefore!.x + 10);
+    expect(aAfter!.y).toBeGreaterThan(aBefore!.y + 5);
     expect(await blockPosition(b.id)).toEqual(bBefore);
-    // B's rendered position did not change either
-    const boxBAfter = await b.node.boundingBox();
-    expect(boxBAfter!.x).toBe(boxB!.x);
-    expect(boxBAfter!.y).toBe(boxB!.y);
+    // B's rendered FLOW transform did not change either (screen boxes are not
+    // a valid invariant here: dragging a block-sized node auto-pans the canvas).
+    expect(await nodeTransform(b.node)).toBe(transformBBefore);
 
     // Drag B toward A: only B moves, A keeps its exact stored position.
     const aBox = await a.node.boundingBox();
     await dragBy(b.node, aBox!.x - boxB!.x, aBox!.y - boxB!.y + 120);
     expect(await blockPosition(a.id)).toEqual(aAfter);
     const bAfter = await blockPosition(b.id);
-    expect(bAfter!.x).toBeGreaterThan(bBefore!.x + 30);
-    expect(bAfter!.y).toBeGreaterThan(bBefore!.y + 30);
+    expect(bAfter!.x).toBeGreaterThan(bBefore!.x + 10);
+    expect(bAfter!.y).toBeGreaterThan(bBefore!.y + 10);
   });
 
   test('Task 4.2.1: two nodes at fixed positions drag strictly independently (byte-identical untouched node, refresh persists both)', async ({

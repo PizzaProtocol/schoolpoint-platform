@@ -1,6 +1,7 @@
 import React, { useReducer, useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { EditorMode, EditorState, PdfExerciseField } from '../model/types';
+import type { AnnotationStyle, AnnotationTool, PdfAnnotation } from '../model/annotationTypes';
 import { INITIAL_STATE } from '../model/types';
 import { editorReducer } from '../model/editorReducer';
 import { usePdfHistory } from '../hooks/usePdfHistory';
@@ -9,8 +10,12 @@ import { detectFieldsFromPdfBytes } from '../api/detectorClient';
 import { serializePdf, createDownloadBlob } from '../pdf/pdfSerializer';
 import { mergePdfBuffersSelected } from '../pdf/pdfMerger';
 import { getNextTabTarget } from '../model/tabNavigation';
+import { dtoFieldTypeToFormType, formTypeToDtoFieldType } from '../model/pdfFieldDisplay';
+import { normalizeTrueFalse } from '../model/trueFalse';
 import { PdfToolbar } from './PdfToolbar';
 import { PdfViewer } from './PdfViewer';
+import type { TextBoxPlacementRequest } from './PdfTextAnnotationLayer';
+import { withTextBoxFontSize, withTextBoxColor } from '../model/textBoxLogic';
 import { PdfFieldProperties } from './PdfFieldProperties';
 import { PdfPreviewDialog } from './PdfPreviewDialog';
 import { AddPagesDialog } from './AddPagesDialog';
@@ -20,6 +25,7 @@ import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmD
 import { useQueryClient } from '@tanstack/react-query';
 import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../../content-studio/exercises/api/pdfExerciseDocument.api';
 import { pdfDocumentKeys } from '../../content-studio/exercises/hooks/usePdfExerciseDocuments';
+import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 
 interface InteractivePdfFullscreenEditorProps {
   pdf: PDFDocumentProxy;
@@ -48,13 +54,19 @@ function serializeCorrectAnswersRaw(answers?: string[] | null): string | null {
 
 function mapDtoToField(dto: PdfExerciseDocumentDto['fields'][number]): PdfExerciseField {
   const rawValue = (dto as unknown as { value?: string | null }).value;
-  const isCheckbox = dto.fieldType === 'CHECKBOX';
-  const value: string | boolean = rawValue == null ? '' : isCheckbox ? rawValue === 'true' : rawValue;
+  const type = dtoFieldTypeToFormType(dto.fieldType);
+  const value: string | boolean = rawValue == null
+    ? ''
+    : type === 'CHECKBOX'
+      ? rawValue === 'true'
+      : type === 'TRUE_FALSE'
+        ? (normalizeTrueFalse(rawValue) ?? '')
+        : rawValue;
   const dtoWithStyle = dto as unknown as { fontSize?: number | null; textColor?: string | null; correctAnswers?: string | null; caseSensitive?: boolean | null; exactMatch?: boolean | null };
   return {
     id: dto.id,
     name: dto.name,
-    type: (isCheckbox ? 'CHECKBOX' : 'TEXT') as PdfExerciseField['type'],
+    type,
     pageIndex: dto.pageIndex,
     rect: { x: dto.x, y: dto.y, width: dto.width, height: dto.height },
     value,
@@ -68,6 +80,40 @@ function mapDtoToField(dto: PdfExerciseDocumentDto['fields'][number]): PdfExerci
   };
 }
 
+function mapDtoToAnnotation(dto: NonNullable<PdfExerciseDocumentDto['annotations']>[number]): import('../model/annotationTypes').PdfAnnotation {
+  const points = dto.points ? (JSON.parse(dto.points as unknown as string) as import('../model/annotationTypes').PdfAnnotation['points']) : undefined;
+  const rects = dto.rects ? (JSON.parse(dto.rects as unknown as string) as import('../model/annotationTypes').PdfAnnotation['rects']) : undefined;
+  return {
+    id: dto.id,
+    pageIndex: dto.pageIndex,
+    type: dto.type as import('../model/annotationTypes').PdfAnnotation['type'],
+    color: dto.color,
+    opacity: dto.opacity,
+    width: (dto as unknown as { width?: number | null }).width ?? undefined,
+    points: points as import('../model/annotationTypes').PdfAnnotation['points'],
+    rects: rects as import('../model/annotationTypes').PdfAnnotation['rects'],
+    text: dto.textContent ?? undefined,
+    fontSize: dto.fontSize ?? undefined,
+    sortOrder: dto.sortOrder,
+    createdAt: Date.now(),
+  };
+}
+function annotationToDto(a: import('../model/annotationTypes').PdfAnnotation, sortOrder: number): import('../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseAnnotationDto {
+  return {
+    id: a.id,
+    pageIndex: a.pageIndex,
+    sortOrder,
+    type: a.type,
+    color: a.color,
+    opacity: a.opacity,
+    width: a.width ?? null,
+    points: a.points ? JSON.stringify(a.points) : null,
+    rects: a.rects ? JSON.stringify(a.rects) : null,
+    textContent: a.text ?? null,
+    fontSize: a.fontSize ?? null,
+  };
+}
+
 export function InteractivePdfFullscreenEditor({
   pdf,
   pdfDocument,
@@ -75,12 +121,14 @@ export function InteractivePdfFullscreenEditor({
   onClose,
 }: InteractivePdfFullscreenEditorProps): React.JSX.Element {
   const initialFields = useMemo(() => (pdfDocument.fields ?? []).map(mapDtoToField), [pdfDocument.fields]);
+  const initialAnnotations = useMemo(() => ((pdfDocument as unknown as { annotations?: NonNullable<PdfExerciseDocumentDto['annotations']> }).annotations ?? []).map(mapDtoToAnnotation), [pdfDocument]);
   const initialSourcePageIndices = pdfDocument.sourcePageIndices ?? null;
   const numPages = pdf.numPages;
 
   const [state, dispatch] = useReducer(editorReducer, {
     ...INITIAL_STATE,
     fields: structuredClone(initialFields),
+    annotations: structuredClone(initialAnnotations),
     totalPages: pdfDocument.sourcePageIndices ? pdfDocument.sourcePageIndices.length : numPages,
     sourcePageIndices: initialSourcePageIndices ? [...initialSourcePageIndices] : null,
   } as EditorState);
@@ -119,12 +167,12 @@ export function InteractivePdfFullscreenEditor({
           y: f.rect.y,
           width: f.rect.width,
           height: f.rect.height,
-          fieldType: f.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+          fieldType: formTypeToDtoFieldType(f.type),
           name: f.name,
           required: f.required,
           readOnly: f.readOnly,
           value: f.value == null || f.value === '' ? null : String(f.value),
-          fontSize: f.fontSize ?? 12,
+          fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
           textColor: f.textColor ?? '#000000',
           correctAnswers: serializeCorrectAnswersRaw(f.correctAnswers),
           caseSensitive: !!f.caseSensitive,
@@ -170,6 +218,36 @@ export function InteractivePdfFullscreenEditor({
       if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
     };
   }, [state.fields, state.sourcePageIndices, persistFields]);
+
+  // Persist annotations (reuses same debounce window, separate API call)
+  const annotationSaveTimeoutRef = useRef<number | null>(null);
+  const prevAnnotationsRef = useRef<string>('');
+  const persistAnnotations = useCallback(async (anns: import('../model/annotationTypes').PdfAnnotation[]) => {
+    try {
+      const dtos = anns.map((a, idx) => annotationToDto(a, idx));
+      await pdfExerciseDocumentApi.replaceAnnotations(exerciseId, pdfDocument.id, dtos);
+      queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
+      queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, pdfDocument.id) });
+      setSaveError(null);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения аннотаций');
+    }
+  }, [exerciseId, pdfDocument.id, queryClient]);
+
+  useEffect(() => {
+    const key = JSON.stringify(state.annotations.map((a) => ({ id: a.id, pageIndex: a.pageIndex, type: a.type, color: a.color, width: a.width, points: a.points?.length, sortOrder: a.sortOrder })));
+    if (prevAnnotationsRef.current === '') {
+      prevAnnotationsRef.current = key;
+      return;
+    }
+    if (key === prevAnnotationsRef.current) return;
+    if (annotationSaveTimeoutRef.current) window.clearTimeout(annotationSaveTimeoutRef.current);
+    annotationSaveTimeoutRef.current = window.setTimeout(() => {
+      prevAnnotationsRef.current = key;
+      void persistAnnotations(state.annotations);
+    }, 800);
+    return () => { if (annotationSaveTimeoutRef.current) window.clearTimeout(annotationSaveTimeoutRef.current); };
+  }, [state.annotations, persistAnnotations]);
 
   // Also persist value changes without debounce? Handled via same debounced persist; fill mode values also go through UPDATE_FIELD_VALUE
 
@@ -221,12 +299,111 @@ export function InteractivePdfFullscreenEditor({
     dispatch({ type: 'RENAME_FIELD', fieldId, name });
   }, []);
 
+  const handleFieldTypeChange = useCallback((fieldId: string, fieldType: import('../model/types').PdfExerciseFieldType) => {
+    dispatch({ type: 'SET_FIELD_TYPE', fieldId, fieldType });
+  }, []);
+
   const handleFontSizeChange = useCallback((fieldId: string, fontSize: number) => {
     dispatch({ type: 'SET_FONT_SIZE', fieldId, fontSize });
   }, []);
 
   const handleTextColorChange = useCallback((fieldId: string, textColor: string) => {
     dispatch({ type: 'SET_TEXT_COLOR', fieldId, textColor });
+  }, []);
+
+  // Instant TEXT_BOX creation: every toolbar click is a new command identity
+  // (fresh nonce) that appends an independent draft — never a singleton.
+  // The tool stays armed like PENCIL/BRUSH; disarm happens on explicit tool
+  // switch, last-draft Escape, or mode change, so repeated Тт clicks work.
+  const [textBoxRequest, setTextBoxRequest] = useState<TextBoxPlacementRequest | null>(null);
+  const textBoxNonceRef = useRef(0);
+
+  const handleAnnotationCommit = useCallback((annotation: PdfAnnotation) => {
+    dispatch({ type: 'ADD_ANNOTATION', annotation });
+    if (annotation.type === 'TEXT_BOX') {
+      setTextBoxRequest(null);
+    }
+  }, []);
+
+  // Last-draft Escape clears the transient request but keeps the tool armed
+  // (like PENCIL/BRUSH): existing boxes stay movable/resizable/editable
+  // without spawning a replacement draft. Disarm happens on explicit tool
+  // switch or mode change.
+  const handleTextBoxCancel = useCallback(() => {
+    setTextBoxRequest(null);
+  }, []);
+
+  const handleAnnotationUpdate = useCallback((annotation: PdfAnnotation) => {
+    dispatch({ type: 'UPDATE_ANNOTATION', annotation });
+  }, []);
+
+  const handleAnnotationDelete = useCallback((annotationId: string) => {
+    dispatch({ type: 'DELETE_ANNOTATION', annotationId });
+    setSelectedTextBoxId((prev) => (prev === annotationId ? null : prev));
+  }, []);
+
+  // Selected TEXT_BOX mirrored from the annotation layer (per-page layers
+  // report here): the toolbar shows its font size and edits apply to it.
+  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
+  const handleTextBoxSelectionChange = useCallback((annotationId: string | null) => {
+    setSelectedTextBoxId(annotationId);
+  }, []);
+
+  const selectedTextBox = useMemo(
+    () => state.annotations.find((a) => a.id === selectedTextBoxId && a.type === 'TEXT_BOX') ?? null,
+    [state.annotations, selectedTextBoxId],
+  );
+  const effectiveTextBoxFontSize = selectedTextBox?.fontSize ?? state.annotationStyles.TEXT_BOX.width;
+
+  // Dual-write: the size becomes the tool style (new TEXT_BOXes use it) and,
+  // when a box is selected, applies to that box immediately (existing PT
+  // storage, existing UPDATE_ANNOTATION + persist pipeline).
+  const handleTextBoxFontSizeChange = useCallback((fontSize: number) => {
+    dispatch({ type: 'SET_ANNOTATION_STYLE', tool: 'TEXT_BOX', style: { width: fontSize } });
+    const target = state.annotations.find((a) => a.id === selectedTextBoxId && a.type === 'TEXT_BOX');
+    if (target) {
+      const updated = withTextBoxFontSize(target, fontSize);
+      if (updated && updated !== target) dispatch({ type: 'UPDATE_ANNOTATION', annotation: updated });
+    }
+  }, [state.annotations, selectedTextBoxId]);
+
+  const effectiveTextBoxColor = selectedTextBox?.color ?? state.annotationStyles.TEXT_BOX.color;
+
+  // Dual-write, mirror of font size: tool style for new boxes + immediate
+  // update of the selected box (existing color storage + pipeline).
+  const handleTextBoxColorChange = useCallback((color: string) => {
+    dispatch({ type: 'SET_ANNOTATION_STYLE', tool: 'TEXT_BOX', style: { color } });
+    const target = state.annotations.find((a) => a.id === selectedTextBoxId && a.type === 'TEXT_BOX');
+    if (target) {
+      const updated = withTextBoxColor(target, color);
+      if (updated && updated !== target) dispatch({ type: 'UPDATE_ANNOTATION', annotation: updated });
+    }
+  }, [state.annotations, selectedTextBoxId]);
+
+  const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
+    if (tool === 'TEXT_BOX') {
+      if (state.mode !== 'DESIGN') return;
+      const effective = state.sourcePageIndices ?? Array.from({ length: Math.max(state.totalPages, 1) }, (_, i) => i);
+      // Fall back to the first page while the PDF is still loading: the draft
+      // then appears as soon as the page viewport mounts (no silent dead click).
+      const sourcePageIndex = effective[state.currentPageIndex] ?? effective[0] ?? 0;
+      setTextBoxRequest({
+        nonce: (textBoxNonceRef.current += 1),
+        pageIndex: sourcePageIndex,
+      });
+      dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'TEXT_BOX' });
+      return;
+    }
+    if (tool !== 'SELECT') setTextBoxRequest(null);
+    dispatch({ type: 'SET_ANNOTATION_TOOL', tool });
+  }, [state.mode, state.sourcePageIndices, state.totalPages, state.currentPageIndex]);
+
+  const handleAnnotationStyleChange = useCallback((tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>, style: Partial<AnnotationStyle>) => {
+    dispatch({ type: 'SET_ANNOTATION_STYLE', tool, style });
+  }, []);
+
+  const handleEraserSizeChange = useCallback((radiusPx: number) => {
+    dispatch({ type: 'SET_ERASER_SIZE', radiusPx });
   }, []);
 
   const handleTabNavigation = useCallback(
@@ -243,6 +420,10 @@ export function InteractivePdfFullscreenEditor({
     [state.fields],
   );
 
+  const handlePageDimensionsChange = useCallback((pageIndex: number, width: number, height: number) => {
+    dispatch({ type: 'SET_PAGE_DIMENSIONS', pageIndex, width, height });
+  }, []);
+
   const handleDetectFields = useCallback(async () => {
     try {
       setIsDetecting(true);
@@ -254,7 +435,7 @@ export function InteractivePdfFullscreenEditor({
         return;
       }
       dispatch({ type: 'SET_FIELDS', fields: detectedFields });
-      dispatch({ type: 'SET_MODE', mode: 'FILL' });
+      dispatch({ type: 'SET_MODE', mode: 'DESIGN' });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Detection failed';
       setExportError(msg);
@@ -499,6 +680,16 @@ export function InteractivePdfFullscreenEditor({
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onZoomReset={handleZoomReset}
+        annotationTool={state.annotationTool}
+        onAnnotationToolChange={handleAnnotationToolChange}
+        annotationStyles={state.annotationStyles}
+        onAnnotationStyleChange={handleAnnotationStyleChange}
+        eraserRadiusPx={state.eraserRadiusPx}
+        onEraserSizeChange={handleEraserSizeChange}
+        textBoxFontSize={effectiveTextBoxFontSize}
+        onTextBoxFontSizeChange={handleTextBoxFontSizeChange}
+        textBoxColor={effectiveTextBoxColor}
+        onTextBoxColorChange={handleTextBoxColorChange}
       />
       <input ref={addPagesInputRef} type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={handleAddPagesFileSelected} />
       {(exportError || saveError) && (
@@ -574,6 +765,7 @@ export function InteractivePdfFullscreenEditor({
           <PdfViewer
             pdf={pdf}
             fields={state.fields}
+            annotations={state.annotations}
             mode={state.mode}
             selectedFieldId={state.selectedFieldId}
             sourcePageIndices={state.sourcePageIndices}
@@ -594,6 +786,16 @@ export function InteractivePdfFullscreenEditor({
             onFillSetFieldRef={fill.setFieldRef}
             onFillClearActiveField={() => fill.setActiveFieldId(null)}
             zoom={zoom}
+            onPageDimensionsChange={handlePageDimensionsChange}
+            annotationTool={state.annotationTool}
+            onAnnotationAdd={handleAnnotationCommit}
+            onAnnotationUpdate={handleAnnotationUpdate}
+            onAnnotationDelete={handleAnnotationDelete}
+            annotationStyles={state.annotationStyles}
+            eraserRadiusPx={state.eraserRadiusPx}
+            placementRequest={textBoxRequest}
+            onPlacementCancel={handleTextBoxCancel}
+            onTextBoxSelectionChange={handleTextBoxSelectionChange}
           />
         </Box>
 
@@ -602,6 +804,7 @@ export function InteractivePdfFullscreenEditor({
           <PdfFieldProperties
             field={selectedField}
             onRename={(name) => handleFieldRename(selectedField.id, name)}
+            onTypeChange={(type) => handleFieldTypeChange(selectedField.id, type)}
             onValueChange={(value) => handleFillValueChange(selectedField.id, value)}
             onFontSizeChange={(size) => handleFontSizeChange(selectedField.id, size)}
             onTextColorChange={(color) => handleTextColorChange(selectedField.id, color)}

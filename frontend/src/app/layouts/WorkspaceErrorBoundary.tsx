@@ -1,45 +1,13 @@
-import React from 'react';
-import { WorkspaceNotFoundPage } from './WorkspaceNotFoundPage';
+import { AppErrorBoundary } from './AppErrorBoundary';
 
-interface WorkspaceErrorBoundaryProps {
-  children: React.ReactNode;
-}
-
-interface WorkspaceErrorBoundaryState {
-  hasError: boolean;
-}
-
-export class WorkspaceErrorBoundary extends React.Component<
-  WorkspaceErrorBoundaryProps,
-  WorkspaceErrorBoundaryState
-> {
-  constructor(props: WorkspaceErrorBoundaryProps) {
-    super(props);
-    this.state = { hasError: false };
-  }
-
-  static getDerivedStateFromError(): WorkspaceErrorBoundaryState {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('[WorkspaceErrorBoundary] Rendering error caught:', {
-      message: error.message,
-      name: error.name,
-      stack: error.stack,
-      componentStack: info.componentStack,
-      timestamp: new Date().toISOString(),
-      pathname: window.location.pathname,
-    });
-    if (import.meta.env.DEV) {
-      console.error('[WorkspaceErrorBoundary] Full error object:', error);
-    }
-  }
-
-  render(): React.ReactNode {
-    if (this.state.hasError) {
-      return <WorkspaceNotFoundPage />;
-    }
-    return this.props.children;
-  }
-}
+/**
+ * Workspace slot of the root guard (`AppErrorBoundary` mounted in
+ * `AppRouter`). Kept as its own component so the workspace subtree keeps its
+ * own recovery scope — a crash there is remounted (extension signature) or
+ * caught here instead of tearing down the providers above it, and the crash
+ * screen still renders inside the theme.
+ *
+ * All behaviour lives in `AppErrorBoundary`; there is deliberately no second
+ * implementation.
+ */
+export class WorkspaceErrorBoundary extends AppErrorBoundary {}

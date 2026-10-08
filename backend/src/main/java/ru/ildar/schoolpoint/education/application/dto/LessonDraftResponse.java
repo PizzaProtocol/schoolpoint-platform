@@ -20,5 +20,10 @@ public class LessonDraftResponse {
     private LessonStatus status;
     private Long topicId;
     private String topicTitle;
+    /**
+     * Компактная сводка готовности для списков (batch, без N+1).
+     * Полная модель доступна через GET readiness одного урока.
+     */
+    private LessonReadinessSummaryResponse readinessSummary;
     private Instant updatedAt;
 }

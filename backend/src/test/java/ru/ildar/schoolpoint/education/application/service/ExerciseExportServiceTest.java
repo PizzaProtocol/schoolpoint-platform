@@ -45,7 +45,7 @@ class ExerciseExportServiceTest {
                 versionId, 1, "Title", questionText, "",
                 "SINGLE_CHOICE", 1, 5, null,
                 "PUBLISHED", "GLOBAL", null, null, null,
-                1L, List.of(), options, null,
+                1L, List.of(), options, null, null,
                 ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode.IMMEDIATE,
                 Instant.now());
     }
@@ -59,7 +59,7 @@ class ExerciseExportServiceTest {
                 versionId, 1, "Title", questionText, "",
                 "SHORT_TEXT", 1, 5, null,
                 "PUBLISHED", "GLOBAL", null, null, null,
-                1L, List.of(), option, null,
+                1L, List.of(), option, null, null,
                 ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode.IMMEDIATE,
                 Instant.now());
     }
@@ -70,7 +70,7 @@ class ExerciseExportServiceTest {
                 versionId, 1, "Title", "Fill in:", "",
                 "INPUT", 1, 5, null,
                 "PUBLISHED", "GLOBAL", null, null, null,
-                1L, List.of(), null, content,
+                1L, List.of(), List.of(), content, null,
                 ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode.IMMEDIATE,
                 Instant.now());
     }
@@ -107,7 +107,7 @@ class ExerciseExportServiceTest {
         }
 
         @Test
-        @DisplayName("STUDENT export skips question with no published version")
+        @DisplayName("STUDENT export falls back to currentVersion when no published version")
         void studentExportSkipsUnpublishedQuestion() {
             Exercise exercise = makeExercise("Test", "Desc", ExerciseType.QUIZ);
 
@@ -124,7 +124,10 @@ class ExerciseExportServiceTest {
             ExportDocumentResponse doc = service.toExportDocument(exercise, List.of(qr), ExportAudience.STUDENT);
 
             var exerciseDoc = (ExportDocumentResponse.ExerciseDocument) doc;
-            assertThat(exerciseDoc.questions()).isEmpty();
+            // Service falls back to currentVersion for STUDENT when publishedVersion is null
+            assertThat(exerciseDoc.questions()).hasSize(1);
+            var q = (ExportQuestionResponse.ChoiceQuestion) exerciseDoc.questions().get(0);
+            assertThat(q.correctIndices()).isNull();
         }
 
         @Test
@@ -183,7 +186,7 @@ class ExerciseExportServiceTest {
         }
 
         @Test
-        @DisplayName("STUDENT export skips open question with no published version")
+        @DisplayName("STUDENT export falls back to currentVersion for open question with no published version")
         void studentExportSkipsUnpublishedOpenQuestion() {
             Exercise exercise = makeExercise("Test", null, ExerciseType.TASK);
 
@@ -196,7 +199,9 @@ class ExerciseExportServiceTest {
             ExportDocumentResponse doc = service.toExportDocument(exercise, List.of(qr), ExportAudience.STUDENT);
 
             var exerciseDoc = (ExportDocumentResponse.ExerciseDocument) doc;
-            assertThat(exerciseDoc.questions()).isEmpty();
+            assertThat(exerciseDoc.questions()).hasSize(1);
+            var q = (ExportQuestionResponse.OpenQuestion) exerciseDoc.questions().get(0);
+            assertThat(q.correctAnswer()).isNull();
         }
 
         @Test
@@ -250,7 +255,7 @@ class ExerciseExportServiceTest {
         }
 
         @Test
-        @DisplayName("STUDENT export skips input question with no published version")
+        @DisplayName("STUDENT export falls back to currentVersion for input question with no published version")
         void studentExportSkipsUnpublishedInputQuestion() {
             Exercise exercise = makeExercise("Test", null, ExerciseType.QUIZ);
 
@@ -268,7 +273,9 @@ class ExerciseExportServiceTest {
             ExportDocumentResponse doc = service.toExportDocument(exercise, List.of(qr), ExportAudience.STUDENT);
 
             var exerciseDoc = (ExportDocumentResponse.ExerciseDocument) doc;
-            assertThat(exerciseDoc.questions()).isEmpty();
+            assertThat(exerciseDoc.questions()).hasSize(1);
+            var q = (ExportQuestionResponse.InputQuestion) exerciseDoc.questions().get(0);
+            assertThat(q.correctAnswersByPlaceholder()).isNull();
         }
 
         @Test

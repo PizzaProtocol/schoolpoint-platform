@@ -8,7 +8,7 @@ export { analyzeLatex, advanceEvaluationStep, resetEvaluationState, createInitia
 export { expressionBeforeEquals, hasExplicitEquals } from './equalsGate';
 export type { EqualsTransition, ClassifiedLive } from './evaluationGate';
 export { classifyLive, startEvaluationState } from './evaluationGate';
-export { rationalToLatex } from './rationalLatex';
+export { rationalToLatex, canonicalAnswerToLatex } from './rationalLatex';
 // SchoolPoint Math Engine — framework-agnostic core (no React/UI).
 // Unified entry: evaluateExpression(input) → MathEvaluationResult.
 export type {

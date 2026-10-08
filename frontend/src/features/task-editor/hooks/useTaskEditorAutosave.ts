@@ -6,6 +6,7 @@ import { questionsApi } from '../../content-studio/questions/api/questions.api';
 import type { CreateQuestionRequest, UpdateQuestionRequest } from '../../content-studio/questions/types/Question';
 import { normalizeQuestionSaveError } from '../model/questionSaveErrorMapper';
 import type { TranslationKeys } from '../../../shared/i18n/useTranslation';
+import { reportAsyncFailure } from '../../../shared/lib/browser/thirdPartyExtensionErrors';
 
 const AUTOSAVE_DEBOUNCE_MS = 1200;
 const SAVE_TIMEOUT_MS = 30_000;
@@ -437,7 +438,11 @@ export function useTaskEditorAutosave(
   const scheduleSave = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      runSave();
+      // Debounced fire-and-forget: `doRunSave` already reports handled failures
+      // through the store, so only an escaping rejection reaches here.
+      runSave().catch((err: unknown) => {
+        reportAsyncFailure('AUTOSAVE debounced save', err);
+      });
     }, AUTOSAVE_DEBOUNCE_MS);
   }, [runSave]);
 
@@ -472,7 +477,14 @@ export function useTaskEditorAutosave(
         // The in-flight save is for a STALE revision (document changed since
         // the snapshot was taken). We must wait for it to complete, then
         // save the current state.
-        await inFlightRef.current.promise;
+        // Guarded: `doRunSave` can reject BEFORE its own try block (snapshot
+        // work, AbortController, timers — all of which a browser extension can
+        // break by patching globals). `flush` is typed `Promise<boolean>`, so
+        // it must not reject; the failed attempt has already recorded its own
+        // error state in the store and the current state is saved below.
+        await inFlightRef.current.promise.catch((err: unknown) => {
+          reportAsyncFailure('AUTOSAVE stale in-flight save', err);
+        });
 
         // After the old save completes, save the current state.
         // runSave() will create a new inFlightRef entry if needed.

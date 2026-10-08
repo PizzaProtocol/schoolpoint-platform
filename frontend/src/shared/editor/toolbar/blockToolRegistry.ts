@@ -9,6 +9,8 @@ import {
   HelpOutline as QuestionMarkIcon,
   YouTube as YouTubeIcon,
   Image as ImageIcon,
+  GraphicEq as GraphicEqIcon,
+  PictureAsPdf as PictureAsPdfIcon,
 } from '@mui/icons-material';
 
 import type { BlockToolDefinition, BlockToolCategory, EditorContext } from './blockToolTypes';
@@ -134,7 +136,7 @@ export const BLOCK_TOOL_REGISTRY: readonly BlockToolDefinition[] = [
     labelKey: 'editor.block.question.title',
     fallbackLabel: 'Новый вопрос',
     descriptionKey: 'editor.block.question.description',
-    fallbackDescription: 'Формула / условие с полем для ответа',
+    fallbackDescription: 'Пример / условие с полем для ответа',
     icon: QuestionMarkIcon,
     category: 'INTERACTIVE',
     contexts: EXERCISE_CONTEXTS,
@@ -152,6 +154,28 @@ export const BLOCK_TOOL_REGISTRY: readonly BlockToolDefinition[] = [
     category: 'MEDIA',
     contexts: ALL_CONTEXTS,
     keywords: ['изображение', 'картинка', 'фото', 'схема', 'рисунок', 'иллюстрация', 'image', 'picture', 'photo'],
+  },
+  {
+    key: 'AUDIO',
+    labelKey: 'editor.block.audio.title',
+    fallbackLabel: 'Аудио',
+    descriptionKey: 'editor.block.audio.description',
+    fallbackDescription: 'Аудиозапись для урока',
+    icon: GraphicEqIcon,
+    category: 'MEDIA',
+    contexts: ['LESSON'],
+    keywords: ['аудио', 'звук', 'запись', 'голос', 'лекция', 'аудиозапись', 'audio', 'sound', 'voice', 'recording', 'player', 'плеер'],
+  },
+  {
+    key: 'PDF',
+    labelKey: 'editor.block.pdf.title',
+    fallbackLabel: 'PDF',
+    descriptionKey: 'editor.block.pdf.description',
+    fallbackDescription: 'PDF-документ для урока',
+    icon: PictureAsPdfIcon,
+    category: 'MEDIA',
+    contexts: ['LESSON'],
+    keywords: ['pdf', 'пдф', 'документ', 'документация', 'файл', 'книга', 'учебник', 'document', 'file', 'book'],
   },
   {
     key: 'YOUTUBE',

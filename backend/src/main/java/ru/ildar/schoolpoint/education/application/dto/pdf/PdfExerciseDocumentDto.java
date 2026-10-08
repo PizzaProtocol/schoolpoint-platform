@@ -11,6 +11,9 @@ import java.util.UUID;
  * {@code title} is the user-visible display name (source of truth), never the
  * physical {@code MediaAsset.originalName}. Fallback to originalName only for
  * legacy NULL values.
+ * Phase 9 M1: {@code sourceType} is {@code PDF} or {@code IMAGE}; for IMAGE
+ * {@code pageCount} is 1 and {@code imageWidth}/{@code imageHeight} carry the
+ * original image pixels (field rects are stored in those coordinates).
  */
 public record PdfExerciseDocumentDto(
         UUID id,
@@ -19,7 +22,11 @@ public record PdfExerciseDocumentDto(
         int pageCount,
         List<Integer> sourcePageIndices,
         List<PdfExerciseFieldDto> fields,
+        List<PdfExerciseAnnotationDto> annotations,
         UUID questionId,
-        String title
+        String title,
+        String sourceType,
+        Integer imageWidth,
+        Integer imageHeight
 ) {
 }

@@ -22,6 +22,10 @@ export function addBlockToolToLessonType(tool: AddBlockTool): LessonBlockType | 
       return 'MATH';
     case 'IMAGE':
       return 'IMAGE';
+    case 'AUDIO':
+      return 'AUDIO';
+    case 'PDF':
+      return 'PDF';
     case 'YOUTUBE':
       return 'YOUTUBE';
     case 'QUESTION_REFERENCE':

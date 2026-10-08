@@ -7,7 +7,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.ildar.schoolpoint.authorization.security.service.PermissionResolver;
-import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.context.SchoolContext;
 import ru.ildar.schoolpoint.context.SchoolContextData;
@@ -103,18 +102,15 @@ class ExerciseCommandServiceDeleteGuardTest {
     }
 
     @Test
-    @DisplayName("Blocks delete when activity count > 0")
-    void blocksDeleteWhenActivityCountPositive() {
+    @DisplayName("Allows delete even when exercise is used in activities (lessons render from snapshot)")
+    void allowsDeleteWhenActivityCountPositive() {
         Exercise exercise = exerciseWithUsageCount(0);
         when(exerciseRepository.findByIdAndSchoolId(EXERCISE_ID, SCHOOL_ID)).thenReturn(Optional.of(exercise));
-        when(exerciseRepository.countActiveActivitiesByExerciseId(EXERCISE_ID)).thenReturn(3L);
 
-        assertThatThrownBy(() -> commandService.delete(EXERCISE_ID, USER_ID))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("Cannot delete exercise that is used in 3");
+        commandService.delete(EXERCISE_ID, USER_ID);
 
-        verify(exercise, never()).markDeleted(any());
-        verify(exerciseRepository, never()).save(any());
+        verify(exercise).markDeleted(USER_ID);
+        verify(exerciseRepository).save(exercise);
     }
 
     @Test

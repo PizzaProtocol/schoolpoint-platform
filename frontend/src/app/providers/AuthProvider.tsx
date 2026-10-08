@@ -42,16 +42,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   // React mirrors SessionManager state atomically.
   const [state, setState] = useState<SessionState>(() => manager.getState());
 
-  useEffect(() => {
-  }, [state]);
-
   // Wire lifecycle: subscribe → boot.
   // NOTE: We intentionally do NOT call manager.dispose() in the cleanup.
   // React 18+ StrictMode mounts → unmounts → remounts, which would dispose
   // the singleton SessionManager before the second mount can subscribe.
   // The manager is garbage-collected when the component tree unmounts for real.
   useEffect(() => {
-    const unsub = manager.subscribe(setState);
+    const unsub = manager.subscribe((s) => {
+      setState(s);
+    });
     void manager.boot();
     return unsub;
   }, [manager]);

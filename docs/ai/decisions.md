@@ -104,3 +104,130 @@
 - MAX_REGISTRY_ENTRIES = 64 (defense-in-depth)
 
 **Source:** blockRegistry.ts, registry/index.ts
+
+## ADR-008 — ML IMAGE Field Detector as Shadow Candidate Provider
+
+**Status:** Accepted (Stage 1: infrastructure + shadow/benchmark; no production switch)
+
+**Context:** The universal OpenCV IMAGE detector misses some real checkboxes
+(6 visual boxes partially detected) while geometric heuristics approach their
+limit. A second independent detector is needed, with objective comparison
+before any production decision.
+
+**Decision:**
+- IMAGE-only `ImageFieldDetector` protocol with pluggable providers:
+  `OpenCVImageFieldDetector` (production) + `MLImageFieldDetector` (shadow).
+- ML inference via ONNX Runtime (MIT, commercial-friendly) on exported
+  `model.onnx`; no PyTorch/Paddle runtime in the production image.
+- Training framework for Stage 2: MMDetection 3.x + RTMDet-tiny/YOLOX-nano
+  (Apache-2.0). Rejected: Ultralytics (AGPL-3.0 commercial risk), Detectron2
+  (no clean ONNX export, weak Python 3.12 story). Reserve: PaddleDetection.
+- Shadow precedence: `ML_FIELD_DETECTOR_SHADOW=true` always wins; pool
+  inclusion requires `ENABLED=true,SHADOW=false` + benchmark evidence.
+- Dataset/training contracts in `docs/ai/dataset-image-fields.md`.
+
+**Consequences:**
+- OpenCV behavior byte-identical when ML is disabled/unavailable
+- PDF pipeline never imports the ML provider
+- Benchmark (OpenCV vs ML vs combined) gates any production activation
+
+**Source:** `pdf-detector-service/app/detectors/image/`, `app/benchmark/image_benchmark.py`
+
+## ADR-009 — Authenticated Audio Streaming via MediaSource + Client-Side Peaks
+
+**Status:** Accepted
+
+**Context:** `GET /api/v1/assets/{assetUuid}/stream` (Phase 2) supports HTTP
+Range, but playback cannot use it from a plain `<audio src>`: backend
+authentication is a stateless `Authorization: Bearer` header
+(`JwtAuthenticationFilter`, `SessionCreationPolicy.STATELESS`), and media
+elements cannot attach request headers. `useLessonAsset` documents the same
+limitation for image/PDF previews and works around it with a blob URL, which
+buffers the whole asset before playback.
+
+**Decision:**
+- **Transport:** Media Source Extensions. `fetch` owns the request (same
+  `Authorization` + `X-School-Id` headers as `ApiClient`, same 401 logout and
+  403 `forbiddenErrorBus` side effects), and response chunks are appended to a
+  `SourceBuffer` while the body is still arriving. Playback starts after the
+  first segment; the JS heap never holds the whole asset.
+- **No `Range` header:** the transport consumes the progressive `200` response.
+  Explicit per-chunk ranges would require reading `Content-Range`, which is not
+  CORS-safelisted and is invisible without `Access-Control-Expose-Headers`
+  (the backend exposes none). Range stays the backend contract for a future
+  seek-ahead client.
+- **Renderer:** wavesurfer.js 8.0.1 (BSD-3-Clause, recorded in
+  `THIRD_PARTY_LICENSES`), dynamically imported and used for waveform rendering
+  and click/drag seeking only. It is constructed WITHOUT a URL, with precomputed
+  `peaks` + `duration` and the transport's `<audio>` as `media`, because
+  `load(url)` downloads the whole file and `Player.setSrc` would otherwise
+  detach the MediaSource.
+- **Peaks:** pluggable `PeaksProvider`. Phase 3 ships only the client-side
+  provider (one deferred fetch, `OfflineAudioContext` decode at 8 kHz,
+  downsampled to 2000 buckets, 24 MB budget, small LRU cache, flat-waveform
+  fallback). No server-side peaks, waveform storage or transcoding exist.
+- **No fallback path** to wavesurfer's full-file fetch or to a blob URL.
+
+**Consequences:**
+- Long recordings stream and play progressively instead of downloading first
+- Requires a browser/container combination that supports MSE
+  (`MediaSource.isTypeSupported`); unsupported formats surface a localized
+  message instead of a silent failure
+- Playback state stays ephemeral UI state; the player is reusable and knows
+  nothing about the lesson editor
+- Server-side peaks can replace the provider without touching the adapter or UI
+- Lesson/Exercise AUDIO integration remains out of scope
+
+**Source:** `frontend/src/shared/audio/`, `MediaAssetController`,
+`AudioStreamAccessPolicy`, `frontend/src/shared/api/endpoints.ts`
+
+## ADR-010 — AUDIO Lesson Block in the Document Contract
+
+**Status:** Accepted
+
+**Context:** ADR-009 built a reusable authenticated player, but a lesson
+document had no way to reference an audio asset. The block type list is a
+closed contract on BOTH sides: the backend `BlockType` enum, the
+`lesson-document.json` `type.enum` (`additionalProperties: false`,
+`DocumentSchemaValidator`), `BlockRegistry`, `MeaningfulContentPolicy` and
+`BlockAssetKeys.extract`. A frontend-only AUDIO block is therefore impossible:
+`BlockRegistry.validateBlock` rejects the unknown type, and
+`payloadToDocument` silently drops the block on reload.
+
+**Decision:**
+- Extend the document contract additively with `AUDIO`, mirroring IMAGE/FILE:
+  `BlockType.AUDIO`, `block-audio.json` (`assetId` UUID required, optional
+  `title`, `additionalProperties: false`), `AssetRefValidator("AUDIO", false)`,
+  a `BlockRegistry` entry with `enabled/publishable/meaningful = true`, and a
+  `MeaningfulContentPolicy` case (an audio-only lesson is publishable).
+- Store the reference under `data.assetId` holding the asset UUID — the existing
+  IMAGE/FILE convention — not `assetUuid`, which is only the storage-key name
+  used by the media endpoints. A new field name would have required a second
+  validator and diverged from `AssetRefValidator`.
+- Add AUDIO to `BlockAssetKeys.extract`. This is a **security** requirement,
+  not bookkeeping: `LessonDocumentCommandService` and
+  `LessonDocumentPublicationService` feed it to `MediaAssetOwnershipGuard`, so
+  omitting AUDIO would have let a document reference an asset that belongs to
+  another lesson.
+- Reuse the existing media endpoints and upload flow unchanged; no new
+  controller, no migration (documents are stored as JSON), no auth change, no
+  waveform/transcoding work.
+- `document-export` deliberately keeps AUDIO unmapped (`null`, like DRAWING
+  and the reference blocks) and Exercise audio stays out of scope.
+
+**Consequences:**
+- A lesson can store, autosave, reload and publish an audio reference
+- Frontend/backend parity is enforced by
+  `registry/backendParity.test.ts`, which parses the Java enum directly — enum
+  order, the frontend `LESSON_BLOCK_TYPES` union and the registry registration
+  order must stay identical (note: Javadoc comments in `BlockType.java` must not
+  contain `}`, the parser stops at the first one)
+- Each canvas AUDIO node hosts the registry editor permanently, so the player
+  must stay mounted and playback must never mutate editor state
+- Audio is absent from PDF/document export until that mapper is extended
+
+**Source:** `backend/.../document/BlockType.java`, `block-audio.json`,
+`BlockRegistry`, `SimpleBlockValidators`, `MeaningfulContentPolicy`,
+`BlockAssetKeys`, `MediaAssetOwnershipGuard`,
+`frontend/src/features/lesson-editor/blocks/audio/`,
+`frontend/src/features/lesson-editor/components/AudioNode.tsx`

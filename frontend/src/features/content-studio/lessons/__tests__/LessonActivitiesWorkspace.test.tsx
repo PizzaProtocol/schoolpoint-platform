@@ -37,6 +37,19 @@ vi.mock('../../exercises/api/exercises.api', () => ({
   },
 }));
 
+vi.mock('@/shared/rbac', async () => {
+  const actual = await vi.importActual('@/shared/rbac');
+  return {
+    ...actual,
+    usePermissions: () => ({ hasPermission: () => true }),
+  };
+});
+
+vi.mock('../../questions/hooks/useQuestions', () => ({
+  useQuestionsByExercise: () => ({ data: [], isLoading: false, error: null }),
+  useQuestion: () => ({ data: null, isLoading: false }),
+}));
+
 const theme = createTheme();
 
 function wrapper({ children }: { children: React.ReactNode }) {
@@ -141,8 +154,9 @@ describe('LessonActivitiesWorkspace', () => {
     await waitFor(() => {
       expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
     });
-    expect(screen.getAllByText('Сложность').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
+    // In refactored dialog, create form shows Тип and Базовые баллы (difficulty is derived, not direct input)
+    expect(screen.getByLabelText(/Тип/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Базовые баллы/i)).toBeInTheDocument();
     expect(screen.queryByText('Код')).not.toBeInTheDocument();
     expect(screen.queryByText('Порядок сортировки')).not.toBeInTheDocument();
   });
@@ -152,7 +166,11 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Базовые баллы/i)).toBeInTheDocument();
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     expect(basePointsInput).toHaveValue(10);
@@ -163,7 +181,11 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Базовые баллы/i)).toBeInTheDocument();
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '20' } });
@@ -175,7 +197,11 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Базовые баллы/i)).toBeInTheDocument();
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '0' } });
@@ -188,7 +214,11 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getAllByText('Баллы').length).toBeGreaterThan(0);
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Базовые баллы/i)).toBeInTheDocument();
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '-5' } });
@@ -214,6 +244,10 @@ describe('LessonActivitiesWorkspace', () => {
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
+    await waitFor(() => {
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
@@ -253,6 +287,10 @@ describe('LessonActivitiesWorkspace', () => {
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
+    await waitFor(() => {
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
@@ -322,6 +360,10 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
+    await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
     const titleInput = screen.getByRole('textbox', { name: /название/i });
@@ -359,6 +401,10 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
+      expect(screen.getByText('Добавить активность', { selector: '[class*="MuiDialogTitle"]' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Создать новое упражнение'));
+    await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /название/i })).toBeInTheDocument();
     });
     const titleInput = screen.getByRole('textbox', { name: /название/i });
@@ -382,8 +428,8 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getByText('Создать с нуля')).toBeInTheDocument();
-      expect(screen.getByText('Из библиотеки упражнений')).toBeInTheDocument();
+      expect(screen.getByText('Создать новое упражнение')).toBeInTheDocument();
+      expect(screen.getByText('Из библиотеки')).toBeInTheDocument();
     });
   });
 
@@ -399,9 +445,8 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getByText('Из библиотеки упражнений')).toBeInTheDocument();
+      expect(screen.getByText('Из библиотеки')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Из библиотеки упражнений'));
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Поиск упражнений...')).toBeInTheDocument();
     });
@@ -419,13 +464,12 @@ describe('LessonActivitiesWorkspace', () => {
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
     await waitFor(() => {
-      expect(screen.getByText('Из библиотеки упражнений')).toBeInTheDocument();
+      expect(screen.getByText('Из библиотеки')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Из библиотеки упражнений'));
     await waitFor(() => {
-      expect(screen.getByText('Добавить из библиотеки')).toBeInTheDocument();
+      expect(screen.getByText('Добавить в урок')).toBeInTheDocument();
     });
-    const addButton = screen.getByText('Добавить из библиотеки');
+    const addButton = screen.getByText('Добавить в урок');
     expect(addButton).toBeDisabled();
   });
 });

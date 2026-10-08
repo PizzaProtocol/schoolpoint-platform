@@ -40,6 +40,8 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
 
   const version = question?.currentVersion ?? question?.publishedVersion;
   const isInteractivePdf = version?.questionType === 'INTERACTIVE_PDF' && question?.exerciseId != null;
+  const isInteractiveImage = version?.questionType === 'INTERACTIVE_IMAGE' && question?.exerciseId != null;
+  const isSentenceBuilder = version?.questionType === 'SENTENCE_BUILDER';
 
   const idleHoverOutline = alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.35 : 0.25);
 
@@ -67,6 +69,45 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
         sx={{ minWidth: 260, maxWidth: 420, minHeight: 32, pointerEvents: 'none' }}
       />
     );
+  }
+
+  // Interactive Image (Phase 9 M4): same anchor pattern, own anchor attribute.
+  if (isInteractiveImage) {
+    const pinned = pdfState?.pinned ?? false;
+    if (pinned) {
+      return (
+        <Box
+          data-block-id={block.id}
+          data-canvas-block="question-reference"
+          data-interactive-image-anchor={block.id}
+          sx={{ width: 2, height: 2, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}
+        />
+      );
+    }
+    return (
+      <Box
+        data-block-id={block.id}
+        data-canvas-block="question-reference"
+        data-interactive-image-anchor={block.id}
+        sx={{ minWidth: 260, maxWidth: 420, minHeight: 32, pointerEvents: 'none' }}
+      />
+    );
+  }
+
+  // SENTENCE_BUILDER pinned: same pattern as PDF — card lives in dedicated pinned area outside ReactFlow, centered y:24
+  // Drag is blocked because visible card is outside canvas; hidden placeholder keeps node identity.
+  if (isSentenceBuilder) {
+    const pinned = pdfState?.pinned ?? false;
+    if (pinned) {
+      return (
+        <Box
+          data-block-id={block.id}
+          data-canvas-block="question-reference"
+          data-sentence-builder-anchor={block.id}
+          sx={{ width: 2, height: 2, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}
+        />
+      );
+    }
   }
 
   return (

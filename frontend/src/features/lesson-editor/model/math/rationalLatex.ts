@@ -22,3 +22,73 @@ export function rationalToLatex(r: Rational | EngineRational): string {
   if (n < 0n) return `-\\frac{${String(-n)}}{${String(d)}}`;
   return `\\frac{${String(n)}}{${String(d)}}`;
 }
+
+/**
+ * Canonical `correctAnswer` text → display LaTeX, or `null` when the value is
+ * not a mathematical one.
+ *
+ * **CANONICAL VALUE ≠ DISPLAY VALUE.** The stored answer stays exactly what
+ * the Math Engine produced (`formatRational`: `10`, `7/6`, `20/2`, `-7/6`) or
+ * what the teacher typed — this function never rewrites it, never reduces it
+ * and never touches floating point. It only derives the LaTeX the EXISTING
+ * KaTeX path (`renderLatex`) already renders everywhere else, so a stored
+ * `7/6` shows as a real fraction instead of plain text.
+ *
+ * Shapes accepted (all exact integer arithmetic via `bigint` — a rational is
+ * never converted to a JS `number`):
+ * - integer / decimal → itself (`10`, `-5`, `0`, `1.5`);
+ * - fraction → `rationalToLatex` (`7/6` → `\frac{7}{6}`, `-7/6` →
+ *   `-\frac{7}{6}`, unsimplified `20/2` → `\frac{20}{2}`, `0/5` → `\frac{0}{5}`);
+ * - mixed number → the engine's own view (`1 1/6` → `1\frac{1}{6}`, matching
+ *   `mixedNumberToLatex`);
+ * - already-LaTeX (`\frac{7}{6}`, `$…$`, `$$…$$`) → passed through verbatim,
+ *   so the renderer sees the source LaTeX once and never a double-escaped form.
+ *
+ * `null` (→ the caller keeps plain text) for empty values, `7/0`, and every
+ * non-mathematical string such as `Москва` or `x+5`: an unrenderable value
+ * must never become a formula and never break the composer. The caller decides
+ * WHEN to apply this (answer format), never the string alone — see the
+ * `questionType === 'NUMBER'` gate in `QuestionComposer`, which keeps a `7/6`
+ * inside a `SHORT_TEXT` answer as plain text. The corollary is that `n/d` is
+ * inherently ambiguous INSIDE a numeric answer (`12/2024` reads as a fraction
+ * there) — the stored value is never rewritten to compensate.
+ */
+export function canonicalAnswerToLatex(answer: string): string | null {
+  const text = stripMathDelimiters(answer.trim());
+  if (text.length === 0) return null;
+
+  // Already a LaTeX command: the renderer consumes the source as-is, so a
+  // stored `\frac{7}{6}` renders as a fraction instead of literal text.
+  if (text.includes('\\')) return text;
+
+  if (/^[+-]?(?:\d+\.\d+|\.\d+)$/.test(text) || /^[+-]?\d+$/.test(text)) return text;
+
+  const mixed = /^([+-]?\d+)\s+(\d+)\/(\d+)$/.exec(text);
+  if (mixed != null) {
+    const [, whole, num, den] = mixed;
+    const d = BigInt(den);
+    if (d === 0n) return null;
+    return `${whole}${rationalToLatex({ n: BigInt(num), d })}`;
+  }
+
+  const fraction = /^([+-]?\d+)\/(\d+)$/.exec(text);
+  if (fraction != null) {
+    const [, num, den] = fraction;
+    const d = BigInt(den);
+    if (d === 0n) return null;
+    return rationalToLatex({ n: BigInt(num), d });
+  }
+
+  return null;
+}
+
+/** Unwrap a single `$…$` / `$$…$$` math delimiter pair (explanation storage format). */
+function stripMathDelimiters(text: string): string {
+  if (text.startsWith('$$') && text.endsWith('$$') && text.length > 4) {
+    return text.slice(2, -2).trim();
+  }
+  if (text.startsWith('$') && text.endsWith('$') && text.length > 2) {
+    return text.slice(1, -1).trim();
+  }
+  return text;
+}

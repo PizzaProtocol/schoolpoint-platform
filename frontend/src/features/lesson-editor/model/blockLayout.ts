@@ -10,7 +10,8 @@
  * is inside an ACTIVE drag gesture (live frames, see model/canvasAdapter +
  * CanvasViewport.liveDragIdsRef) — a stale/legacy entry is never applied
  * over the document at rest. This module holds:
- *  - user-set size (width/height) — optional, only after the user resizes;
+ *  - block size (width/height) — written at creation with the block's
+ *    canonical initial size and overwritten by every user resize;
  *  - the persistent MATH insertion relation (spatial-only, derived from where
  *    a MATH block was dropped inside a TEXT block);
  *  - live drag frames (React Flow position changes arrive per frame) so a
@@ -19,9 +20,14 @@
  *    gesture. Entries left by older builds (before position became document
  *    state) are inert legacy data.
  *
- * `width`/`height` are optional: a block without them keeps its natural
- * content-driven size on the canvas; only after the user resizes a node do
- * its dimensions become part of the overlay.
+ * `width`/`height` are optional, and that is what makes older blocks and
+ * non-canvas callers safe: a block created on the canvas always gets its
+ * canonical initial size (TEXT_NODE_INITIAL_* for TEXT) written here by
+ * CanvasViewport, so the exact size is part of the overlay from the first
+ * frame instead of being derived from content. A block WITHOUT stored
+ * dimensions (older documents, converted/duplicated blocks) keeps a
+ * content-driven size, which the node renderer floors via
+ * TEXT_NODE_MIN_WIDTH/TEXT_NODE_MIN_HEIGHT.
  */
 
 export interface BlockLayout {
@@ -54,11 +60,57 @@ export interface BlockLayout {
 /** Vertical padding around an inserted MATH block (preview gap + persistent spacer). */
 export const INSERTION_PADDING = 16;
 
+/**
+ * Content equality for a single layout entry.
+ *
+ * FIX: Map identity is not a change signal — a recreated Map with identical
+ * entries must be treated as a no-op, otherwise the canvas projection effect
+ * (which depends on the `layouts` Map reference) retriggers on every
+ * `new Map(prev)` and closes the layouts → setNodes → onNodesChange →
+ * setLayouts render loop (notably on PDF provider mounts in StrictMode).
+ */
+export function isSameBlockLayout(a: BlockLayout | undefined, b: BlockLayout | undefined): boolean {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null) return false;
+  if (a.x !== b.x || a.y !== b.y) return false;
+  if ((a.width ?? undefined) !== (b.width ?? undefined)) return false;
+  if ((a.height ?? undefined) !== (b.height ?? undefined)) return false;
+  const ai = a.insertion;
+  const bi = b.insertion;
+  if (Object.is(ai, bi)) return true;
+  if (ai == null || bi == null) return false;
+  return (
+    ai.textBlockId === bi.textBlockId &&
+    ai.paragraphIndex === bi.paragraphIndex &&
+    (ai.gapHeight ?? undefined) === (bi.gapHeight ?? undefined)
+  );
+}
+
+/**
+ * Deep comparison of the layout overlay content.
+ *
+ * FIX: ignores reactive Map recreations without real data changes, so the
+ * projection effect can skip `deriveStableNodes`/`setNodes` when only the
+ * Map reference changed (PDF ResizeObserver churn, StrictMode remounts).
+ */
+export function areLayoutMapsEqual(
+  a: ReadonlyMap<string, BlockLayout>,
+  b: ReadonlyMap<string, BlockLayout>,
+): boolean {
+  if (Object.is(a, b)) return true;
+  if (a.size !== b.size) return false;
+  for (const [id, la] of a) {
+    const lb = b.get(id);
+    if (lb === undefined || !isSameBlockLayout(la, lb)) return false;
+  }
+  return true;
+}
+
 /** Fallback placement for blocks without a stored layout (fresh lesson). */
 export const DEFAULT_BLOCK_POSITION: BlockLayout = { x: 160, y: 120 };
 
 /** Cascade step used to move a placement away from an occupied spot. */
-const PLACEMENT_STEP = 40;
+export const PLACEMENT_STEP = 40;
 
 /**
  * Picks an actual position for a NEW block: `base` (the viewport center) if
@@ -177,7 +229,8 @@ export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLa
 
 /**
  * Persists a single block layout (React Flow flow coordinates plus the
- * optional user-resized dimensions). The whole entry is replaced: callers
+ * block's stored dimensions (canonical initial size, or a later user resize).
+ * The whole entry is replaced: callers
  * that only move a block merge the stored size back in before saving (see
  * CanvasViewport), so a position drag never drops a resized width/height.
  * Санитаризация: NaN / Infinity сохраняются как DEFAULT_BLOCK_POSITION.
@@ -196,7 +249,8 @@ export function saveBlockLayout(lessonId: number | string, blockId: string, layo
       sanitized.x = DEFAULT_BLOCK_POSITION.x;
       sanitized.y = DEFAULT_BLOCK_POSITION.y;
     }
-    const next = new Map(loadBlockLayouts(lessonId));
+    const previous = loadBlockLayouts(lessonId);
+    const next = new Map(previous);
     next.set(blockId, sanitized);
     localStorage.setItem(layoutStorageKey(lessonId), JSON.stringify(Object.fromEntries(next)));
   } catch {
@@ -211,7 +265,8 @@ export function saveBlockLayout(lessonId: number | string, blockId: string, layo
  */
 export function removeBlockLayout(lessonId: number | string, blockId: string): void {
   try {
-    const next = new Map(loadBlockLayouts(lessonId));
+    const previous = loadBlockLayouts(lessonId);
+    const next = new Map(previous);
     if (!next.delete(blockId)) return;
     const remaining = Object.fromEntries(next);
     if (Object.keys(remaining).length === 0) {

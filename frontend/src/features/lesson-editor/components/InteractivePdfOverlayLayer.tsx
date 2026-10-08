@@ -6,7 +6,9 @@ import { Box } from '@mui/material';
 import { useEditorBlocks, useEditorStore } from '../model/editorStore';
 import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
 import { InteractivePdfCard } from '../blocks/question-reference/InteractivePdfCard';
-import { usePdfCardState } from './PdfCardStateContext';
+import { InteractiveImageCard } from '../blocks/question-reference/InteractiveImageCard';
+import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
+import { usePdfCardState, usePdfCardStateOptional } from './PdfCardStateContext';
 import type { QuestionReferenceBlock } from '../model/types';
 import type { ReactFlowState } from '@xyflow/react';
 
@@ -32,6 +34,10 @@ function PdfCardWrapper({
   const points = version?.points ?? null;
   const exerciseId = question?.exerciseId ?? null;
   const isInteractivePdf = version?.questionType === 'INTERACTIVE_PDF' && exerciseId != null;
+  // Phase 9 M4: same overlay slot for interactive images (shared pin/collapse/drag state).
+  const isInteractiveImage = version?.questionType === 'INTERACTIVE_IMAGE' && exerciseId != null;
+  const interactiveKind = isInteractivePdf ? 'pdf' : isInteractiveImage ? 'image' : null;
+  const anchorAttr = interactiveKind === 'image' ? 'data-interactive-image-anchor' : 'data-interactive-pdf-anchor';
 
   const { pinned, collapsed, togglePinned, toggleCollapsed, position, positionMode, setPosition } = usePdfCardState(block.id);
   const deleteBlock = useEditorStore((s) => s.deleteBlock);
@@ -56,7 +62,7 @@ function PdfCardWrapper({
 
   // Update anchor rect with shallow compare — prevents extra renders
   const updateAnchorRect = useCallback(() => {
-    const anchor = document.querySelector(`[data-interactive-pdf-anchor="${block.id}"]`) as HTMLElement | null;
+    const anchor = document.querySelector(`[${anchorAttr}="${block.id}"]`) as HTMLElement | null;
     if (!anchor || !overlayEl) return;
     const rect = anchor.getBoundingClientRect();
     const overlayRect = overlayEl.getBoundingClientRect();
@@ -64,7 +70,7 @@ function PdfCardWrapper({
     const prev = anchorRectRef.current;
     if (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.height === next.height) return;
     setAnchorRect(next);
-  }, [block.id, overlayEl]);
+  }, [block.id, overlayEl, anchorAttr]);
 
   // Track anchor only when in anchor mode and not pinned — observer setup (not recreated on viewport pan/zoom)
   useEffect(() => {
@@ -79,7 +85,7 @@ function PdfCardWrapper({
     let attempts = 0;
     const MAX_ATTEMPTS = 60; // ~1s at 60fps
     const tryAttach = () => {
-      const anchor = document.querySelector(`[data-interactive-pdf-anchor="${block.id}"]`) as HTMLElement | null;
+      const anchor = document.querySelector(`[${anchorAttr}="${block.id}"]`) as HTMLElement | null;
       if (!anchor) {
         if (attempts++ < MAX_ATTEMPTS) rafId = window.requestAnimationFrame(tryAttach);
         return;
@@ -97,7 +103,7 @@ function PdfCardWrapper({
       if (ro) ro.disconnect();
       if (onResize) window.removeEventListener('resize', onResize);
     };
-  }, [block.id, pinned, isFree, overlayEl, updateAnchorRect]);
+  }, [block.id, pinned, isFree, overlayEl, updateAnchorRect, anchorAttr]);
 
   // Viewport pan/zoom — recalc anchor offset without recreating observer
   useEffect(() => {
@@ -202,11 +208,31 @@ function PdfCardWrapper({
     return () => ro.disconnect();
   }, [isFree, position, clampPosition, setPosition, overlayEl]);
 
-  if (!isInteractivePdf || exerciseId == null) return null;
+  if (!interactiveKind || exerciseId == null) return null;
+
+  const cardCommonProps = {
+    block,
+    exerciseId: exerciseId as number,
+    points,
+    collapsed,
+    pinned,
+    onToggleCollapsed: toggleCollapsed,
+    onTogglePinned: togglePinned,
+    onDelete: handleDelete,
+    draggable: !pinned,
+    dragHandleProps: pinned
+      ? undefined
+      : {
+          onPointerDown: handleHeaderPointerDown,
+          style: isDragging ? { cursor: 'grabbing' } : { cursor: 'grab' },
+        },
+  };
 
   // Stable element — same React node identity across pinned/unpinned so React preserves state.
   // Portal container switch then becomes a DOM move, not a remount (prevents destroy() on pin toggle).
-  const cardElement = (
+  const cardElement = interactiveKind === 'image' ? (
+    <InteractiveImageCard key={block.id} {...cardCommonProps} />
+  ) : (
     <InteractivePdfCard
       key={block.id}
       block={block}
@@ -302,6 +328,61 @@ function PdfCardWrapper({
   return unpinnedContent;
 }
 
+function SentenceBuilderPinnedWrapper({
+  block,
+  pinnedAreaEl,
+}: {
+  block: QuestionReferenceBlock;
+  pinnedAreaEl: HTMLDivElement | null;
+}): ReactNode {
+  const { data: question } = useQuestion(block.data.questionId);
+  const version = question?.currentVersion ?? question?.publishedVersion;
+  const isSentenceBuilder = version?.questionType === 'SENTENCE_BUILDER';
+  const pinState = usePdfCardStateOptional(block.id);
+  const pinned = pinState?.pinned ?? false;
+
+  if (!isSentenceBuilder || !pinned) return null;
+
+  // Pinned SENTENCE_BUILDER: centered top y:24, width min(640px,92vw), drag blocked (portal outside ReactFlow)
+  const cardElement = <QuestionReferenceCard block={block} />;
+
+  const pinnedContent = (
+    <Box
+      data-sentence-builder-pinned={block.id}
+      sx={{
+        width: '100%',
+        display: 'flex',
+        justifyContent: 'center',
+        pt: '24px',
+        pb: 1,
+        px: 1,
+        boxSizing: 'border-box',
+        pointerEvents: 'auto',
+      }}
+    >
+      <Box sx={{ width: 'min(640px, 92vw)', maxWidth: '100%' }}>{cardElement}</Box>
+    </Box>
+  );
+
+  if (pinnedAreaEl) return createPortal(pinnedContent, pinnedAreaEl);
+  return (
+    <Box
+      sx={{
+        position: 'absolute',
+        top: 24,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: 'min(640px, 92vw)',
+        display: 'flex',
+        pointerEvents: 'auto',
+        zIndex: 2,
+      }}
+    >
+      {pinnedContent}
+    </Box>
+  );
+}
+
 export function InteractivePdfOverlayLayer({
   pinnedAreaEl,
   overlayEl,
@@ -323,6 +404,9 @@ export function InteractivePdfOverlayLayer({
     <>
       {pdfBlocks.map((block) => (
         <PdfCardWrapper key={block.id} block={block} pinnedAreaEl={pinnedAreaEl} overlayEl={overlayEl} />
+      ))}
+      {pdfBlocks.map((block) => (
+        <SentenceBuilderPinnedWrapper key={`sb-${block.id}`} block={block} pinnedAreaEl={pinnedAreaEl} />
       ))}
     </>
   );

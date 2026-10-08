@@ -1,4 +1,5 @@
 import type { PdfExerciseField } from './types';
+import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from './types';
 
 function rectEqual(a: PdfExerciseField['rect'], b: PdfExerciseField['rect']): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -33,7 +34,7 @@ export function arePdfFieldsSemanticallyEqual(
     if (fa.pageIndex !== fb.pageIndex) return false;
     if (!rectEqual(fa.rect, fb.rect)) return false;
     if (fa.name !== fb.name) return false;
-    if ((fa.fontSize ?? 12) !== (fb.fontSize ?? 12)) return false;
+    if ((fa.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT) !== (fb.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT)) return false;
     if ((fa.textColor ?? '#000000').toLowerCase() !== (fb.textColor ?? '#000000').toLowerCase()) return false;
     if (!valueEqual(fa.value, fb.value)) return false;
     if (!answersEqual(fa.correctAnswers, fb.correctAnswers)) return false;

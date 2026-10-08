@@ -16,10 +16,12 @@ public interface LessonMapper {
     @Mapping(source = "topic.id", target = "topicId")
     @Mapping(source = "topic.title", target = "topicTitle")
     @Mapping(source = "activities", target = "activities")
+    @Mapping(target = "readinessSummary", ignore = true)
     LessonResponse toResponse(Lesson lesson);
 
     @Mapping(source = "topic.id", target = "topicId")
     @Mapping(source = "topic.title", target = "topicTitle")
+    @Mapping(target = "readinessSummary", ignore = true)
     LessonDraftResponse toDraftResponse(Lesson lesson);
 
     LessonResponse.ActivityResponse toActivityResponse(Activity activity);

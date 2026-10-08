@@ -4,6 +4,9 @@ import { getPaletteDefinitions } from '../registry/blockRegistry';
 import { useEditorStore } from '../model/editorStore';
 import type { LessonBlockType } from '../model/types';
 import { useLessonEditorContext } from './LessonEditorContext';
+import { requestImagePick } from '../blocks/image/imagePickRequest';
+import { requestAudioPick } from '../blocks/audio/audioPickRequest';
+import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 
 /**
  * Block palette (toolbar panel). Consumed from the registry — a future
@@ -26,7 +29,21 @@ export function BlockPalette(): ReactNode {
       const index = blocks.findIndex((block) => block.id === selectedBlockId);
       if (index >= 0) at = index + 1;
     }
-    insertBlockAt(type, at);
+    const id = insertBlockAt(type, at);
+    // IMAGE opens the file picker immediately: no second click inside the block.
+    if (type === 'IMAGE' && id != null) {
+      requestImagePick(id);
+    }
+    // Same one-click flow for AUDIO.
+    if (type === 'AUDIO' && id != null) {
+      requestAudioPick(id);
+    }
+    // Same one-click flow for PDF. `requestPdfPick` opens the native picker
+    // synchronously and MUST stay in this click handler: moving it into an
+    // effect/async continuation loses browser user activation.
+    if (type === 'PDF' && id != null) {
+      requestPdfPick(id);
+    }
   };
 
   return (

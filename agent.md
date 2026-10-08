@@ -1806,6 +1806,9 @@ Do not silence errors just to make the console clean.
 
 # 54. Development workflow for OpenCode
 
+> **Historical reference only.** The authoritative engineering workflow is defined in `AGENTS.md`.
+> Do not treat this section as an alternative workflow.
+
 Before changing code:
 
 ```text

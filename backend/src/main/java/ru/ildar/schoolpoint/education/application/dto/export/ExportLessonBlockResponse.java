@@ -100,10 +100,15 @@ public sealed interface ExportLessonBlockResponse {
             String id,
             String src,
             @JsonInclude(JsonInclude.Include.NON_NULL) String alt,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String caption
+            @JsonInclude(JsonInclude.Include.NON_NULL) String caption,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer width
     ) implements ExportLessonBlockResponse {
         public ImageBlock(String id, String src, String alt, String caption) {
-            this("image", id, src, alt, caption);
+            this("image", id, src, alt, caption, null);
+        }
+
+        public ImageBlock(String id, String src, String alt, String caption, Integer width) {
+            this("image", id, src, alt, caption, width);
         }
     }
 

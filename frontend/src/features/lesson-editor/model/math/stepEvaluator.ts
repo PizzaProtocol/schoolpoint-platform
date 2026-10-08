@@ -77,6 +77,7 @@ function ruleToPhase(rule: CalculationRule, isSingleInteger: boolean): Evaluatio
     case 'COMMON_DENOMINATOR':
     case 'MULTIPLY_FRACTIONS':
     case 'DIVIDE_FRACTIONS':
+    case 'WRITE_AS_FRACTION':
       return 'first_step';
     case 'CONVERT_TO_MIXED_NUMBER':
       return 'mixed_number';

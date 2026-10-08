@@ -6,6 +6,8 @@ import {
   Chip,
   useTheme,
 } from '@mui/material';
+import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
+import type { TaskNode } from '../model/types';
 
 import { EquationPreview } from '../../lesson-editor/blocks/math/MathBlock';
 import { ParagraphNodesView } from '../../lesson-editor/components/InlineNodesView';
@@ -200,10 +202,12 @@ function ExplanationPreview({ value }: { value: string }): ReactNode {
 export function QuestionCard(): ReactNode {
   const theme = useTheme();
   const doc = useTaskEditorDocument();
+  const { data: currentQuestion } = useQuestion(doc.questionId);
+  const isSentenceBuilder = currentQuestion?.currentVersion?.questionType === 'SENTENCE_BUILDER';
 
   const contentNodes = doc.nodes;
 
-  const hasContent = contentNodes.length > 0 || doc.inputs.length > 0;
+  const hasContent = contentNodes.length > 0 || doc.inputs.length > 0 || (Boolean(doc.questionId) && isSentenceBuilder);
 
   if (!hasContent) {
     return (
@@ -214,6 +218,73 @@ export function QuestionCard(): ReactNode {
         <Typography variant="body2" color="text.disabled">
           Добавьте блоки в режиме редактирования
         </Typography>
+      </Box>
+    );
+  }
+
+  if (isSentenceBuilder) {
+    const version: any = currentQuestion?.currentVersion;
+    const tokens: any[] = version?.sentenceBuilderContent?.tokens ?? [];
+    const displayText = version?.questionText ?? doc.questionText ?? 'I work every day';
+    const shuffledForDisplay = [...tokens].sort(() => Math.random() - 0.5);
+    const displayTokens = shuffledForDisplay.every((t: any, i: number) => t.id === tokens[i]?.id) && shuffledForDisplay.length > 1 ? [...shuffledForDisplay].reverse() : shuffledForDisplay;
+    return (
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2,
+        }}
+      >
+        <Box
+          data-question-card
+          sx={{
+            position: 'relative',
+            border: '1px solid',
+            borderColor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
+            borderRadius: '12px',
+            bgcolor: 'background.paper',
+            px: { xs: 2.5, sm: 3 },
+            py: 2.5,
+          }}
+        >
+          <Box sx={{ textAlign: 'center', mb: 1.5 }}>
+            <Typography variant="body1" sx={{ fontWeight: 600 }}>
+              {displayText}
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'center', mb: 1.5 }}>
+            {displayTokens.map((token: any) => (
+              <Chip
+                key={token.id}
+                label={token.text}
+                variant="outlined"
+                sx={{ borderColor: 'divider', color: 'text.secondary' }}
+              />
+            ))}
+          </Box>
+          <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', textAlign: 'center' }}>
+            Слова для сборки будут перемешаны для ученика автоматически.
+          </Typography>
+          {doc.explanation.trim().length > 0 && (
+            <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+              <Typography
+                variant="caption"
+                sx={{
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.5,
+                  color: 'text.secondary',
+                  fontWeight: 600,
+                  display: 'block',
+                  mb: 1,
+                }}
+              >
+                Объяснение
+              </Typography>
+              <ExplanationPreview value={doc.explanation} />
+            </Box>
+          )}
+        </Box>
       </Box>
     );
   }

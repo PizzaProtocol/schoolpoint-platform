@@ -10,8 +10,7 @@ interface AcademicContextGuardProps {
   actionLabel?: string;
 }
 
-export const AcademicContextGuard: React.FC<AcademicContextGuardProps> = ({
-  requires,
+export const AcademicContextGuard: React.FC<AcademicContextGuardProps> = ({  requires,
   children,
   title,
   description,

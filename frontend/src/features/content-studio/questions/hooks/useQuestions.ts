@@ -25,7 +25,7 @@ export function useQuestionsByExercise(
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    refetchOnMount: false,
+    refetchOnMount: 'always',
     staleTime: Infinity,
   });
 }

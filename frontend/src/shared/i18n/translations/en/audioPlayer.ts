@@ -1,0 +1,20 @@
+export const audioPlayer = {
+  play: 'Play',
+  pause: 'Pause',
+  waveformLabel: 'Audio position',
+  loading: 'Loading audio…',
+  buffering: 'Buffering…',
+  preparingWaveform: 'Preparing waveform…',
+  waveformUnavailable: 'Waveform unavailable — playback still works.',
+  errors: {
+    unauthorized: 'Your session has expired. Sign in again to listen.',
+    forbidden: 'You do not have access to this recording.',
+    notFound: 'This recording is no longer available.',
+    range: 'The recording could not be read from the requested position.',
+    network: 'The recording could not be downloaded. Check your connection.',
+    unsupportedFormat: 'This browser cannot play the audio format of this recording.',
+    decode: 'The audio stream could not be decoded.',
+    aborted: 'Playback was interrupted.',
+    unknown: 'Audio playback failed.',
+  },
+};

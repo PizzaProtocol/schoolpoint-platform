@@ -448,5 +448,21 @@ class ActivityCommandServiceExerciseLinkageTest {
             verify(activityPersistenceService).save(activity);
             verify(activityOperationLogger).deleted(activity);
         }
+
+        @Test
+        @DisplayName("With soft-deleted exercise: decrement NotFound is ignored, activity still deleted")
+        void delete_withDeletedExercise_ignoresDecrementNotFound() {
+            Activity activity = activityWithExercise(EXERCISE_A);
+            doThrow(new NotFoundException("Exercise not found or inaccessible: " + EXERCISE_A))
+                    .when(exerciseCommandService).decrementUsageCount(EXERCISE_A);
+            when(activityPersistenceService.save(activity)).thenReturn(activity);
+
+            activityCommandService.delete(activity, USER_ID);
+
+            verify(exerciseCommandService).decrementUsageCount(EXERCISE_A);
+            verify(activity).markDeleted(USER_ID);
+            verify(activityPersistenceService).save(activity);
+            verify(activityOperationLogger).deleted(activity);
+        }
     }
 }

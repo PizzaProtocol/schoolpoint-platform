@@ -84,10 +84,14 @@ public class QuestionVersionEntity {
     private ContentScope contentScope;
 
     /**
-     * Структурированный контент INPUT-вопросов (JSONB).
+     * Структурированный контент вопросов со сложной моделью данных (JSONB).
      *
-     * <p>Хранит полный evaluation contract: элементы отображения, конфигурацию полей
-     * и правильные ответы. {@code questionText} остаётся текстом вопроса.
+     * <p>Используется типами:
+     * <ul>
+     *   <li>{@link QuestionType#INPUT} / {@link QuestionType#FILL_GAPS} (InputQuestionContent)</li>
+     *   <li>{@link QuestionType#SENTENCE_BUILDER} (SentenceBuilderContent)</li>
+     * </ul>
+     * Для остальных типов поле должно быть null.
      */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "content_json")
@@ -276,17 +280,23 @@ public class QuestionVersionEntity {
     }
 
     /**
-     * Устанавливает структурированный контент INPUT-вопроса.
+     * Устанавливает сериализованный JSON-контент вопроса (для INPUT, FILL_GAPS, SENTENCE_BUILDER).
+     * Валидация структуры JSON выполняется на уровне Application Service до вызова этого метода.
      *
-     * <p>Валидация самой структуры выполняется {@code InputContentValidator}
-     * на уровне сервиса — entity лишь хранит строку JSON.
+     * @param contentJson сериализованный JSON контента
+     * @throws IllegalStateException если статус версии отличен от DRAFT
      */
-    public void applyInputContent(String contentJson) {
+    public void applyContentJson(String contentJson) {
         requireDraft();
         this.contentJson = contentJson;
     }
 
-    public void clearInputContent() {
+    /**
+     * Очищает структурированный JSON-контент вопроса (например, при смене типа вопроса на обычный).
+     *
+     * @throws IllegalStateException если статус версии отличен от DRAFT
+     */
+    public void clearContentJson() {
         requireDraft();
         this.contentJson = null;
     }
@@ -341,7 +351,8 @@ public class QuestionVersionEntity {
             case EXPRESSION -> { }
             case FILL_IN_BLANKS -> { }
             case FILL_GAPS -> validateInputContent();
-            case INTERACTIVE_PDF -> { }
+            case INTERACTIVE_PDF, INTERACTIVE_IMAGE -> { }
+            case SENTENCE_BUILDER -> validateSentenceBuilderContent();
         }
     }
 
@@ -353,6 +364,17 @@ public class QuestionVersionEntity {
         if (!options.isEmpty()) {
             throw new IllegalStateException(
                     "INPUT question must not have options");
+        }
+    }
+
+    private void validateSentenceBuilderContent() {
+        if (contentJson == null || contentJson.isBlank()) {
+            throw new IllegalStateException(
+                    "SENTENCE_BUILDER question must have content_json before publishing");
+        }
+        if (!options.isEmpty()) {
+            throw new IllegalStateException(
+                    "SENTENCE_BUILDER question must not have options");
         }
     }
 

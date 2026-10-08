@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  areLayoutMapsEqual,
   clearBlockLayouts,
   DEFAULT_BLOCK_POSITION,
+  isSameBlockLayout,
   loadBlockLayouts,
   removeBlockLayout,
   saveBlockLayout,
@@ -100,5 +102,36 @@ describe('blockLayout (client-side layout overlay)', () => {
     removeBlockLayout(1, 'a');
     expect(localStorage.getItem('sp.lesson-editor.layout.v1.1')).toBeNull();
     expect(loadBlockLayouts(1).size).toBe(0);
+  });
+});
+
+describe('blockLayout content equality (render-loop guard)', () => {
+  it('treats identical layouts as equal even with different object identities', () => {
+    expect(isSameBlockLayout({ x: 10, y: 20, width: 640, height: 300 }, { x: 10, y: 20, width: 640, height: 300 })).toBe(true);
+  });
+
+  it('detects real size changes (PDF ResizeObserver churn must not be swallowed when different)', () => {
+    expect(isSameBlockLayout({ x: 10, y: 20, width: 640 }, { x: 10, y: 20, width: 641 })).toBe(false);
+    expect(isSameBlockLayout(undefined, { x: 0, y: 0 })).toBe(false);
+  });
+
+  it('compares insertion relations by value, not reference', () => {
+    const a = { x: 0, y: 0, insertion: { textBlockId: 't', paragraphIndex: 1, gapHeight: 96 } };
+    const b = { x: 0, y: 0, insertion: { textBlockId: 't', paragraphIndex: 1, gapHeight: 96 } };
+    expect(isSameBlockLayout(a, b)).toBe(true);
+    expect(isSameBlockLayout(a, { ...b, insertion: { ...b.insertion, gapHeight: 97 } })).toBe(false);
+  });
+
+  it('treats recreated Maps with identical entries as equal (loop-breaker)', () => {
+    const a = new Map([['n1', { x: 10, y: 20, width: 100 }]]);
+    const b = new Map([['n1', { x: 10, y: 20, width: 100 }]]);
+    expect(a).not.toBe(b);
+    expect(areLayoutMapsEqual(a, b)).toBe(true);
+  });
+
+  it('detects added/removed/changed entries', () => {
+    const base = new Map([['n1', { x: 10, y: 20 }]]);
+    expect(areLayoutMapsEqual(base, new Map([['n1', { x: 10, y: 20 }], ['n2', { x: 0, y: 0 }]]))).toBe(false);
+    expect(areLayoutMapsEqual(base, new Map([['n1', { x: 11, y: 20 }]]))).toBe(false);
   });
 });

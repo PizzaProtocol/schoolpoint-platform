@@ -148,6 +148,24 @@ export function buildFractionSolutionLines(
 }
 
 /**
+ * Can this analysis still produce a step sequence?
+ *
+ * The single source of truth behind both offers and invalidation: a generated
+ * step explanation is only meaningful while this returns true. It is a pure
+ * function of the CURRENT input, so it is stable from the first render (no
+ * transition transient) — unlike the `=`-anchor, which is momentarily false on
+ * mount before the hook anchors it. `buildStepsExplanationText` filters with
+ * the very same predicate, so «what can be inserted» and «what must be cleared»
+ * can never disagree.
+ *
+ * False for: no `=` (`awaiting-equals`), empty input, `1/0` (`invalid`),
+ * variable equations (`non-evaluable`), and an empty step sequence.
+ */
+export function hasStepsFor(analysis: MathAnalysis): boolean {
+  return analysis.status === 'ok' && getMathSteps(analysis).length > 0;
+}
+
+/**
  * Pure view-selector: `CalculationStep[]` → existing explanation text format.
  *
  * Produces plain text with `$…$` formulas (the format the single existing
@@ -161,9 +179,7 @@ export function buildFractionSolutionLines(
  * the byte-identical generic form below.
  */
 export function buildStepsExplanationText(items: readonly StepsExplanationSource[]): string | null {
-  const visible = items.filter(
-    (item) => item.analysis.status === 'ok' && getMathSteps(item.analysis).length > 0,
-  );
+  const visible = items.filter((item) => hasStepsFor(item.analysis));
   if (visible.length === 0) return null;
   const sections = visible.map((item) => {
     const lines: string[] = [];

@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import {
   useEditorStore,
@@ -76,6 +76,78 @@ describe('editorStore — setDocument', () => {
     const state = useEditorStore.getState();
     expect(state.revision).toBe(revisionBefore);
     expect(state.isDirty).toBe(false);
+  });
+
+  it('GUARD: same-shape re-set notifies no subscribers and changes nothing', () => {
+    const a = createTextBlock();
+    const b = createTextBlock();
+    useEditorStore.getState().setDocument(docWith([a, b]));
+    useEditorStore.getState().selectBlock(a.id);
+    const docRef = useEditorStore.getState().document;
+    const revisionBefore = useEditorStore.getState().revision;
+    const notify = vi.fn();
+    const unsub = useEditorStore.subscribe(notify);
+    try {
+      // Fresh container identities, same shape — e.g. a StrictMode double-parse.
+      useEditorStore.getState().setDocument(docWith([a, b]));
+      expect(notify).not.toHaveBeenCalled();
+      const after = useEditorStore.getState();
+      expect(after.document).toBe(docRef);
+      expect(after.revision).toBe(revisionBefore);
+      expect(after.selectedBlockId).toBe(a.id);
+    } finally {
+      unsub();
+    }
+  });
+
+  it('GUARD: logs the exact skip message on same-shape re-set', () => {
+    const a = createTextBlock();
+    useEditorStore.getState().setDocument(docWith([a]));
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      useEditorStore.getState().setDocument(docWith([a]));
+      expect(spy).toHaveBeenCalledWith(
+        '[editorStore] GUARD: setDocument skipped — no actual changes',
+        expect.anything(),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('GUARD skip preserves a dirty flag and the revision', () => {
+    const a = createTextBlock();
+    useEditorStore.getState().setDocument(docWith([a]));
+    useEditorStore.getState().markDirty();
+    const revisionBefore = useEditorStore.getState().revision;
+    useEditorStore.getState().setDocument(docWith([a]));
+    const state = useEditorStore.getState();
+    expect(state.isDirty).toBe(true);
+    expect(state.revision).toBe(revisionBefore);
+  });
+
+  it('applies on reorder even with identical ids', () => {
+    const a = createTextBlock();
+    const b = createTextBlock();
+    useEditorStore.getState().setDocument(docWith([a, b]));
+    const notify = vi.fn();
+    const unsub = useEditorStore.subscribe(notify);
+    try {
+      useEditorStore.getState().setDocument(docWith([b, a]));
+      expect(notify).toHaveBeenCalled();
+      expect(useEditorStore.getState().document.blocks.map((block) => block.id)).toEqual([b.id, a.id]);
+    } finally {
+      unsub();
+    }
+  });
+
+  it('force applies same-shape content for explicit server loads', () => {
+    const a = createTextBlock();
+    useEditorStore.getState().setDocument(docWith([a]));
+    const replacement = docWith([a]);
+    useEditorStore.getState().setDocument(replacement, { force: true });
+    expect(useEditorStore.getState().document).toBe(replacement);
+    expect(useEditorStore.getState().isDirty).toBe(false);
   });
 
   it('preserves selection and focus when the ids exist in the new document', () => {
@@ -1596,5 +1668,94 @@ describe('editorStore — convertTextToMath: editing state', () => {
     expect(text?.type).toBe('TEXT');
     const math = blocks.find((b) => b.id === mathId);
     expect(math?.type).toBe('MATH');
+  });
+});
+
+describe('editorStore — selectManyBlocks idempotency (selection sync fixed point)', () => {
+  // Regression guard for the React Flow SelectionListener re-entry burst:
+  // a logically identical selection must produce NO state mutation and NO
+  // subscriber notification, so a selection echo can never restart the
+  // RF → store → projection → RF cycle.
+  const notificationsDuring = (fn: () => void): number => {
+    let count = 0;
+    const unsubscribe = useEditorStore.subscribe(() => {
+      count += 1;
+    });
+    fn();
+    unsubscribe();
+    return count;
+  };
+
+  const seedAB = (): { a: string; b: string } => {
+    const a = createTextBlock();
+    const b = createTextBlock();
+    useEditorStore.getState().setDocument(docWith([a, b]));
+    return { a: a.id, b: b.id };
+  };
+
+  it('[] → [] is a no-op (initial mount without selection)', () => {
+    seedAB();
+    const before = useEditorStore.getState().selectedBlockIds;
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([]))).toBe(0);
+    expect(useEditorStore.getState().selectedBlockIds).toBe(before);
+    expect(useEditorStore.getState().selectedBlockId).toBeNull();
+  });
+
+  it('[] → [a] writes once; [a] → [a] is a no-op', () => {
+    const { a } = seedAB();
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([a]))).toBe(1);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([a]);
+    expect(useEditorStore.getState().selectedBlockId).toBe(a);
+    const before = useEditorStore.getState().selectedBlockIds;
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([a]))).toBe(0);
+    expect(useEditorStore.getState().selectedBlockIds).toBe(before);
+  });
+
+  it('[a] → [b] replaces; [a,b] → [a,b] and reorder [b,a] are no-ops (set semantics)', () => {
+    const { a, b } = seedAB();
+    useEditorStore.getState().selectManyBlocks([a]);
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([b]))).toBe(1);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([b]);
+    useEditorStore.getState().selectManyBlocks([a, b]);
+    const before = useEditorStore.getState().selectedBlockIds;
+    expect(before).toEqual([a, b]);
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([a, b]))).toBe(0);
+    expect(useEditorStore.getState().selectedBlockIds).toBe(before);
+    // Same set, different order: no new state (existing order preserved).
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([b, a]))).toBe(0);
+    expect(useEditorStore.getState().selectedBlockIds).toBe(before);
+  });
+
+  it('deselect [a] → [] writes once with null singular', () => {
+    const { a } = seedAB();
+    useEditorStore.getState().selectManyBlocks([a]);
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([]))).toBe(1);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([]);
+    expect(useEditorStore.getState().selectedBlockId).toBeNull();
+  });
+
+  it('unknown ids are filtered; unknown-only on empty selection is a no-op', () => {
+    const { a } = seedAB();
+    // Ghost echo while a real selection exists clears to empty (single write).
+    useEditorStore.getState().selectManyBlocks([a]);
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks(['ghost-id']))).toBe(1);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([]);
+    // Ghost echo on empty selection: no state, no notification.
+    const before = useEditorStore.getState().selectedBlockIds;
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks(['ghost-id']))).toBe(0);
+    expect(useEditorStore.getState().selectedBlockIds).toBe(before);
+    // Mixed known + ghost keeps only known ids, RF order preserved.
+    const bid = useEditorStore.getState().document.blocks[1].id;
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([bid, 'ghost-id']))).toBe(1);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([bid]);
+  });
+
+  it('duplicate ids in one call converge without writing duplicate state', () => {
+    const { a } = seedAB();
+    useEditorStore.getState().selectManyBlocks([a]);
+    const before = useEditorStore.getState().selectedBlockIds;
+    expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([a, a]))).toBe(0);
+    expect(useEditorStore.getState().selectedBlockIds).toBe(before);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([a]);
   });
 });

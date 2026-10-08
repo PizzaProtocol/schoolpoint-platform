@@ -102,7 +102,7 @@ evaluateExpression('10/2 + 10/2')
   `steps.ts` (rules `ADD/SUBTRACT/MULTIPLY/DIVIDE`, `ADD|SUBTRACT|MULTIPLY|
   DIVIDE_FRACTIONS`, `COMMON_DENOMINATOR`, `ADD|SUBTRACT_NUMERATORS`,
   `REDUCE_FRACTION`, `CONVERT_TO_INTEGER`, `CONVERT_TO_MIXED_NUMBER`,
-  `NORMALIZE_FRACTION`; cap `MAX_STEPS=64`), `format.ts` (LaTeX/display strings
+  `NORMALIZE_FRACTION`, `WRITE_AS_FRACTION`; cap `MAX_STEPS=64`), `format.ts` (LaTeX/display strings
   for the existing KaTeX path), `engine.ts` (`evaluateExpression`,
   `evaluateLegacyAst`).
 - **Compat layer** (`model/math/` keeps its public API): `evaluator.ts` delegates
@@ -122,6 +122,34 @@ evaluateExpression('10/2 + 10/2')
   pairwise left-associatively; legacy accidental grouping for such degenerate
   inputs is not replicated. Huge LaTeX integers are truncated to safe range at
   the legacy boundary only (the core parser itself is bigint-exact).
+
+### `integer × fraction` / `fraction × integer` (`WRITE_AS_FRACTION`)
+
+Both operand orders are taught as ONE order-symmetric algorithm inside
+`buildMultiplySteps`: when exactly one operand is a fraction and the other a
+bare integer, a `WRITE_AS_FRACTION` step writes the integer as `n/1`, and the
+existing fraction × fraction path then produces the school sequence
+`3 × 2/9` → `3/1` → `\frac{3\times2}{1\times9}` → `6/9` → `2/3` (and
+`2/9 × 3` → `3/1` → `\frac{2\times3}{9\times1}` → `6/9` → `2/3`).
+Intermediate values stay exact and unsimplified — `6/9` is reduced only by the
+explicit `REDUCE_FRACTION` step.
+
+`×` and `/` share one precedence level, so an unparenthesized `3 × 2/9` parses
+as a division with a multiplied numerator and would otherwise be explained as
+«multiply by reciprocal» (`(3\times2)\times\frac{1}{9}`). `integerTimesFractionRoot`
+therefore rebuilds that ONE shape as `3 × (2/9)` before the divide builder
+runs. This is a step-level rewrite, not a parser change: the parser's
+precedence is untouched, and the rewrite is value-equivalent. It is
+deliberately narrow —
+
+- the first factor must be a bare integer, so `2 × 3 × 4 / 5` and
+  `(1 + 2) × 3/4` keep the existing divide path (real grouping decisions);
+- the multiplied numerator must NOT be parenthesized, so `(3 × 2)/9` stays the
+  division the author asked for;
+- `1/2 ÷ 3/4` and every other division keep `DIVIDE_FRACTIONS`.
+
+Computed results, `getMathFinalPayload` (`correctAnswer` path) and the «Использовать
+как ответ» value are unchanged — only the teaching steps differ.
 
 ### Fraction micro-step cycle (`mathAnswerView.buildStepsExplanationText`)
 
@@ -193,7 +221,69 @@ latex → equalsGate → parse (latexParser) → AST (mathAst) → evaluate (eva
   numeric `value` (`10`). Text `display` (`"20/2"`) remains the correctAnswer
   payload and the assigned-state comparison key.
 
+### Correct-answer display (CANONICAL VALUE ≠ DISPLAY VALUE)
+
+The composer «Правильный ответ» field (`AnswerPanel` in
+`exercises/components/QuestionComposer.tsx`) is a plain `TextField` over the
+canonical string, so a stored fraction used to leak into the UI as literal
+`7/6` while every other math surface used the renderer. The presentation layer
+now derives a view of that string and nothing else:
+
+- `canonicalAnswerToLatex` (`model/math/rationalLatex.ts`) maps the canonical
+  answer text to display LaTeX by delegating to the existing `rationalToLatex`
+  — integer/decimal as itself, `n/d` → `\frac{n}{d}` (unsimplified, sign
+  outside), `w n/d` → the engine's own mixed view (`1\frac{1}{6}`), existing
+  LaTeX (`\frac{7}{6}`, `$…$`) passed through verbatim, and `null` for
+  anything unrenderable (empty, `7/0`, `Москва`) so plain text remains. All
+  arithmetic is `bigint`; a rational is never turned into a JS `number`.
+- `MathAnswerDisplay` (`exercises/components/MathAnswerDisplay.tsx`) renders it
+  through `renderLatex` — the same single KaTeX path as the editor, the
+  computed result and the step solution. No second renderer, no CSS fraction,
+  no new dependency.
+- EDIT vs DISPLAY are two states of the SAME field: the `TextField` stays
+  mounted and keeps owning `correctAnswer`; the KaTeX plate is laid over it
+  only while it is not focused, and disappears on focus. Nothing writes back,
+  so `correctAnswer`, `getMathFinalPayload` and «Использовать как ответ» keep
+  their exact canonical values and the save/reload round-trip is unchanged.
+- The gate is the ANSWER FORMAT (`questionType === 'NUMBER'`), never the string
+  alone, so `7/6` in a `SHORT_TEXT` answer keeps its plain-text display. Known
+  limitation: inside a numeric answer `n/d` is inherently ambiguous, so a
+  date-like `12/2024` reads as a fraction — the stored value is never rewritten
+  to compensate.
+
+### Where a math question is persisted (`questionPayload.ts`)
+
+The math editor itself is format-agnostic. How a computed `NUMBER` question reaches
+the API is decided in one place — `buildQuestionPayloadFields`
+(`frontend/src/features/content-studio/exercises/components/questionPayload.ts`),
+used by `QuestionComposer.handleSave` for **both** create and update (they differ
+only by `exerciseId` / `expectedVersion`):
+
+```text
+state.contentBlocks (math) ─→ buildQuestionText ─→ questionText: "$2/5 × 3/7 =$"
+state.correctAnswer         ────────────────────→ correctAnswer: "6/35"
+state.explanation           ────────────────────→ explanation: "Пример 1: …"   (step solution)
+```
+
+- **No `content` for `NUMBER`.** `QuestionContentValidator` rejects a structured
+  document for every type except `INPUT` and `FILL_GAPS`; a `NUMBER` question with
+  `content != null` returns `400 NUMBER question must not have content. Use
+  correctAnswer instead.` The builder therefore never emits `content` for
+  `NUMBER` / `SHORT_TEXT` / `SENTENCE_BUILDER` / choice types.
+- **The payload shape is never inferred from what the UI renders.** The former
+  "renders the block canvas" predicate conflated the two and reintroduced this bug
+  (see `docs/ai/known-issues.md` ISSUE-016 / ISSUE-017).
+- **Reopen is the round-trip of the same projection**: with no `content` on the
+  response, `parseQuestionToState` re-derives the canvas from `questionText` via
+  `parseQuestionTextToBlocks` (`$…$` → math block), and `options[].text` restores
+  `correctAnswer`.
+- **No engine change was needed.** `analyzeLatex` + the equals gate already produce
+  the right value; the defect was purely in payload assembly.
+
 ## Known Issues
 
 - Text → Math conversion was recently fixed (mergeBefore/mergeAfter parameters added).
 - Regression tests exist in editorStore.test.ts for partial conversion scenarios.
+- `EXPRESSION` and `FILL_IN_BLANKS` still send a `content` document that
+  `QuestionContentValidator` rejects — unresolved product/contract decision, tracked
+  in `docs/ai/known-issues.md` ISSUE-016.

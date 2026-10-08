@@ -1,14 +1,19 @@
 import React from 'react';
-import { Box, Button, Divider, IconButton, Menu, MenuItem, Tooltip, Typography, ListItemIcon } from '@mui/material';
+import { Box, Button, Divider, IconButton, Menu, MenuItem, Select, Tooltip, Typography, ListItemIcon } from '@mui/material';
 import {
   AutoFixHigh as AutoFixIcon,
+  Brush as BrushIcon,
+  CleaningServices as EraserIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
   DeleteOutline as DeletePageIcon,
+  Edit as PencilIcon,
   MoreHoriz as MoreHorizIcon,
   NoteAdd as AddPagesIcon,
+  PanTool as SelectIcon,
   Redo as RedoIcon,
   SaveAlt as SaveIcon,
+  TextFields as TextBoxIcon,
   Undo as UndoIcon,
   Visibility as VisibilityIcon,
   PictureAsPdf as PdfIcon,
@@ -16,6 +21,13 @@ import {
   ZoomOut as ZoomOutIcon,
 } from '@mui/icons-material';
 import type { EditorMode } from '../model/types';
+import type { AnnotationStyle, AnnotationTool } from '../model/annotationTypes';
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_WIDTH_PRESETS,
+  ERASER_SIZE_PRESETS,
+} from '../model/annotationTypes';
+import { TEXT_BOX_FONT_SIZE_OPTIONS } from '../model/textBoxLogic';
 
 interface PdfToolbarProps {
   mode: EditorMode;
@@ -24,8 +36,12 @@ interface PdfToolbarProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onSaveFillable: () => void;
-  onSaveFlatten: () => void;
+  /** Export actions (exercise persistence surface). Absent = the section is
+   *  hidden (generic embedding, e.g. a lesson canvas node, has no PDF export).
+   *  Optional for backward compatibility: existing exercise callers keep
+   *  passing both handlers and see byte-identical UI. */
+  onSaveFillable?: () => void;
+  onSaveFlatten?: () => void;
   pageCount: number;
   currentPage: number;
   onPageChange: (page: number) => void;
@@ -46,6 +62,25 @@ interface PdfToolbarProps {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onZoomReset?: () => void;
+  /** Active drawing tool (FILL mode). Defaults to SELECT; HIGHLIGHT is unsupported on PDF surfaces. */
+  annotationTool?: AnnotationTool;
+  onAnnotationToolChange?: (tool: AnnotationTool) => void;
+  /** Per-tool stroke styles (PENCIL/BRUSH/TEXT_BOX width carries font size). Enables the color + S/M/L block. */
+  annotationStyles?: { PENCIL: AnnotationStyle; BRUSH: AnnotationStyle; TEXT_BOX: AnnotationStyle };
+  onAnnotationStyleChange?: (tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>, style: Partial<AnnotationStyle>) => void;
+  /** Eraser radius in viewport px. Enables the eraser S/M/L block. */
+  eraserRadiusPx?: number;
+  onEraserSizeChange?: (radiusPx: number) => void;
+  /** Effective TEXT_BOX font size in PDF points (selected box wins, else tool
+   *  style). Enables the numeric pt input next to the text color block. */
+  textBoxFontSize?: number | null;
+  /** Applies a validated pt size (selected box + tool style for new boxes). */
+  onTextBoxFontSizeChange?: (fontSize: number) => void;
+  /** Effective TEXT_BOX color (selected box wins, else tool style). */
+  textBoxColor?: string | null;
+  /** Applies a color (selected box + tool style for new boxes). Falls back to
+   *  the plain tool-style change when absent (backward compatible). */
+  onTextBoxColorChange?: (color: string) => void;
 }
 
 const modes: { key: EditorMode; label: string; tooltip: string }[] = [
@@ -81,14 +116,32 @@ export function PdfToolbar({
   onPageChange, fieldsCount, isDetecting, onDetectFields,
   sourcePageIndices, onDeletePage, onAddPages, isAddingPages, onPreview,
   zoom, onZoomIn, onZoomOut, onZoomReset,
+  annotationTool = 'SELECT', onAnnotationToolChange,
+  annotationStyles, onAnnotationStyleChange,
+  eraserRadiusPx, onEraserSizeChange,
+  textBoxFontSize, onTextBoxFontSizeChange,
+  textBoxColor, onTextBoxColorChange,
 }: PdfToolbarProps): React.JSX.Element {
+  // Effective size: selected box wins, else the tool style (new boxes).
+  const effectiveTextSize = textBoxFontSize ?? annotationStyles?.TEXT_BOX.width ?? null;
+  const showSizeInOptions =
+    effectiveTextSize != null && (TEXT_BOX_FONT_SIZE_OPTIONS as readonly number[]).includes(effectiveTextSize);
   const effectivePageCount = sourcePageIndices != null ? sourcePageIndices.length : pageCount;
   // CRITICAL: currentSourcePage must be sourcePageIndices[currentPageIndex], NOT sourcePageIndices[0]
   const currentSourcePage = sourcePageIndices != null
     ? sourcePageIndices[currentPage]
     : currentPage;
   const canDeletePage = effectivePageCount > 1 && Boolean(onDeletePage);
+  const showExportActions = onSaveFillable != null || onSaveFlatten != null;
 
+  // Строгое правило по вкладкам:
+  // - Дизайн: режимы | история | создание (Выбор/Текст/Флажок) + рисование | зум | инфо.
+  //   «Выбор» доступен как иконка SELECT в инструментах рисования (aria-label «Выбор»),
+  //   Текст/Флажок — в сегменте полей. Логика создания PdfPage не трогаем.
+  // - Заполнение/Просмотр: только навигация по страницам, зум и инфо (⋯).
+  //   История и все инструменты создания/рисования полностью скрыты.
+  // Разделители рендерятся только между видимыми секциями (без артефактов).
+  const isDesign = mode === 'DESIGN';
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
   const menuOpen = Boolean(anchorEl);
   const handleMenuOpen = (e: React.MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget);
@@ -153,23 +206,255 @@ export function PdfToolbar({
 
       <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
 
-      {/* ── Undo / Redo ─────────────────────────────── */}
-      <Tooltip title="Отменить" placement="bottom">
-        <span>
-          <IconButton size="small" onClick={onUndo} disabled={!canUndo} aria-label="Отменить">
-            <UndoIcon fontSize="small" />
-          </IconButton>
-        </span>
-      </Tooltip>
-      <Tooltip title="Повторить" placement="bottom">
-        <span>
-          <IconButton size="small" onClick={onRedo} disabled={!canRedo} aria-label="Повторить">
-            <RedoIcon fontSize="small" />
-          </IconButton>
-        </span>
-      </Tooltip>
+      {/* ── Undo / Redo (только Дизайн) ─────────────────── */}
+      {isDesign && (
+        <>
+          <Tooltip title="Отменить (Ctrl+Z)" placement="bottom">
+            <span>
+              <IconButton size="small" onClick={onUndo} disabled={!canUndo} aria-label="Отменить">
+                <UndoIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Повторить (Ctrl+Shift+Z)" placement="bottom">
+            <span>
+              <IconButton size="small" onClick={onRedo} disabled={!canRedo} aria-label="Повторить">
+                <RedoIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
 
-      <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+          <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+        </>
+      )}
+
+      {/* ── Drawing tools (DESIGN): конструктор — рисование и текстовые блоки ── */}
+      {isDesign && onAnnotationToolChange && (
+        <>
+          <Box
+            data-testid="pdf-annotation-tools"
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}
+            role="toolbar"
+            aria-label="Инструменты рисования"
+          >
+            {(
+              [
+                { tool: 'SELECT' as AnnotationTool, title: 'Выбор', Icon: SelectIcon },
+                { tool: 'PENCIL' as AnnotationTool, title: 'Карандаш', Icon: PencilIcon },
+                { tool: 'BRUSH' as AnnotationTool, title: 'Кисть', Icon: BrushIcon },
+                { tool: 'ERASER' as AnnotationTool, title: 'Ластик', Icon: EraserIcon },
+                { tool: 'TEXT_BOX' as AnnotationTool, title: 'Текст', Icon: TextBoxIcon },
+              ]
+            ).map(({ tool, title, Icon }) => {
+              const active = annotationTool === tool;
+              return (
+                <Tooltip key={tool} title={title} placement="bottom">
+                  <span>
+                    <IconButton
+                      size="small"
+                      onClick={() => onAnnotationToolChange(tool)}
+                      aria-label={title}
+                      aria-pressed={active}
+                      color={active ? 'primary' : 'default'}
+                      sx={active ? { bgcolor: 'action.selected' } : undefined}
+                    >
+                      <Icon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              );
+            })}
+          </Box>
+
+          {/* ── Stroke color + S/M/L (PENCIL/BRUSH): mirrors InteractiveImageCard ── */}
+          {(annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && annotationStyles && onAnnotationStyleChange && (
+            <>
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+              <Box
+                data-testid="pdf-stroke-colors"
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}
+                role="toolbar"
+                aria-label="Цвет штриха"
+              >
+                {ANNOTATION_COLORS.map((c) => {
+                  const isSelected = annotationStyles[annotationTool]?.color?.toLowerCase() === c.value.toLowerCase();
+                  return (
+                    <Tooltip key={c.value} title={c.label} placement="bottom">
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label={`Color ${c.label}`}
+                          aria-pressed={isSelected}
+                          onClick={() => onAnnotationStyleChange(annotationTool, { color: c.value })}
+                          sx={{ width: 18, height: 18, p: 0, bgcolor: c.value, border: isSelected ? '2px solid' : '1px solid', borderColor: isSelected ? 'primary.main' : 'divider', '&:hover': { bgcolor: c.value, opacity: 0.85 } }}
+                        />
+                      </span>
+                    </Tooltip>
+                  );
+                })}
+              </Box>
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+              <Box
+                data-testid="pdf-stroke-sizes"
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}
+                role="toolbar"
+                aria-label="Размер штриха"
+              >
+                {(Object.entries(ANNOTATION_WIDTH_PRESETS[annotationTool]) as [string, number][]).map(([key, val]) => {
+                  const isActive = annotationStyles[annotationTool]?.width === val;
+                  return (
+                    <Button
+                      key={key}
+                      size="small"
+                      variant={isActive ? 'contained' : 'text'}
+                      onClick={() => onAnnotationStyleChange(annotationTool, { width: val })}
+                      aria-label={`Размер ${key === 'SMALL' ? 'S' : key === 'MEDIUM' ? 'M' : 'L'}`}
+                      aria-pressed={isActive}
+                      sx={{ minWidth: 28, px: 0.25, py: 0.15, fontSize: '0.7rem' }}
+                    >
+                      {key === 'SMALL' ? 'S' : key === 'MEDIUM' ? 'M' : 'L'}
+                    </Button>
+                  );
+                })}
+              </Box>
+            </>
+          )}
+
+          {/* ── Text color + font-size select (TEXT_BOX): width carries font size ── */}
+          {annotationTool === 'TEXT_BOX' && annotationStyles && onAnnotationStyleChange && (
+            <>
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+              <Box
+                data-testid="pdf-text-colors"
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}
+                role="toolbar"
+                aria-label="Цвет текста"
+              >
+                {ANNOTATION_COLORS.map((c) => {
+                  const effectiveColor = textBoxColor ?? annotationStyles.TEXT_BOX?.color ?? null;
+                  const isSelected = effectiveColor?.toLowerCase() === c.value.toLowerCase();
+                  return (
+                    <Tooltip key={c.value} title={c.label} placement="bottom">
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label={`Color ${c.label}`}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            if (onTextBoxColorChange) onTextBoxColorChange(c.value);
+                            else onAnnotationStyleChange('TEXT_BOX', { color: c.value });
+                          }}
+                          sx={{ width: 18, height: 18, p: 0, bgcolor: c.value, border: isSelected ? '2px solid' : '1px solid', borderColor: isSelected ? 'primary.main' : 'divider', '&:hover': { bgcolor: c.value, opacity: 0.85 } }}
+                        />
+                      </span>
+                    </Tooltip>
+                  );
+                })}
+              </Box>
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+              {onTextBoxFontSizeChange != null && effectiveTextSize != null && (
+                <Box
+                  data-testid="pdf-text-size-input"
+                  sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
+                  role="toolbar"
+                  aria-label="Размер шрифта"
+                >
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                    Размер:
+                  </Typography>
+                  <Select
+                    native
+                    size="small"
+                    value={effectiveTextSize}
+                    aria-label="Размер шрифта в пунктах"
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      if (Number.isFinite(next) && next !== effectiveTextSize) {
+                        onTextBoxFontSizeChange(next);
+                      }
+                    }}
+                    sx={{ fontSize: '0.78rem', '& .MuiNativeSelect-select': { py: 0.25, pr: 3 } }}
+                  >
+                    {TEXT_BOX_FONT_SIZE_OPTIONS.map((size) => (
+                      <option key={size} value={size}>
+                        {`${size} pt`}
+                      </option>
+                    ))}
+                    {!showSizeInOptions && (
+                      <option value={effectiveTextSize}>
+                        {`${effectiveTextSize} pt`}
+                      </option>
+                    )}
+                  </Select>
+                </Box>
+              )}
+            </>
+          )}
+          {/* ── Eraser S/M/L: mirrors InteractiveImageCard ── */}
+          {annotationTool === 'ERASER' && eraserRadiusPx != null && onEraserSizeChange && (
+            <>
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+              <Box
+                data-testid="pdf-eraser-sizes"
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}
+                role="toolbar"
+                aria-label="Размер ластика"
+              >
+                {(Object.entries(ERASER_SIZE_PRESETS) as [string, number][]).map(([key, val]) => (
+                  <Button
+                    key={key}
+                    size="small"
+                    variant={eraserRadiusPx === val ? 'contained' : 'text'}
+                    onClick={() => onEraserSizeChange(val)}
+                    aria-label={`Размер ластика ${key === 'SMALL' ? 'S' : key === 'MEDIUM' ? 'M' : 'L'}`}
+                    aria-pressed={eraserRadiusPx === val}
+                    sx={{ minWidth: 28, px: 0.25, py: 0.15, fontSize: '0.7rem' }}
+                  >
+                    {key === 'SMALL' ? 'S' : key === 'MEDIUM' ? 'M' : 'L'}
+                  </Button>
+                ))}
+              </Box>
+            </>
+          )}
+
+          <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+        </>
+      )}
+
+      {/* ── Field tools (DESIGN): the PDF creation path supports TEXT drag only ──
+          Текст is locked active (current behavior), Флажок is visibly disabled
+          so the row matches the unified FormEditorToolbar without touching PdfPage. */}
+      {isDesign && (
+        <>
+          <Box sx={{ display: 'flex', gap: 0.25, border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 0.25, bgcolor: 'background.default' }}>
+            <Button
+              size="small"
+              variant="contained"
+              aria-label="Текст"
+              aria-pressed={true}
+              sx={{ px: 1, py: 0.25, minWidth: 48, borderRadius: 0.75, fontWeight: 500, fontSize: '0.78rem', textTransform: 'none', bgcolor: 'primary.main', color: 'primary.contrastText' }}
+            >
+              Текст
+            </Button>
+            <Tooltip title="Флажок — Не поддерживается для PDF" placement="bottom">
+              <span>
+                <Button
+                  size="small"
+                  variant="text"
+                  disabled
+                  aria-label="Флажок"
+                  aria-disabled
+                  sx={{ px: 1, py: 0.25, minWidth: 48, borderRadius: 0.75, fontWeight: 500, fontSize: '0.78rem', textTransform: 'none', color: 'text.secondary' }}
+                >
+                  Флажок
+                </Button>
+              </span>
+            </Tooltip>
+          </Box>
+
+          <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+        </>
+      )}
 
       {/* ── Page navigation: ‹ 1 / 2 › ──────────────── */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
@@ -252,7 +537,7 @@ export function PdfToolbar({
       </Tooltip>
       <Menu anchorEl={anchorEl} open={menuOpen} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         {onDetectFields && (
-          <MenuItem onClick={withClose(onDetectFields)} disabled={isDetecting}>
+          <MenuItem onClick={withClose(onDetectFields)} disabled={isDetecting || !isDesign} aria-disabled={isDetecting || !isDesign}>
             <ListItemIcon><AutoFixIcon fontSize="small" /></ListItemIcon>
             {isDetecting ? 'Поиск…' : 'Найти поля'}
           </MenuItem>
@@ -289,16 +574,20 @@ export function PdfToolbar({
           </MenuItem>
         )}
 
-        <Divider />
+        {showExportActions && <Divider />}
 
-        <MenuItem onClick={withClose(onSaveFillable)}>
-          <ListItemIcon><SaveIcon fontSize="small" /></ListItemIcon>
-          Сохранить заполняемый
-        </MenuItem>
-        <MenuItem onClick={withClose(onSaveFlatten)}>
-          <ListItemIcon><SaveIcon fontSize="small" color="warning" /></ListItemIcon>
-          Отправить (сгладить)
-        </MenuItem>
+        {onSaveFillable && (
+          <MenuItem onClick={withClose(onSaveFillable)}>
+            <ListItemIcon><SaveIcon fontSize="small" /></ListItemIcon>
+            Сохранить заполняемый
+          </MenuItem>
+        )}
+        {onSaveFlatten && (
+          <MenuItem onClick={withClose(onSaveFlatten)}>
+            <ListItemIcon><SaveIcon fontSize="small" color="warning" /></ListItemIcon>
+            Отправить (сгладить)
+          </MenuItem>
+        )}
       </Menu>
     </Box>
   );

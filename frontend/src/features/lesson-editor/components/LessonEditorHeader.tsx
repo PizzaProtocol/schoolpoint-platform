@@ -186,7 +186,7 @@ export function LessonEditorHeader({
           <Button
             startIcon={<PreviewIcon />}
             onClick={() => {
-              void documentExport.fetchLessonFromApi(lessonId);
+void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
               setPreviewOpen(true);
             }}
             size="small"
@@ -283,7 +283,7 @@ export function LessonEditorHeader({
         audience={previewAudience}
         onAudienceChange={(a) => {
           setPreviewAudience(a);
-          void documentExport.fetchLessonFromApi(lessonId);
+          void documentExport.fetchLessonFromApi(lessonId, a, topicId);
         }}
         onExportPdf={
           documentExport.document

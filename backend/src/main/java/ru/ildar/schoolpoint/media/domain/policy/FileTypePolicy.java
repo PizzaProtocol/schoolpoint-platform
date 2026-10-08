@@ -33,7 +33,13 @@ public final class FileTypePolicy {
             Map.entry("mp4", AssetType.VIDEO),
             Map.entry("mov", AssetType.VIDEO),
             Map.entry("webm", AssetType.VIDEO),
-            Map.entry("mkv", AssetType.VIDEO));
+            Map.entry("mkv", AssetType.VIDEO),
+
+            Map.entry("mp3", AssetType.AUDIO),
+            Map.entry("wav", AssetType.AUDIO),
+            Map.entry("ogg", AssetType.AUDIO),
+            Map.entry("m4a", AssetType.AUDIO),
+            Map.entry("weba", AssetType.AUDIO));
 
     public static final Map<String, String> EXTENSION_MIME = Map.ofEntries(
             Map.entry("png", "image/png"),
@@ -52,7 +58,12 @@ public final class FileTypePolicy {
             Map.entry("mp4", "video/mp4"),
             Map.entry("mov", "video/quicktime"),
             Map.entry("webm", "video/webm"),
-            Map.entry("mkv", "video/x-matroska"));
+            Map.entry("mkv", "video/x-matroska"),
+            Map.entry("mp3", "audio/mpeg"),
+            Map.entry("wav", "audio/wav"),
+            Map.entry("ogg", "audio/ogg"),
+            Map.entry("m4a", "audio/mp4"),
+            Map.entry("weba", "audio/webm"));
 
     private FileTypePolicy() {
     }
@@ -100,6 +111,9 @@ public final class FileTypePolicy {
         if (assetType == AssetType.VIDEO) {
             return matchVideo(head);
         }
+        if (assetType == AssetType.AUDIO) {
+            return matchAudio(head);
+        }
         if (startsWith(head, new byte[]{0x1F, (byte) 0x8B})) {
             return "application/gzip";
         }
@@ -131,6 +145,50 @@ public final class FileTypePolicy {
         }
         if (head.length >= 12 && head[4] == 0x66 && head[5] == 0x74 && head[6] == 0x79 && head[7] == 0x70) {
             return "video/mp4";
+        }
+        return null;
+    }
+
+    /**
+     * Подбор MIME аудио по сигнатуре содержимого (Phase 2: AUDIO).
+     * <p>
+     * Распознаются: ID3v2 / MPEG frame sync (mp3), RIFF…WAVE (wav),
+     * OggS (ogg), EBML (weba — audio-only WebM), ISO Base Media
+     * {@code ftyp} (m4a). Расширение {@code webm} намеренно остаётся
+     * за VIDEO (обратная совместимость); WebM-аудио принимается
+     * как {@code weba} — стандартное расширение audio-only WebM.
+     * EBML-сигнатура не различает audio-only и video WebM первыми
+     * байтами; классификация следует расширению (ограничение MVP,
+     * зафиксировано в документации фазы).
+     */
+    private static String matchAudio(byte[] head) {
+        if (head == null || head.length == 0) {
+            return null;
+        }
+        // ID3v2: "ID3" (mp3 с тегом).
+        if (startsWith(head, new byte[]{0x49, 0x44, 0x33})) {
+            return "audio/mpeg";
+        }
+        // MPEG audio frame sync: 0xFF + старшие 3 бита следующего байта.
+        if (head.length >= 2 && head[0] == (byte) 0xFF && (head[1] & (byte) 0xE0) == (byte) 0xE0) {
+            return "audio/mpeg";
+        }
+        // WAV: "RIFF" … "WAVE" со смещением 8.
+        if (startsWith(head, new byte[]{0x52, 0x49, 0x46, 0x46})
+                && startsWith(head, new byte[]{0x57, 0x41, 0x56, 0x45}, 8)) {
+            return "audio/wav";
+        }
+        // Ogg: "OggS" (ogg).
+        if (startsWith(head, new byte[]{0x4F, 0x67, 0x67, 0x53})) {
+            return "audio/ogg";
+        }
+        // EBML: 0x1A45DFA3 (weba — audio-only WebM).
+        if (startsWith(head, new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3})) {
+            return "audio/webm";
+        }
+        // ISO Base Media: "ftyp" со смещением 4 (m4a).
+        if (head.length >= 8 && head[4] == 0x66 && head[5] == 0x74 && head[6] == 0x79 && head[7] == 0x70) {
+            return "audio/mp4";
         }
         return null;
     }

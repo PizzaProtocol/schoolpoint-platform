@@ -1,8 +1,10 @@
 package ru.ildar.schoolpoint.common.mail;
 
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -36,25 +38,20 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
  * race with auto-config. Toggling the impl directly is contained and
  * idempotent.
  */
-@Slf4j
 @Configuration
 public class MailDebugConfiguration {
 
-    private final ConfigurableEnvironment environment;
+    private static final Logger log = LoggerFactory.getLogger(MailDebugConfiguration.class);
 
-    public MailDebugConfiguration(ConfigurableEnvironment environment) {
-        this.environment = environment;
-    }
-
-    @org.springframework.context.annotation.Bean
-    public BeanPostProcessor mailDebugPostProcessor() {
+    @Bean
+    public static BeanPostProcessor mailDebugPostProcessor(ConfigurableEnvironment environment) {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
                 if (!(bean instanceof JavaMailSenderImpl impl)) {
                     return bean;
                 }
-                boolean enabled = isDebugEnabled();
+                boolean enabled = isDebugEnabled(environment);
                 if (enabled) {
                     impl.getJavaMailProperties().setProperty("mail.debug", "true");
                     impl.getJavaMailProperties().setProperty("mail.smtp.debug", "true");
@@ -67,7 +64,7 @@ public class MailDebugConfiguration {
         };
     }
 
-    private boolean isDebugEnabled() {
+    private static boolean isDebugEnabled(ConfigurableEnvironment environment) {
         String appFlag = environment.getProperty("app.mail.debug");
         if (appFlag != null) {
             return Boolean.parseBoolean(appFlag.trim());

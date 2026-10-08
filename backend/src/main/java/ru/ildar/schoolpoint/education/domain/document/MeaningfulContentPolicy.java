@@ -51,7 +51,11 @@ public final class MeaningfulContentPolicy {
             case TEXT, HEADING, QUOTE, CALLOUT -> TextAstValidator.containsNonBlankText(data);
             case MATH -> nonBlank(data.get("latex"));
             case YOUTUBE -> nonBlank(data.get("url")) || nonBlank(data.get("videoId"));
-            case IMAGE, FILE -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
+            case IMAGE, FILE, AUDIO -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
+            // PDF содержателен при наличии ссылки на asset — как IMAGE/FILE/AUDIO.
+            // Постраничное авторское состояние (fields/annotations) на meaningful
+            // не влияет: пустой PDF-документ без аннотаций уже является контентом.
+            case PDF -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
             case DRAWING -> hasMeaningfulDrawing(data);
             case ACTIVITY_REFERENCE -> hasMeaningfulActivityReference(data);
             case QUESTION_REFERENCE -> hasMeaningfulQuestionReference(data);

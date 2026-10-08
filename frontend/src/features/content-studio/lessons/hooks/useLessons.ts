@@ -17,6 +17,13 @@ export function useLesson(topicId: number | null, id: number | null) {
     queryKey: lessonKeys.detail(topicId!, id!),
     queryFn: () => lessonsApi.getById(topicId!, id!),
     enabled: topicId != null && id != null,
+    // Remount-stable like the document query below: every remount of the
+    // editor subtree (StrictMode replay, HMR reload, guard flip) refired GET
+    // /lessons/:id although nothing changed. Freshness is preserved —
+    // title PATCH writes the cache explicitly (setQueryData) and lifecycle
+    // actions invalidate it.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 

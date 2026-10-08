@@ -166,6 +166,110 @@
 
 **Verification:** Computed styles/dimensions measured in the real running app (Playwright headless Chromium): label computed `min-width: 0px`, `flex-shrink: 1`; short values stay at 140px; long values grow up to content; very long values are capped at 280px with the label clipped (scrollWidth 297px > clientWidth 254px, ellipsis applied); no page-level horizontal overflow.
 
+## ISSUE-014 — Phantom CHECKBOX Fields Inside Glyphs on High-Resolution Uploads (Resolved)
+
+**Status:** Fixed (2026-09-30)
+
+**Area:** Backend / `pdf-detector-service` (IMAGE branch)
+
+**Symptoms:** Uploading a raster page produced dozens of phantom `CHECKBOX` fields drawn as dashed blue frames over ordinary letters (`o`, `e`, `a`, `g`, `D`). Effect scaled with input resolution: 150 dpi produced none, 200 dpi a couple, 300 dpi produced 85 phantom `CHECKBOX` on a single A4 page — while the same document uploaded as a PDF produced none.
+
+**Root cause:** Rasters carry no DPI metadata, and the px→pt scale of the detection raster was never derived from the raster itself — `_color_edge_checkbox_candidates` used `cfg.scale` (the PDF render scale, `dpi/72` = 2.083) unconditionally. `image_to_pages` likewise defines the virtual page as `det_width / cfg.scale`, i.e. it assumed every upload is 150 dpi. A 300 dpi A4 upload has an effective scale of 4.168, so a real 6.7×7.7 pt glyph loop measured 13.4×15.4 pt. Both the checkbox size floor (`checkbox_min_size_pt = 5.0`) and the small-box glyph gate (`IMAGE_SMALL_BOX_MAX_PT = 10.0`, the `has_child + quad + rectangularity >= 0.85` signature check) then passed, and the glyph was emitted as a checkbox. Not a threshold-tuning problem: raising the minimum to 9 pt would not have helped, because the inflated size was 13.4 pt.
+
+**Affected files:**
+- `pdf-detector-service/app/detector/config.py` — new `image_ref_page_long_pt` (841.9, A4 long side) + validation
+- `pdf-detector-service/app/detectors/image/rules.py` — new `image_effective_scale()`; `_color_edge_checkbox_candidates(gate_scale=...)`; `_is_image_small_box_fp(cand, cfg, gate_scale)`
+- `pdf-detector-service/app/detectors/image/opencv_provider.py` — derive per-raster `gate_scale` and pass it to both checkbox paths
+
+**Fix:** Derive the physical px→pt scale of each uploaded raster from its own long side against the A4 reference (`image_effective_scale`), and run the checkbox size and small-box glyph gates in that physical space. Candidate rects are still emitted in the nominal `cfg.scale` space, which is the contract `map_fields_to_original` depends on, so the API coordinate output is unchanged. The PDF branch is untouched: `render_pdf_pages_to_grayscale` always renders at `cfg.dpi`, so its effective scale already equalled `cfg.scale`.
+
+**Verification:** `test_pdf.pdf` page 0 uploaded as PNG at 150/200/300 dpi → 85 phantom `CHECKBOX` before, 0 after, at every resolution. Real 14 pt hollow checkboxes remain 6/6 detected at 150/200/300/400 dpi, with no extra candidates. 13 new regression tests (`tests/unit/test_image_checkbox_scale.py`) cover scale derivation, orientation, the physical glyph gate, and the end-to-end no-glyph-as-checkbox invariant across 150–400 dpi. Full service suite: 740 passed; the 42 failures are byte-identical to the pre-change baseline (36 integration + 6 in `test_detector.py`/`tests/unit`), confirmed by re-running with the change reverted.
+
+## ISSUE-015 — Console Noise from Third-Party Browser Extensions (Partially Mitigated)
+
+**Status:** Mitigated for our own code (2026-09-30); the extension's own console line is NOT interceptable.
+
+**Area:** Frontend / app root + editors
+
+**Symptoms:** Users see `Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'useCache') at content.js:18`. Reported as a crash of the app.
+
+**Root cause:** The error is raised inside a browser extension's injected content script, not in this application:
+- `useCache` does not exist in `frontend/src` (0 matches) and the installed React 19.2.6 exposes only `unstable_useCacheRefresh` (`node_modules/react/cjs/react.development.js:1190`) — the name belongs to React canary builds, i.e. the extension expects a different React.
+- Extension content scripts run in an **isolated world**: their exceptions are reported to the browser console / extension context and never reach the page's `error` / `unhandledrejection` listeners, let alone the React render tree. A React Error Boundary cannot catch them, and no application code can suppress that console line.
+
+**What was done:** the realistic damage channel — extensions that patch shared globals (`fetch`, `Promise`, `setTimeout`, `addEventListener`, the React DevTools hook) or ship a second React copy — is handled:
+- `AppErrorBoundary` at the app root (plus the workspace slot) remounts the subtree up to 2 times on a strict extension signature and logs `console.warn` instead of `console.error`; genuine bugs still log `console.error` and show `AppCrashScreen` («Перезагрузить»).
+- Page-level `error` / `unhandledrejection` filters (`shared/lib/browser/globalErrorHandlers.ts`) suppress default reporting for extension-signed failures only.
+- Editor floating promises (`TaskEditorPage` save-and-exit / Ctrl+S, autosave debounce and stale in-flight save, canvas zoom) now consume rejections through `reportAsyncFailure`, so an extension-induced failure can no longer leave the editor in a busy/dead state.
+
+**Remaining risk:** the `content.js:18` line itself remains in the user's console by design. Also untested: no regression test covers the boundary or the classifier (explicitly skipped by user instruction for this change).
+
+## ISSUE-016 — EXPRESSION / FILL_IN_BLANKS Send a `content` Document the Backend Rejects (Open)
+
+**Status:** Open — intentionally NOT fixed together with ISSUE-017 (see "Why not fixed here").
+
+**Area:** Frontend / content studio → assessment
+
+**Symptoms:** Saving a question of type `EXPRESSION` or `FILL_IN_BLANKS` from the question composer fails with a backend 400 of the form `EXPRESSION question cannot have content` / `FILL_IN_BLANKS question must have content` (`QuestionContentValidator`).
+
+**Finding (FACT):** `QuestionContentValidator` accepts a structured `content` document **only** for `INPUT` and `FILL_GAPS`. Every other type — including `EXPRESSION` and `FILL_IN_BLANKS` — is rejected when `content != null`. The frontend builder `buildQuestionPayloadFields` (`frontend/src/features/content-studio/exercises/components/questionPayload.ts`) still lists `EXPRESSION` and `FILL_IN_BLANKS` in `CONTENT_PAYLOAD_TYPES`, so those two types keep sending a `content` document that the backend refuses.
+
+**Why not fixed here:** the fix is a product decision, not a mechanical one. `EXPRESSION` genuinely needs a place for the expression and its rendering, and `FILL_IN_BLANKS` genuinely needs per-gap state. Both are currently carried in the `content` document that the backend forbids. Resolving it requires choosing a contract:
+1. add explicit `expression` / blank fields to the assessment DTOs (backend API change + migration of stored documents), or
+2. restrict the composer so those two types are not editable / are folded into supported types (product change).
+
+Neither was authorized in the ISSUE-017 scope, which was limited to making the payload follow the contract the backend already enforces.
+
+**Where to look when fixing:** `questionPayload.ts` (`CONTENT_PAYLOAD_TYPES`), `QuestionComposer.tsx` (`buildQuestionText` projection for `$…$`), and the type-specific branches of `QuestionContentValidator.validate`.
+
+## ISSUE-017 — NUMBER Question Sent `content` Alongside `correctAnswer` (Resolved)
+
+**Status:** Resolved (2026-10-01).
+
+**Area:** Frontend / content studio → assessment
+
+**Symptoms:** Creating a `NUMBER` question with the math editor failed with `400 NUMBER question must not have content. Use correctAnswer instead.`
+
+**Root cause:** `QuestionComposer.handleSave` decided whether to attach a `content` document using a **UI** predicate — "does this format render the block canvas" (`showContentBlocks`) — as if it were a **payload** predicate. `NUMBER` renders that canvas too, so every math-editor `NUMBER` question shipped `content` next to `correctAnswer`, which `QuestionContentValidator` rejects. The same branch also ran before the `SENTENCE_BUILDER` / choice branches, so those types could receive a `content` document they never meant to send.
+
+**Fix:** the composer no longer derives the payload shape from what it renders. `buildQuestionPayloadFields` (`questionPayload.ts`) is now the single source of truth for both create and update, keyed on question type:
+
+| type | answer channel | structured `content` |
+|---|---|---|
+| `NUMBER` | `correctAnswer` (required) | never |
+| `SHORT_TEXT` | `correctAnswer` (required) | never |
+| `INPUT`, `FILL_GAPS` | `correctAnswer` + per-input answers | yes |
+| `SENTENCE_BUILDER` | `sentenceBuilderContent` | never |
+| choice types | `options[]` | never |
+
+The math expression is carried by `questionText` as `$…$` (`buildQuestionText`), and the step solution stays in the top-level `explanation` string (`explanationSections`) — three separate entities, matching the backend DTO.
+
+**Verification:** 25 unit tests in `questionPayload.test.ts`; 5 end-to-end composer tests driving the real math editor (`2/5 × 3/7 =` → `6/35`, `10/2 + 10/2 =` → `10`, empty-answer blocking, step solution → `explanation`, block removal); backend contract asserted against `QuestionContentValidator`. No math-engine, parser, Rational, step-engine or equals-gate change.
+
+**Remaining risk:** manual verification in a running app was not performed for this change; ISSUE-016 is still open for `EXPRESSION` / `FILL_IN_BLANKS`.
+
+## ISSUE-018 — FILL_GAPS Explanation Is Typed in the UI but Dropped on Save (Open)
+
+**Status:** Open — found while fixing ISSUE-017, deliberately NOT fixed there.
+
+**Area:** Frontend / content studio → assessment
+
+**Symptoms:** An author writes an explanation for a `FILL_GAPS` question in the composer; after saving and reopening, the explanation field is empty.
+
+**Root cause (FACT):** the composer suppresses the top-level `explanation` for this one type —
+`explanation: state.questionType === 'FILL_GAPS' ? undefined : …` (present at `HEAD` line 1513, now
+`serializeExplanation` in `questionPayload.ts`). The value is **not** stored elsewhere: 
+`InputQuestionContent` has only `content` + `inputs` (no `explanation` field), and
+`QuestionCommandService` persists `request.explanation()` verbatim for every type, so the backend
+has no objection to it. The suppression is frontend-only and loses data.
+
+**Why not fixed here:** it changes `FILL_GAPS` payload behavior, which is outside the authorized
+scope of ISSUE-017 (`NUMBER` must not send `content`). The fix itself is a one-line removal of the
+special case, but it must be a deliberate decision, not a drive-by change in a payload refactor.
+
+**Where to look:** `serializeExplanation` in `questionPayload.ts`; guard the change with the
+`FILL_GAPS` composer tests.
+
 ## Historical Issues (from agent.md)
 
 - Draft lessons data leak (agent.md 9.1) — Needs verification if fully resolved

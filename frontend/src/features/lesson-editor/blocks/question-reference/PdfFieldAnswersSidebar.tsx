@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Box, Button, Checkbox, Collapse, Divider, FormControlLabel, IconButton, TextField, Typography } from '@mui/material';
-import { Close as CloseIcon, DeleteOutline as DeleteIcon, ExpandMore as ExpandMoreIcon, ExpandLess as ExpandLessIcon } from '@mui/icons-material';
-import type { PdfExerciseField } from '../../../pdf-form/model/types';
+import { Box, Button, Checkbox, Divider, FormControlLabel, IconButton, MenuItem, TextField, Typography } from '@mui/material';
+import { Close as CloseIcon, DeleteOutline as DeleteIcon } from '@mui/icons-material';
+import type { PdfExerciseField, PdfExerciseFieldType } from '../../../pdf-form/model/types';
+import { getPdfFieldTypeLabel } from '../../../pdf-form/model/pdfFieldDisplay';
 
 interface PdfFieldAnswersSidebarProps {
   field: PdfExerciseField | null;
@@ -10,7 +10,11 @@ interface PdfFieldAnswersSidebarProps {
   onDeleteField: (fieldId: string) => void;
   onAnswersChange: (fieldId: string, answers: string[]) => void;
   onSettingsChange: (fieldId: string, patch: { caseSensitive?: boolean; exactMatch?: boolean }) => void;
+  /** Switch field variant (TEXT ⇄ CHECKBOX ⇄ TRUE_FALSE). Optional: surfaces without type editing omit it. */
+  onTypeChange?: (fieldId: string, type: PdfExerciseFieldType) => void;
 }
+
+const FIELD_TYPE_OPTIONS: PdfExerciseFieldType[] = ['TEXT', 'CHECKBOX', 'TRUE_FALSE'];
 
 export function PdfFieldAnswersSidebar({
   field,
@@ -19,16 +23,40 @@ export function PdfFieldAnswersSidebar({
   onDeleteField,
   onAnswersChange,
   onSettingsChange,
+  onTypeChange,
 }: PdfFieldAnswersSidebarProps): React.ReactNode {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
   if (!field) return null;
 
   const answers = field.correctAnswers ?? [];
+  const correctAnswer = answers[0] ?? '';
+  const acceptedAnswers = answers.slice(1);
   const caseSensitive = field.caseSensitive ?? false;
-  const exactMatch = field.exactMatch ?? false;
 
-  const updateAnswers = (next: string[]) => {
+  const updateCorrectAnswer = (value: string) => {
+    const next = [...answers];
+    if (next.length === 0) next.push(value);
+    else next[0] = value;
+    onAnswersChange(field.id, next);
+  };
+
+  const updateAcceptedAt = (idx: number, value: string) => {
+    const next = [...answers];
+    if (next.length === 0) next.push('');
+    // idx is for accepted list, actual index is idx+1
+    next[idx + 1] = value;
+    onAnswersChange(field.id, next);
+  };
+
+  const addAccepted = () => {
+    if (acceptedAnswers.length > 0 && acceptedAnswers[acceptedAnswers.length - 1].trim() === '') return;
+    const next = [...answers];
+    if (next.length === 0) next.push('');
+    next.push('');
+    onAnswersChange(field.id, next);
+  };
+
+  const removeAcceptedAt = (idx: number) => {
+    const next = answers.filter((_, i) => i !== idx + 1);
     onAnswersChange(field.id, next);
   };
 
@@ -49,106 +77,144 @@ export function PdfFieldAnswersSidebar({
         overflow: 'hidden',
       }}
     >
-      {/* Header — dark compact */}
+      {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 2, py: 1.5, bgcolor: '#0f172a', color: '#fff' }}>
-        <Box>
-          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)', letterSpacing: 0.8, fontWeight: 600, lineHeight: 1 }}>
-            ОТВЕТ И ОБЪЯСНЕНИЕ
-          </Typography>
-          <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 0.25, color: '#fff', lineHeight: 1.2 }}>
-            ПРАВИЛЬНЫЕ ОТВЕТЫ ПО ПОЛЯМ
-          </Typography>
-        </Box>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#fff' }}>
+          Настройки поля
+        </Typography>
         <IconButton size="small" onClick={onClose} aria-label="Закрыть панель" sx={{ color: 'rgba(255,255,255,0.8)', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.1)' } }}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Box>
 
-      <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
-        {/* Active field card header */}
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+      <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
             #{fieldIndex + 1} {field.name ? field.name : 'Поле'}
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <IconButton size="small" onClick={() => onDeleteField(field.id)} aria-label="Удалить поле" sx={{ color: 'text.secondary', '&:hover': { color: 'error.main', bgcolor: 'error.lighter' } }}>
-              <DeleteIcon fontSize="small" />
-            </IconButton>
-            <IconButton size="small" onClick={onClose} aria-label="Снять выделение">
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          </Box>
+          <IconButton size="small" onClick={() => onDeleteField(field.id)} aria-label="Удалить поле" sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}>
+            <DeleteIcon fontSize="small" />
+          </IconButton>
         </Box>
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          {answers.length === 0 && (
-            <Typography variant="body2" color="text.secondary">
-              Нет вариантов ответа. Добавьте хотя бы один.
+        <Box>
+          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+            Тип поля
+          </Typography>
+          {onTypeChange ? (
+            <TextField
+              size="small"
+              fullWidth
+              select
+              value={field.type}
+              onChange={(e) => onTypeChange(field.id, e.target.value as PdfExerciseFieldType)}
+              inputProps={{ 'aria-label': 'Тип поля' }}
+            >
+              {FIELD_TYPE_OPTIONS.map((t) => (
+                <MenuItem key={t} value={t}>{getPdfFieldTypeLabel(t)}</MenuItem>
+              ))}
+            </TextField>
+          ) : (
+            <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.85rem' }}>
+              {getPdfFieldTypeLabel(field.type)}
             </Typography>
           )}
-          {answers.map((value, i) => (
-            <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="body2" sx={{ minWidth: 20, color: 'text.secondary' }}>
-                {i + 1}.
-              </Typography>
-              <TextField
-                size="small"
-                fullWidth
-                value={value}
-                placeholder="Введите правильный ответ"
-                onChange={(e) => {
-                  const next = [...answers];
-                  next[i] = e.target.value;
-                  updateAnswers(next);
-                }}
-                sx={{ flex: 1 }}
-                inputProps={{ 'aria-label': `Вариант ${i + 1}` }}
-              />
-              <IconButton
-                size="small"
-                onClick={() => {
-                  const next = answers.filter((_, idx) => idx !== i);
-                  updateAnswers(next);
-                }}
-                aria-label={`Удалить вариант ${i + 1}`}
-              >
-                <CloseIcon fontSize="inherit" />
-              </IconButton>
-            </Box>
-          ))}
         </Box>
 
-        <Button variant="text" size="small" onClick={() => updateAnswers([...answers, ''])} sx={{ mt: 1.5, textTransform: 'none' }}>
-          + Добавить вариант ответа
-        </Button>
-
-        <Divider sx={{ my: 2 }} />
-
-        <Box
-          onClick={() => setSettingsOpen((v) => !v)}
-          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', py: 0.5 }}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSettingsOpen((v) => !v); } }}
-          aria-expanded={settingsOpen}
-        >
-          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-            Настройки
+        <Box>
+          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+            Поле ответа
           </Typography>
-          {settingsOpen ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+          <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.85rem' }}>
+            {field.name}
+          </Typography>
         </Box>
-        <Collapse in={settingsOpen}>
-          <Box sx={{ pt: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            <FormControlLabel
-              control={<Checkbox checked={caseSensitive} onChange={(e) => onSettingsChange(field.id, { caseSensitive: e.target.checked })} size="small" />}
-              label={<Typography variant="body2">Учитывать регистр</Typography>}
-            />
-            <FormControlLabel
-              control={<Checkbox checked={exactMatch} onChange={(e) => onSettingsChange(field.id, { exactMatch: e.target.checked })} size="small" />}
-              label={<Typography variant="body2">Точное совпадение</Typography>}
-            />
+
+        <Box>
+          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+            Правильный ответ
+          </Typography>
+          <TextField
+            size="small"
+            fullWidth
+            value={correctAnswer}
+            placeholder="Введите правильный ответ"
+            onChange={(e) => updateCorrectAnswer(e.target.value)}
+            inputProps={{ 'aria-label': 'Правильный ответ' }}
+          />
+          {field.type === 'TRUE_FALSE' && (
+            <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+              {(['T', 'F'] as const).map((v) => (
+                <Button
+                  key={v}
+                  size="small"
+                  variant={correctAnswer.trim().toUpperCase() === v ? 'contained' : 'outlined'}
+                  onClick={() => updateCorrectAnswer(v)}
+                  aria-label={`Эталон ${v}`}
+                  sx={{
+                    flex: 1,
+                    fontWeight: 800,
+                    textTransform: 'none',
+                    ...(correctAnswer.trim().toUpperCase() !== v && {
+                      color: v === 'T' ? '#16a34a' : '#ea580c',
+                      borderColor: v === 'T' ? '#16a34a' : '#ea580c',
+                    }),
+                  }}
+                >
+                  {v === 'T' ? 'T — верно' : 'F — неверно'}
+                </Button>
+              ))}
+            </Box>
+          )}
+        </Box>
+
+        <Box>
+          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+            Допустимые варианты
+          </Typography>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {acceptedAnswers.map((value, i) => (
+              <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  value={value}
+                  placeholder="Вариант"
+                  onChange={(e) => updateAcceptedAt(i, e.target.value)}
+                  inputProps={{ 'aria-label': `Допустимый вариант ${i + 1}` }}
+                />
+                <IconButton size="small" onClick={() => removeAcceptedAt(i)} aria-label={`Удалить вариант ${i + 1}`}>
+                  <CloseIcon fontSize="inherit" />
+                </IconButton>
+              </Box>
+            ))}
+            {acceptedAnswers.length === 0 && (
+              <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.85rem' }}>
+                Нет дополнительных вариантов
+              </Typography>
+            )}
           </Box>
-        </Collapse>
+          <Button variant="text" size="small" onClick={addAccepted} sx={{ mt: 1, textTransform: 'none' }}>
+            + Добавить вариант
+          </Button>
+        </Box>
+
+        <Divider />
+
+        <FormControlLabel
+          control={<Checkbox checked={caseSensitive} onChange={(e) => onSettingsChange(field.id, { caseSensitive: e.target.checked })} size="small" />}
+          label={<Typography variant="body2">Учитывать регистр</Typography>}
+        />
+
+        <Button
+          variant="outlined"
+          color="error"
+          onClick={() => onDeleteField(field.id)}
+          startIcon={<DeleteIcon />}
+          sx={{ mt: 'auto', textTransform: 'none' }}
+        >
+          Удалить поле
+        </Button>
       </Box>
     </Box>
   );

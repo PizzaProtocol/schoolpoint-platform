@@ -2,7 +2,7 @@ import { renderLatex } from '../../lesson-editor/blocks/math/renderLatex';
 
 export type ExplanationSegment =
   | { type: 'text'; content: string }
-  | { type: 'latex'; content: string; html: string };
+  | { type: 'latex'; content: string; html: string; display: boolean };
 
 /**
  * Parse a mixed text + LaTeX string into renderable segments.
@@ -49,7 +49,7 @@ export function parseExplanation(raw: string): ExplanationSegment[] {
 
     const html = renderLatex(latex, isDisplay);
     if (html != null) {
-      segments.push({ type: 'latex', content: latex, html });
+      segments.push({ type: 'latex', content: latex, html, display: isDisplay });
     } else {
       // KaTeX failed — show raw text so user sees what they typed
       segments.push({ type: 'text', content: full });

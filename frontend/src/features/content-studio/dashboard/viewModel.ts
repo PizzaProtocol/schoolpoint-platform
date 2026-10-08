@@ -21,7 +21,7 @@ export const RECENT_DRAFTS_LIMIT = 5;
  */
 export interface DashboardViewModel {
   counts: DashboardCounts;
-  /** Активные темы (черновики и опубликованные) — «Продолжить работу», по updatedAt desc. */
+  /** Темы в работе (только DRAFT) — «Продолжить работу», по updatedAt desc. */
   continueWorking: Topic[];
   /** Черновики — раздел «Черновики», по updatedAt desc. */
   recentDrafts: Topic[];
@@ -40,7 +40,7 @@ export function buildDashboardViewModel(
   const published = byStatus.PUBLISHED;
   const archived = byStatus.ARCHIVED;
 
-  const continueWorking = [...drafts, ...published]
+  const continueWorking = [...drafts]
     .sort(byUpdatedAtDesc)
     .slice(0, CONTINUE_WORKING_LIMIT);
   const recentDrafts = [...drafts].sort(byUpdatedAtDesc).slice(0, RECENT_DRAFTS_LIMIT);

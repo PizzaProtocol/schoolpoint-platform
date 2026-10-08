@@ -105,7 +105,7 @@ public class LessonExportService {
             case "YOUTUBE" -> mapYoutubeBlock(blockNode, id);
             case "IMAGE" -> mapImageBlock(blockNode, id);
             case "FILE" -> mapFileBlock(blockNode, id);
-            case "ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING" ->
+            case "ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING", "AUDIO", "PDF" ->
                     throw new UnsupportedOperationException(
                             "Block type not yet supported for PDF export: " + type);
             default -> throw new IllegalStateException("Unknown block type: " + type);
@@ -194,6 +194,7 @@ public class LessonExportService {
         String assetId = "";
         String alt = null;
         String caption = null;
+        Integer width = null;
 
         if (data != null) {
             if (data.has("assetId")) {
@@ -205,9 +206,12 @@ public class LessonExportService {
             if (data.has("caption")) {
                 caption = data.get("caption").asText(null);
             }
+            if (data.has("width") && data.get("width").isNumber()) {
+                width = data.get("width").asInt();
+            }
         }
 
-        return new ExportLessonBlockResponse.ImageBlock(id, assetId, alt, caption);
+        return new ExportLessonBlockResponse.ImageBlock(id, assetId, alt, caption, width);
     }
 
     private ExportLessonBlockResponse.FileBlock mapFileBlock(JsonNode blockNode, String id) {

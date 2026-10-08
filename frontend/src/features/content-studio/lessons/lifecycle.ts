@@ -5,7 +5,7 @@ import type {
   ContentLifecycleSource,
   PublishBlocker,
 } from '../lifecycle/types';
-import type { TopicStatus } from '../topics/types/Topic';
+import type { LessonStatus } from './types/Lesson';
 
 const BLOCKER_BY_KEY: Record<string, PublishBlocker> = {
   title: 'NO_TITLE',
@@ -16,24 +16,28 @@ const BLOCKER_BY_KEY: Record<string, PublishBlocker> = {
 /**
  * Строит модель жизненного цикла из конкретного урока.
  * <p>
- * Lesson не имеет собственного статуса (нет publish/archive на стороне API —
- * ADR-014: публикация происходит на уровне темы). Поэтому фактическое состояние
- * урока определяется родительской темой ({@link TopicStatus}), передаваемой
- * как {@code parentStatus}. Чек-лист — самостоятельная готовность урока
- * (название, описание, хотя бы одна активность).
+ * Lesson имеет собственный lifecycle status ({@code DRAFT / PUBLISHED / ARCHIVED}),
+ * управляемый backend publish/unpublish/archive/restore. Именно он является
+ * источником истины для бейджа и действий на странице урока.
+ * Topic имеет независимый lifecycle — {@code topic.status} здесь не используется
+ * и никогда не должен подменять статус урока.
+ * Чек-лист — самостоятельная готовность урока к публикации
+ * (название, описание, хотя бы одна активность) и не является Lesson Readiness
+ * (backend systemReady / authorReady — отдельный домен).
  */
 export function buildLessonContentViewModel(
   lesson: {
+    status: LessonStatus;
     title: string | null;
     description?: string | null;
     activities?: ReadonlyArray<unknown> | null;
     currentVersion: number;
     publishedVersion?: number | null;
   },
-  options: { readOnly?: boolean; parentStatus?: TopicStatus | null } = {},
+  options: { readOnly?: boolean } = {},
 ): ContentViewModel {
   const source: ContentLifecycleSource = {
-    status: options.parentStatus ?? 'DRAFT',
+    status: lesson.status,
     currentVersion: lesson.currentVersion,
     publishedVersion: lesson.publishedVersion ?? null,
   };

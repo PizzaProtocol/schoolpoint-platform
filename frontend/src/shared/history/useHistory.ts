@@ -22,6 +22,8 @@ export interface UseHistoryResult<T> {
   redo: () => T | null;
   /** Drop all history. */
   clear: () => void;
+  /** Reset to a new initial document (e.g. lesson/question switch). Drops all history. */
+  resetTo: (document: T) => void;
   /** Begin a transaction (drag/resize). */
   beginTransaction: () => void;
   /** Commit a transaction as a single history step. */
@@ -75,6 +77,11 @@ export function useHistory<T>(initialDocument: T, options?: UseHistoryOptions<T>
     sync();
   }, [sync]);
 
+  const resetTo = useCallback((document: T) => {
+    managerRef.current.resetTo(document);
+    sync();
+  }, [sync]);
+
   const beginTransaction = useCallback(() => {
     managerRef.current.beginTransaction();
   }, []);
@@ -92,6 +99,7 @@ export function useHistory<T>(initialDocument: T, options?: UseHistoryOptions<T>
     undo,
     redo,
     clear,
+    resetTo,
     beginTransaction,
     commitTransaction,
   };

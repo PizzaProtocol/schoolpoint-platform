@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { PdfExerciseField } from '../model/types';
 import type { FillValuesMap, FieldValue } from '../model/fillTypes';
+import { normalizeTrueFalse } from '../model/trueFalse';
 import { sortFieldsForTabNavigation } from '../utils/tabNavigation';
 
 export interface UsePdfFormFillProps {
@@ -19,6 +20,8 @@ function extractInitialValues(
       result[f.id] = overrides[f.id];
     } else if (f.type === 'CHECKBOX') {
       result[f.id] = f.value === true || f.value === 'true';
+    } else if (f.type === 'TRUE_FALSE') {
+      result[f.id] = normalizeTrueFalse(f.value) ?? '';
     } else {
       result[f.id] = typeof f.value === 'string' ? f.value : '';
     }
@@ -50,6 +53,28 @@ export function usePdfFormFill({
     setActiveFieldId(null);
   }, [fieldCompositionKey]);
   /* eslint-enable react-hooks/exhaustive-deps */
+
+  // Sync values when canonical field values change externally (e.g., after Save → reload)
+  // without resetting activeFieldId/isDirty unnecessarily. Fixes bug where preview stays empty
+  // after backend persists value="Иван" but fill.values still "".
+  useEffect(() => {
+    setValues((prev) => {
+      const nextValues = extractInitialValues(fields, initialValues);
+      let differs = false;
+      for (const f of fields) {
+        if (nextValues[f.id] !== prev[f.id]) {
+          differs = true;
+          break;
+        }
+      }
+      if (!differs && Object.keys(prev).length !== Object.keys(nextValues).length) differs = true;
+      if (!differs) {
+        // Check deleted/new keys
+        for (const k of Object.keys(prev)) if (!(k in nextValues)) { differs = true; break; }
+      }
+      return differs ? nextValues : prev;
+    });
+  }, [fields, initialValues]);
 
   const isInitialMount = useRef(true);
   useEffect(() => {

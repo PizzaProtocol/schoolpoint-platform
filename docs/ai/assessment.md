@@ -10,26 +10,34 @@
 
 ### Question Entities
 
-- `QuestionEntity` (UUID PK) — aggregate root, activity_id (FK), currentVersion, publishedVersion
-- `QuestionVersionEntity` (UUID PK) — title, questionText, questionType, difficultyLevel, points, status, content_json (JSONB for INPUT)
+- `QuestionEntity` (UUID PK, `question`) — aggregate root, exercise_id (FK→exercise), currentVersion, publishedVersion
+- `QuestionVersionEntity` (UUID PK, `question_version`) — title, questionText, questionType (`@Enumerated(STRING)` → `QuestionType`), difficultyLevel, points, status, content_json (JSONB для INPUT/FILL_GAPS/SENTENCE_BUILDER), answerFeedbackMode
 - `QuestionOptionEntity` (UUID PK) — text, isCorrect, orderNumber
+- Legacy `question.entity.QuestionEntity` (Long PK, `questions`) — хранит `questionType` как `VARCHAR`, без версионирования; используется только `/api/admin/questions`, мигрирован на SSOT-enum.
 
 ### Enums
 
 - **QuizStatus:** DRAFT → IN_REVIEW → PUBLISHED → ARCHIVED
 - **QuizType:** ONBOARDING, PRACTICE, HOMEWORK, ASSESSMENT, EXAM, OLYMPIAD, DIAGNOSTIC, SURVEY
 - **QuestionStatus:** DRAFT → PUBLISHED → ARCHIVED
-- **QuestionType:** SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_TEXT, NUMBER, INPUT, MATCHING, ORDERING
+- **QuestionType (SSOT: `assessment.domain.QuestionType`):** SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_TEXT, NUMBER, INPUT, MATCHING, ORDERING, EXPRESSION, FILL_IN_BLANKS, FILL_GAPS, INTERACTIVE_PDF, SENTENCE_BUILDER
+  - Legacy дубль `question.enums.QuestionType` помечен `@Deprecated(forRemoval=true)` — использовать только assessment-домен.
+  - Рассинхронизация устранена: `INPUT`/`FILL_GAPS` теперь присутствуют только в SSOT; legacy API (`/api/admin/questions`) отклоняет structured-типы с сообщением `Use /api/v1/questions`.
 - **ContentScope:** SYSTEM, SCHOOL, PRIVATE
+- **AnswerFeedbackMode:** IMMEDIATE (для всех), + DEFERRED/CUSTOM для INPUT/FILL_GAPS/SENTENCE_BUILDER
 
-### Question Publish Validation
+### Question Publish Validation (инвариант домена `QuestionVersionEntity.validateBeforePublish()`)
 
-- SINGLE_CHOICE: ≥2 options, exactly 1 correct
-- MULTIPLE_CHOICE: ≥2 options, ≥1 correct
-- TRUE_FALSE: exactly 2 options, exactly 1 correct
-- SHORT_TEXT, NUMBER: no validation on options
-- INPUT: contentJson required, no options
-- MATCHING, ORDERING: not supported yet
+Категории хранения (см. Javadoc `QuestionType`):
+
+1. **Вариантивные (Choice-based):** SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE — `QuestionOptionEntity` (`options` с `isCorrect`); `correctAnswer` и `contentJson` = null.
+   - SINGLE_CHOICE: ≥2 options, exactly 1 correct
+   - MULTIPLE_CHOICE: ≥2 options, ≥1 correct
+   - TRUE_FALSE: exactly 2 options, exactly 1 correct
+2. **Простые значения (Simple Value):** SHORT_TEXT, NUMBER, EXPRESSION, FILL_IN_BLANKS — поле `correctAnswer`; `options` и `contentJson` = null.
+3. **Структурированный контент (Structured Content):** INPUT, FILL_GAPS, SENTENCE_BUILDER — JSON-колонка `content_json` (`InputQuestionContent` / `SentenceBuilderContent`); `options` пуст, `correctAnswer` = null; эталон ответа инкапсулирован внутри контента. Валидация структуры: `InputContentValidator` / `SentenceBuilderContentValidator` / `FillGapsDocumentValidator`.
+4. **Специальные:** INTERACTIVE_PDF — контент в `pdf_exercise_documents`/`pdf_exercise_fields`, не использует ни `options`, ни `correctAnswer`, ни `contentJson`.
+5. **Зарезервированные:** MATCHING, ORDERING — публикация запрещена.
 
 ### API
 

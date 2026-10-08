@@ -16,6 +16,19 @@ public enum BlockType {
     YOUTUBE,
     IMAGE,
     FILE,
+    /**
+     * Аудио-блок: ссылка на AUDIO-asset в media-модуле.
+     * Воспроизведение — приватный stream по storage key, байты и waveform
+     * в документе не хранятся.
+     */
+    AUDIO,
+    /**
+     * Интерактивный PDF-документ урока: ссылка на PDF-asset в media-модуле
+     * (assetId — storage key, как у IMAGE/FILE/AUDIO) + постраничное
+     * авторское состояние (fields/annotations с pageIndex). Байты PDF,
+     * runtime PDF.js-объекты и editor-состояние в документе не хранятся.
+     */
+    PDF,
     /** Векторный рисунок (Pencil tool): штрихи из точек в CANVAS/FLOW-координатах. */
     DRAWING,
     /** Зарегистрирован, но disabled в V1 (валидатор появится позже). */

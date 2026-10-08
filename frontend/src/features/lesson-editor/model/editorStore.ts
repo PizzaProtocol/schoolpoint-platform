@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { createBlock } from '../registry/blockRegistry';
 import { ensureBlocksRegistered } from '../registry/index';
-import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition } from './adapters';
+import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition, isLocalOnlyBlock } from './adapters';
 import { inlineNodesHaveContent } from './textAst';
 import type { DrawingBlockContent } from './drawing';
 import { splitStrokesByEraser } from './drawing';
@@ -36,9 +36,15 @@ const historyManager = new HistoryManager<EditorDocument>(emptyDocument(), { deb
  * `MAX_BLOCKS`, stable UUID ids, immutable updates, no-op for missing ids,
  * read-only blocking.
  *
- * CONTRACTS:
- *   - `revision` increments only on real user mutations (autosave trigger);
- *     `setDocument`/`reset`/selection/focus/`markDirty` never bump it.
+  * CONTRACTS:
+  *   - `revision` increments only on real user mutations (autosave trigger);
+  *     `setDocument`/`reset`/selection/focus/`markDirty` never bump it.
+  *   - `setDocument` (without `force`) never drops local-only blocks
+  *     (asset-less IMAGE/AUDIO/PDF shells the backend cannot persist yet —
+  *     see `isLocalOnlyBlock`): shells absent from the incoming server
+  *     snapshot are re-attached, and the document stays dirty while they
+  *     exist. Only an explicit `force` apply (user chose the server version)
+  *     replaces them. `reset` always replaces (lesson context is gone).
  *   - `markDirty()`/`markClean()` are pure UI-state flags and NEVER trigger
  *     autosave (revision is the single autosave driver).
  *   - `moveBlock(id, targetIndex)` guarantees the block ends up exactly at
@@ -51,6 +57,12 @@ const historyManager = new HistoryManager<EditorDocument>(emptyDocument(), { deb
  *     the current block data are full no-ops (identity-based guard — no deep
  *     equality): document, blocks and block references, revision and isDirty
  *     stay untouched. A mutation requires a NEW data object reference.
+ *     Additionally, a NEW data object whose every top-level value is
+ *     `Object.is`-equal to the current one (shallow content equality, see
+ *     `isSameBlockData`) is also a full no-op: it carries no new information,
+ *     so no new block/document reference is created and revision/isDirty stay
+ *     untouched. Any new nested reference produced by an immutable update
+ *     counts as a real change (conservative by design).
  *   - `duplicateBlock` deep-clones the data tree (no shared references) and
  *     is a no-op at/above `MAX_BLOCKS` (like every insert path).
  *
@@ -108,10 +120,27 @@ interface EditorActions {
   /**
    * Replace the whole document with an ALREADY validated `EditorDocument`
    * (from `payloadToDocument` in the data layer). Keeps `revision`
-   * untouched, marks the document clean. Selection/focus survive only if
+   * untouched. Selection/focus survive only if
    * the ids still exist in the new document.
+   *
+   * Local-only shell preservation: a server snapshot can never contain
+   * asset-less IMAGE/AUDIO/PDF shells (the save path omits them, the load
+   * path drops them), so without protection every passive apply — own-save
+   * echo, background refetch, late hydration — would delete a shell whose
+   * upload is still in flight. Unless `{ force: true }` is passed (explicit
+   * user decision to take the server version), shells present locally but
+   * absent from the incoming document are re-attached at the end in their
+   * original relative order, and the document stays dirty while they exist
+   * (server-unknown bytes remain). `force` replaces wholesale.
+   *
+   * Hydration-loop guard: when the incoming document has the same shape
+   * (schemaVersion + length + ordered block ids) the call is a no-op — no
+   * `set` call, so subscribers (CanvasViewport) are never notified and a
+   * RENDER → LOAD_EFFECT → setDocument → RENDER chain cannot form. Pass
+   * `{ force: true }` for EXPLICIT server loads (conflict resolution
+   * "load server version"), where same-shape content must still apply.
    */
-  setDocument: (document: EditorDocument) => void;
+  setDocument: (document: EditorDocument, options?: { force?: boolean }) => void;
   reset: () => void;
   /** Entering readonly blocks all mutations and releases the edit focus. */
   setReadOnly: (readOnly: boolean) => void;
@@ -282,6 +311,31 @@ function replaceBlockData(block: LessonBlock, data: LessonBlock['data']): Lesson
   return data === block.data ? block : ({ ...block, data } as LessonBlock);
 }
 
+/**
+ * Shallow content equality for block data (semantic no-op guard).
+ *
+ * A freshly built data object whose every top-level value is `Object.is`-equal
+ * to the current one carries no new information: nested content is reachable
+ * only through the shared nested references, which are identical on both
+ * sides. Treating it as unchanged breaks the
+ * `commit(same data) → updateBlock → new blocks reference → canvas
+ * re-projection → onNodesChange → commit(same data)` feedback loop at its
+ * store entry point, without touching real mutations (any new nested reference
+ * produced by an immutable update counts as changed — conservative by design).
+ */
+function isSameBlockData(a: LessonBlock['data'], b: LessonBlock['data']): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
+  const aRecord = a as unknown as Record<string, unknown>;
+  const bRecord = b as unknown as Record<string, unknown>;
+  const aKeys = Object.keys(aRecord);
+  if (aKeys.length !== Object.keys(bRecord).length) return false;
+  for (const key of aKeys) {
+    if (!Object.is(aRecord[key], bRecord[key])) return false;
+  }
+  return true;
+}
+
 /** Selection filter: keeps only ids that still exist as document blocks. */
 function pruneSelection(
   ids: readonly string[],
@@ -320,32 +374,86 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
   (set, get) => ({
     ...makeInitialState(),
 
-    setDocument: (document) =>
+    setDocument: (document, options) => {
+      // FIX: hydration-loop breaker — skip the `set` call entirely when the
+      // FIX: incoming document has the same shape as the current one. No `set`
+      // FIX: means no subscriber notification (CanvasViewport never re-renders),
+      // FIX: so a replayed LOAD_EFFECT cannot restart the render chain. Compared
+      // FIX: by schemaVersion + length + ORDERED block ids: O(n) primitives, no
+      // FIX: JSON.stringify (slow, breaks on cyclic refs). Order matters — a
+      // FIX: reorder is a real change and must apply. Same-shape content edits
+      // FIX: still apply via `{ force: true }` (explicit server loads); passive
+      // FIX: hydration of same-shape data is always a replay, never new state.
+      // FIX: `revision` is intentionally NOT bumped here (it is the autosave
+      // FIX: driver — bumping on hydration would fire a spurious PUT) and
+      // FIX: `isDirty` is reset to false only on a real apply, never on skip.
+      const current = get().document;
+      const sameShape =
+        current.schemaVersion === document.schemaVersion &&
+        current.blocks.length === document.blocks.length &&
+        current.blocks.every((block, index) => block.id === document.blocks[index].id);
+      if (sameShape && options?.force !== true) {
+        return;
+      }
+      // Local-only shells (asset-less IMAGE/AUDIO/PDF — the backend can
+      // neither store nor return them) survive a passive server-snapshot
+      // apply: re-attach the ones the incoming document does not contain.
+      // A server echo / refetch / late hydration must never delete a shell
+      // whose upload is still in flight — otherwise the upload commit lands
+      // on an unknown id. Explicit `force` applies skip this (the user chose
+      // the server version, shells included).
+      let applied = document;
+      let preservedShellCount = 0;
+      if (options?.force !== true) {
+        const incomingIds = new Set(document.blocks.map((block) => block.id));
+        const preserved = current.blocks.filter((block) => isLocalOnlyBlock(block) && !incomingIds.has(block.id));
+        if (preserved.length > 0) {
+          preservedShellCount = preserved.length;
+          applied = { ...document, blocks: [...document.blocks, ...preserved] };
+        }
+      }
+      const appliedDocument = applied;
+      const shellsPreserved = preservedShellCount > 0;
       set((state) => {
-        const present = new Set(document.blocks.map((block) => block.id));
+        const present = new Set(appliedDocument.blocks.map((block) => block.id));
         // Prune inline blank selection if block/blank no longer exists
         let selectedInlineBlank: { blockId: string; blankId: string } | null = state.selectedInlineBlank ?? null;
         if (selectedInlineBlank != null) {
-          const blk = document.blocks.find((b) => b.id === selectedInlineBlank!.blockId) as import('./types').TextBlock | undefined;
-          if (!blk || (blk.data.blanks?.[selectedInlineBlank.blankId] == null && !hasInlineAnswer(document, selectedInlineBlank.blockId, selectedInlineBlank.blankId))) {
+          const blk = appliedDocument.blocks.find((b) => b.id === selectedInlineBlank!.blockId) as import('./types').TextBlock | undefined;
+          if (!blk || (blk.data.blanks?.[selectedInlineBlank.blankId] == null && !hasInlineAnswer(appliedDocument, selectedInlineBlank.blockId, selectedInlineBlank.blankId))) {
             selectedInlineBlank = null;
           }
         }
+        // Reference stability: when pruning removes nothing, keep the previous
+        // array reference so canvas projection subscribers see no change at all
+        // (a fresh-but-equal array would retrigger the node derivation).
+        const prunedSelection = state.selectedBlockIds.filter((id) => present.has(id));
+        const selectedBlockIds =
+          prunedSelection.length === state.selectedBlockIds.length
+            ? state.selectedBlockIds
+            : prunedSelection;
         return {
-          document,
+          document: appliedDocument,
           selectedBlockId:
             state.selectedBlockId != null && present.has(state.selectedBlockId) ? state.selectedBlockId : null,
-          selectedBlockIds: state.selectedBlockIds.filter((id) => present.has(id)),
+          selectedBlockIds,
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
           selectedInlineBlank,
-          isDirty: false,
+          // Shells preserved above are server-unknown by construction — the
+          // document must read dirty until their uploads commit (or the user
+          // deletes them / force-loads the server version). Without shells
+          // the apply is a clean baseline, as before.
+          isDirty: shellsPreserved ? true : false,
           revision: state.revision,
-          history: historyManager.resetTo(document),
+          history: historyManager.resetTo(appliedDocument),
         };
-      }),
+      });
+    },
 
-    reset: () => set(makeInitialState()),
+    reset: () => {
+      set(makeInitialState());
+    },
 
     setReadOnly: (readOnly) =>
       set((state) => {
@@ -400,11 +508,19 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
 
     updateBlock: (id, patch) => {
       const state = get();
-      if (state.readOnly) return;
+      if (state.readOnly) {
+        return;
+      }
       const target = state.document.blocks.find((block) => block.id === id);
-      if (!target) return;
+      if (!target) {
+        return;
+      }
       const data = patch(target.data);
-      if (data === target.data) return; // same data reference → full no-op
+      // Semantic no-op: same reference OR same top-level content → no new
+      // block, no new blocks array, no revision bump (loop-breaker).
+      if (isSameBlockData(target.data, data)) {
+        return;
+      }
       const blocks = state.document.blocks.map((block) => (block.id === id ? replaceBlockData(block, data) : block));
       const nextDocument = { ...state.document, blocks };
       set({
@@ -420,7 +536,9 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       if (state.readOnly) return;
       const target = state.document.blocks.find((block) => block.id === id);
       if (!target) return; // unknown id → no-op
-      if (data === target.data) return; // same data reference → full no-op
+      // Semantic no-op (same rule as updateBlock): content-equal data must not
+      // create a new block/document reference or bump the revision.
+      if (isSameBlockData(target.data, data)) return;
       const blocks = state.document.blocks.map((block) => (block.id === id ? replaceBlockData(block, data) : block));
       const nextDocument = { ...state.document, blocks };
       set({
@@ -457,7 +575,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     deleteBlock: (id) => {
       const state = get();
       if (state.readOnly) return;
-      if (!state.document.blocks.some((block) => block.id === id)) return; // unknown id → no-op
+      const doomed = state.document.blocks.find((block) => block.id === id);
+      if (!doomed) return; // unknown id → no-op
       const blocks = state.document.blocks.filter((block) => block.id !== id);
       const nextDocument = { ...state.document, blocks };
       set({
@@ -654,16 +773,17 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       return { headingId, extraIds };
     },
 
-    selectBlock: (id) =>
-      set((state) => {
+    selectBlock: (id) => {
+      return set((state) => {
         if (id !== null) {
           const known = state.document.blocks.some((block) => block.id === id);
           if (!known) return state;
         }
         return { selectedBlockId: id, selectedBlockIds: id == null ? [] : [id] };
-      }),
-    toggleSelectBlock: (id) =>
-      set((state) => {
+      });
+    },
+    toggleSelectBlock: (id) => {
+      return set((state) => {
         const known = state.document.blocks.some((block) => block.id === id);
         if (!known) return state;
         if (state.selectedBlockIds.includes(id)) {
@@ -674,24 +794,35 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           };
         }
         return { selectedBlockIds: [...state.selectedBlockIds, id], selectedBlockId: id };
-      }),
-    selectAllBlocks: () =>
-      set((state) => {
+      });
+    },
+    selectAllBlocks: () => {
+      return set((state) => {
         const ids = state.document.blocks.map((block) => block.id);
         if (ids.length === 0) return { selectedBlockIds: [], selectedBlockId: null };
         return { selectedBlockIds: ids, selectedBlockId: ids[ids.length - 1] };
-      }),
-    selectManyBlocks: (ids) =>
-      set((state) => {
+      });
+    },
+    selectManyBlocks: (ids) => {
+      return set((state) => {
         const present = new Set(state.document.blocks.map((block) => block.id));
-        const valid = ids.filter((id) => present.has(id));
+        // Dedupe preserving order: repeated calls with the same logical
+        // selection must converge without writing new state, even if the
+        // input lists an id twice.
+        const seen = new Set<string>();
+        const valid = ids.filter((id) => {
+          if (!present.has(id) || seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        });
         const current = state.selectedBlockIds;
         const same =
           current.length === valid.length && valid.every((id) => current.includes(id));
         if (same) return state;
         if (valid.length === 0) return { selectedBlockIds: [], selectedBlockId: null };
         return { selectedBlockIds: valid, selectedBlockId: valid[valid.length - 1] };
-      }),
+      });
+    },
     deleteSelected: () => {
       const state = get();
       if (state.readOnly) return;
@@ -714,14 +845,16 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     focusBlock: (id) =>
       set((state) => {
         if (id !== null && !state.document.blocks.some((block) => block.id === id)) return state;
+        if (state.focusedBlockId === id) return state;
         return { focusedBlockId: id };
       }),
-    clearSelection: () =>
-      set((state) => {
+    clearSelection: () => {
+      return set((state) => {
         if (state.selectedBlockId === null && state.selectedBlockIds.length === 0 && state.focusedBlockId === null)
           return state;
         return { selectedBlockId: null, selectedBlockIds: [], focusedBlockId: null };
-      }),
+      });
+    },
     markDirty: () => set((state) => (state.isDirty ? state : { isDirty: true })),
     markClean: () => set((state) => (state.isDirty ? { isDirty: false } : state)),
 
@@ -736,8 +869,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     closeInlineBlank: () =>
       set((state) => (state.selectedInlineBlank == null ? state : { selectedInlineBlank: null })),
 
-    updateBlankAnswers: (blockId, blankId, answers, caseSensitive) =>
-      set((state) => {
+    updateBlankAnswers: (blockId, blankId, answers, caseSensitive) => {
+      return set((state) => {
         if (state.readOnly) return state;
         const idx = state.document.blocks.findIndex((b) => b.id === blockId);
         if (idx < 0) return state;
@@ -770,10 +903,11 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           revision: state.revision + 1,
           selectedInlineBlank: { blockId, blankId },
         };
-      }),
+      });
+    },
 
-    deleteBlank: (blockId, blankId) =>
-      set((state) => {
+    deleteBlank: (blockId, blankId) => {
+      return set((state) => {
         if (state.readOnly) return state;
         const idx = state.document.blocks.findIndex((b) => b.id === blockId);
         if (idx < 0) return state;
@@ -818,10 +952,11 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           revision: state.revision + 1,
           ...(isSelected ? { selectedInlineBlank: null } : {}),
         };
-      }),
+      });
+    },
 
-    undo: () =>
-      set((state) => {
+    undo: () => {
+      return set((state) => {
         const result = historyManager.undo();
         if (result.snapshot == null) return state;
         const present = new Set(result.snapshot.blocks.map((block) => block.id));
@@ -840,10 +975,11 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           isDirty: true,
           revision: state.revision + 1,
         };
-      }),
+      });
+    },
 
-    redo: () =>
-      set((state) => {
+    redo: () => {
+      return set((state) => {
         const result = historyManager.redo();
         if (result.snapshot == null) return state;
         const present = new Set(result.snapshot.blocks.map((block) => block.id));
@@ -862,7 +998,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           isDirty: true,
           revision: state.revision + 1,
         };
-      }),
+      });
+    },
 
     beginHistoryTransaction: () => historyManager.beginTransaction(),
 
@@ -873,8 +1010,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         return { history: nextHistory };
       }),
 
-    mergeLegacyDrawings: (drawings) =>
-      set((state) => {
+    mergeLegacyDrawings: (drawings) => {
+      return set((state) => {
         if (state.readOnly) return state;
         if (drawings.length === 0) return state;
         const blocks = [...state.document.blocks];
@@ -920,7 +1057,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           isDirty: true,
           revision: state.revision + 1,
         };
-      }),
+      });
+    },
 
     commitDrawingStroke: (stroke) => {
       const state = get();
@@ -969,8 +1107,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       return existing.id;
     },
 
-    deleteDrawing: (id) =>
-      set((state) => {
+    deleteDrawing: (id) => {
+      return set((state) => {
         if (state.readOnly) return state;
         if (!state.document.blocks.some((block) => block.type === 'DRAWING' && block.id === id)) return state;
         const blocks = state.document.blocks.filter((block) => block.id !== id);
@@ -984,10 +1122,11 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           isDirty: true,
           revision: state.revision + 1,
         };
-      }),
+      });
+    },
 
-    eraseDrawingAlongPath: (drawingId, eraserPath, eraserRadius) =>
-      set((state) => {
+    eraseDrawingAlongPath: (drawingId, eraserPath, eraserRadius) => {
+      return set((state) => {
         if (state.readOnly) return state;
         if (eraserPath.length === 0) return state;
         let changed = false;
@@ -1024,7 +1163,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           isDirty: true,
           revision: state.revision + 1,
         };
-      }),
+      });
+    },
 
   }),
   Object.is,

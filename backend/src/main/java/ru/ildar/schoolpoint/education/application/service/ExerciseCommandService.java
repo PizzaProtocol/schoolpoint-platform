@@ -254,13 +254,10 @@ public class ExerciseCommandService {
         Exercise exercise = findExerciseInContext(id);
         assertCanDelete(exercise, userId);
 
-        long actualActivityCount = exercisePersistencePort.countActiveActivitiesByExerciseId(id);
-        if (actualActivityCount > 0) {
-            throw new BusinessException(
-                    "Cannot delete exercise that is used in " + actualActivityCount + " activity/activities. "
-                    + "Remove it from all lessons first or archive it instead.");
-        }
-
+        // Deletion is always allowed: lessons render from the immutable
+        // ExerciseReference snapshot, so removing the library source has
+        // zero effect on attached activities. Attaching a deleted exercise
+        // stays blocked in validateExerciseForAttachment.
         exercise.markDeleted(userId);
         exercisePersistencePort.save(exercise);
         log.info("Exercise soft-deleted: id={}", id);

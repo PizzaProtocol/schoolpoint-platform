@@ -3,6 +3,7 @@ import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import type { PageResponse } from '../../../../shared/api/types/api-response.types';
 import type { Lesson, LessonPatchRequest } from '../types/Lesson';
 import type { LessonDraftResponse } from '../types/LessonDraftResponse';
+import type { LessonReadinessResponse, UpdateLessonReadinessRequest } from '../types/LessonReadiness';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
 export const lessonsApi = {
@@ -50,6 +51,35 @@ export const lessonsApi = {
     return apiClient.get<PageResponse<LessonDraftResponse>>(
       API_ENDPOINTS.content.lessonDrafts,
       { params: { page: params?.page ?? 0, size: params?.size ?? 5, sort: 'updatedAt,desc' } },
+    );
+  },
+
+  /**
+   * GET /api/v1/topics/{topicId}/lessons/{id}/readiness — full readiness state.
+   * Backend is the source of truth for systemReady / actual / required.
+   */
+  getReadiness: (topicId: number, id: number): Promise<LessonReadinessResponse> => {
+    return apiClient.get<LessonReadinessResponse>(API_ENDPOINTS.content.lessonReadiness(topicId, id));
+  },
+
+  /** PUT /api/v1/topics/{topicId}/lessons/{id}/readiness — set requirements ({ minExercises }). */
+  updateReadinessRequirements: (
+    topicId: number,
+    id: number,
+    data: UpdateLessonReadinessRequest,
+  ): Promise<LessonReadinessResponse> => {
+    return apiClient.put<LessonReadinessResponse>(API_ENDPOINTS.content.lessonReadiness(topicId, id), data);
+  },
+
+  /** PUT /api/v1/topics/{topicId}/lessons/{id}/readiness/author — confirm author readiness. */
+  confirmAuthorReadiness: (topicId: number, id: number): Promise<LessonReadinessResponse> => {
+    return apiClient.put<LessonReadinessResponse>(API_ENDPOINTS.content.lessonReadinessAuthor(topicId, id));
+  },
+
+  /** DELETE /api/v1/topics/{topicId}/lessons/{id}/readiness/author — withdraw author confirmation. */
+  unconfirmAuthorReadiness: (topicId: number, id: number): Promise<LessonReadinessResponse> => {
+    return apiClient.delete<LessonReadinessResponse>(
+      API_ENDPOINTS.content.lessonReadinessAuthor(topicId, id),
     );
   },
 };
