@@ -19,6 +19,7 @@ This directory contains structured documentation for OpenCode agents working on 
 | Database/Migrations | `database.md` |
 | Content Studio | `content-studio.md` |
 | Lesson Editor | `lesson-editor.md` |
+| Lesson PDF (Lesson Editor integration) | `lesson-pdf.md` |
 | Math Editor | `math-editor.md` |
 | Homework | `homework.md` |
 | Assessment/Quiz | `assessment.md` |

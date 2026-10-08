@@ -139,6 +139,10 @@ no fields/annotations/resize/zoom/cache/prefetch.
 
 ### PDF via the shared Exercise pipeline (LessonPdfHost)
 
+> Canonical deep reference: `lesson-pdf.md` (architecture, data model,
+> runtime lifecycle, panel/portal, Lesson-vs-Exercise boundary, invariants,
+> pitfalls). The summary below is an index, not a second source of truth.
+
 Lesson PDF renders through the existing Exercise PDF pipeline — no
 Lesson-specific page renderer, annotation layer, field overlay, or second
 reducer. Supersedes the Phase 4/5 Lesson renderers
