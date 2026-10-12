@@ -56,6 +56,15 @@ export interface SchoolPointAudioPlayerProps {
   /** Disables every control and removes the waveform from the tab order. */
   disabled?: boolean;
   className?: string;
+  /**
+   * Playback-handle bridge for single-playback coordinators (e.g. the
+   * Exercise audio panel pausing the previously playing track). Called with
+   * the created handle once the transport exists and with `null` on teardown.
+   * Optional - omitted renders nothing different and changes no behavior.
+   * The handle stays owned by the player; the coordinator must only call
+   * `pause()` (position-preserving) and must never call `destroy()`.
+   */
+  onPlaybackHandleChange?: (handle: AudioPlaybackHandle | null) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -79,6 +88,7 @@ export function SchoolPointAudioPlayer({
   initialPositionSeconds,
   disabled = false,
   className,
+  onPlaybackHandleChange,
 }: SchoolPointAudioPlayerProps) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -91,6 +101,13 @@ export function SchoolPointAudioPlayer({
   useEffect(() => {
     hintsRef.current = { durationSeconds, initialPositionSeconds };
   }, [durationSeconds, initialPositionSeconds]);
+
+  // Latest bridge callback, kept out of the creation effect dependencies so a
+  // changing callback never tears down a running player (same pattern as hintsRef).
+  const handleBridgeRef = useRef(onPlaybackHandleChange);
+  useEffect(() => {
+    handleBridgeRef.current = onPlaybackHandleChange;
+  }, [onPlaybackHandleChange]);
 
   const sourceUrl = useMemo(() => resolveStreamUrl(assetUuid), [assetUuid]);
   const colors = useMemo(
@@ -115,11 +132,13 @@ export function SchoolPointAudioPlayer({
       ...colors,
     });
     setHandle(created);
+    handleBridgeRef.current?.(created);
 
     return () => {
       // Terminal for wavesurfer and the transport: aborts the request, revokes the
       // MediaSource object URL and detaches every listener. Idempotent, so React
       // Strict Mode's double invocation is safe.
+      handleBridgeRef.current?.(null);
       created.destroy();
       setHandle(null);
     };
