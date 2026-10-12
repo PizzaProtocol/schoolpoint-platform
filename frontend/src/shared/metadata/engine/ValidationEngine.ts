@@ -12,8 +12,8 @@ export class ValidationEngine {
         if (field.minLength) schema = (schema as z.ZodString).min(field.minLength, field.validation?.message ?? `Min ${field.minLength} characters`);
         if (field.maxLength) schema = (schema as z.ZodString).max(field.maxLength, field.validation?.message ?? `Max ${field.maxLength} characters`);
         if (field.validation?.regex) schema = (schema as z.ZodString).regex(new RegExp(field.validation.regex), field.validation.message);
-        if (field.type === 'email' || field.validation?.email) schema = (schema as z.ZodString).email(field.validation?.message ?? 'Invalid email');
-        if (field.type === 'url' || field.validation?.url) schema = (schema as z.ZodString).url(field.validation?.message ?? 'Invalid URL');
+        if (field.validation?.email) schema = (schema as z.ZodString).email(field.validation?.message ?? 'Invalid email');
+        if (field.validation?.url) schema = (schema as z.ZodString).url(field.validation?.message ?? 'Invalid URL');
         break;
 
       case 'textarea':
@@ -111,7 +111,7 @@ export class ValidationEngine {
     return z.object(shape);
   }
 
-  static generateCreateSchema(entity: EntityMetadata): z.ZodEffects<z.ZodObject<Record<string, z.ZodTypeAny>>> {
+  static generateCreateSchema(entity: EntityMetadata): z.ZodObject<Record<string, z.ZodTypeAny>> {
     const shape: Record<string, z.ZodTypeAny> = {};
     for (const field of entity.fields) {
       if (!field.editable) continue;
@@ -120,7 +120,7 @@ export class ValidationEngine {
     return z.object(shape);
   }
 
-  static generateUpdateSchema(entity: EntityMetadata): z.ZodEffects<z.ZodObject<Record<string, z.ZodTypeAny>>> {
+  static generateUpdateSchema(entity: EntityMetadata): z.ZodObject<Record<string, z.ZodTypeAny>> {
     const shape: Record<string, z.ZodTypeAny> = {};
     for (const field of entity.fields) {
       if (!field.editable) continue;
