@@ -314,6 +314,7 @@ class DocumentSchemaContractTest {
             case IMAGE, FILE -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case AUDIO -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case PDF -> json("{\"assetId\": \"%s\", \"fields\": [], \"annotations\": []}".formatted(BLOCK_ID));
+            case EPUB -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case DRAWING -> json("{\"strokes\": []}");
             case EXCALIDRAW, CALCULATOR -> json("{}");
             case ACTIVITY_REFERENCE -> json("{\"activityId\": 1}");
