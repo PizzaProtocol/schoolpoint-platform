@@ -54,6 +54,7 @@ import { ExerciseSolverDialog } from '../components/ExerciseSolverDialog';
 import { ImageQuestionComposer, type ImageExerciseDraft } from '../components/ImageQuestionComposer';
 import { pdfExerciseDocumentApi } from '../api/pdfExerciseDocument.api';
 import type { PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
+import { ExerciseAudioSection } from '../components/ExerciseAudioSection';
 import { usePdfExerciseDocuments, useUpdatePdfDocumentTitle } from '../hooks/usePdfExerciseDocuments';
 import { questionsApi } from '../../questions/api/questions.api';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
@@ -1655,6 +1656,19 @@ export const ExerciseEditorPage: React.FC = () => {
                 )}
               </Box>
             </Card>
+          )}
+
+          {/* Section 2b: Exercise-level Audio sidecar (Phase 6.2). Exercise has
+              no Canvas and audio is not a Question element: this section owns
+              upload/playback/rename/replace/reorder/delete of
+              ExerciseAudioDocuments and never touches question state,
+              content_json, PDF/IMAGE sidecars, solver wiring or metadata. */}
+          {!isCreateMode && exercise && (
+            <ExerciseAudioSection
+              exerciseId={exercise.id}
+              canView={hasPermission(PermissionCode.EXERCISE_VIEW)}
+              canEdit={hasPermission(PermissionCode.EXERCISE_EDIT)}
+            />
           )}
 
           {((orphanPdfDocuments.length > 0) || pdfDrafts.length > 0 || imageDrafts.length > 0) && (

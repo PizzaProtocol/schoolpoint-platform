@@ -20,6 +20,7 @@ import type { TextLayerResponse } from '../../../pdf-form/api/textLayerClient';
 import type { EditorMode, PdfExerciseField } from '../../../pdf-form/model/types';
 import { usePdfFormFill } from '../../../pdf-form/hooks/usePdfFormFill';
 import { usePdfFullscreenStore } from '../../model/pdfFullscreenStore';
+import { ExerciseAudioSessionHost } from '../../../content-studio/exercises/components/ExerciseAudioSessionHost';
 import { PdfFieldAnswersSidebar } from './PdfFieldAnswersSidebar';
 import { FormEditorToolbar } from './FormEditorToolbar';
 import { useEditorHistory } from '../../../pdf-form/hooks/useEditorHistory';
@@ -311,6 +312,9 @@ export function InteractivePdfCard({
   }, [arrayBuffer, document?.id, exerciseId]);
 
   const openFullscreen = usePdfFullscreenStore((s) => s.open);
+  const fsIsOpen = usePdfFullscreenStore((s) => s.isOpen);
+  const fsExerciseId = usePdfFullscreenStore((s) => s.exerciseId);
+  const fsPdfDocumentId = usePdfFullscreenStore((s) => s.pdfDocument?.id ?? null);
 
   const baseFields = useMemo(() => (document ? toPdfFields(document.fields) : EMPTY_FIELDS), [document]);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
@@ -1220,9 +1224,22 @@ export function InteractivePdfCard({
           mt: '20px',
         }}
       >
-        <Box sx={{ display: 'flex', flexDirection: 'column', flex: pinned ? 1 : '0 1 auto', minHeight: 0, overflow: pinned ? 'hidden' : 'visible', pointerEvents: 'auto' }}>
-          {renderBodyContent()}
-        </Box>
+      <Box sx={{ display: 'flex', flexDirection: 'column', flex: pinned ? 1 : '0 1 auto', minHeight: 0, overflow: pinned ? 'hidden' : 'visible', pointerEvents: 'auto' }}>
+        {/* Exercise audio panel: single long-lived owner per card, placed above
+            the PDF page subtree so page switches never remount the players and
+            fill values/answers stay independent. While this card's fullscreen
+            dialog is open the same instance is transplanted there (no second
+            mount, no re-download, position preserved). Renders null for
+            exercises without audio. */}
+        {document && (
+          <ExerciseAudioSessionHost
+            exerciseId={exerciseId}
+            documentId={document.id}
+            transplantActive={fsIsOpen && fsExerciseId === exerciseId && fsPdfDocumentId === document.id}
+          />
+        )}
+        {renderBodyContent()}
+      </Box>
       </Box>
     </Box>
   );

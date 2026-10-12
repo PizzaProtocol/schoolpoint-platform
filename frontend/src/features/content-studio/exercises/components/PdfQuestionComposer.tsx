@@ -7,9 +7,12 @@ import {
   CircularProgress,
   Paper,
   Alert,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
+import GraphicEqIcon from '@mui/icons-material/GraphicEq';
 
 import { usePdfDocument } from '../../../pdf-form/hooks/usePdfDocument';
 import { PdfFormEditor } from '../../../pdf-form/components/PdfFormEditor';
@@ -21,6 +24,10 @@ import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../api/pdfE
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
 import { dtoFieldTypeToFormType } from '../../../pdf-form/model/pdfFieldDisplay';
 import { normalizeTrueFalse } from '../../../pdf-form/model/trueFalse';
+import { usePermissions, PermissionCode } from '../../../../shared/rbac';
+import { ExerciseAudioSection } from './ExerciseAudioSection';
+import { PdfComposerAudioStrip } from './PdfComposerAudioStrip';
+import { useStudentExerciseAudioDocuments } from '../hooks/useExerciseAudioDocuments';
 
 export interface PdfExerciseDraft {
   id: string;
@@ -97,6 +104,18 @@ export function PdfQuestionComposer({
   const [existingLoadError, setExistingLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Composer tabs: PDF field editing vs exercise-level audio sidecar. The PDF
+  // editor stays mounted while the audio tab is active (hidden via CSS), so
+  // its runtime state (selection, history, drafts) survives tab switches and
+  // the existing save flow is untouched.
+  const [composerTab, setComposerTab] = useState<'pdf' | 'audio'>('pdf');
+  const { hasPermission } = usePermissions();
+  const canViewAudio = hasPermission(PermissionCode.EXERCISE_VIEW);
+  // Общий query key с ExerciseAudioSection и стрипом: кэш shared, лишних
+  // запросов нет. Нужно только чтобы показать/скрыть «Управление» в строке
+  // вкладок (кнопка видна лишь когда аудио реально есть).
+  const { data: composerAudios } = useStudentExerciseAudioDocuments(canViewAudio ? exerciseId : null);
+  const hasComposerAudios = Array.isArray(composerAudios) && composerAudios.length > 0;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const headerFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -383,6 +402,74 @@ export function PdfQuestionComposer({
           </Box>
         )}
 
+        {!isLoading && !isLoadingExisting && (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+              pl: 2,
+              pr: 1,
+              flexShrink: 0,
+            }}
+          >
+            <Tabs
+              value={composerTab}
+              onChange={(_e, v: 'pdf' | 'audio') => setComposerTab(v)}
+              aria-label="Разделы композера PDF-задания"
+              sx={{ flex: 1, minWidth: 0 }}
+            >
+              <Tab value="pdf" label="Поля PDF" />
+              <Tab
+                value="audio"
+                label="Аудио"
+                icon={<GraphicEqIcon fontSize="small" />}
+                iconPosition="start"
+                data-testid="pdf-composer-audio-tab"
+              />
+            </Tabs>
+            {/* Единственное действие управления аудио: видно только на странице
+                PDF и только когда треки реально есть. На вкладке «Аудио» оно
+                не нужно — управление уже открыто. */}
+            {composerTab === 'pdf' && canViewAudio && hasComposerAudios && (
+              <Button
+                size="small"
+                onClick={() => setComposerTab('audio')}
+                aria-label="Управлять аудиоматериалами"
+                sx={{ flexShrink: 0, ml: 1 }}
+              >
+                Управление
+              </Button>
+            )}
+          </Box>
+        )}
+
+        {composerTab === 'audio' && !isLoading && !isLoadingExisting && (
+          <Box data-pdf-debug="AUDIO" sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
+            {/* Exercise-level audio sidecar (same component as the library
+                editor page — single CRUD implementation). Audio belongs to the
+                exercise as a whole, not to this PDF document; the PDF save
+                flow above is unaffected. */}
+            <ExerciseAudioSection
+              exerciseId={exerciseId}
+              canView={hasPermission(PermissionCode.EXERCISE_VIEW)}
+              canEdit={hasPermission(PermissionCode.EXERCISE_EDIT)}
+            />
+          </Box>
+        )}
+
+        <Box sx={{ flex: 1, display: composerTab === 'pdf' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
+        {/* Аудио как часть задания: плееры — на странице PDF рядом с контентом,
+            прослушивание без перехода во вкладку «Аудио». Управление (CRUD)
+            остаётся в ExerciseAudioSection на вкладке «Аудио»; вкладки
+            взаимоисключающие, второго экземпляра трека нет. Пусто → null. */}
+        {composerTab === 'pdf' && !isLoading && !isLoadingExisting && (
+          <PdfComposerAudioStrip
+            exerciseId={exerciseId}
+            canView={canViewAudio}
+          />
+        )}
         {!pdf && !isLoading && !isLoadingExisting && (
           <Box
             data-pdf-debug="EMPTY"
@@ -453,6 +540,7 @@ export function PdfQuestionComposer({
             />
           </Box>
         )}
+        </Box>
       </Box>
     </Dialog>
   );

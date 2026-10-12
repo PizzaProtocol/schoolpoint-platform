@@ -8,11 +8,20 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.context.SchoolContextData;
+import ru.ildar.schoolpoint.education.application.port.out.ExerciseAudioDocumentPersistencePort;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.application.service.LessonAccessGuard;
+import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.domain.model.audio.ExerciseAudioDocumentEntity;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
+
+import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,12 +44,19 @@ class AudioStreamAccessPolicyTest {
     private MediaAssetQueryService mediaAssetQueryService;
     @Mock
     private LessonAccessGuard lessonAccessGuard;
+    @Mock
+    private ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    @Mock
+    private ExercisePersistencePort exercisePersistencePort;
+    @Mock
+    private SchoolContext schoolContext;
 
     private AudioStreamAccessPolicy policy;
 
     @BeforeEach
     void setUp() {
-        policy = new AudioStreamAccessPolicy(mediaAssetQueryService, lessonAccessGuard);
+        policy = new AudioStreamAccessPolicy(mediaAssetQueryService, lessonAccessGuard,
+                exerciseAudioDocumentPort, exercisePersistencePort, schoolContext);
     }
 
     @Test
@@ -89,15 +105,16 @@ class AudioStreamAccessPolicyTest {
     }
 
     @Test
-    @DisplayName("Reusable AUDIO без урока (lesson_id NULL) → AccessDenied (deny-by-default)")
+    @DisplayName("Reusable AUDIO без урока и без exercise-ссылки → AccessDenied (deny-by-default)")
     void rejectsLessonLessReusableAudio() {
         MediaAsset reusable = new MediaAsset(AssetType.AUDIO, "shared.mp3", STORAGE_KEY,
                 "audio/mpeg", 100L, "sha", OWNER_ID);
         when(mediaAssetQueryService.requireAssetByStorageKey(STORAGE_KEY)).thenReturn(reusable);
+        when(exerciseAudioDocumentPort.findActiveByStorageKey(STORAGE_KEY)).thenReturn(List.of());
 
         assertThatThrownBy(() -> policy.requireStreamableAudio(STORAGE_KEY, OWNER_ID))
                 .isInstanceOf(AccessDeniedException.class)
-                .hasMessageContaining("no owning lesson");
+                .hasMessageContaining("no accessible exercise audio reference");
     }
 
     @Test
@@ -124,6 +141,65 @@ class AudioStreamAccessPolicyTest {
         assertThatThrownBy(() -> policy.requireStreamableAudio(STORAGE_KEY, OWNER_ID))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessageContaining("archived");
+    }
+
+    // ── Exercise branch (Phase 6.1) ────────────────────────────────────
+
+    @Test
+    @DisplayName("Exercise AUDIO: активная ссылка + видимый Exercise → доступ разрешён")
+    void allowsVisibleExerciseAudio() {
+        MediaAsset reusable = new MediaAsset(AssetType.AUDIO, "track.mp3", STORAGE_KEY,
+                "audio/mpeg", 100L, "sha", OWNER_ID);
+        ExerciseAudioDocumentEntity reference = mock(ExerciseAudioDocumentEntity.class);
+        Exercise exercise = mock(Exercise.class);
+        lenient().when(exercise.getId()).thenReturn(10L);
+        lenient().when(reference.getExercise()).thenReturn(exercise);
+        SchoolContextData schoolData = mock(SchoolContextData.class);
+        lenient().when(schoolData.id()).thenReturn(100L);
+        when(mediaAssetQueryService.requireAssetByStorageKey(STORAGE_KEY)).thenReturn(reusable);
+        when(exerciseAudioDocumentPort.findActiveByStorageKey(STORAGE_KEY))
+                .thenReturn(List.of(reference));
+        when(schoolContext.getCurrent()).thenReturn(Optional.of(schoolData));
+        when(exercisePersistencePort.findByIdAndSchoolIdVisible(10L, 100L, OWNER_ID))
+                .thenReturn(Optional.of(exercise));
+
+        MediaAsset result = policy.requireStreamableAudio(STORAGE_KEY, OWNER_ID);
+
+        assertThat(result).isEqualTo(reusable);
+    }
+
+    @Test
+    @DisplayName("Exercise AUDIO: ссылка есть, но Exercise невидим → AccessDenied")
+    void rejectsInvisibleExerciseAudio() {
+        MediaAsset reusable = new MediaAsset(AssetType.AUDIO, "track.mp3", STORAGE_KEY,
+                "audio/mpeg", 100L, "sha", OWNER_ID);
+        ExerciseAudioDocumentEntity reference = mock(ExerciseAudioDocumentEntity.class);
+        Exercise exercise = mock(Exercise.class);
+        lenient().when(exercise.getId()).thenReturn(10L);
+        lenient().when(reference.getExercise()).thenReturn(exercise);
+        when(mediaAssetQueryService.requireAssetByStorageKey(STORAGE_KEY)).thenReturn(reusable);
+        when(exerciseAudioDocumentPort.findActiveByStorageKey(STORAGE_KEY))
+                .thenReturn(List.of(reference));
+        when(schoolContext.getCurrent()).thenReturn(Optional.empty());
+        when(exercisePersistencePort.findByIdAndSchoolIdVisible(10L, null, STRANGER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> policy.requireStreamableAudio(STORAGE_KEY, STRANGER_ID))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("no accessible exercise audio reference");
+    }
+
+    @Test
+    @DisplayName("Exercise AUDIO: удалённый аудио-документ ссылкой не считается → AccessDenied")
+    void rejectsDeletedExerciseAudioReference() {
+        MediaAsset reusable = new MediaAsset(AssetType.AUDIO, "track.mp3", STORAGE_KEY,
+                "audio/mpeg", 100L, "sha", OWNER_ID);
+        when(mediaAssetQueryService.requireAssetByStorageKey(STORAGE_KEY)).thenReturn(reusable);
+        when(exerciseAudioDocumentPort.findActiveByStorageKey(STORAGE_KEY)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> policy.requireStreamableAudio(STORAGE_KEY, OWNER_ID))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("no accessible exercise audio reference");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

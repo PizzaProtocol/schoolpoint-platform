@@ -24,6 +24,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../../content-studio/exercises/api/pdfExerciseDocument.api';
+import { EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR } from '../../content-studio/exercises/components/ExerciseAudioSessionHost';
 import { pdfDocumentKeys } from '../../content-studio/exercises/hooks/usePdfExerciseDocuments';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 
@@ -699,6 +700,15 @@ export function InteractivePdfFullscreenEditor({
       )}
 
       {/* Main 3-col layout */}
+      {/* Exercise audio transplant target: the owning card's single panel
+          instance is moved here while fullscreen is open (no second mount,
+          playback and position preserved). Presentation-only — no runtime,
+          no data fetching; empty when the exercise has no audio. */}
+      <Box
+        {...{ [EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR]: '' }}
+        data-testid="exercise-audio-fullscreen-target"
+        sx={{ px: 2, pt: 1, bgcolor: 'background.paper', '&:empty': { display: 'none' } }}
+      />
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
         {/* Left pages sidebar */}
         <Paper

@@ -20,10 +20,13 @@ import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
+import ru.ildar.schoolpoint.education.domain.document.BlockAssetTypes;
+import ru.ildar.schoolpoint.education.domain.document.BlockType;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseAnnotationEntity;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseDocumentEntity;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseFieldEntity;
 import ru.ildar.schoolpoint.media.application.service.MediaStorage;
+import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
@@ -159,6 +162,7 @@ public class PdfFieldService {
 
         MediaAsset mediaAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        requireCompatibleAsset(mediaAsset, BlockType.PDF);
 
         PdfExerciseDocumentEntity document = new PdfExerciseDocumentEntity(
                 exercise, mediaAsset, pageCount, currentUserId);
@@ -201,6 +205,7 @@ public class PdfFieldService {
 
         MediaAsset mediaAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        requireCompatibleAsset(mediaAsset, BlockType.IMAGE);
         if (mediaAsset.getMimeType() == null || !mediaAsset.getMimeType().startsWith("image/")) {
             throw new BusinessException("Media asset is not an image: " + mediaAssetId);
         }
@@ -329,6 +334,7 @@ public class PdfFieldService {
         }
         MediaAsset newAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        requireCompatibleAsset(newAsset, BlockType.PDF);
         document.updateFile(newAsset, pageCount, currentUserId);
         if (sourcePageIndices != null) {
             document.setSourcePageIndices(sourcePageIndices);
@@ -355,6 +361,7 @@ public class PdfFieldService {
         }
         MediaAsset newAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        requireCompatibleAsset(newAsset, BlockType.IMAGE);
         if (newAsset.getMimeType() == null || !newAsset.getMimeType().startsWith("image/")) {
             throw new BusinessException("Media asset is not an image: " + mediaAssetId);
         }
@@ -455,6 +462,40 @@ public class PdfFieldService {
     }
 
     // ── Validation ───────────────────────────────────────────────────────
+
+    /**
+     * Canonical Exercise asset integrity (Phase 5.6).
+     * <p>
+     * Every media reference of an Exercise document must satisfy, before the
+     * document is persisted:
+     * <ol>
+     *   <li>ownership/context: Exercise media is explicitly NOT owned by any
+     *       lesson (V178) — all product flows link freshly uploaded lesson-less
+     *       assets, and no authorization model for cross-context sharing exists.
+     *       Lesson-bound assets are therefore rejected;</li>
+     *   <li>type: the persisted {@code MediaAsset.assetType} must match the
+     *       expected type from the canonical {@link BlockAssetTypes} mapping
+     *       (PDF document → FILE, IMAGE document → IMAGE), so the Lesson and
+     *       Exercise invariants cannot diverge. PDF stays FILE — no PDF
+     *       AssetType is introduced.</li>
+     * </ol>
+     * Existing MIME-prefix checks on the IMAGE paths stay as additional
+     * defense; {@code AssetType} is the canonical domain invariant.
+     */
+    private static void requireCompatibleAsset(MediaAsset asset, BlockType documentBlockType) {
+        if (asset.getLesson() != null) {
+            throw new BusinessException("Media asset " + asset.getId()
+                    + " is owned by a lesson and cannot be linked to an exercise");
+        }
+        AssetType expected = BlockAssetTypes.expectedFor(documentBlockType)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No expected asset type for block type: " + documentBlockType));
+        if (asset.getAssetType() != expected) {
+            throw new BusinessException("Media asset type " + asset.getAssetType()
+                    + " is incompatible with " + documentBlockType + " exercise document; expected "
+                    + expected + " (media asset id " + asset.getId() + ").");
+        }
+    }
 
     private void validateFields(List<PdfExerciseFieldDto> fields) {
         if (fields == null) {

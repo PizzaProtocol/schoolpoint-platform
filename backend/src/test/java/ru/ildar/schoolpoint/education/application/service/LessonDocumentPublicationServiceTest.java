@@ -16,7 +16,6 @@ import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 import ru.ildar.schoolpoint.education.domain.model.LessonStatus;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.media.application.service.MediaAssetOwnershipGuard;
 
 import java.util.Optional;
 
@@ -40,14 +39,14 @@ class LessonDocumentPublicationServiceTest {
     @Mock
     private LessonDocumentPersistenceService persistence;
     @Mock
-    private MediaAssetOwnershipGuard mediaAssetOwnershipGuard;
+    private LessonDocumentAssetValidationService assetValidationService;
 
     private LessonDocumentPublicationService service;
 
     @BeforeEach
     void setUp() {
         service = new LessonDocumentPublicationService(
-                lessonRepository, persistence, new LessonDocumentValidationService(), mediaAssetOwnershipGuard);
+                lessonRepository, persistence, new LessonDocumentValidationService(), assetValidationService);
     }
 
     private void mockDraft(Lesson lesson, LessonDocument draft) {
@@ -139,10 +138,10 @@ class LessonDocumentPublicationServiceTest {
                 {"schemaVersion":1,"blocks":[{"id":"33333333-3333-3333-3333-333333333333","type":"IMAGE","version":1,"data":{
                   "assetId":"99999999-9999-9999-9999-999999999999","alt":"pic","caption":""}}]}"""));
         mockDraft(lesson, draft);
-        org.mockito.Mockito.doThrow(new BusinessException("Document references assets not owned by lesson"))
-                .when(mediaAssetOwnershipGuard)
-                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
-                        org.mockito.ArgumentMatchers.anyCollection());
+        org.mockito.Mockito.doThrow(new BusinessException("Document references asset not owned by lesson"))
+                .when(assetValidationService)
+                .validateReferences(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.anyList());
 
         assertThatThrownBy(() -> service.publish(LESSON_ID, USER_ID))
                 .isInstanceOf(BusinessException.class)

@@ -155,6 +155,13 @@ export const API_ENDPOINTS = {
     exercisePdfDocumentSourcePages: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/source-page-indices`,
     exercisePdfStudentDocuments: (id: number) => `/api/v1/exercises/${id}/pdf-documents/student-documents`,
     exercisePdfSubmit: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/submit`,
+    exerciseAudioDocuments: (id: number) => `/api/v1/exercises/${id}/audio-documents`,
+    exerciseAudioStudentDocuments: (id: number) => `/api/v1/exercises/${id}/audio-documents/student-list`,
+    exerciseAudioAttach: (id: number) => `/api/v1/exercises/${id}/audio-documents/attach`,
+    exerciseAudioAvailableAssets: (id: number) => `/api/v1/exercises/${id}/audio-documents/available-audio-assets`,
+    exerciseAudioDocument: (id: number, audioId: string) => `/api/v1/exercises/${id}/audio-documents/${audioId}`,
+    exerciseAudioDocumentFile: (id: number, audioId: string) => `/api/v1/exercises/${id}/audio-documents/${audioId}/file`,
+    exerciseAudioDocumentsReorder: (id: number) => `/api/v1/exercises/${id}/audio-documents/reorder`,
     lessonExportDocument: (id: number) => `/api/v1/lessons/${id}/export-document`,
   },
 

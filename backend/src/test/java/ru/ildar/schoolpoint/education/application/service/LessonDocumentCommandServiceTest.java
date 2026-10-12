@@ -13,11 +13,11 @@ import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.common.exception.OptimisticLockingConflictException;
 import ru.ildar.schoolpoint.education.application.dto.LessonDocumentUpdateRequest;
+import ru.ildar.schoolpoint.education.domain.document.BlockType;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.media.application.service.MediaAssetOwnershipGuard;
 
 import java.util.Optional;
 
@@ -42,14 +42,14 @@ class LessonDocumentCommandServiceTest {
     @Mock
     private LessonDocumentPersistenceService persistence;
     @Mock
-    private MediaAssetOwnershipGuard mediaAssetOwnershipGuard;
+    private LessonDocumentAssetValidationService assetValidationService;
 
     private LessonDocumentCommandService command;
 
     @BeforeEach
     void setUp() {
         command = new LessonDocumentCommandService(
-                lessonRepository, persistence, new LessonDocumentValidationService(), mediaAssetOwnershipGuard);
+                lessonRepository, persistence, new LessonDocumentValidationService(), assetValidationService);
     }
 
     @Test
@@ -171,8 +171,8 @@ class LessonDocumentCommandServiceTest {
     }
 
     @Test
-    @DisplayName("IMAGE-блок: assetId отправляется на проверку принадлежности уроку")
-    void imageAssetIdCheckedByOwnershipGuard() {
+    @DisplayName("IMAGE-блок: assetId отправляется на typed validation как IMAGE-ссылка")
+    void imageAssetIdCheckedByAssetValidation() {
         String assetUuid = "11111111-1111-1111-1111-111111111111";
         Lesson lesson = mock(Lesson.class);
         when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
@@ -184,14 +184,16 @@ class LessonDocumentCommandServiceTest {
                   "assetId": "%s", "alt": "pic", "caption": ""}}]}
                 """.formatted(assetUuid))), USER_ID);
 
-        org.mockito.Mockito.verify(mediaAssetOwnershipGuard)
-                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
-                        org.mockito.ArgumentMatchers.argThat(keys -> keys.contains(assetUuid)));
+        org.mockito.Mockito.verify(assetValidationService)
+                .validateReferences(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.argThat(references -> references.size() == 1
+                                && references.get(0).blockType() == BlockType.IMAGE
+                                && references.get(0).storageKey().equals(assetUuid)));
     }
 
     @Test
-    @DisplayName("PDF-блок: assetId отправляется на проверку принадлежности уроку")
-    void pdfAssetIdCheckedByOwnershipGuard() {
+    @DisplayName("PDF-блок: assetId отправляется на typed validation как PDF-ссылка")
+    void pdfAssetIdCheckedByAssetValidation() {
         String assetUuid = "11111111-1111-1111-1111-111111111111";
         Lesson lesson = mock(Lesson.class);
         when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
@@ -203,9 +205,11 @@ class LessonDocumentCommandServiceTest {
                   "assetId": "%s", "title": "lecture.pdf", "fields": [], "annotations": []}}]}
                 """.formatted(assetUuid))), USER_ID);
 
-        org.mockito.Mockito.verify(mediaAssetOwnershipGuard)
-                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
-                        org.mockito.ArgumentMatchers.argThat(keys -> keys.contains(assetUuid)));
+        org.mockito.Mockito.verify(assetValidationService)
+                .validateReferences(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.argThat(references -> references.size() == 1
+                                && references.get(0).blockType() == BlockType.PDF
+                                && references.get(0).storageKey().equals(assetUuid)));
     }
 
     @Test
@@ -213,10 +217,10 @@ class LessonDocumentCommandServiceTest {
     void foreignAssetRejected() {
         Lesson lesson = mock(Lesson.class);
         when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
-        doThrow(new BusinessException("Document references assets not owned by lesson"))
-                .when(mediaAssetOwnershipGuard)
-                .assertOwnedByLesson(org.mockito.ArgumentMatchers.eq(LESSON_ID),
-                        org.mockito.ArgumentMatchers.anyCollection());
+        doThrow(new BusinessException("Document references asset not owned by lesson"))
+                .when(assetValidationService)
+                .validateReferences(org.mockito.ArgumentMatchers.eq(LESSON_ID),
+                        org.mockito.ArgumentMatchers.anyList());
 
         assertThatThrownBy(() -> command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
                 {"schemaVersion": 1, "blocks": [{"id": "33333333-3333-3333-3333-333333333333", "type": "IMAGE", "version": 1, "data": {
