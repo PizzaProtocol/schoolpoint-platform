@@ -28,7 +28,7 @@ import { requestImagePick } from '../blocks/image/imagePickRequest';
 import { requestAudioPick } from '../blocks/audio/audioPickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 import { requestEpubPick } from '../blocks/epub/epubPickRequest';
-import { TextNode } from './TextNode';
+import { TextNode, TEXT_NODE_INITIAL_WIDTH, TEXT_NODE_INITIAL_HEIGHT } from './TextNode';
 import { MathNode } from './MathNode';
 import { HeadingNode } from './HeadingNode';
 import { DividerNode } from './DividerNode';
@@ -1885,10 +1885,20 @@ function CanvasContent(): ReactNode {
 
       const finalPositions: { id: string; x: number; y: number }[] = [];
       for (const id of ids) {
-        // Приоритет: internal lookup (актуальная позиция после applyNodeChanges) → reactFlow.getNode → fallback layout
+        // Drop position first: React Flow hands the dragged node with its
+        // final position. The lookup/getNode mirrors only observe live move
+        // frames and lag (or stay stale) when the drop lands without
+        // preceding move events.
+        const dropPos =
+          id === node.id &&
+          Number.isFinite(node.position.x) &&
+          Number.isFinite(node.position.y)
+            ? node.position
+            : null;
+        // Приоритет: drop position → internal lookup (актуальная позиция после applyNodeChanges) → reactFlow.getNode → fallback layout
         const internal = lookup.get(id);
         const rfNode = reactFlow.getNode(id);
-        const rawPos = internal?.position ?? rfNode?.position ?? null;
+        const rawPos = dropPos ?? internal?.position ?? rfNode?.position ?? null;
         if (rawPos == null) continue;
         let fx = rawPos.x;
         let fy = rawPos.y;
@@ -2123,7 +2133,42 @@ function CanvasContent(): ReactNode {
       if (id != null) {
         // After the Add flow the canvas returns to SELECT (Task 5).
         setCanvasTool('select');
-        // New blocks open straight in editing mode (Add → Text/MATH → type).
+        if (type === 'TEXT') {
+          // Add → Текст: the block is born selected and IDLE — editing stays
+          // explicit (one click opens the editor). No focusBlock /
+          // focusBlockEditor here: auto-editing would unmount the idle frame,
+          // steal the selection and break keyboard (Delete/Backspace/Escape)
+          // handling on the selected node.
+          // Placement is the SSOT rule (`computeNewBlockPlacement` from the
+          // viewport center = the visible top-left corner for AUDIO), so the
+          // first block lands at the viewport center and the next cascades by
+          // PLACEMENT_STEP. A new TEXT block is a real block: the canonical
+          // initial size is stored in the layout overlay (like a user resize)
+          // and projected on the node, and the position is committed to the
+          // canonical document (the adapter renders resting nodes from
+          // block.position only).
+          const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
+            liveAudioWidth: derivedAudioWidth,
+            measuredSizes: measuredSizesFor(prevBlocks),
+          });
+          const spot = computeNewBlockPlacement('TEXT', viewportCenter, existingRects);
+          const textEntry = {
+            x: spot.x,
+            y: spot.y,
+            width: TEXT_NODE_INITIAL_WIDTH,
+            height: TEXT_NODE_INITIAL_HEIGHT,
+          };
+          useEditorStore.getState().setBlockPositions([{ id, x: textEntry.x, y: textEntry.y }]);
+          saveBlockLayout(lessonId, id, textEntry);
+          layoutsRef.current = new Map(layoutsRef.current).set(id, textEntry);
+          setLayouts((prev) => {
+            const next = new Map(prev);
+            next.set(id, textEntry);
+            return next;
+          });
+          return;
+        }
+        // New non-TEXT blocks open straight in editing mode.
         store.focusBlock(id);
         // The new block's layout entry is computed from the LIVE document
         // geometry (canonical positions of the existing blocks — pinned

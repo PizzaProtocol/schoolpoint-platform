@@ -97,6 +97,70 @@ vi.mock('@xyflow/react', () => ({
   // The nodes under test import this enum for the resize control variant
   // prop — the mock must export it or every rendered resize control crashes.
   ResizeControlVariant: { Handle: 'handle', Line: 'line' },
+  // CanvasViewport applies RF changes through the real `applyNodeChanges`
+  // helper (drag positions, resize dimensions, selection flags). The mock
+  // mirrors the real semantics from @xyflow/react (applyChange): `position`
+  // sets position; `dimensions` always refreshes `measured` but touches
+  // width/height ONLY when `setAttributes` is set (measurement round-trips
+  // must never freeze the content-driven size); `select` sets the flag.
+  applyNodeChanges: (
+    changes: {
+      id?: string;
+      type: string;
+      position?: { x: number; y: number };
+      dragging?: boolean;
+      dimensions?: { width?: number; height?: number };
+      setAttributes?: boolean | 'width' | 'height';
+      selected?: boolean;
+    }[],
+    nodes: {
+      id: string;
+      position?: { x: number; y: number };
+      dragging?: boolean;
+      measured?: { width?: number; height?: number };
+      width?: number | null;
+      height?: number | null;
+      selected?: boolean;
+    }[],
+  ) => {
+    let next = [...nodes];
+    for (const change of changes) {
+      if (change.id == null) continue;
+      if (change.type === 'remove') {
+        next = next.filter((n) => n.id !== change.id);
+      } else if (change.type === 'position') {
+        const position = change.position ? { ...change.position } : undefined;
+        const dragging = change.dragging;
+        next = next.map((n) =>
+          n.id === change.id
+            ? {
+                ...n,
+                ...(position ? { position } : null),
+                ...(dragging !== undefined ? { dragging } : null),
+              }
+            : n,
+        );
+      } else if (change.type === 'dimensions' && change.dimensions) {
+        const measured = { ...change.dimensions };
+        const setWidth = change.setAttributes === true || change.setAttributes === 'width';
+        const setHeight = change.setAttributes === true || change.setAttributes === 'height';
+        next = next.map((n) =>
+          n.id === change.id
+            ? {
+                ...n,
+                measured,
+                ...(setWidth && measured.width !== undefined ? { width: measured.width } : null),
+                ...(setHeight && measured.height !== undefined ? { height: measured.height } : null),
+              }
+            : n,
+        );
+      } else if (change.type === 'select') {
+        const selected = change.selected;
+        next = next.map((n) => (n.id === change.id ? { ...n, selected } : n));
+      }
+    }
+    return next;
+  },
 }));
 
 vi.mock('../../../shared/editor/toolbar', () => ({
@@ -787,13 +851,22 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
       width: TEXT_NODE_INITIAL_WIDTH,
       height: TEXT_NODE_INITIAL_HEIGHT,
     });
-    const nodes = rfState.nodes as { width?: number }[];
-    expect(nodes[0].width).toBeUndefined();
+    // The overlay is untouched AND the projected size is unchanged: a mere
+    // measurement must not write anything anywhere. (The projected size is
+    // the canonical initial size stored at creation — see 'carries the
+    // canonical initial size' — not a frozen measurement.)
+    const nodes = rfState.nodes as { width?: number; height?: number }[];
+    expect(nodes[0].width).toBe(TEXT_NODE_INITIAL_WIDTH);
+    expect(nodes[0].height).toBe(TEXT_NODE_INITIAL_HEIGHT);
   });
 
   it('reload restores the stored node size onto the canvas', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     useEditorStore.getState().selectBlock(id);
+    // Persisted state is canonical position (document JSONB) + overlay size:
+    // the adapter renders resting nodes from block.position, sizes from the
+    // overlay.
+    useEditorStore.getState().setBlockPositions([{ id, x: 120, y: 90 }]);
     saveBlockLayout(5, id, { x: 120, y: 90, width: 700, height: 250 });
 
     renderCanvas();
@@ -860,6 +933,12 @@ describe('CanvasViewport — MATH position independence (TEXT edits never move M
     const textId = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     const mathId = useEditorStore.getState().insertBlockAt('MATH', 1)!;
     // The stack: TEXT on top, MATH below it (as the user placed it).
+    // Canonical positions go to the document (resting render source);
+    // the overlay carries the same coordinates (drag/commit source).
+    useEditorStore.getState().setBlockPositions([
+      { id: textId, x: 100, y: 100 },
+      { id: mathId, x: 100, y: 260 },
+    ]);
     saveBlockLayout(5, textId, { x: 100, y: 100 });
     saveBlockLayout(5, mathId, { x: 100, y: 260 });
     // Enter TEXT editing before the canvas mounts (the user opened it).
@@ -890,6 +969,13 @@ describe('CanvasViewport — MATH position independence (TEXT edits never move M
     const b = useEditorStore.getState().insertBlockAt('TEXT', 2)!;
     const m2 = useEditorStore.getState().insertBlockAt('MATH', 3)!;
     const c = useEditorStore.getState().insertBlockAt('TEXT', 4)!;
+    useEditorStore.getState().setBlockPositions([
+      { id: a, x: 100, y: 80 },
+      { id: m1, x: 100, y: 220 },
+      { id: b, x: 100, y: 400 },
+      { id: m2, x: 100, y: 540 },
+      { id: c, x: 100, y: 720 },
+    ]);
     saveBlockLayout(5, a, { x: 100, y: 80 });
     saveBlockLayout(5, m1, { x: 100, y: 220 });
     saveBlockLayout(5, b, { x: 100, y: 400 });
@@ -918,6 +1004,10 @@ describe('CanvasViewport — MATH position independence (TEXT edits never move M
   it('dragging MATH after a TEXT edit persists the new position (drag is independent of content)', () => {
     const textId = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     const mathId = useEditorStore.getState().insertBlockAt('MATH', 1)!;
+    useEditorStore.getState().setBlockPositions([
+      { id: textId, x: 100, y: 100 },
+      { id: mathId, x: 100, y: 260 },
+    ]);
     saveBlockLayout(5, textId, { x: 100, y: 100 });
     saveBlockLayout(5, mathId, { x: 100, y: 260 });
     useEditorStore.getState().focusBlock(textId);
@@ -1020,6 +1110,9 @@ describe('CanvasViewport — delete IMAGE node (ordinary lesson image)', () => {
         assetId: '11111111-1111-4111-8111-111111111111',
         caption: 'подпись',
       }));
+      // The caption field lives in the editing card: open the editor first
+      // (same as a user double-clicking the picture).
+      useEditorStore.getState().focusBlock(id);
     });
     const caption = screen.getByLabelText('Подпись') as HTMLInputElement;
     caption.focus();
@@ -1041,6 +1134,11 @@ describe('CanvasViewport — delete IMAGE node (ordinary lesson image)', () => {
     const textId = useEditorStore.getState().document.blocks[0].id;
     fireEvent.keyDown(window, { key: 'Escape' });
     const imageId = addImageBlock();
+    // The hover delete button renders only while the block is being edited:
+    // open the editor first (same as a user double-clicking the picture).
+    act(() => {
+      useEditorStore.getState().focusBlock(imageId);
+    });
 
     const button = document.querySelector(
       `[data-block-id="${imageId}"] button[aria-label="Удалить"]`,
