@@ -25,9 +25,9 @@ class DocumentExportApiClient implements DocumentExportApi {
     questionIds?: string[],
   ): Promise<ExportDocument> {
     const url = API_ENDPOINTS.content.exerciseExportDocument(exerciseId);
-    const params: Record<string, unknown> = { audience };
+    const params: Record<string, string | number | boolean | null | undefined> = { audience };
     if (questionIds && questionIds.length > 0) {
-      params.questionIds = questionIds;
+      params.questionIds = questionIds.join(',');
     }
     return apiClient.get<ExportDocument>(url, { params });
   }
