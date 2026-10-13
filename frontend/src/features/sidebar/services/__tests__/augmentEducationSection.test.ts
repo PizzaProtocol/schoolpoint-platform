@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { NavigationTarget } from '../../../../shared/navigation/NavigationTarget';
 import { augmentEducationSection } from '../navigation';
+import { RETIRED_TARGETS } from '../navigation/education/augmentEducationSection';
 import type { NavigationNode } from '../../api/navigationApi';
 
 function makeModule(code: string, children: NavigationNode[] = []): NavigationNode {
@@ -392,7 +393,7 @@ describe('augmentEducationSection', () => {
       const result = augmentEducationSection(tree);
 
       const module = result[0];
-      expect(module.children.some((c) => c.target === 'REFERENCE_GRADE_SUBJECTS')).toBe(false);
+      expect(module.children.some((c) => c.target != null && RETIRED_TARGETS.has(c.target))).toBe(false);
     });
   });
 

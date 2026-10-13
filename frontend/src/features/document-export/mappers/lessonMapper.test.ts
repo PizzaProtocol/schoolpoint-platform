@@ -9,13 +9,15 @@ vi.mock('../assetResolver', () => ({
   }),
 }));
 
-function baseBlock<T extends LessonBlock>(overrides: T): T {
+function baseBlock(
+  overrides: { type: LessonBlock['type']; data: LessonBlock['data']; id?: string },
+): LessonBlock {
   return {
     ...overrides,
     id: overrides.id ?? 'block-1',
     version: 1 as const,
     position: { x: 0, y: 0 },
-  } as T;
+  } as LessonBlock;
 }
 
 describe('lessonMapper', () => {

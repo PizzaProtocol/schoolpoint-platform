@@ -28,7 +28,9 @@ export class PluginRegistry {
     return all.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
   }
 
-  getByConfig<T extends { id: number }>(config: EntityConfig<T>): CrudPluginConfig<{ id: number }>[] {
+  getByConfig<TEntity extends { id: number }, TFilters extends Record<string, unknown>>(
+    config: EntityConfig<TEntity, TFilters>,
+  ): CrudPluginConfig<{ id: number }>[] {
     const pluginIds = config.plugins ?? [];
     return pluginIds
       .map((id) => this.plugins.get(id))
@@ -36,7 +38,9 @@ export class PluginRegistry {
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
   }
 
-  applyConfig<T extends { id: number }>(config: EntityConfig<T>): EntityConfig<T> {
+  applyConfig<TEntity extends { id: number }, TFilters extends Record<string, unknown>>(
+    config: EntityConfig<TEntity, TFilters>,
+  ): EntityConfig<TEntity, TFilters> {
     const active = this.getByConfig(config);
     let result = { ...config };
     for (const plugin of active) {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateBounds, calculateAlignment } from '../model/alignmentEngine';
+import type { Bounds } from '../model/alignmentEngine';
 
 describe('QUESTION integrity regression tests', () => {
   it('preserves relative offset between formula and answer during alignment', () => {

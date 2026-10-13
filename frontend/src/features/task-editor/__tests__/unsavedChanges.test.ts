@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { useTaskEditorStore } from '../model/editorStore';
 import { createTextNode } from '../model/types';
 import type { ParagraphNode } from '../../lesson-editor/model/types';

@@ -1194,6 +1194,7 @@ describe('editorStore', () => {
         questionText: 'loaded text',
         explanation: 'loaded explanation',
         nodes: [createTextNode('text_2', { x: 0, y: 0 })],
+        inputs: [],
       });
       const s1 = useTaskEditorStore.getState();
       expect(s1.document.title).toBe('Loaded');

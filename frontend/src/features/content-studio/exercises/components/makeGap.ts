@@ -1,4 +1,4 @@
-import type { ContentBlock } from '../questions/types/Question';
+import type { ContentBlock } from '../../questions/types/Question';
 
 export interface SplitTextResult {
   before: string;

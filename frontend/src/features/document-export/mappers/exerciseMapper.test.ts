@@ -61,6 +61,7 @@ function makeQuestion(overrides: Partial<QuestionResponse> = {}): QuestionRespon
         { id: 'opt-3', text: '5', correct: false, orderNumber: 3 },
       ],
       content: null,
+      sentenceBuilderContent: null,
       answerFeedbackMode: 'CREATOR_ONLY',
       createdAt: '2025-01-01T00:00:00Z',
     },

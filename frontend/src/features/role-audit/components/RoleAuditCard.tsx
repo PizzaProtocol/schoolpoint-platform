@@ -124,7 +124,9 @@ export const RoleAuditCard: React.FC<Props> = memo(({ event }) => {
   const timeStr = audit ? fmtTime(audit.occurredAt) : '';
   const accColor = audit ? getAccent(audit) : 'primary.main';
 
-  const actorInfo = resolveActorDisplay(t, null, null, audit?.actor ? { id: audit.actor.id, username: audit.actor.username, displayName: audit.actor.displayName, roles: audit.actor.roles } : null);
+  // actorType lives in the separate actorType argument (null here);
+  // resolveActorDisplay only reads displayName/username from this object.
+  const actorInfo = resolveActorDisplay(t, null, null, audit?.actor ? { id: audit.actor.id, username: audit.actor.username, displayName: audit.actor.displayName, roles: audit.actor.roles, actorType: null } : null);
 
   const summary = useMemo(() => {
     if (audit?.eventType !== 'ROLE_PERMISSIONS_REPLACED') return null;

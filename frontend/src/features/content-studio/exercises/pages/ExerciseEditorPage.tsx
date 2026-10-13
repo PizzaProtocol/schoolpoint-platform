@@ -65,6 +65,7 @@ import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import type { QuestionResponse } from '../../questions/types/Question';
 import { QUESTION_TYPE_LABELS } from '../../activities/constants/activityLabels';
 import type { ExerciseType } from '../types/Exercise';
+import type { VisibilityScope } from '../../topics/types/Topic';
 import {
   EXERCISE_TYPE_LABELS,
   EXERCISE_STATUS_LABELS,
@@ -128,7 +129,7 @@ export const ExerciseEditorPage: React.FC = () => {
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [purpose, setPurpose] = useState('');
   const [language, setLanguage] = useState('');
-  const [visibilityScope, setVisibilityScope] = useState<string>('PRIVATE');
+  const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>('PRIVATE');
   const [gradeIds, setGradeIds] = useState<number[]>([]);
   const [topicIds, setTopicIds] = useState<number[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);

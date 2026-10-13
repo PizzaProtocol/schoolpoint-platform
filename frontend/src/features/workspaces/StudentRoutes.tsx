@@ -4,7 +4,7 @@ import { PermissionGuard, PermissionCode } from '../../shared/rbac';
 import { StudentWorkspace } from './StudentWorkspace';
 import { ContentPlaceholderPage } from './pages/ContentPlaceholderPage';
 
-const StudentQuestionPage = React.lazy(() => import('../student/pages/StudentQuestionPage'));
+const StudentQuestionPage = React.lazy(() => import('../student/pages/StudentQuestionPage').then((m) => ({ default: m.StudentQuestionPage })));
 
 const studentRoutes: RouteObject[] = [
   { index: true, element: <PermissionGuard behavior="redirect" permission={PermissionCode.DASHBOARD_VIEW}><StudentWorkspace /></PermissionGuard> },

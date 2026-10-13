@@ -41,8 +41,9 @@ function resolveDeleteSet(
       for (const cn of data.contentNodes ?? []) {
         nodesToDelete.add(cn.id);
       }
-      if (data.inputNode != null) {
-        nodesToDelete.add(data.inputNode.id);
+      const inputNode = data.inputNode as TaskNode | undefined;
+      if (inputNode != null) {
+        nodesToDelete.add(inputNode.id);
       }
     } else {
       nodesToDelete.add(id);

@@ -35,8 +35,8 @@ export interface RejectProposalRequest {
   reviewComment: string;
 }
 
-export interface TopicProposalListParams {
+export type TopicProposalListParams = {
   status?: TopicProposalStatus;
   page?: number;
   size?: number;
-}
+};

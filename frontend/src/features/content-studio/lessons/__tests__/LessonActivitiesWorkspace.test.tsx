@@ -79,6 +79,7 @@ const MOCK_ACTIVITIES: Activity[] = [
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',
     version: 1,
+    questionCount: 0,
   },
   {
     id: 2,
@@ -93,6 +94,7 @@ const MOCK_ACTIVITIES: Activity[] = [
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',
     version: 1,
+    questionCount: 0,
   },
   {
     id: 3,
@@ -107,6 +109,7 @@ const MOCK_ACTIVITIES: Activity[] = [
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',
     version: 1,
+    questionCount: 0,
   },
 ];
 
@@ -241,6 +244,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -284,6 +288,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -356,6 +361,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -397,6 +403,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));

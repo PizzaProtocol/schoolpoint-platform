@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { VisibilitySelect } from './VisibilitySelect';
-import type { VisibilityScope } from '../types/Exercise';
+import type { VisibilityScope } from '../../topics/types/Topic';
 
 const fixture = vi.hoisted(() => {
   const onChange = vi.fn();

@@ -671,7 +671,7 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
   // The `=`-gate/stepping stays owned by the hook; unmount clears the entry
   // so a removed block never leaves a stale result upstairs.
   useEffect(() => {
-    if (block.type !== 'math') return;
+    if (block.type !== 'math' || mathAnalysis === null) return;
     onMathAnalysisChange?.(block.id, { analysis: mathAnalysis, anchored: mathStep.anchored });
     return () => {
       onMathAnalysisChange?.(block.id, null);

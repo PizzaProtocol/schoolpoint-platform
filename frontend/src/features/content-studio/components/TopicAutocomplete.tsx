@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, SyntheticEvent } from 'react';
 import {
   Autocomplete,
   TextField,
@@ -45,7 +45,7 @@ export function TopicAutocomplete({
   const [inputValue, setInputValue] = useState('');
 
   const handleChange = useCallback(
-    (_: never, newValue: TopicOption | null) => {
+    (_: SyntheticEvent<Element, Event>, newValue: TopicOption | null) => {
       onSelectTopic(newValue ? newValue.id : null);
     },
     [onSelectTopic],

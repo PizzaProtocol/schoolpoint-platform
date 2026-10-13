@@ -1,19 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { developerAxiosClient, DeveloperSessionUnavailableError } from '../developerApi';
+import { apiClient } from '../../../../shared/api/client/ApiClient';
+import { UnauthorizedError, ForbiddenError } from '../../../../shared/api/errors';
+import { DeveloperSessionUnavailableError } from '../developerApi';
 import { developerSessionApi } from '../developerSessionApi';
 
-vi.mock('../developerApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../developerApi')>();
-  return {
-    ...actual,
-    developerAxiosClient: {
-      get: vi.fn(),
-      post: vi.fn(),
-    },
-  };
-});
+vi.mock('../../../../shared/api/client/ApiClient', () => ({
+  apiClient: {
+    get: vi.fn(),
+    post: vi.fn(),
+  },
+}));
 
-const mockedClient = vi.mocked(developerAxiosClient);
+const mockedGet = vi.mocked(apiClient.get);
+const mockedPost = vi.mocked(apiClient.post);
 
 describe('developerSessionApi', () => {
   beforeEach(() => {
@@ -28,17 +27,17 @@ describe('developerSessionApi', () => {
         expiresAt: '2025-01-01T01:00:00Z',
         remainingSeconds: 3600,
       };
-      mockedClient.get.mockResolvedValue({ data: mockData });
+      mockedGet.mockResolvedValue(mockData);
 
       const result = await developerSessionApi.getSession();
 
       expect(result).toEqual(mockData);
-      expect(mockedClient.get).toHaveBeenCalledWith('/api/dev/session');
+      expect(mockedGet).toHaveBeenCalledWith('/api/dev/session');
     });
 
     it('returns session status with enabled=false', async () => {
       const mockData = { enabled: false, remainingSeconds: 0 };
-      mockedClient.get.mockResolvedValue({ data: mockData });
+      mockedGet.mockResolvedValue(mockData);
 
       const result = await developerSessionApi.getSession();
 
@@ -47,7 +46,7 @@ describe('developerSessionApi', () => {
     });
 
     it('throws DeveloperSessionUnavailableError on 403', async () => {
-      mockedClient.get.mockRejectedValue({ response: { status: 403 } });
+      mockedGet.mockRejectedValue(new ForbiddenError());
 
       await expect(developerSessionApi.getSession()).rejects.toThrow(
         DeveloperSessionUnavailableError,
@@ -55,7 +54,7 @@ describe('developerSessionApi', () => {
     });
 
     it('throws DeveloperSessionUnavailableError on 401', async () => {
-      mockedClient.get.mockRejectedValue({ response: { status: 401 } });
+      mockedGet.mockRejectedValue(new UnauthorizedError());
 
       await expect(developerSessionApi.getSession()).rejects.toThrow(
         DeveloperSessionUnavailableError,
@@ -64,21 +63,21 @@ describe('developerSessionApi', () => {
 
     it('rethrows non-401/403 errors unchanged', async () => {
       const networkError = new Error('Network Error');
-      mockedClient.get.mockRejectedValue(networkError);
+      mockedGet.mockRejectedValue(networkError);
 
       await expect(developerSessionApi.getSession()).rejects.toThrow('Network Error');
     });
 
     it('rethrows errors without response property', async () => {
       const unknownError = new Error('Something went wrong');
-      mockedClient.get.mockRejectedValue(unknownError);
+      mockedGet.mockRejectedValue(unknownError);
 
       await expect(developerSessionApi.getSession()).rejects.toThrow('Something went wrong');
     });
 
     it('rethrows DeveloperSessionUnavailableError from interceptor directly', async () => {
       const devError = new DeveloperSessionUnavailableError('Forbidden', 403);
-      mockedClient.get.mockRejectedValue(devError);
+      mockedGet.mockRejectedValue(devError);
 
       await expect(developerSessionApi.getSession()).rejects.toThrow(
         DeveloperSessionUnavailableError,
@@ -88,15 +87,15 @@ describe('developerSessionApi', () => {
 
   describe('enableSession', () => {
     it('calls POST /api/dev/session/enable', async () => {
-      mockedClient.post.mockResolvedValue({ data: undefined });
+      mockedPost.mockResolvedValue(undefined);
 
       await developerSessionApi.enableSession();
 
-      expect(mockedClient.post).toHaveBeenCalledWith('/api/dev/session/enable');
+      expect(mockedPost).toHaveBeenCalledWith('/api/dev/session/enable');
     });
 
     it('throws DeveloperSessionUnavailableError on 403', async () => {
-      mockedClient.post.mockRejectedValue({ response: { status: 403 } });
+      mockedPost.mockRejectedValue(new ForbiddenError());
 
       await expect(developerSessionApi.enableSession()).rejects.toThrow(
         DeveloperSessionUnavailableError,
@@ -106,15 +105,15 @@ describe('developerSessionApi', () => {
 
   describe('disableSession', () => {
     it('calls POST /api/dev/session/disable', async () => {
-      mockedClient.post.mockResolvedValue({ data: undefined });
+      mockedPost.mockResolvedValue(undefined);
 
       await developerSessionApi.disableSession();
 
-      expect(mockedClient.post).toHaveBeenCalledWith('/api/dev/session/disable');
+      expect(mockedPost).toHaveBeenCalledWith('/api/dev/session/disable');
     });
 
     it('throws DeveloperSessionUnavailableError on 401', async () => {
-      mockedClient.post.mockRejectedValue({ response: { status: 401 } });
+      mockedPost.mockRejectedValue(new UnauthorizedError());
 
       await expect(developerSessionApi.disableSession()).rejects.toThrow(
         DeveloperSessionUnavailableError,

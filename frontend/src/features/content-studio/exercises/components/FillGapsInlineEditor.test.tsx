@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, act } from '@testing-library/react';
-import React from 'react';
 import { FillGapsInlineEditor } from './FillGapsInlineEditor';
 import type { ContentBlock } from '../../questions/types/Question';
 
@@ -9,8 +8,6 @@ const GAP: ContentBlock = {
   type: 'answer_placeholder',
   id: 'g1',
   expectedType: 'TEXT',
-  acceptedTypes: ['TEXT'],
-  settings: { caseSensitive: false, trimWhitespace: true, normalizeWhitespace: true },
 };
 const TEXT_B: ContentBlock = { type: 'text', id: 't2', value: 'Москва' };
 
@@ -39,7 +36,7 @@ function setup(blocks: ContentBlock[], overrides: Record<string, unknown> = {}) 
     />,
   );
   const container = result.getByTestId('fill-gaps-inline-editor') as HTMLDivElement;
-  return { container, onBlocksChange, onFocusPlaceholder, ...result };
+  return { ...result, container, onBlocksChange, onFocusPlaceholder };
 }
 
 describe('FillGapsInlineEditor — rendering', () => {
@@ -67,7 +64,7 @@ describe('FillGapsInlineEditor — rendering', () => {
     const blocks: ContentBlock[] = [
       TEXT_A, GAP,
       { type: 'text', id: 't3', value: 'столица ' },
-      { type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT', acceptedTypes: ['TEXT'], settings: { caseSensitive: false, trimWhitespace: true, normalizeWhitespace: true } },
+      { type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT' },
       { type: 'text', id: 't4', value: 'России' },
     ];
     const { container } = setup(blocks);
@@ -124,8 +121,7 @@ describe('FillGapsInlineEditor — external reconciliation (rerender)', () => {
   it('re-renders with new blocks on structural change', () => {
     const { container, rerender } = setup(DEFAULT_BLOCKS);
     const newGap: ContentBlock = {
-      type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT', acceptedTypes: ['TEXT'],
-      settings: { caseSensitive: false, trimWhitespace: true, normalizeWhitespace: true },
+      type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT',
     };
     const newBlocks: ContentBlock[] = [
       TEXT_A, GAP,
@@ -171,8 +167,7 @@ describe('FillGapsInlineEditor — external reconciliation (rerender)', () => {
   it('handles adding a new gap externally', () => {
     const { container, rerender } = setup(DEFAULT_BLOCKS);
     const newGap: ContentBlock = {
-      type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT', acceptedTypes: ['TEXT'],
-      settings: { caseSensitive: false, trimWhitespace: true, normalizeWhitespace: true },
+      type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT',
     };
     const newBlocks: ContentBlock[] = [TEXT_A, GAP, TEXT_B, newGap, { type: 'text', id: 't5', value: ' extra' }];
     act(() => {
@@ -336,9 +331,9 @@ describe('FillGapsInlineEditor — selection persistence for Make Gap', () => {
   it('multiple gaps maintain individual identities', () => {
     const blocks: ContentBlock[] = [
       { type: 'text', id: 't1', value: 'A ' },
-      { type: 'answer_placeholder', id: 'g1', expectedType: 'TEXT', acceptedTypes: ['TEXT'], settings: { caseSensitive: false, trimWhitespace: true, normalizeWhitespace: true } },
+      { type: 'answer_placeholder', id: 'g1', expectedType: 'TEXT' },
       { type: 'text', id: 't2', value: ' B ' },
-      { type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT', acceptedTypes: ['TEXT'], settings: { caseSensitive: false, trimWhitespace: true, normalizeWhitespace: true } },
+      { type: 'answer_placeholder', id: 'g2', expectedType: 'TEXT' },
       { type: 'text', id: 't3', value: ' C' },
     ];
     const { container } = setup(blocks);

@@ -26,8 +26,8 @@ export function resolveCategoryColor(category: AuditEventCategory | null | undef
 }
 
 export function resolveCategoryIcon(category: AuditEventCategory | null | undefined): MaterialSymbolName {
-  if (!category) return 'category';
-  return AUDIT_CATEGORY_CONFIG[category]?.icon ?? 'category';
+  if (!category) return 'unknown';
+  return AUDIT_CATEGORY_CONFIG[category]?.icon ?? 'unknown';
 }
 
 export function resolveCategoryDisplay(

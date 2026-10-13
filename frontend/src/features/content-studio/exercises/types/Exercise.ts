@@ -1,4 +1,5 @@
 /** Типы упражнений (backend — ExerciseType). */
+import type { VisibilityScope } from "../../topics/types/Topic";
 export type ExerciseType = 'QUIZ' | 'TASK' | 'FLASHCARDS' | 'GAME' | 'SIMULATION';
 
 /** Статус жизненного цикла упражнения (backend — ExerciseStatus). */
@@ -18,7 +19,7 @@ export interface Exercise {
   subjectId: number | null;
   purpose: string | null;
   language: string | null;
-  visibilityScope: string | null;
+  visibilityScope: VisibilityScope | null;
   usageCount: number;
   questionsCount: number;
   totalPoints: number;
@@ -41,7 +42,7 @@ export interface ExerciseCreateRequest {
   subjectId?: number | null;
   purpose?: string | null;
   language?: string | null;
-  visibilityScope?: string | null;
+  visibilityScope?: VisibilityScope | null;
   gradeIds?: number[];
   topicIds?: number[];
   tagIds?: string[];
@@ -57,7 +58,7 @@ export interface ExerciseUpdateRequest {
   subjectId?: number | null;
   purpose?: string | null;
   language?: string | null;
-  visibilityScope?: string | null;
+  visibilityScope?: VisibilityScope | null;
   gradeIds?: number[];
   programGradeIds?: number[];
   topicIds?: number[];
@@ -90,7 +91,7 @@ export const EXERCISE_STATUS_LABELS: Record<ExerciseStatus, string> = {
 };
 
 /** Человекочитаемые подписи областей видимости. */
-export const VISIBILITY_SCOPE_LABELS: Record<string, string> = {
+export const VISIBILITY_SCOPE_LABELS: Record<VisibilityScope, string> = {
   PRIVATE: 'Приватное',
   CLASS: 'Класс',
   SCHOOL: 'Школа',
@@ -98,7 +99,7 @@ export const VISIBILITY_SCOPE_LABELS: Record<string, string> = {
   RESTRICTED: 'Ограниченное',
 };
 
-export const VISIBILITY_SCOPE_OPTIONS: { value: string; label: string }[] = [
+export const VISIBILITY_SCOPE_OPTIONS: { value: VisibilityScope; label: string }[] = [
   { value: 'PRIVATE', label: 'Приватное' },
   { value: 'CLASS', label: 'Класс' },
   { value: 'SCHOOL', label: 'Школа' },

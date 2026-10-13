@@ -54,7 +54,7 @@ export function CrudProvider<
   const [searchParams, setSearchParams] = useSearchParams();
 
   const config = useMemo(
-    () => pluginRegistry.applyConfig(rawConfig) as EntityConfig<TEntity, TFilters>,
+    () => pluginRegistry.applyConfig(rawConfig),
     [rawConfig],
   );
 

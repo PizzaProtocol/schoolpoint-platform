@@ -30,13 +30,18 @@ export interface CrudComponentOverrides {
   EmptyState: React.ComponentType<unknown>;
 }
 
-export interface CrudPluginConfig<TEntity extends { id: number }> {
+// NOTE: '_TEntity' is intentionally unused. Entity variance lives on the
+// generic 'onConfig' method below (a plugin stored as CrudPluginConfig<X>
+// must transform EntityConfig<T, F> for the *caller's* T/F, not its own X).
+// The parameter is kept so existing 'CrudPluginConfig<{ id: number }>'
+// annotations stay valid without churn.
+export interface CrudPluginConfig<_TEntity extends { id: number }> {
   id: string;
   priority?: number;
 
-  onConfig?: (
-    config: EntityConfig<TEntity>,
-  ) => EntityConfig<TEntity>;
+  onConfig?: <T extends { id: number }, F extends Record<string, unknown>>(
+    config: EntityConfig<T, F>,
+  ) => EntityConfig<T, F>;
 
   onBeforeCreate?: (data: Record<string, unknown>) => Record<string, unknown>;
   onAfterCreate?: <T>(entity: T) => void;
@@ -53,7 +58,7 @@ export interface CrudPluginConfig<TEntity extends { id: number }> {
   toolbarActions?: (context: CrudActionContext) => CrudAction[];
   tableActions?: (item: unknown, context: CrudActionContext) => CrudAction[];
   bulkActions?: (context: CrudActionContext) => CrudAction[];
-  extraColumns?: CrudColumn[];
+  extraColumns?: CrudColumn<unknown>[];
   extraFormFields?: CrudFormField[];
 
   componentOverrides?: Partial<CrudComponentOverrides>;

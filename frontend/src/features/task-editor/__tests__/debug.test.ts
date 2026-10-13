@@ -37,6 +37,8 @@ describe('debug', () => {
     vi.mocked(questionsApi.updateVersion).mockResolvedValue({
       id: 'q-1', createdBy: 1, activityId: 538,
       currentVersion: {
+        sentenceBuilderContent: null,
+        answerFeedbackMode: 'IMMEDIATE',
         id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
         explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
         xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -47,6 +49,7 @@ describe('debug', () => {
       publishedVersion: null, snapshotId: null,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       version: 2, versions: [],
+      exerciseId: null,
     } as QuestionResponse);
 
     useTaskEditorStore.getState().setDocument({
@@ -56,6 +59,7 @@ describe('debug', () => {
         createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
         createTextNode('input_1', { x: 0, y: 100 }),
       ],
+      inputs: [],
     });
 
     const { result } = renderHook(() => useTaskEditorAutosave(403));

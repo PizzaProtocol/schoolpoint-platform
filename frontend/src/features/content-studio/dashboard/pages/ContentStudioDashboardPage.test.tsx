@@ -84,13 +84,8 @@ const makePage = (topics: Topic[]): PageResponse<Topic> => ({
   content: topics,
   totalElements: topics.length,
   totalPages: 1,
-  number: 0,
+  page: 0,
   size: topics.length,
-  pageable: { page: 0, size: topics.length, sort: [], offset: 0, paged: true, unpaged: false },
-  first: true,
-  last: true,
-  empty: topics.length === 0,
-  numberOfElements: topics.length,
 });
 
 const fixtureData = () => {

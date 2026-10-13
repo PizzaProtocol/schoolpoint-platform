@@ -8,7 +8,6 @@ import {
   RouterProvider,
   createMemoryRouter,
   useLocation,
-  type Router as RouterInstance,
 } from 'react-router-dom';
 import ContentStudioRoutes from './ContentStudioRoutes';
 import { NotifierProvider } from '../../app/providers/NotifierProvider';
@@ -81,7 +80,7 @@ const SAVED_CONTEXT = {
   gradeName: '1 класс',
   subjectId: 201,
   subjectName: 'Математика',
-  programStatus: 'DRAFT',
+  programStatus: 'DRAFT' as const,
 };
 
 vi.mock('@/shared/rbac/hooks/usePermissions', () => ({
@@ -147,11 +146,7 @@ const LocationProbe: React.FC = () => {
   return <output data-testid="location">{location.pathname}</output>;
 };
 
-interface RenderResult {
-  router: RouterInstance;
-}
-
-function renderContentAt(path: string): RenderResult {
+function renderContentAt(path: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
