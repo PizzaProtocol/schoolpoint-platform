@@ -1,10 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import type { PageViewport } from 'pdfjs-dist';
-import { ANNOTATION_DEFAULTS, PENCIL_MIN_DISTANCE_PDF } from './annotationTypes';
+import { ANNOTATION_DEFAULTS } from './annotationTypes';
 import { createStrokeAnnotation, shouldCreateStrokeAnnotation, createBrushAnnotation, createPencilAnnotation } from './pencilLogic';
 import { viewportPointToPdfPoint } from '../pdf/pdfCoordinates';
 import { editorReducer } from './editorReducer';
 import { INITIAL_STATE } from './types';
+import type { EditorState } from './types';
 
 function mockViewport(pageWidth: number, pageHeight: number, scale: number): PageViewport {
   return {
@@ -145,7 +146,7 @@ describe('Phase 4.1 hardening + Phase 5 Brush', () => {
   });
 
   it('Brush undo/redo shared history with Pencil', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     const pAnn = createPencilAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)!;
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: pAnn });
     const bAnn = createBrushAnnotation(0, [{ x: 30, y: 30 }, { x: 40, y: 40 }], 1)!;
@@ -162,7 +163,7 @@ describe('Phase 4.1 hardening + Phase 5 Brush', () => {
   });
 
   it('page isolation for brush', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'BRUSH' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'BRUSH' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: createBrushAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)! });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: createBrushAnnotation(1, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 1)! });
     expect(state.annotations.filter((a) => a.pageIndex === 0).length).toBe(1);
@@ -170,7 +171,7 @@ describe('Phase 4.1 hardening + Phase 5 Brush', () => {
   });
 
   it('SELECT restores field interaction (tool not PENCIL/BRUSH)', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     const isStrokeActive = (tool: string) => (tool === 'PENCIL' || tool === 'BRUSH');
     expect(isStrokeActive(state.annotationTool)).toBe(true);
     state = editorReducer(state, { type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
@@ -178,7 +179,7 @@ describe('Phase 4.1 hardening + Phase 5 Brush', () => {
   });
 
   it('tool state resets on mode change DESIGN→FILL/VIEW', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'BRUSH' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'BRUSH' as const };
     state = editorReducer(state, { type: 'SET_MODE', mode: 'FILL' });
     expect(state.annotationTool).toBe('SELECT');
     state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };

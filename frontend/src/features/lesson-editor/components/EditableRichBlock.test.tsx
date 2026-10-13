@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,7 +18,7 @@ type InlineNodeLike = { type: string; text?: string; marks?: unknown[]; children
 const H = 'Hello world';
 
 function paragraph(...children: unknown[]): BlockChildNode {
-  return { type: 'paragraph', children: children as BlockChildNode['children'] };
+  return { type: 'paragraph', children: children as InlineNode[] };
 }
 
 function sheet(children: unknown[]): BlockChildNode[] {
@@ -26,7 +26,7 @@ function sheet(children: unknown[]): BlockChildNode[] {
 }
 
 /** Stateful harness: propagation via onChange mirrors the real lesson store. */
-function renderBlock(initial: BlockChildNode[], onCommit: (next: BlockChildNode[]) => void = vi.fn()) {
+function renderBlock(initial: BlockChildNode[], onCommit: Mock<(next: BlockChildNode[]) => void> = vi.fn()) {
   function Harness() {
     const [value, setValue] = useState(initial);
     return (
@@ -781,7 +781,7 @@ describe('EditableRichBlock — paragraph structure survives blur (canvas layout
     fireEvent.blur(editor);
 
     expect(onCommit).toHaveBeenCalledTimes(1);
-    expect((onCommit.mock.calls[0][0] as BlockChildNode[]).map((child) => child.children)).toEqual([
+    expect((onCommit.mock.calls[0][0] as BlockChildNode[]).map((child) => (child.type === 'paragraph' ? child.children : []))).toEqual([
       [{ type: 'text', text: 'Первая' }],
       [{ type: 'text', text: 'вторая' }],
     ]);

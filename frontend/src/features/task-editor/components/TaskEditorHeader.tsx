@@ -75,7 +75,10 @@ export function TaskEditorHeader({ topicId, lessonId, activity }: TaskEditorHead
   const mergeSelectedTextNodes = useTaskEditorStore((s) => s.mergeSelectedTextNodes);
 
   const topicContext = useTopicContext();
-  const { data: topic } = useTopicDetail(topicContext, topicId);
+  const { data: topic } = useTopicDetail(
+    topicContext ?? { programId: 0, gradeId: 0, subjectId: 0 },
+    topicId,
+  );
   const { data: lesson } = useLesson(topicId, lessonId);
 
   const [editingTitle, setEditingTitle] = useState(false);

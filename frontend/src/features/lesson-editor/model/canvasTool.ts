@@ -29,6 +29,7 @@ export const DEFAULT_ERASER_SIZE: EraserSize = 32;
 
 /** Pencil drawing color presets (canonical #RRGGBB). */
 export const PENCIL_COLORS = [
+  '#5c6bc0',
   '#000000',
   '#FFFFFF',
   '#EF4444',

@@ -42,13 +42,6 @@ export const AddSubjectDialog: React.FC<AddSubjectDialogProps> = ({
     return allSubjects.filter((s) => !existing.has(s.id));
   }, [allSubjects, grade]);
 
-
-  if (availableSubjects.length === 0 && grade) {
-    const existingIds = new Set(grade.subjects.map((s) => s.subjectId));
-    allSubjects.forEach((subject) => {
-    });
-  }
-
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 600 }}>

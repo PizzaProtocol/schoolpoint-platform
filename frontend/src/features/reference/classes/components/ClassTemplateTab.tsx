@@ -18,7 +18,7 @@ export const ClassTemplateTab: React.FC = () => {
   const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
-  const { data, isLoading, isError, refetch } = useClassTemplates(activeParam);
+  const { data, isLoading, isError, error, refetch } = useClassTemplates(activeParam);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -43,7 +43,7 @@ export const ClassTemplateTab: React.FC = () => {
   };
 
   if (isLoading) return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>;
-  if (isError) return <LoadErrorState onRetry={refetch} />;
+  if (isError) return <LoadErrorState error={error} label={t('classReference.classTemplates')} onRetry={refetch} />;
 
   return (
     <Box>

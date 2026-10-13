@@ -156,7 +156,7 @@ export function PencilSurface({ onStrokeCommitted }: PencilSurfaceProps): ReactN
     }
   };
 
-  const handleLostPointerCapture = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const handleLostPointerCapture = (): void => {
     // The browser can tear capture WITHOUT a preceding pointerup/pointercancel
     // (pointer released outside the window, OS/DevTools takeover, element
     // re-created). In that case endStroke never runs and the stale stroke

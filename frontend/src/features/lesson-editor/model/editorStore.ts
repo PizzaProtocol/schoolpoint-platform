@@ -16,6 +16,8 @@ import type {
 import { createBlock } from '../registry/blockRegistry';
 import { ensureBlocksRegistered } from '../registry/index';
 import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition, isLocalOnlyBlock } from './adapters';
+import { usePdfPanelStore } from './pdfPanelStore';
+import { shiftBlocksBelow } from './blockLayout';
 import { inlineNodesHaveContent } from './textAst';
 import type { DrawingBlockContent } from './drawing';
 import { splitStrokesByEraser } from './drawing';
@@ -160,6 +162,30 @@ interface EditorActions {
    * frame (live drag frames stay in the canvas layout overlay).
    */
   setBlockPositions: (entries: ReadonlyArray<{ id: string; x: number; y: number }>) => void;
+  /**
+   * Universal Push-Down / Pull-Up after a block's height changed
+   * (expand/collapse/resize of ANY block type): every block strictly below
+   * `id` (`position.y > anchor.y`) moves vertically by exactly
+   * `deltaHeight` (`newY = currentY + deltaHeight`), `x` unchanged — via the
+   * pure `shiftBlocksBelow` (model/blockLayout). ONE revision bump drives the
+   * regular autosave, history is debounced (per-frame resize churn collapses
+   * into one undo step, the typing precedent). Full no-op for unknown ids,
+   * zero/non-finite deltas, nothing-below, and readonly — document, revision
+   * and history stay untouched.
+   */
+  applyBlockHeightDelta: (id: string, deltaHeight: number) => void;
+  /**
+   * Switch an AUDIO block between the canvas (`pinned: false`) and the
+   * editor-level pinned area (`pinned: true`). Presentation-only: the block
+   * keeps its id, asset reference, title and canvas `position` (kept intact
+   * while pinned so unpin restores it); only `data.pinned` changes. One
+   * revision bump drives the regular autosave. Idempotent (same state →
+   * full no-op), readOnly/unknown-id/non-AUDIO → no-op. Pinning also drops
+   * the id from the canvas selection (a pinned block has no canvas node, so
+   * keyboard Delete must not catch it invisibly — deletion stays explicit
+   * via the pinned card).
+   */
+  setAudioPinned: (id: string, pinned: boolean) => void;
   deleteBlock: (id: string) => void;
   duplicateBlock: (id: string) => void;
   /**
@@ -572,6 +598,56 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       });
     },
 
+    applyBlockHeightDelta: (id, deltaHeight) => {
+      const state = get();
+      if (state.readOnly) return;
+      if (!Number.isFinite(deltaHeight) || deltaHeight === 0) return;
+      const anchor = state.document.blocks.find((block) => block.id === id);
+      if (anchor == null || !Number.isFinite(anchor.position.y)) return;
+      const blocks = shiftBlocksBelow(state.document.blocks, id, deltaHeight);
+      if (blocks === state.document.blocks) return; // unknown id or nothing below → no-op
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+    setAudioPinned: (id, pinned) => {
+      const state = get();
+      if (state.readOnly) return;
+      const target = state.document.blocks.find((block) => block.id === id);
+      if (!target || target.type !== 'AUDIO') return; // unknown id or non-audio → no-op
+      const audio = target as import('./types').AudioBlock;
+      const current = audio.data.pinned === true;
+      if (current === pinned) return; // idempotent: already in the requested state
+      // Pin sets the flag; unpin REMOVES the key so the document returns to
+      // its pre-pinning shape (byte-identical to old documents). Id, asset
+      // reference, title and canvas position are untouched either way.
+      const data: import('./types').AudioBlockData = { ...audio.data };
+      if (pinned) {
+        data.pinned = true;
+      } else {
+        delete data.pinned;
+      }
+      const blocks = state.document.blocks.map((block) =>
+        block.id === id ? replaceBlockData(block, data) : block,
+      );
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        // A pinned block has no canvas node: drop it from the canvas
+        // selection so keyboard Delete cannot remove it invisibly.
+        selectedBlockId: state.selectedBlockId === id ? null : state.selectedBlockId,
+        selectedBlockIds: state.selectedBlockIds.filter((selectedId) => selectedId !== id),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
     deleteBlock: (id) => {
       const state = get();
       if (state.readOnly) return;
@@ -589,6 +665,14 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         isDirty: true,
         revision: state.revision + 1,
       });
+      // Panel hygiene — single choke point for EVERY delete surface (node
+      // buttons, keyboard, shared commands): removing the expanded PDF
+      // closes the panel, so no stale expanded id can strand the editor in
+      // a takeover over a deleted block. No-op for any other id (the common
+      // case — plain blocks never touch panel state).
+      if (usePdfPanelStore.getState().expandedBlockId === id) {
+        usePdfPanelStore.getState().close();
+      }
     },
 
     duplicateBlock: (id) => {

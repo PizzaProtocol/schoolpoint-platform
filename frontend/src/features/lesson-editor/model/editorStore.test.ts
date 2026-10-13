@@ -11,7 +11,7 @@ import {
 } from './editorStore';
 import { emptyDocument } from './editorStore';
 import { createTextBlock, createHeadingBlock, createMathBlock, createYoutubeBlock, createDividerBlock, createImageBlock, createFileBlock } from './adapters';
-import type { EditorDocument, HeadingBlockData, LessonBlock, LessonBlockType, MathBlock, TextBlockData } from './types';
+import type { EditorDocument, HeadingBlockData, LessonBlock, LessonBlockType, MathBlock, TextBlockData, BlockChildNode } from './types';
 
 beforeEach(() => {
   useEditorStore.getState().reset();
@@ -1494,7 +1494,6 @@ describe('editorStore — strict no-op semantics (UI-state actions)', () => {
 describe('editorStore — convertTextToMath merge semantics', () => {
   const p = (children: unknown[]) => ({ type: 'paragraph', children }) as BlockChildNode;
   const t = (text: string) => ({ type: 'text', text }) as const;
-  const inline = (children: unknown[]) => children as never;
 
   it('whole-paragraph selection in a multi-paragraph TEXT keeps sibling paragraphs verbatim', () => {
     const source = createTextBlock([p([t('Реши:')]), p([t('10+14')]), p([t('Ответ: 24')])]);
@@ -1641,7 +1640,7 @@ describe('editorStore — convertTextToMath: editing state', () => {
   it('full conversion: focusedBlockId is null (no editing mode)', () => {
     const source = createTextBlock([p([t('10+15')])]);
     useEditorStore.getState().setDocument(docWith([source]));
-    const mathId = useEditorStore.getState().convertTextToMath(source.id, [], [], '10+15', 'wholeBlock');
+    const mathId = useEditorStore.getState().convertTextToMath(source.id, [], [], '10+15', 'selection');
     expect(mathId).not.toBeNull();
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
     expect(useEditorStore.getState().selectedBlockId).toBe(mathId);
@@ -1757,5 +1756,64 @@ describe('editorStore — selectManyBlocks idempotency (selection sync fixed poi
     expect(notificationsDuring(() => useEditorStore.getState().selectManyBlocks([a, a]))).toBe(0);
     expect(useEditorStore.getState().selectedBlockIds).toBe(before);
     expect(useEditorStore.getState().selectedBlockIds).toEqual([a]);
+  });
+});
+describe('editorStore — applyBlockHeightDelta (universal Push-Down / Pull-Up)', () => {
+  function seedColumn(): { audio: string; pdf: string; text: string; image: string } {
+    const store = useEditorStore.getState();
+    const audio = store.insertBlockAt('AUDIO', 0)!;
+    const pdf = useEditorStore.getState().insertBlockAt('PDF', 1)!;
+    const text = useEditorStore.getState().insertBlockAt('TEXT', 2)!;
+    const image = useEditorStore.getState().insertBlockAt('IMAGE', 3)!;
+    useEditorStore.getState().setBlockPositions([
+      { id: audio, x: 0, y: 0 },
+      { id: pdf, x: 0, y: 200 },
+      { id: text, x: 50, y: 500 },
+      { id: image, x: 50, y: 700 },
+    ]);
+    return { audio, pdf, text, image };
+  }
+
+  function yOf(id: string): { x: number; y: number } {
+    const block = useEditorStore.getState().document.blocks.find((b) => b.id === id)!;
+    return { ...block.position };
+  }
+
+  it('pushes every block below down by deltaH in one revision (x unchanged, any type)', () => {
+    const { audio, pdf, text, image } = seedColumn();
+    const revision = useEditorStore.getState().revision;
+    useEditorStore.getState().applyBlockHeightDelta(pdf, 300);
+    expect(yOf(pdf)).toEqual({ x: 0, y: 200 });
+    expect(yOf(audio)).toEqual({ x: 0, y: 0 });
+    expect(yOf(text)).toEqual({ x: 50, y: 800 });
+    expect(yOf(image)).toEqual({ x: 50, y: 1000 });
+    expect(useEditorStore.getState().revision).toBe(revision + 1);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+
+  it('pulls blocks below back up on collapse (negative delta restores positions)', () => {
+    const { pdf, text, image } = seedColumn();
+    useEditorStore.getState().applyBlockHeightDelta(pdf, 300);
+    useEditorStore.getState().applyBlockHeightDelta(pdf, -300);
+    expect(yOf(text)).toEqual({ x: 50, y: 500 });
+    expect(yOf(image)).toEqual({ x: 50, y: 700 });
+  });
+
+  it('is a full no-op for unknown ids, zero/non-finite deltas, nothing-below and readonly', () => {
+    const { pdf, image } = seedColumn();
+    const state = () => useEditorStore.getState();
+    const beforeDoc = state().document;
+    const beforeRevision = state().revision;
+    state().applyBlockHeightDelta('missing', 100);
+    state().applyBlockHeightDelta(pdf, 0);
+    state().applyBlockHeightDelta(pdf, NaN);
+    state().applyBlockHeightDelta(image, 100); // last block: nothing below
+    expect(state().document).toBe(beforeDoc);
+    expect(state().revision).toBe(beforeRevision);
+    state().setReadOnly(true);
+    state().applyBlockHeightDelta(pdf, 100);
+    expect(state().document).toBe(beforeDoc);
+    expect(state().revision).toBe(beforeRevision);
+    state().setReadOnly(false);
   });
 });

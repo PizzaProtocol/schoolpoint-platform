@@ -5,6 +5,7 @@ import { ANNOTATION_DEFAULTS } from './annotationTypes';
 import { viewportPointToPdfPoint } from '../pdf/pdfCoordinates';
 import { editorReducer } from './editorReducer';
 import { INITIAL_STATE } from './types';
+import type { EditorState } from './types';
 
 function mockViewport(pageWidth: number, pageHeight: number, scale: number): PageViewport {
   return {
@@ -78,7 +79,7 @@ describe('Pencil pipeline — Phase 4', () => {
 
   it('7. pointercancel discards active stroke (no annotation)', () => {
     // activeStroke held in ref, cancel clears without commit — reducer unaffected
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     const beforeLen = state.annotations.length;
     // simulate cancel: do not dispatch ADD_ANNOTATION
     expect(state.annotations).toHaveLength(beforeLen);
@@ -91,7 +92,7 @@ describe('Pencil pipeline — Phase 4', () => {
   });
 
   it('9. activeStroke does not enter reducer state before commit', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     // before commit, reducer unchanged
     expect(state.annotations).toHaveLength(0);
     // only after pointerup we commit
@@ -101,7 +102,7 @@ describe('Pencil pipeline — Phase 4', () => {
   });
 
   it('10. ADD_ANNOTATION creates exactly one history entry', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     const ann = createPencilAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)!;
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: ann });
     expect(state.undoStack).toHaveLength(1);
@@ -109,7 +110,7 @@ describe('Pencil pipeline — Phase 4', () => {
   });
 
   it('11. undo removes stroke', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     const ann = createPencilAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)!;
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: ann });
     state = editorReducer(state, { type: 'UNDO' });
@@ -117,7 +118,7 @@ describe('Pencil pipeline — Phase 4', () => {
   });
 
   it('12. redo restores stroke', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     const ann = createPencilAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)!;
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: ann });
     state = editorReducer(state, { type: 'UNDO' });
@@ -127,7 +128,7 @@ describe('Pencil pipeline — Phase 4', () => {
   });
 
   it('13. page isolation', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'PENCIL' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: createPencilAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)! });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: createPencilAnnotation(1, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 1)! });
     expect(state.annotations.filter((a) => a.pageIndex === 0)).toHaveLength(1);

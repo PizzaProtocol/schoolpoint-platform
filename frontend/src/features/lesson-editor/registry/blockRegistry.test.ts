@@ -69,6 +69,7 @@ const DEFAULT_DATA_FACTORY: { [TType in LessonBlockType]: () => LessonBlockByTyp
   FILE: () => ({ assetId: '' }),
   AUDIO: () => ({ assetId: '' }),
   PDF: () => ({ assetId: '', fields: [], annotations: [] }),
+  EPUB: () => ({ assetId: '' }),
   DRAWING: () => ({ strokes: [] }),
   EXCALIDRAW: () => ({}),
   CALCULATOR: () => ({}),
@@ -106,7 +107,7 @@ describe('blockRegistry', () => {
     // NOTE: a fresh module bootstraps the built-ins on first lookup
     // (ensureBuiltins), so the palette holds exactly the built-ins — the
     // isolation guarantee is about EXTENSIONS never leaking, not emptiness.
-    expect(getPaletteDefinitions()).toHaveLength(14);
+    expect(getPaletteDefinitions()).toHaveLength(15);
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(false);
   });
 
@@ -125,7 +126,7 @@ describe('blockRegistry', () => {
     defineBlock(sampleDefinition('EXCALIDRAW'));
     expect(hasBlockDefinition('TEXT')).toBe(true);
     expect(hasBlockDefinition('EXCALIDRAW')).toBe(true);
-    expect(getPaletteDefinitions().length).toBe(15);
+    expect(getPaletteDefinitions().length).toBe(16);
 
     resetRegistry();
 
@@ -139,16 +140,16 @@ describe('blockRegistry', () => {
     expect(getEditorAny('TEXT')).toBeUndefined();
   });
 
-  it('registry boots with the fourteen active definitions (incl. AUDIO + PDF)', () => {
+  it('registry boots with the fifteen active definitions (incl. AUDIO + PDF + EPUB)', () => {
     registerAllBlocks();
 
     expect(getRegisteredDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'EPUB', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
     ]);
     for (const type of getRegisteredDefinitions().map((d) => d.type)) {
       expect(hasBlockDefinition(type), `${type} должен быть зарегистрирован`).toBe(true);
     }
-    expect(getPaletteDefinitions().length).toBe(14);
+    expect(getPaletteDefinitions().length).toBe(15);
   });
 
   it('palette preserves registration order, extensions appended last', () => {
@@ -157,7 +158,7 @@ describe('blockRegistry', () => {
 
     const paletteTypes = getPaletteDefinitions().map((d) => d.type);
     expect(paletteTypes).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE', 'EXCALIDRAW',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'EPUB', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE', 'EXCALIDRAW',
     ]);
   });
 
@@ -168,7 +169,7 @@ describe('blockRegistry', () => {
     expect(() => registerAllBlocks()).not.toThrow();
     // Registry remains consistent: palette order untouched.
     expect(getPaletteDefinitions().map((d) => d.type)).toEqual([
-      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
+      'TEXT', 'HEADING', 'QUOTE', 'CALLOUT', 'DIVIDER', 'MATH', 'YOUTUBE', 'IMAGE', 'FILE', 'AUDIO', 'PDF', 'EPUB', 'DRAWING', 'ACTIVITY_REFERENCE', 'QUESTION_REFERENCE',
     ]);
   });
 

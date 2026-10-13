@@ -45,13 +45,12 @@ function documentDto(overrides: Partial<PdfExerciseDocumentDto> = {}): PdfExerci
   return {
     id: 'doc-1',
     exerciseId: 7,
-    originalName: 'q1.png',
-    fileKey: 'k',
+    mediaAssetId: 1,
     pageCount: 1,
-    sizeBytes: 8,
+    sourcePageIndices: null,
     fields: [],
     annotations: [],
-    questionId: 10,
+    questionId: 'q10',
     title: 'Q1',
     sourceType: 'IMAGE',
     imageWidth: 800,
@@ -82,11 +81,11 @@ function fieldDto(id: string, name: string) {
   };
 }
 
-function block(questionId: number): QuestionReferenceBlock {
+function block(questionId: string): QuestionReferenceBlock {
   return { id: `b${questionId}`, type: 'question_reference', data: { questionId } } as unknown as QuestionReferenceBlock;
 }
 
-function renderCard(questionId = 10): ReactElement {
+function renderCard(questionId = 'q10'): ReactElement {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={client}>
@@ -106,7 +105,7 @@ function renderCard(questionId = 10): ReactElement {
 }
 
 /** Mount and switch to DESIGN (the mode that owns the M3.5 toolbar). */
-async function renderInDesign(questionId = 10): Promise<void> {
+async function renderInDesign(questionId = 'q10'): Promise<void> {
   render(renderCard(questionId));
   const designBtn = await screen.findByRole('button', { name: 'Дизайн' });
   await waitFor(() => expect(designBtn).toBeEnabled());
@@ -152,8 +151,8 @@ beforeEach(() => {
     error: null,
   } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
   vi.spyOn(pdfExerciseDocumentApi, 'downloadFile').mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
-  vi.spyOn(pdfExerciseDocumentApi, 'replaceFields').mockResolvedValue(undefined);
-  vi.spyOn(pdfExerciseDocumentApi, 'replaceAnnotations').mockResolvedValue(undefined);
+  vi.spyOn(pdfExerciseDocumentApi, 'replaceFields').mockResolvedValue([]);
+  vi.spyOn(pdfExerciseDocumentApi, 'replaceAnnotations').mockResolvedValue([]);
   mockedDetect.mockResolvedValue({ fields: [], imageWidth: 800, imageHeight: 600, sourceType: 'IMAGE' });
 });
 
@@ -260,7 +259,7 @@ describe('InteractiveImageCard — toolbar visibility by mode and role (M3.5 §1
 describe('InteractiveImageCard — two cards keep independent tool state', () => {
   it('a tool chosen in card A does not change card B', async () => {
     mockedDocs.mockReturnValue({
-      data: [documentDto(), documentDto({ id: 'doc-2', questionId: 20 })],
+      data: [documentDto(), documentDto({ id: 'doc-2', questionId: 'q20' })],
       isLoading: false,
       error: null,
     } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
@@ -268,10 +267,10 @@ describe('InteractiveImageCard — two cards keep independent tool state', () =>
     render(
       <QueryClientProvider client={client}>
         <div data-testid="card-a">
-          <InteractiveImageCard block={block(10)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q10')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
         <div data-testid="card-b">
-          <InteractiveImageCard block={block(20)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q20')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
       </QueryClientProvider>,
     );
@@ -493,6 +492,7 @@ describe('InteractiveImageCard — DESIGN field editing (M3.5 §8/§9)', () => {
 
     await waitFor(() => expect(replaceFields).toHaveBeenCalled());
     const saved = replaceFields.mock.calls[0][2].find((f: { name: string }) => f.name === 'field_1');
+    if (saved == null) throw new Error('expected field_1 in saved fields');
     expect(saved.correctAnswers).toBe(JSON.stringify(['кот']));
   });
 
@@ -522,7 +522,7 @@ describe('InteractiveImageCard — two cards keep independent annotations (M3.5 
     mockMeasuredWidth();
     const replaceAnnotations = vi.spyOn(pdfExerciseDocumentApi, 'replaceAnnotations');
     mockedDocs.mockReturnValue({
-      data: [documentDto(), documentDto({ id: 'doc-2', questionId: 20 })],
+      data: [documentDto(), documentDto({ id: 'doc-2', questionId: 'q20' })],
       isLoading: false,
       error: null,
     } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
@@ -530,10 +530,10 @@ describe('InteractiveImageCard — two cards keep independent annotations (M3.5 
     render(
       <QueryClientProvider client={client}>
         <div data-testid="card-a">
-          <InteractiveImageCard block={block(10)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q10')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
         <div data-testid="card-b">
-          <InteractiveImageCard block={block(20)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q20')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
       </QueryClientProvider>,
     );
@@ -557,7 +557,7 @@ describe('InteractiveImageCard — two cards keep independent annotations (M3.5 
 
   it('a field deleted in card A never removes the field of card B', async () => {
     mockedDocs.mockReturnValue({
-      data: [documentDto({ fields: [fieldDto('f1', 'field_1')] }), documentDto({ id: 'doc-2', questionId: 20, fields: [fieldDto('f2', 'field_2')] })],
+      data: [documentDto({ fields: [fieldDto('f1', 'field_1')] }), documentDto({ id: 'doc-2', questionId: 'q20', fields: [fieldDto('f2', 'field_2')] })],
       isLoading: false,
       error: null,
     } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
@@ -565,10 +565,10 @@ describe('InteractiveImageCard — two cards keep independent annotations (M3.5 
     render(
       <QueryClientProvider client={client}>
         <div data-testid="card-a">
-          <InteractiveImageCard block={block(10)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q10')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
         <div data-testid="card-b">
-          <InteractiveImageCard block={block(20)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q20')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
       </QueryClientProvider>,
     );
@@ -649,7 +649,7 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
     // …and persist for A only (B keeps 18pt blue).
     await waitFor(() => {
       expect(replaceAnnotations).toHaveBeenCalled();
-      const dtos = replaceAnnotations.mock.calls.at(-1)![2] as Array<Record<string, unknown>>;
+      const dtos = replaceAnnotations.mock.calls.at(-1)![2];
       expect(dtos.find((d) => d.id === 't1')).toMatchObject({ fontSize: 24, color: '#ef4444', textContent: 'Alpha' });
       expect(dtos.find((d) => d.id === 't2')).toMatchObject({ fontSize: 18, color: '#3b82f6', textContent: 'Beta' });
     });
@@ -676,7 +676,7 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
     await renderInDesign();
 
     // Тт creates a 16pt box (tool default), selected.
-    fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок' }));
     const first = document.querySelector('[data-text-box-id]') as HTMLElement;
     expect(first).toHaveAttribute('data-text-box-selected');
     expect(getComputedStyle(first).fontSize).toBe('10px'); // 16pt @ scale 0.625
@@ -691,7 +691,7 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
     expect(getComputedStyle(first).fontSize).toBe('10px');
 
     // …the next Тт click creates a 20pt box.
-    fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок' }));
     await waitFor(() => expect(document.querySelectorAll('[data-text-box-id]')).toHaveLength(2));
     const created = [...document.querySelectorAll('[data-text-box-id]')].find((el) => el !== first)!;
     expect(getComputedStyle(created).fontSize).toBe('12.5px'); // 20pt @ scale 0.625
@@ -702,7 +702,7 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
 
   it('Answer Settings opened in card A never leaks into card B', async () => {
     mockedDocs.mockReturnValue({
-      data: [documentDto({ fields: [fieldDto('f1', 'field_1')] }), documentDto({ id: 'doc-2', questionId: 20, fields: [fieldDto('f2', 'field_2')] })],
+      data: [documentDto({ fields: [fieldDto('f1', 'field_1')] }), documentDto({ id: 'doc-2', questionId: 'q20', fields: [fieldDto('f2', 'field_2')] })],
       isLoading: false,
       error: null,
     } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
@@ -710,10 +710,10 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
     render(
       <QueryClientProvider client={client}>
         <div data-testid="card-a">
-          <InteractiveImageCard block={block(10)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q10')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
         <div data-testid="card-b">
-          <InteractiveImageCard block={block(20)} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
+          <InteractiveImageCard block={block('q20')} exerciseId={7} collapsed={false} pinned onToggleCollapsed={() => {}} onTogglePinned={() => {}} />
         </div>
       </QueryClientProvider>,
     );

@@ -4,7 +4,8 @@ import { HeadingNode } from './HeadingNode';
 import { useEditorStore } from '../model/editorStore';
 import { useCanvasToolStore } from '../model/canvasTool';
 import { documentToPayload, payloadToDocument, createHeadingBlock } from '../model/adapters';
-import type { BlockChildNode, HeadingBlock, LessonDocument } from '../model/types';
+import type { BlockChildNode, EditorDocument, HeadingBlock } from '../model/types';
+import { DOCUMENT_SCHEMA_VERSION } from '../model/types';
 import type { CanvasNodeData } from '../model/canvasAdapter';
 
 // The resize controls need React Flow context (useStoreApi) — outside a real
@@ -38,6 +39,10 @@ function renderHeadingNode(blockId: string): HTMLElement {
       id={blockId}
       data={{ kind: 'heading', blockId } as CanvasNodeData}
       selected={false}
+      selectable
+      deletable
+      draggable
+      isConnectable={false}
       type="heading"
       zIndex={1}
       positionAbsoluteX={0}
@@ -80,7 +85,7 @@ function setChildren(id: string, text: string): void {
 /** Create a block, put it in the store, then (optionally) fill its children. */
 function docWith(block: HeadingBlock, text?: string): void {
   act(() => {
-    useEditorStore.getState().setDocument({ version: 1, blocks: [block] } as LessonDocument);
+    useEditorStore.getState().setDocument({ schemaVersion: DOCUMENT_SCHEMA_VERSION, blocks: [block] } satisfies EditorDocument);
   });
   if (text != null) setChildren(block.id, text);
 }

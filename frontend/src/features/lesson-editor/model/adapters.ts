@@ -2,6 +2,7 @@ import {
   BLOCK_VERSION,
   DOCUMENT_SCHEMA_VERSION,
   LESSON_BLOCK_TYPES,
+  MAX_EPUB_LOCATION_LENGTH,
   MAX_PDF_ANNOTATIONS_PER_BLOCK,
   MAX_PDF_FIELDS_PER_BLOCK,
   MAX_PDF_FIELD_NAME_LENGTH,
@@ -18,6 +19,8 @@ import type {
   DividerBlock,
   DrawingBlock,
   EditorDocument,
+  EpubBlock,
+  EpubBlockData,
   FileBlock,
   HeadingBlock,
   ImageBlock,
@@ -356,6 +359,27 @@ function sanitizePdfBlockData(value: unknown): PdfBlockData | null {
   return data;
 }
 
+/**
+ * Full sanitization for EPUB block data (mirrors backend `block-epub.json` +
+ * `EpubBlockValidator`): required UUID `assetId`, optional `title` (≤255)
+ * and author `initialEpubLocation` (≤2048, empty = absent). Anything else —
+ * PDF fields, personal progress (`epubLocation`), runtime junk — is stripped
+ * by construction. Personal progress NEVER enters the document (ADR-011):
+ * even if a payload carries it, it is dropped here.
+ */
+function sanitizeEpubBlockData(value: unknown): EpubBlockData | null {
+  if (!isPlainObject(value)) return null;
+  if (typeof value.assetId !== 'string' || !isUuid(value.assetId)) return null;
+  const data: EpubBlockData = {
+    assetId: value.assetId,
+  };
+  const title = asString(value.title, MAX_PDF_TITLE_LENGTH);
+  if (title != null) data.title = title;
+  const initialEpubLocation = asString(value.initialEpubLocation, MAX_EPUB_LOCATION_LENGTH);
+  if (initialEpubLocation != null) data.initialEpubLocation = initialEpubLocation;
+  return data;
+}
+
 function sanitizeBlock(value: unknown): LessonBlock | null {
   if (!isPlainObject(value)) return null;
   if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
@@ -455,12 +479,21 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         position,
         data: { assetId: data.assetId, title: asString(data.title, 255) },
       };
+      // Pinned placement flag: explicit `true` only (missing/false/any other
+      // value = canvas). Unknown values never pin an old block implicitly.
+      if (data.pinned === true) block.data.pinned = true;
       return block;
     }
     case 'PDF': {
       const pdfData = sanitizePdfBlockData(data);
       if (pdfData == null) return null;
       const block: PdfBlock = { id, type, version: BLOCK_VERSION, position, data: pdfData };
+      return block;
+    }
+    case 'EPUB': {
+      const epubData = sanitizeEpubBlockData(data);
+      if (epubData == null) return null;
+      const block: EpubBlock = { id, type, version: BLOCK_VERSION, position, data: epubData };
       return block;
     }
     case 'DRAWING': {
@@ -594,6 +627,9 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (!isUuid(block.data.assetId)) return null;
       const data: AudioBlock['data'] = { assetId: block.data.assetId };
       if (block.data.title != null) data.title = block.data.title;
+      // `pinned: true` is written only when set: unpinned/missing stays
+      // byte-identical to pre-pinning documents (and to old backends).
+      if (block.data.pinned === true) data.pinned = true;
       return { ...block, data };
     }
     case 'PDF': {
@@ -604,6 +640,17 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       // that may have been attached in memory (proxies, blob URLs, zoom).
       if (!isUuid(block.data.assetId)) return null;
       const sanitized = sanitizePdfBlockData(block.data);
+      if (sanitized == null) return null;
+      return { ...block, data: sanitized };
+    }
+    case 'EPUB': {
+      // Same shell-omission rule as PDF: a fresh EPUB block without a
+      // committed assetId can never validate backend-side (block-epub.json
+      // requires a UUID assetId). Personal progress is document-external by
+      // construction (sanitizeEpubBlockData drops it), so no per-user state
+      // can leak into the shared payload here.
+      if (!isUuid(block.data.assetId)) return null;
+      const sanitized = sanitizeEpubBlockData(block.data);
       if (sanitized == null) return null;
       return { ...block, data: sanitized };
     }
@@ -653,6 +700,7 @@ export function isLocalOnlyBlock(block: LessonBlock): boolean {
     case 'IMAGE':
     case 'AUDIO':
     case 'PDF':
+    case 'EPUB':
       return !isUuid(block.data.assetId);
     default:
       return false;
@@ -718,6 +766,13 @@ export function createFileBlock(): FileBlock {
 }
 
 export function createAudioBlock(): AudioBlock {
+  // Canvas default: a fresh AUDIO is born as an ordinary canvas block (no
+  // `pinned` key) strictly below the selected block (see `placeBelowRect` in
+  // the palette/canvas Add flows). Pinning stays an explicit user action
+  // (the card menu "Закрепить"), which moves the block into the editor-level
+  // `PinnedAudioArea`. `sanitizeBlock` and `blockForPayload` round-trip an
+  // explicit `true` only, so legacy documents without the key keep hydrating
+  // as canvas blocks (never implicitly re-pinned).
   return { id: createBlockId(), type: 'AUDIO', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
 }
 
@@ -731,6 +786,20 @@ export function createPdfBlock(): PdfBlock {
     version: BLOCK_VERSION,
     position: defaultBlockPosition(),
     data: { assetId: '', fields: [], annotations: [] },
+  };
+}
+
+export function createEpubBlock(): EpubBlock {
+  // Fresh shell without an asset (PDF precedent): the shell stays in the
+  // editor while the picker/upload is pending and is omitted from the save
+  // payload until a real assetId is committed. No personal progress here —
+  // it lives in lesson_editor_state, never in the block.
+  return {
+    id: createBlockId(),
+    type: 'EPUB',
+    version: BLOCK_VERSION,
+    position: defaultBlockPosition(),
+    data: { assetId: '' },
   };
 }
 
@@ -846,6 +915,11 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
           rects: annotation.rects ? annotation.rects.map((rect) => ({ ...rect })) : undefined,
         })),
       };
+    case 'EPUB':
+      // Flat scalar payload (assetId + title + author location): a shallow
+      // copy owns everything. Personal progress is never on the block, so
+      // duplication can never leak another reader's position.
+      return { ...block.data };
     case 'DRAWING':
       return { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => ({ ...point })) })) };
     case 'ACTIVITY_REFERENCE':
@@ -885,6 +959,8 @@ export function blockHasMeaningfulContent(block: LessonBlock): boolean {
     case 'AUDIO':
       return block.data.assetId.length > 0;
     case 'PDF':
+      return block.data.assetId.length > 0;
+    case 'EPUB':
       return block.data.assetId.length > 0;
     case 'DRAWING':
       return drawingHasMeaningfulContent(block.data.strokes);

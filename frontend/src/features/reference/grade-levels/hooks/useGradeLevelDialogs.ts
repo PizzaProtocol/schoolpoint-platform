@@ -128,7 +128,9 @@ export function useGradeLevelDialogs() {
       const payload: GradeLevelUpdateRequest = {
         name: data.name,
         description: data.description,
-        sortOrder: data.sortOrder,
+        // Edit form value is optional in the shared type but required by the
+        // update schema; fall back to the edited item (always present here).
+        sortOrder: data.sortOrder ?? selectedItem.sortOrder,
         isActive: data.isActive,
       };
       updateMutation.mutate(
