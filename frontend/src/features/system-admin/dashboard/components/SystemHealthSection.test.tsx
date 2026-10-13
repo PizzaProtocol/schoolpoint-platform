@@ -14,6 +14,18 @@ vi.mock('../api/health.api', () => ({
   },
 }));
 
+vi.mock('@/shared/rbac', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/rbac')>();
+  return {
+    ...actual,
+    usePermissions: () => ({
+      hasPermission: () => true,
+      hasAnyPermission: () => true,
+      permissions: [],
+    }),
+  };
+});
+
 const renderSection = () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
