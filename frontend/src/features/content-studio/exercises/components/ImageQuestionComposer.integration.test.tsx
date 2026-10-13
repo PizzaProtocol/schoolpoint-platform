@@ -179,20 +179,34 @@ describe('ImageQuestionComposer — Exercise Editor toolbar (parity audit §1)',
 });
 
 describe('ImageQuestionComposer — TEXT_BOX instant-create (toolbar momentary action)', () => {
-  it('icon click instantly opens the inline input, no canvas click needed', async () => {
+  it('icon click instantly commits a box, no canvas click needed', async () => {
     renderComposer();
     fireEvent.click(await screen.findByRole('button', { name: 'Текстовый блок' }));
-    expect(await screen.findByRole('textbox', { name: 'Новый текстовый блок' })).toBeInTheDocument();
+    // COMMAND model: toolbar click directly commits a real annotation —
+    // no pending input phase, the fresh box lands selected with default text.
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-text-box-id]').length).toBe(1);
+    });
+    const box = document.querySelector('[data-text-box-id]') as HTMLElement;
+    expect(box.textContent).toContain('Текст');
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
   });
 
   it('typed text commits once, lands in history and saves as TEXT_BOX', async () => {
     const props = renderComposer();
     fireEvent.click(await screen.findByRole('button', { name: 'Текстовый блок' }));
-    const input = await screen.findByRole('textbox', { name: 'Новый текстовый блок' });
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-text-box-id]').length).toBe(1);
+    });
+    // Double-click opens the editor for the committed box (fresh default → empty input).
+    fireEvent.doubleClick(document.querySelector('[data-text-box-id]') as HTMLElement);
+    const input = await screen.findByRole('textbox', { name: 'Редактирование текста' });
+    expect(input).toHaveValue('');
     fireEvent.change(input, { target: { value: 'Центр' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    // Pending input unmounts after a single commit.
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument());
+    // Edit committed and closed.
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument());
+    expect((document.querySelector('[data-text-box-id]') as HTMLElement).textContent).toContain('Центр');
     // Creation is exactly one history step.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Отменить' })).not.toBeDisabled());
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
@@ -204,24 +218,32 @@ describe('ImageQuestionComposer — TEXT_BOX instant-create (toolbar momentary a
     expect(annotations[0].text).toBe('Центр');
   });
 
-  it('second block cascades independently: two commits, two boxes', async () => {
+  it('second click commits a second independent box', async () => {
     renderComposer();
     const icon = await screen.findByRole('button', { name: 'Текстовый блок' });
     fireEvent.click(icon);
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Новый текстовый блок' }), {
-      target: { value: 'First' },
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-text-box-id]').length).toBe(1);
     });
-    fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Новый текстовый блок' }), { key: 'Enter' });
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument());
+    fireEvent.doubleClick(document.querySelector('[data-text-box-id]') as HTMLElement);
+    const first = await screen.findByRole('textbox', { name: 'Редактирование текста' });
+    fireEvent.change(first, { target: { value: 'First' } });
+    fireEvent.keyDown(first, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument());
     fireEvent.click(icon);
-    const second = await screen.findByRole('textbox', { name: 'Новый текстовый блок' });
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-text-box-id]').length).toBe(2);
+    });
+    const boxes = document.querySelectorAll('[data-text-box-id]');
+    fireEvent.doubleClick(boxes[1] as HTMLElement);
+    const second = await screen.findByRole('textbox', { name: 'Редактирование текста' });
     fireEvent.change(second, { target: { value: 'Second' } });
     fireEvent.keyDown(second, { key: 'Enter' });
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument());
-    const boxes = document.querySelectorAll('[data-text-box-id]');
-    expect(boxes).toHaveLength(2);
-    expect(boxes[0].textContent).toContain('First');
-    expect(boxes[1].textContent).toContain('Second');
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument());
+    const done = document.querySelectorAll('[data-text-box-id]');
+    expect(done).toHaveLength(2);
+    expect(done[0].textContent).toContain('First');
+    expect(done[1].textContent).toContain('Second');
   });
 });
 
