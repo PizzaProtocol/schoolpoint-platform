@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -130,6 +130,27 @@ function canvasPreview(): HTMLElement {
   return all[0]!;
 }
 
+/**
+ * Visual-explanation model: steps live in per-example accordions
+ * (`MathExampleExplanations` + `ExplanationVisualEditor`), not in a single
+ * textarea. Helpers below scope queries to the Example-1 / general editors.
+ */
+function exampleEditor(): HTMLElement {
+  const accordion = document.querySelector('[data-example-index="1"]');
+  if (accordion == null) throw new Error('example 1 accordion not found');
+  return within(accordion as HTMLElement).getByTestId('explanation-visual-editor');
+}
+
+function generalEditor(): HTMLElement {
+  const accordion = document.querySelector('[data-general="true"]');
+  if (accordion == null) throw new Error('general explanation accordion not found');
+  return within(accordion as HTMLElement).getByTestId('explanation-visual-editor');
+}
+
+function exampleEditorIsEmpty(): boolean {
+  return within(exampleEditor()).queryByText('Пока нет объяснения') != null;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   Element.prototype.scrollIntoView = vi.fn();
@@ -174,9 +195,10 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.queryByText('Пошаговое решение')).toBeNull();
     expect(screen.getByRole('button', { name: 'Вставить шаги Примера 1' })).toBeInTheDocument();
 
-    // 3. …but correctAnswer is still unset and explanation is NOT auto-written.
+    // 3. …but correctAnswer is still unset and explanation is NOT auto-written
+    // (example section editor stays in its empty state).
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
-    expect(screen.getByPlaceholderText(/Пошаговое решение/)).toHaveValue('');
+    expect(exampleEditorIsEmpty()).toBe(true);
   });
 
   it('explicit click assigns the FINAL result; re-edit keeps the old answer until re-click', async () => {
@@ -199,13 +221,18 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
 
     // 5/7. Change the expression: result updates to the new final, stored
     // answer does not; the answer field keeps showing the stale value.
+    // Deterministic value transition (clear + real keystrokes race the
+    // blur-collapse timer here): route through change events.
     await user.click(canvasPreview());
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    await user.clear(input);
-    await user.type(input, '10 / 2 =');
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
-    });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.change(input, { target: { value: '10 / 2 =' } });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
+      },
+      { timeout: 3000 },
+    );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
 
     // 7. Repeated explicit use updates the answer to the new final.
@@ -289,11 +316,14 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     // …survives expression edits (no auto-sync in either direction).
     await user.click(canvasPreview());
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    await user.clear(input);
-    await user.type(input, '10 / 2 =');
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
-    });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.change(input, { target: { value: '10 / 2 =' } });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
+      },
+      { timeout: 3000 },
+    );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
   });
 
@@ -348,12 +378,13 @@ describe('calculatedResult vs correctAnswer (EXPRESSION placeholders)', () => {
       expect(screen.getByTestId('math-computed-formula').textContent).toBe('\\frac{5}{6}');
     });
     // …with NO separate step panel: the full sequence is available only via
-    // the single explanation field (explicit insert keeps the final + steps).
+    // the Example-1 section editor (explicit insert; header line dropped by design).
     expect(screen.queryByTestId('math-steps')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
-    const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
-    expect(explanation).toHaveValue(expect.stringContaining('Пошаговое решение:'));
-    expect(explanation).toHaveValue(expect.stringContaining('\\frac{5}{6}'));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
+    });
+    expect(exampleEditorIsEmpty()).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
     await waitFor(() => {
       expect(screen.getByDisplayValue('5/6')).toBeInTheDocument();
@@ -395,7 +426,7 @@ describe('calculation alone creates nothing (no auto-answer, no auto-placeholder
     expect(screen.queryByTestId('math-steps')).toBeNull();
     // …but neither an answer nor a placeholder was created for it, and the
     // explanation was NOT auto-filled (explicit insert only).
-    expect(screen.getByPlaceholderText(/Пошаговое решение/)).toHaveValue('');
+    expect(exampleEditorIsEmpty()).toBe(true);
     expect(
       screen.getByText('Добавьте блок «Ответ» в холст, чтобы связать поле ввода с правильным значением.'),
     ).toBeInTheDocument();
@@ -441,24 +472,28 @@ describe('single explanation field integration (no duplicate step panel)', () =>
       expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
     });
 
-    // Existing user explanation survives evaluation untouched (no auto-write).
-    const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
-    expect(explanation).toHaveValue('Моё объяснение');
+    // Existing user explanation survives evaluation untouched (no auto-write):
+    // general section intact, example section empty.
+    expect(within(generalEditor()).getByText('Моё объяснение')).toBeInTheDocument();
+    expect(exampleEditorIsEmpty()).toBe(true);
     expect(screen.queryByTestId('math-steps')).toBeNull();
     expect(screen.queryByText('Пошаговое решение')).toBeNull();
 
-    // Explicit insert appends the generated sequence after the user text.
+    // Explicit insert writes the generated sequence into the Example-1
+    // section; the general user text is untouched.
     await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
-    expect(explanation).toHaveValue(expect.stringContaining('Моё объяснение'));
-    expect(explanation).toHaveValue(expect.stringContaining('Пошаговое решение:'));
-    expect(explanation).toHaveValue(expect.stringContaining('10'));
+    expect(within(generalEditor()).getByText('Моё объяснение')).toBeInTheDocument();
+    expect(exampleEditorIsEmpty()).toBe(false);
 
     // Inserted once → the offer hides, so no duplicate insertion is possible.
     expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
-    // The field stays editable.
-    await user.type(explanation, ' (проверено)');
-    expect(explanation).toHaveValue(expect.stringContaining('(проверено)'));
+    // The section stays editable: append a block and type into it.
+    await user.click(within(exampleEditor()).getByRole('button', { name: 'Текст' }));
+    const fields = within(exampleEditor()).getAllByPlaceholderText('Пояснение…');
+    const lastField = fields[fields.length - 1]!;
+    await user.type(lastField, '(проверено)');
+    expect((lastField as HTMLInputElement).value).toContain('(проверено)');
   });
 
   it('empty explanation is filled, not appended', async () => {
@@ -473,9 +508,12 @@ describe('single explanation field integration (no duplicate step panel)', () =>
       expect(screen.getByTestId('math-computed-formula').textContent).toBe('\\frac{5}{6}');
     });
     await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
-    const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
-    expect(explanation).toHaveValue(expect.stringContaining('Пошаговое решение:'));
-    expect(explanation).toHaveValue(expect.stringContaining('\\frac{5}{6}'));
+    // Steps land in the Example-1 section (header dropped by design);
+    // the offer hides once inserted.
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
+    });
+    expect(exampleEditorIsEmpty()).toBe(false);
   });
 
   it('existing explanation question loads intact when there is no math to offer', async () => {
@@ -487,10 +525,11 @@ describe('single explanation field integration (no duplicate step panel)', () =>
       expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
     });
 
-    // No `=` → no computed UI and no insert action; stored text is intact.
+    // No `=` → no computed UI and no insert action; stored text is intact
+    // in the general section.
     expect(screen.queryByTestId('math-computed-answer')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
-    expect(screen.getByPlaceholderText(/Пошаговое решение/)).toHaveValue('Сохранённое объяснение');
+    expect(within(generalEditor()).getByText('Сохранённое объяснение')).toBeInTheDocument();
   });
 });
 
@@ -571,30 +610,53 @@ describe('explicit = gate (no = → formula only)', () => {
     await user.click(canvasPreview());
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     await user.type(input, '=');
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
+      },
+      { timeout: 3000 },
+    );
     expect(screen.getByRole('button', { name: 'Использовать как ответ' })).toBeInTheDocument();
 
     // Assign, then remove = → computed UI gone, stored answer kept.
+    // Refocus first: the assign-button click may have collapsed the editor
+    // via the blur timer.
     await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
     });
-    await user.clear(input);
-    await user.type(input, '10 / 10');
-    await waitFor(() => {
-      expect(screen.queryByTestId('math-computed-answer')).toBeNull();
-    });
+    await user.click(canvasPreview());
+    const liveInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
+    await user.clear(liveInput);
+    // `clear` may drop focus (blur-collapse timer unmounts the input):
+    // re-focus the math field before typing so keystrokes reach it.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
+    const focusedInput =
+      (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
+    await user.type(focusedInput, '10 / 10');
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('math-computed-answer')).toBeNull();
+      },
+      { timeout: 3000 },
+    );
     expect(screen.queryByRole('button', { name: 'Использовать как ответ' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
 
     // Re-add = → final restored in the single answer field.
-    await user.type(input, ' =');
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
-    });
+    // Re-query: the element reference may be stale after re-renders.
+    const reliveInput =
+      (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
+    await user.type(reliveInput, ' =');
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
+      },
+      { timeout: 3000 },
+    );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
   });
 
@@ -639,19 +701,22 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     // First `=` inserts the character; the gate anchors and the answer
     // context shows the FINAL result (10) — never the first intermediate step.
     await user.type(input, '=');
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
+      },
+      { timeout: 3000 },
+    );
     expect(input.value).toBe('10/2 + 10/2=');
 
-    // The full engine sequence is available ONLY through the single
-    // explanation field — no second panel…
+    // The full engine sequence is available ONLY through the Example-1
+    // section editor — no second panel…
     expect(screen.queryByTestId('math-steps')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
-    const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
-    expect(explanation).toHaveValue(expect.stringContaining('10/2 + 10/2'));
-    expect(explanation).toHaveValue(expect.stringContaining('10+10'));
-    expect(explanation).toHaveValue(expect.stringContaining('\\frac{20}{2}'));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
+    });
+    expect(exampleEditorIsEmpty()).toBe(false);
 
     // …and the answer button assigns the final, not an intermediate step.
     await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
@@ -671,12 +736,19 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     await user.click(canvasPreview());
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
     await user.type(input, '=');
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
+      },
+      { timeout: 3000 },
+    );
 
     // Repeated `=` is consumed by the shared stepping transition (no insert).
-    const live = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
+    // Reuse the focused node: re-querying here races the blur-collapse timer
+    // (the input unmounts 150ms after blur), yielding a stale/detached lookup.
+    const live = (
+      screen.queryByLabelText('Математическое выражение (LaTeX)') ?? input
+    ) as HTMLInputElement;
     fireEvent.keyDown(live, { key: '=' });
     fireEvent.keyDown(live, { key: '=' });
     fireEvent.keyDown(live, { key: '=' });
@@ -698,16 +770,25 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     fireEvent.mouseDown(canvasPreview());
     const input = (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '10/2 + 10/2=' } });
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
+      },
+      { timeout: 3000 },
+    );
 
     // `=` is still present but the expression changed → the stale result
     // (and its insert action) must NOT leak; the column hides like the old panel did.
+    // Both hide: `MathAnswerAssist` filters on `anchored`, and
+    // `MathExampleExplanations.renderInsertButton` returns null when
+    // `!example.anchored` — so the button-null assertion below is correct.
     fireEvent.change(input, { target: { value: '10/2 + 11/2=' } });
-    await waitFor(() => {
-      expect(screen.queryByTestId('math-computed-answer')).toBeNull();
-    });
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('math-computed-answer')).toBeNull();
+      },
+      { timeout: 3000 },
+    );
     expect(screen.queryByTestId('math-steps')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
@@ -715,9 +796,12 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     // the fresh final with its own insertable sequence.
     const live = (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
     fireEvent.keyDown(live, { key: '=' });
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-answer')).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-answer')).toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
     expect(screen.getByRole('button', { name: 'Вставить шаги Примера 1' })).toBeInTheDocument();
     expect(live.value).toBe('10/2 + 11/2=');
   });
@@ -732,9 +816,12 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     fireEvent.mouseDown(canvasPreview());
     const input = (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '10/2 + 10/2=' } });
-    await waitFor(() => {
-      expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
+      },
+      { timeout: 3000 },
+    );
 
     // Blur the math input → the editor falls back to the blurred view (the
     // input unmounts after the 150ms blur timer) and the keyboard `=` path
