@@ -648,6 +648,11 @@ describe('explicit = gate (no = → formula only)', () => {
 
     // Re-add = → final restored in the single answer field.
     // Re-query: the element reference may be stale after re-renders.
+    // The blur-collapse timer (150ms) may have unmounted the input back
+    // into the KaTeX preview — re-open the editor if needed.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
     const reliveInput =
       (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
     await user.type(reliveInput, ' =');
