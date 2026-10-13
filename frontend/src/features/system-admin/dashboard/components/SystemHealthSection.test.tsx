@@ -1,4 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+vi.mock("@/shared/rbac/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    hasPermission: () => true,
+    can: () => true,
+  }),
+}));
+
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SystemHealthSection } from './SystemHealthSection';
