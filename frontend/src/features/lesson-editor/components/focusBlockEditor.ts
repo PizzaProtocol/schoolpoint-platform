@@ -17,13 +17,20 @@
 export function focusBlockEditor(blockId: string, graceMs = 1500): void {
   const startedAt = performance.now();
   const attempt = (): void => {
-    const host = document.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`);
-    const editable =
-      host?.querySelector<HTMLElement>('[contenteditable="true"]') ??
-      host?.querySelector<HTMLElement>('textarea, input:not([type="hidden"])');
-    const active = document.activeElement;
-    if (editable != null && active === document.body && active !== editable) {
-      editable.focus();
+    // Guard: the retry timer may fire after jsdom teardown (test env) or
+    // outside a DOM context — never throw there, just stop retrying.
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    try {
+      const host = document.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`);
+      const editable =
+        host?.querySelector<HTMLElement>('[contenteditable="true"]') ??
+        host?.querySelector<HTMLElement>('textarea, input:not([type="hidden"])');
+      const active = document.activeElement;
+      if (editable != null && active === document.body && active !== editable) {
+        editable.focus();
+      }
+    } catch {
+      return;
     }
     if (performance.now() - startedAt < graceMs) {
       window.setTimeout(attempt, 16);
