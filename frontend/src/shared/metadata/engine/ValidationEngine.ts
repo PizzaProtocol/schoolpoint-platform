@@ -111,7 +111,7 @@ export class ValidationEngine {
     return z.object(shape);
   }
 
-  static generateCreateSchema(entity: EntityMetadata): z.ZodObject<Record<string, z.ZodTypeAny>> {
+  static generateCreateSchema(entity: EntityMetadata): z.ZodTypeAny {
     const shape: Record<string, z.ZodTypeAny> = {};
     for (const field of entity.fields) {
       if (!field.editable) continue;
@@ -120,7 +120,7 @@ export class ValidationEngine {
     return z.object(shape);
   }
 
-  static generateUpdateSchema(entity: EntityMetadata): z.ZodObject<Record<string, z.ZodTypeAny>> {
+  static generateUpdateSchema(entity: EntityMetadata): z.ZodTypeAny {
     const shape: Record<string, z.ZodTypeAny> = {};
     for (const field of entity.fields) {
       if (!field.editable) continue;
