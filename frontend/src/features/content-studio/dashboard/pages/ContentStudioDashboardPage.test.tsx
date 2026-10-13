@@ -92,7 +92,7 @@ const fixtureData = () => {
   fixtures.topicsByStatus.mockImplementation(async (_subjectId, status) => {
     if (status === 'DRAFT') {
       return makePage([
-        makeTopic({ id: 1, title: 'Свойства сложения', status: 'DRAFT', updatedAt: '2026-08-05T10:00:00Z', lessonCount: 2, activityCount: 5 }),
+        makeTopic({ id: 1, title: 'Свойства сложения', status: 'DRAFT', updatedAt: '2026-08-05T10:00:00Z', lessonCount: 4, activityCount: 6 }),
         makeTopic({ id: 2, title: 'Числа и величины', status: 'DRAFT', updatedAt: '2026-08-04T10:00:00Z' }),
       ]);
     }
@@ -136,9 +136,11 @@ describe('ContentStudioDashboardPage', () => {
 
     await screen.findByText('Свойства сложения');
     expect(screen.getByText('Числа и величины')).toBeInTheDocument();
-    expect(screen.getByText('Геометрические фигуры')).toBeInTheDocument();
+    // «Продолжить работу» — только DRAFT (см. buildDashboardViewModel):
+    // опубликованные темы заголовками не выводятся, только в счётчиках.
 
-    expect(screen.getByRole('button', { name: /Черновики/ })).toHaveTextContent('2');
+    // KPIStrip показывает только «Опубликовано» и «В архиве»
+    // (отдельного KPI «Черновики» в проде нет — черновики в «Продолжить работу»).
     expect(screen.getByRole('button', { name: /Опубликовано/ })).toHaveTextContent('6');
     expect(screen.getByRole('button', { name: /В архиве/ })).toHaveTextContent('1');
 
@@ -214,7 +216,7 @@ describe('ContentStudioDashboardPage', () => {
     await screen.findByText('Свойства сложения');
 
     expect(screen.getByText('Свойства сложения')).toBeInTheDocument();
-    expect(screen.getByText('Геометрические фигуры')).toBeInTheDocument();
+    expect(screen.getByText('Числа и величины')).toBeInTheDocument();
     expect(screen.queryByText('Архивная тема')).not.toBeInTheDocument();
   });
 
@@ -237,9 +239,10 @@ describe('ContentStudioDashboardPage', () => {
     renderPage();
 
     await screen.findByText('Свойства сложения');
-    // В карточке «Продолжить работу» видна агрегация из backend (4 урока · 6 активностей у темы «Объём»)
+    // В карточке «Продолжить работу» видна агрегация из backend
+    // (4 урока · 6 активностей у черновика «Свойства сложения»)
     expect(await screen.findByText(/4 урока · 6 активностей/)).toBeInTheDocument();
-    expect(screen.getByText('Объём')).toBeInTheDocument();
+    expect(screen.getByText('Свойства сложения')).toBeInTheDocument();
 
     const expectedDate = formatDateTime('2026-08-05T10:00:00Z');
     expect(screen.getByText(expectedDate)).toBeInTheDocument();
