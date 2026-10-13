@@ -68,21 +68,24 @@ function PdfNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
   // Source of truth for "this PDF is open in the panel": the panel store's
-  // `expandedBlockId`. No second visibility state exists.
+  // `expandedBlockId`, docked only (expanded AND not collapsed — in COLLAPSED
+  // the dock is not mounted and the node renders as an ordinary compact
+  // canvas node). No second visibility state exists.
   const panelExpandedBlockId = usePdfPanelStore((state) => state.expandedBlockId);
+  const panelCollapsed = usePdfPanelStore((state) => state.isCollapsed);
 
   if (block == null || block.type !== 'PDF') {
     return null;
   }
 
-  // While the panel is open (MAXIMIZED / COLLAPSED / NORMAL) the canvas node
+  // While the viewer lives in the dock (NORMAL / MAXIMIZED) the canvas node
   // is hidden with `display: none`: zero layout space, invisible, while the
   // block itself stays in `editorStore` untouched (same id, position, data)
   // and `PdfBlockEditor` (with `LessonPdfHost`) stays MOUNTED inside the
   // hidden subtree — the portal viewer in the panel keeps its DOM target and
   // the PDF runtime never remounts. No store removal, no position writes, no
   // viewport operations.
-  if (panelExpandedBlockId === block.id) {
+  if (panelExpandedBlockId === block.id && !panelCollapsed) {
     return (
       <Box
         data-block-id={block.id}

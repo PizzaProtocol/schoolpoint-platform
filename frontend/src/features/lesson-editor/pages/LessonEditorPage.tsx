@@ -213,7 +213,7 @@ export function LessonEditorPage() {
       }
     },
   });
-  const { setExpectedVersion, flush: flushDocument } = autosave;
+  const { setExpectedVersion, flush: flushDocument, syncServerVersion } = autosave;
 
   // Ref to track the latest autosave state values.  handleSaveAndExit is an
   // async function that spans multiple renders — reading autosave.lastError /
@@ -439,6 +439,14 @@ export function LessonEditorPage() {
       return;
     }
     if (localDirty || serverIsStale) {
+      // Version/content split (409 root-cause fix): a stale server echo
+      // carries nothing new — skip entirely. A dirty store MUST keep its
+      // local content, but the server version is still installed so the
+      // pending autosave carries a real expectedDocumentVersion instead of
+      // the pre-hydration null. Content, revision and dirty flag untouched.
+      if (!serverIsStale) {
+        syncServerVersion(serverVersion, capturedLifecycle);
+      }
       return;
     }
 
@@ -461,7 +469,7 @@ export function LessonEditorPage() {
     } else {
       // Own-save echo already applied: nothing to do.
     }
-  }, [document, document?.draft, document?.lessonId, lessonId, applyServerDraft, setExpectedVersion, isCurrentLifecycle]);
+  }, [document, document?.draft, document?.lessonId, lessonId, applyServerDraft, setExpectedVersion, syncServerVersion, isCurrentLifecycle]);
 
   // read-only binding (archived / no edit permission / no lesson)
   useEffect(() => {

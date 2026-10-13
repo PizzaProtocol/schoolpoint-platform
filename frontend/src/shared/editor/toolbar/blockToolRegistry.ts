@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   GraphicEq as GraphicEqIcon,
   PictureAsPdf as PictureAsPdfIcon,
+  MenuBook as MenuBookIcon,
 } from '@mui/icons-material';
 
 import type { BlockToolDefinition, BlockToolCategory, EditorContext } from './blockToolTypes';
@@ -176,6 +177,17 @@ export const BLOCK_TOOL_REGISTRY: readonly BlockToolDefinition[] = [
     category: 'MEDIA',
     contexts: ['LESSON'],
     keywords: ['pdf', 'пдф', 'документ', 'документация', 'файл', 'книга', 'учебник', 'document', 'file', 'book'],
+  },
+  {
+    key: 'EPUB',
+    labelKey: 'editor.block.epub.title',
+    fallbackLabel: 'EPUB',
+    descriptionKey: 'editor.block.epub.description',
+    fallbackDescription: 'Электронная книга для урока',
+    icon: MenuBookIcon,
+    category: 'MEDIA',
+    contexts: ['LESSON'],
+    keywords: ['epub', 'епаб', 'книга', 'учебник', 'чтение', 'ebook', 'book', 'read', 'читать'],
   },
   {
     key: 'YOUTUBE',

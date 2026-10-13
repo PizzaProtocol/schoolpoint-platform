@@ -264,6 +264,15 @@ describe('lessonMapper', () => {
     expect(doc.blocks).toHaveLength(0);
   });
 
+  it('EPUB block returns null (unsupported — book export out of scope, like PDF/AUDIO)', async () => {
+    const block = baseBlock({
+      type: 'EPUB' as const,
+      data: { assetId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', title: 'book.epub' },
+    });
+    const doc = await mapLessonToExportDocument('T', [block]);
+    expect(doc.blocks).toHaveLength(0);
+  });
+
   // ── Inline nodes ────────────────────────────────────────────────────
 
   it('maps text inline node', async () => {

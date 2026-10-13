@@ -22,19 +22,21 @@ import type {
 import '@xyflow/react/dist/style.css';
 import { EditorToolbar } from '../../../shared/editor/toolbar';
 import type { AddBlockTool } from '../../../shared/editor/toolbar';
-import { CanvasControls } from '../../../shared/editor/canvas';
+import { CanvasControls, CanvasZoomInput, stepZoom } from '../../../shared/editor/canvas';
 import { addBlockToolToLessonType } from './addBlockToolAdapter';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
 import { requestAudioPick } from '../blocks/audio/audioPickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
+import { requestEpubPick } from '../blocks/epub/epubPickRequest';
 import { TextNode } from './TextNode';
 import { MathNode } from './MathNode';
 import { HeadingNode } from './HeadingNode';
 import { DividerNode } from './DividerNode';
 import { StaticBlockNode } from './StaticBlockNode';
 import { ImageNode } from './ImageNode';
-import { AudioNode } from './AudioNode';
+import { AudioNode, AUDIO_NODE_MIN_WIDTH } from './AudioNode';
 import { PdfNode } from './PdfNode';
+import { EpubNode } from './EpubNode';
 import { DrawingNode } from './DrawingNode';
 import { QuestionReferenceNode } from './QuestionReferenceNode';
 import { QuestionPickerModal } from './QuestionPickerModal';
@@ -45,24 +47,33 @@ import { useLessonEditorContext } from './LessonEditorContext';
 import { useEditorBlocks, useEditorFocusedBlockId, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
 import { useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, useEraserSize, usePencilColor, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
 import type { LessonBlock } from '../model/types';
-import { documentBlocksToCanvasNodes } from '../model/canvasAdapter';
+import { canvasSelectableBlockIds, documentBlocksToCanvasNodes, isPinnedAudioBlock } from '../model/canvasAdapter';
 import type { CanvasNodeData } from '../model/canvasAdapter';
 import { createQuestionReferenceBlock } from '../model/adapters';
 import { getSnappedPosition } from '../utils/alignmentGuides';
 import type { GuideLine } from '../utils/alignmentGuides';
 import { AlignmentGuidesLayer } from './AlignmentGuidesLayer';
 import type { BlockLayout } from '../model/blockLayout';
+import type { BlockSize } from '../model/blockLayout';
 import {
   DEFAULT_BLOCK_POSITION,
   INSERTION_PADDING,
-  findFreeBlockPlacement,
+  alignBlocksVertically,
+  audioFlowWidth,
+  computeNewBlockPlacement,
+  computeVerticalStackCorrections,
+  createSettlePoll,
+  defaultBlockSizeForType,
+  documentBlocksToRects,
   loadBlockLayouts,
   removeBlockLayout,
+  resolveContentHeightShift,
   saveBlockLayout,
 } from '../model/blockLayout';
 import { consumeTextSelectionConversion } from '../model/textSelectionSnapshot';import { clearMathInsertionAll, setMathDragging, setMathInsertionPreview, useMathInsertionStore } from '../model/mathInsertion';
+import { usePdfPanelStore } from '../model/pdfPanelStore';
 import { useViewportPersistence } from '../hooks/useViewportPersistence';
-import { loadViewport } from '../model/viewportPersistence'; // TEMP-VIEWPORT-DIAG-4416 (remove after diagnosis)
+import { MAX_ZOOM, MIN_ZOOM } from '../model/viewportPersistence';
 import { PdfOverlayProvider } from './InteractivePdfOverlayContext';
 import { PdfCardStateProvider } from './PdfCardStateContext';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
@@ -95,6 +106,7 @@ const nodeTypes: NodeTypes = {
   image: ImageNode,
   audio: AudioNode,
   pdf: PdfNode,
+  epub: EpubNode,
   question_reference: QuestionReferenceNode,
 };
 
@@ -219,7 +231,13 @@ function snapDeltasForRawPositions(
  * untouched while the focus state is unchanged.
  */
 const MATH_INERT_POINTER_STYLE: CSSProperties = { pointerEvents: 'none' };
-function deriveStableNodes(
+/**
+ * Pure document → node projection with stable identities (exported for
+ * unit tests of the projection contract: canonical positions, AUDIO
+ * compact content-driven size vs manual-resize overlay precedence,
+ * node-object stability).
+ */
+export function deriveStableNodes(
   blocks: readonly LessonBlock[],
   layouts: ReadonlyMap<string, BlockLayout>,
   focusedBlockId: string | null,
@@ -228,21 +246,26 @@ function deriveStableNodes(
   nonDraggable: boolean,
   onConversionComplete?: (result: import('../model/canvasAdapter').ConversionResult) => void,
   skipSelectionRebuild = false,
+  audioFlowWidthValue: number | null = null,
+  expandedBlockId: string | null = null,
 ): Node[] {
   const prevById = new Map(prev.map((node) => [node.id, node]));
   const selected = new Set(selectedIds);
   const next: Node[] = [];
   const projected = documentBlocksToCanvasNodes(blocks, layouts, onConversionComplete);
   for (const node of projected) {
-    // While a node is being edited (TEXT contenteditable or MATH LaTeX
-    // editor), node drag is disabled so that text handling inside the editor
-    // never drags the node. In HAND mode (or while Space is held) every node
-    // is non-draggable so a drag that starts on a node pans the viewport
-    // instead of moving the node.
+    // While a MATH node is being edited (LaTeX editor), node drag is disabled
+    // so that text handling inside the editor never drags the node. A focused
+    // TEXT node stays draggable: editing and moving are independent gestures —
+    // presses inside the editing surface are stopped at the capture phase by
+    // TextNode (pointerdown + mousedown), while the node frame and the move
+    // grip keep reaching React Flow's node drag. Locking TEXT here would
+    // freeze every block right after the one-click-to-edit focus, making text
+    // blocks unmovable without an explicit Escape first. In HAND mode (or
+    // while Space is held) every node is non-draggable so a drag that starts
+    // on a node pans the viewport instead of moving the node.
     const nodeWithFocus =
-      (node.data.kind === 'text' || node.data.kind === 'math') && focusedBlockId === node.id
-        ? { ...node, draggable: false }
-        : node;
+      node.data.kind === 'math' && focusedBlockId === node.id ? { ...node, draggable: false } : node;
     // While the OWNER TEXT is being edited, the inserted MATH is visually
     // pinned into the reservation band, but its React Flow node div still
     // covers the strip between the stored position and the pinned card.
@@ -254,8 +277,33 @@ function deriveStableNodes(
     const mathInOwnedText =
       node.data.kind === 'math' && node.data.insertion != null && focusedBlockId === node.data.insertion.textBlockId;
     const nodeWithPointer = mathInOwnedText ? { ...nodeWithFocus, style: MATH_INERT_POINTER_STYLE } : nodeWithFocus;
-    const nodeWithDrag = nonDraggable ? { ...nodeWithPointer, draggable: false } : nodeWithPointer;
-    const nodeWithSelection = selected.has(node.id) ? { ...nodeWithDrag, selected: true } : nodeWithDrag;
+    // Expanded/active block lock (Push-Down contract): a block in the
+    // expanded view (pdfPanelStore `expandedBlockId`, any block type) is
+    // pinned against accidental drags — `draggable: false` for React Flow's
+    // gesture engine plus the `nodrag` class on the node wrapper (XYFlow's
+    // drag start ignores presses inside `.nodrag`). Part of the stability
+    // key below, so expand/collapse rebuilds exactly that node once.
+    const nodeWithExpand =
+      expandedBlockId != null && nodeWithPointer.id === expandedBlockId
+        ? { ...nodeWithPointer, draggable: false, className: 'nodrag' }
+        : nodeWithPointer;
+    const nodeWithDrag = nonDraggable ? { ...nodeWithExpand, draggable: false } : nodeWithExpand;
+    // AUDIO compact node (detached Winamp-style card): a block WITHOUT an
+    // explicitly user-resized overlay width keeps its natural content-driven
+    // size (the ~400px waveform card caps itself via DETACHED_CARD_MAX_WIDTH,
+    // the AudioNode frame caps the grab zone via AUDIO_NODE_COMPACT_WIDTH) —
+    // the full-pane derivation (`audioFlowWidth`) is NOT applied to the node
+    // anymore: it forced every detached player to span the whole working
+    // area and left a pane-wide transparent frame (with its selection
+    // outline) behind the small card. An entry WITH a width keeps it: that
+    // width came from an intentional manual resize and must not be
+    // destroyed (projected by documentBlocksToCanvasNodes above).
+    // Other block types are untouched. `audioFlowWidthValue` stays in the
+    // signature (placement geometry in documentBlocksToRects still reserves
+    // the full-pane footprint for collision) but no longer sizes the node.
+    void audioFlowWidthValue;
+    const nodeWithAudioWidth = nodeWithDrag;
+    const nodeWithSelection = selected.has(node.id) ? { ...nodeWithAudioWidth, selected: true } : nodeWithAudioWidth;
     const existing = prevById.get(node.id);
     const insertionsChanged =
       existing != null &&
@@ -281,6 +329,7 @@ function deriveStableNodes(
       existing.width === nodeWithSelection.width &&
       existing.height === nodeWithSelection.height &&
       existing.draggable === nodeWithSelection.draggable &&
+      existing.className === nodeWithSelection.className &&
       existing.style === nodeWithSelection.style
     ) {
       // Если прямо сейчас идет драг — ЖЕСТКО ЗАПРЕЩЕНО пересоздавать объект ноды!
@@ -290,11 +339,20 @@ function deriveStableNodes(
       // триггерит пересоздание до того как стейт успел стать true → ReactFlow
       // сбрасывает measured → visibility:hidden + Error #015).
       const isDragging = skipSelectionRebuild;
-      // 🔍 Диагностика #015 — логируем решение о пересоздании ноды
-      if (existing.selected !== nodeWithSelection.selected) {
-        console.log(`🟣 [deriveStableNodes] id=${node.id} isDragging=${String(isDragging)} existingSelected=${String(existing.selected)} newSelected=${String(nodeWithSelection.selected)} -> ${isDragging ? 'REUSE (drag)' : 'REBUILD (selection)'}`);
-      }
-      if (existing.selected === nodeWithSelection.selected || isDragging) {
+      // React Flow echoes deselection as an explicit `selected: false`
+      // boolean (its `select` change always carries a boolean), while the
+      // canonical projection leaves the flag `undefined` for unselected
+      // nodes. Compare the SELECTED STATE — `false` for both forms — not
+      // the raw flag: otherwise every deselect echo rebuilds the node
+      // object, resetting React Flow measurement (adoptUserNodes rebuilds
+      // the internal entry and drops `measured`) while the re-measure
+      // round-trips back through onNodesChange — the re-entry burst behind
+      // "Maximum update depth exceeded" in <StoreUpdater>. Reusing the
+      // previous object keeps RF's `false` in place (equivalent state) with
+      // zero new references; real transitions (false↔true) still rebuild.
+      const selectionMatches =
+        (existing.selected ?? false) === (nodeWithSelection.selected ?? false);
+      if (selectionMatches || isDragging) {
         // Во время любого драга ВСЕГДА возвращаем существующий объект!
         // Live gesture: keep the old object (and its stale selection field).
         // Rebuilding now would replace React Flow's internal entry mid-drag
@@ -323,7 +381,7 @@ function CanvasContent(): ReactNode {
   const dark = theme.palette.mode === 'dark';
   const reactFlow = useReactFlow();
   const storeApi = useStoreApi();
-  const { zoomIn, zoomOut, fitView } = reactFlow;
+  const { fitView, getViewport, zoomTo } = reactFlow;
   const containerRef = useRef<HTMLDivElement>(null);
   const [overlayEl, setOverlayEl] = useState<HTMLDivElement | null>(null);
   const overlayRef = useCallback((el: HTMLDivElement | null) => setOverlayEl(el), []);
@@ -356,6 +414,15 @@ function CanvasContent(): ReactNode {
   const blocks = useEditorBlocks();
   const focusedBlockId = useEditorFocusedBlockId();
   const selectedBlockIds = useEditorSelectionIds();
+  // Expanded/active block (any type): its node is drag-locked in the
+  // projection (deriveStableNodes `expandedBlockId`) so an expanded block
+  // cannot be dragged accidentally while the blocks below flow around it.
+  // Collapsed-inline is exempt (the dock is gone, the node is an ordinary
+  // visible compact block): the lock receives null and the node stays
+  // draggable. Part of the stability key, so toggles rebuild it once.
+  const expandedBlockId = usePdfPanelStore((state) => state.expandedBlockId);
+  const panelCollapsed = usePdfPanelStore((state) => state.isCollapsed);
+  const lockBlockId = panelCollapsed ? null : expandedBlockId;
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
   const pencilColor = usePencilColor();
@@ -534,13 +601,20 @@ function CanvasContent(): ReactNode {
   // Viewport persistence: restores the last saved viewport on mount and
   // debounces writes on pan/zoom gestures.
   const defaultCenteringFn = useCallback(() => {
-    // TEMP-VIEWPORT-DIAG (remove after diagnosis): read-only, logs viewport before initial fit.
-    try {
-      console.log('[PDF-VIEWPORT-DIAG][fit]', JSON.stringify(reactFlow.getViewport()));
-    } catch {
-      /* diag must never break */
+    // Frame everything EXCEPT audio: an AUDIO node always spans the pane by
+    // construction (derived full width), so including it in the fit bounds
+    // would only frame it with padding and push it off the edges — while
+    // contributing nothing. With no other content, keep the identity viewport
+    // so a lone recording stays edge-flush instead of being framed with an
+    // arbitrary offset. Without AUDIO this is byte-identical to fitting all.
+    const nonAudio = reactFlow
+      .getNodes()
+      .filter((node) => (node.data as CanvasNodeData | undefined)?.kind !== 'audio');
+    if (nonAudio.length === 0) {
+      reactFlow.setViewport({ x: 0, y: 0, zoom: 1 });
+      return;
     }
-    void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5 });
+    void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5, nodes: nonAudio });
   }, [reactFlow]);
   const { onMoveEnd, restoreSavedViewport } = useViewportPersistence(
     lessonId,
@@ -604,6 +678,58 @@ function CanvasContent(): ReactNode {
     });
   }, [blocks, lessonId]);
 
+  // AUDIO placement geometry: the live pane width (already excludes the
+  // sidebar, lesson header, pinned PDF dock and toolbar — never the browser
+  // window) and the zoom. Number-only subscriptions, so pan (x/y) never
+  // re-renders or re-derives: only zoom and pane resizes change the width.
+  // Used ONLY for collision rects (`documentBlocksToRects` liveAudioWidth) —
+  // the canvas AUDIO node itself is compact content-driven (no derived node
+  // width; a manual-resize overlay width still wins via the adapter).
+  // Narrow panes hit the node-minimum floor.
+  const paneWidthPx = useStore(useCallback((s: ReactFlowState) => s.width ?? 0, []));
+  const paneZoom = useStore(useCallback((s: ReactFlowState) => s.transform?.[2] ?? 0, []));
+  const derivedAudioWidth = audioFlowWidth(paneWidthPx, paneZoom, AUDIO_NODE_MIN_WIDTH);
+
+  /**
+   * Live-measured canvas footprints for placement (render truth), in FLOW
+   * coordinates.
+   *
+   * Measurement lives ONLY on React Flow's internal nodeLookup entries (see
+   * the fit gate below): `getInternalNode(id)?.measured` is the DOM
+   * `offsetWidth`/`offsetHeight` — layout pixels in the untransformed flow
+   * space, already flow units. An ancestor `scale(zoom)` never changes
+   * layout, so no division by zoom is applied here (dividing shrinks every
+   * footprint at zoom != 1 and the cascade stops inside the true rects —
+   * e.g. a PDF born on top of the AUDIO bar). Vendored proof
+   * (`@xyflow/system`): `getDimensions = offsetWidth/offsetHeight` used raw,
+   * while only `getBoundingClientRect` deltas are divided by zoom
+   * (`getHandleBounds`); `getNodeDimensions` interchanges
+    * `measured`/`node.width` freely. Blocks without a usable measured entry
+    * (hidden expanded PDF, unmounted nodes) fall back to the overlay/type
+    * floors inside `documentBlocksToRects`. Pinned AUDIO is skipped there
+    * before any size matters — it has no canvas node and reserves no rect.
+    */
+  const measuredSizesFor = (blocks: readonly { id: string }[]): Map<string, BlockSize> => {
+    const map = new Map<string, BlockSize>();
+    for (const block of blocks) {
+      const measured = reactFlow.getInternalNode(block.id)?.measured;
+      const width = measured?.width;
+      const height = measured?.height;
+      if (
+        typeof width !== 'number' ||
+        !Number.isFinite(width) ||
+        width <= 0 ||
+        typeof height !== 'number' ||
+        !Number.isFinite(height) ||
+        height <= 0
+      ) {
+        continue;
+      }
+      map.set(block.id, { width, height });
+    }
+    return map;
+  };
+
   /**
    * Initial viewport fit: when the lesson loads (or reloads), blocks may be
    * positioned far from the default viewport origin (0,0). This effect calls
@@ -653,59 +779,37 @@ function CanvasContent(): ReactNode {
 
     initialFitDone.current = true;
 
-    // TEMP-VIEWPORT-DIAG-4416 (remove after diagnosis): read-only restore snapshot.
-    try {
-      console.log(
-        '[PDF-VIEWPORT-DIAG][restore]',
-        JSON.stringify({ phase: 'before', lessonId, saved: loadViewport(lessonId), current: reactFlow.getViewport() }),
-      );
-    } catch {
-      /* diag must never break */
+    // A user-created AUDIO block must not trigger the loader's framing.
+    // `insertBlockAt` marks the document dirty synchronously, while a fresh
+    // server hydration is clean — so a dirty document containing AUDIO here
+    // proves the measured nodes include a user-created recording and the
+    // viewport already belongs to the user. Framing now would yank the
+    // deliberately top-left placed block to the view center at maxZoom.
+    // Other block types keep the previous behavior byte-identical, and a
+    // reloaded lesson (clean hydration, persisted AUDIO) still frames
+    // normally. One-shot like the fit itself: the viewport stays
+    // user-controlled afterwards.
+    {
+      const { isDirty, document: currentDocument } = useEditorStore.getState();
+      if (isDirty && currentDocument.blocks.some((block) => block.type === 'AUDIO')) {
+        return;
+      }
     }
+
     // Restore the user's last saved viewport; fall back to fitView when
     // there is no saved position (first visit, new lesson, or corrupted data).
     restoreSavedViewport();
-    // TEMP-VIEWPORT-DIAG-4416 (remove after diagnosis): read-only applied snapshot.
-    try {
-      console.log(
-        '[PDF-VIEWPORT-DIAG][restore]',
-        JSON.stringify({ phase: 'after', lessonId, current: reactFlow.getViewport() }),
-      );
-    } catch {
-      /* diag must never break */
-    }
-    // TEMP-ROOT-CAUSE-DIAG-716 (remove after diagnosis): read-only load snapshot.
-    // Compares canonical store positions vs persisted overlay vs live RF nodes
-    // for blocks with anomalous coordinates. Never writes anything.
-    try {
-      const snapBlocks = useEditorStore.getState().document.blocks;
-      const snapOverlay = loadBlockLayouts(lessonId);
-      const snapAnomalous = snapBlocks
-        .filter((b) => Math.abs(b.position.x) > 2000 || Math.abs(b.position.y) > 2000)
-        .map((b) => {
-          const snapRf = reactFlow.getNode(b.id);
-          return {
-            id: b.id,
-            type: b.type,
-            canonical: b.position,
-            overlay: snapOverlay.get(b.id) ?? null,
-            reactFlowNode: snapRf?.position ?? null,
-          };
-        });
-      console.log(
-        '[PDF-ROOT-CAUSE-DIAG]',
-        JSON.stringify({
-          lessonId,
-          savedViewport: loadViewport(lessonId),
-          currentViewport: reactFlow.getViewport(),
-          blockCount: snapBlocks.length,
-          anomalousBlocks: snapAnomalous,
-        }),
-      );
-    } catch {
-      /* diag must never break */
-    }
   }, [containerReady, allBlocksMeasured, reactFlow, lessonId, restoreSavedViewport]);
+
+  /**
+   * AUDIO width is deliberately NEVER frozen into the layout overlay here.
+   * A block without a manual-resize width keeps its compact content-driven
+   * size (detached waveform card): baking any frame-specific width into the
+   * overlay would pin a stale size and destroy the compact default (and
+   * would pollute pinned blocks, which have no canvas node at all).
+   * Manual resizes keep winning via the overlay (see the canvas adapter:
+   * `layout.width` projects onto `node.width`).
+   */
 
   // True while a React Flow drag gesture is active (handleNodeDragStart →
   // handleNodeDragStop). A selection REBUILD must not happen mid-gesture:
@@ -744,6 +848,26 @@ function CanvasContent(): ReactNode {
   // programmatic sync so the next onSelectionChange echo is not fed back
   // as a new logical selection. Cleared after the echo is ignored.
   const storeSyncPendingRef = useRef<string[] | null>(null);
+  // Mirror of the `nodes` state for the projection effect below. React Flow
+  // `select` events land here synchronously through handleNodesChange
+  // (applyNodeChanges) — ahead of the store, which only learns about them
+  // from the passive SelectionListener report. The effect merges these
+  // RF-fresh flags (see rfSelectDirtyRef) instead of clobbering them with
+  // the store-derived form. Synced in its own effect declared right before
+  // the projection effect so the mirror is current whenever it runs.
+  const nodesRef = useRef<Node[]>([]);
+  // Causality record for selection freshness: set on every React Flow
+  // `select` change (genuine user input), consumed by the next projection
+  // effect run, cleared by programmatic store writes that supersede pending
+  // RF echoes (drag-start grab selection). Lets the effect tell "RF is
+  // ahead of the store" (merge RF flags) from "store is ahead of RF"
+  // (push store flags) — the two look identical by ids alone.
+  const rfSelectDirtyRef = useRef(false);
+
+  // Keeps nodesRef (above) in lockstep with the `nodes` state.
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
 
   useEffect(() => {
     // ВО ВРЕМЯ ДРАГА НЕ ПЕРЕСОЗДАВАТЬ КАНОНИЧЕСКИЕ НОДЫ!
@@ -755,6 +879,10 @@ function CanvasContent(): ReactNode {
     }
 
     const prev = prevNodesRef.current;
+    // AUDIO nodes are content-driven compact (no pane-derived width): pass
+    // null so pane/zoom resizes never rebuild the node objects here.
+    // Placement geometry (`documentBlocksToRects` liveAudioWidth) keeps its
+    // own derivedAudioWidth subscription below — untouched.
     const canonical = deriveStableNodes(
       blocks,
       layouts,
@@ -764,25 +892,75 @@ function CanvasContent(): ReactNode {
       nonDraggable,
       handleConversionComplete,
       dragGestureActiveRef.current,
+      null,
+      lockBlockId,
     );
+
+    // RF-fresh selection merge (Maximum-update-depth fix, part 2): when
+    // React Flow select events arrived since the last run, the `nodes`
+    // state already carries the user's newest selection (sync echo) while
+    // the store — updated only by the later passive SelectionListener
+    // report — may still hold the previous one. Projecting the store form
+    // now would revert genuine user input (and the eager adopt below would
+    // cement the revert into RF internals before the report lands, so the
+    // click seemingly "does nothing"). Explicit booleans from the echo
+    // win over the canonical form; untouched ids keep the canonical
+    // object (no new references, no re-measure). Without pending RF input
+    // the store form wins (programmatic sync pushes store truth to RF and
+    // closes the stale-report window — see the eager adopt below).
+    // The `?? false` normalization in deriveStableNodes keeps this
+    // convergent: echo `false` and canonical `undefined` compare equal, so
+    // a consumed merge never rebuilds again.
+    const rfSelectPending = rfSelectDirtyRef.current;
+    rfSelectDirtyRef.current = false;
+    let projected = canonical;
+    if (rfSelectPending) {
+      const echoById = new Map(nodesRef.current.map((node) => [node.id, node.selected]));
+      projected = canonical.map((node) => {
+        const echo = echoById.get(node.id);
+        if (echo === undefined || echo === node.selected) return node;
+        return { ...node, selected: echo };
+      });
+    }
 
     // Стабильная проверка
     const stable =
-      canonical.length === prev.length &&
-      canonical.every((node, index) => node === prev[index]);
+      projected.length === prev.length &&
+      projected.every((node, index) => node === prev[index]);
     if (stable) return;
 
-    prevNodesRef.current = canonical;
+    prevNodesRef.current = projected;
+    // EAGER React Flow adopt (Maximum-update-depth fix, part 1): commit the
+    // projected nodes into the RF store synchronously through the raw store
+    // action — never through `reactFlow.setNodes` (that one goes through
+    // the batch queue and re-fires onNodesChange with `replace` changes).
+    // Without this, RF adopts the new prop a full passive-effect cycle
+    // later (StoreUpdater). In that window any RF store update
+    // (ResizeObserver measuring is constant while editing) lets the
+    // SelectionListener report the PRE-ADOPT internal selection as if it
+    // were new; handleSelectionChange writes it back into the editor store,
+    // the effect re-projects, and the cascade re-arms — a self-sustaining
+    // store → prop → adopt → stale report → store loop that ends in
+    // "Maximum update depth exceeded" in <StoreUpdater> (two overlapping
+    // TEXT blocks + click is enough: mousedown selects one node while the
+    // click focuses the other). Adopting eagerly closes the window: by the
+    // time any interleaving RF update runs, internals already match the
+    // store, so every further report is an echo and is suppressed.
+    // The StoreUpdater pass over the same array afterwards is a no-op
+    // (adopt checkEquality hits on identical references — no re-measure).
+    // The projected flags already merge RF-fresh echo input (above), so
+    // the eager adopt never reverts genuine user selection.
+    storeApi.getState().setNodes(projected);
     // Mark programmatic selection sync: the next onSelectionChange echo
     // with the same ids must not be fed back into the store.
     const prevSelected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
-    const nextSelected = new Set(canonical.filter((n) => n.selected).map((n) => n.id));
+    const nextSelected = new Set(projected.filter((n) => n.selected).map((n) => n.id));
     const selectionChanged =
       prevSelected.size !== nextSelected.size || [...nextSelected].some((id) => !prevSelected.has(id));
     if (selectionChanged) {
       storeSyncPendingRef.current = [...selectedBlockIds];
     }
-    setNodes(canonical);
+    setNodes(projected);
   }, [
     blocks,
     layouts,
@@ -791,7 +969,93 @@ function CanvasContent(): ReactNode {
     nonDraggable,
     handleConversionComplete,
     dragGestureActive,
+    lockBlockId,
+    storeApi,
   ]);
+
+  /**
+   * Vertical Stack Flow restack (Snap-to-previous): runs ONLY on a genuine
+   * expand/collapse transition inside the current lesson — never on mount,
+   * never on lesson switch (both would teleport a freshly loaded free
+   * layout into the origin column), and never on ordinary document edits.
+   * Recomputes the whole visible chain with `alignBlocksVertically` and
+   * commits the diff through ONE `setBlockPositions` call (one revision →
+   * regular autosave, one undo step; already-stacked positions are a
+   * store-level no-op, so StrictMode double-invoke is harmless). Manual
+   * drags stay free between toggles — the next toggle restacks again.
+   *
+   * Settle poll: the synchronous pass above often reads STALE heights
+   * (nodes flipping hidden ↔ visible have no fresh measurement yet, so
+   * floors are used and live-taller nodes overlap once painted — a single
+   * deferred frame still races React Flow's async measuring). A bounded
+   * `createSettlePoll` keeps re-checking with settled measurements until
+   * the diff is empty AND every chain block is measured (overlay-trusted
+   * manual sizes count as settled) or the frame cap hits — never infinite.
+   * Empty diffs commit nothing. Cleanup cancels the poll (lesson switch /
+   * unmount / StrictMode replay can never apply a stale lesson's
+   * corrections).
+   */
+  const stackTransitionRef = useRef<{ lessonId: number | string; expanded: string | null; collapsed: boolean } | null>(
+    null,
+  );
+  /**
+   * Last applied content-measured height per block (ResizeObserver
+   * round-trips, NOT resize gestures — those keep their own
+   * `resizeHeightRef` baseline and write the layout overlay). First
+   * sighting only establishes the baseline (see
+   * `resolveContentHeightShift`); every later sighting shifts the blocks
+   * below by the exact delta. Entries belong to one lesson's ids and are
+   * cleared on lesson switch below.
+   */
+  const contentHeightRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const prev = stackTransitionRef.current;
+    stackTransitionRef.current = { lessonId, expanded: expandedBlockId, collapsed: panelCollapsed };
+    if (prev == null || prev.lessonId !== lessonId) {
+      contentHeightRef.current.clear();
+      return; // mount / lesson switch: never restack
+    }
+    if (prev.expanded === expandedBlockId && prev.collapsed === panelCollapsed) return;
+    const state = useEditorStore.getState();
+    if (state.readOnly || state.document.blocks.length === 0) return;
+    const effectiveExpanded = panelCollapsed ? null : expandedBlockId;
+    const readMeasured = (): Map<string, number> => {
+      const measured = new Map<string, number>();
+      for (const block of useEditorStore.getState().document.blocks) {
+        if (isPinnedAudioBlock(block)) continue;
+        const height =
+          reactFlow.getInternalNode(block.id)?.measured?.height ?? layoutsRef.current.get(block.id)?.height;
+        if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+          measured.set(block.id, height);
+        }
+      }
+      return measured;
+    };
+    const settleOnce = (): boolean => {
+      const live = useEditorStore.getState();
+      if (live.readOnly || live.document.blocks.length === 0) return false;
+      const measured = readMeasured();
+      const entries = computeVerticalStackCorrections(live.document.blocks, effectiveExpanded, measured);
+      if (entries.length > 0) {
+        live.setBlockPositions(entries);
+        return true;
+      }
+      // Settled only when every chain block is actually measured (manual
+      // overlay sizes count as settled); otherwise keep polling — an empty
+      // diff from floors is not the truth yet.
+      return live.document.blocks.some(
+        (block) =>
+          !isPinnedAudioBlock(block) &&
+          !measured.has(block.id) &&
+          layoutsRef.current.get(block.id)?.height == null,
+      );
+    };
+    settleOnce();
+    const cancelSettle = createSettlePoll(settleOnce);
+    return () => {
+      cancelSettle();
+    };
+  }, [lessonId, expandedBlockId, panelCollapsed, reactFlow]);
 
   /**
    * React Flow → editor bridge.
@@ -823,9 +1087,25 @@ function CanvasContent(): ReactNode {
    *    size frozen by the measurer.
    */
   const resizeAxesRef = useRef(new Map<string, { width: boolean; height: boolean }>());
+  /**
+   * Last applied overlay height per block inside the CURRENT resize gesture.
+   * `layoutsRef` syncs through an effect (stale across rapid live frames),
+   * so consecutive frames would diff against the same old height and
+   * over-shift the blocks below. This map is the exact per-frame baseline:
+   * initialized from the overlay at gesture start, advanced every frame,
+   * cleared at gesture end.
+   */
+  const resizeHeightRef = useRef(new Map<string, number>());
   const handleNodesChange = useCallback(
     (changes: Parameters<OnNodesChange>[0]): void => {
-      // 1. Если идет драг — вычисляем snap и аккуратно модифицируем change.position ВНУТРИ исходных changes:
+      // RF-fresh selection input (Maximum-update-depth fix, part 2): a
+      // `select` change is genuine user input that the store has not seen
+      // yet (it learns about it from the later passive SelectionListener
+      // report). Mark it so the projection effect merges these echo flags
+      // instead of projecting the still-previous store form over them.
+      if (changes.some((change) => change.type === 'select')) {
+        rfSelectDirtyRef.current = true;
+      }
       // НЕ создаём искусственный snappedChanges! Сохраняем все поля ReactFlow (dragging:true, positionAbsolute и т.д.),
       // иначе ReactFlow сбрасывает measured в undefined -> visibility:hidden + Error #015.
       if (dragGestureActiveRef.current) {
@@ -887,6 +1167,7 @@ function CanvasContent(): ReactNode {
         if (change.type === 'dimensions' && change.dimensions) {
           if (change.resizing === false) {
             resizeAxesRef.current.delete(change.id);
+            resizeHeightRef.current.delete(change.id);
             continue;
           }
           if (change.resizing === true) {
@@ -919,6 +1200,50 @@ function CanvasContent(): ReactNode {
               return next;
             });
             saveBlockLayout(lessonId, change.id, layout);
+            // Push-Down / Pull-Up (universal, any block type): the height
+            // axis actually moved — shift every block strictly below by the
+            // exact per-frame delta (canonical document, one debounced
+            // revision → regular autosave). Width-only frames never shift.
+            // The first frame of a gesture on a block without a stored
+            // height only establishes the baseline (no trustworthy delta).
+            if (axes.height && layout.height !== undefined) {
+              const baseline = resizeHeightRef.current.get(change.id) ?? existing.height;
+              resizeHeightRef.current.set(change.id, layout.height);
+              if (baseline !== undefined) {
+                const deltaHeight = layout.height - baseline;
+                if (Number.isFinite(deltaHeight) && deltaHeight !== 0) {
+                  useEditorStore.getState().applyBlockHeightDelta(change.id, deltaHeight);
+                }
+              }
+            }
+          }
+        }
+        // Content-driven height (audio density-toggle precedent): React Flow
+        // re-measures a content-grown node through its ResizeObserver and
+        // reports `dimensions` with `resizing` UNSET — neither a gesture
+        // frame (above) nor a gesture end (`resizing === false`, handled as
+        // cleanup). No overlay write here: a content node keeps its natural
+        // size (the gesture invariant). Scoped to AUDIO — the density toggle
+        // is one discrete user action with an exact per-frame delta through
+        // the universal `applyBlockHeightDelta` (blocks below shift, x
+        // unchanged, debounced history); continuous editors (TEXT typing)
+        // are deliberately untouched. Without this an expanded player keeps
+        // its old footprint and overlaps the blocks below.
+        if (change.type === 'dimensions' && change.dimensions != null && change.resizing == null) {
+          const nextHeight = change.dimensions.height;
+          if (Number.isFinite(nextHeight) && nextHeight > 0) {
+            const store = useEditorStore.getState();
+            if (!store.readOnly) {
+              const block = store.document.blocks.find((candidate) => candidate.id === change.id);
+              if (block?.type === 'AUDIO') {
+                const { delta, baseline } = resolveContentHeightShift(
+                  contentHeightRef.current.get(change.id),
+                  nextHeight,
+                );
+                if (baseline !== undefined) contentHeightRef.current.set(change.id, baseline);
+                if (delta !== 0) store.applyBlockHeightDelta(change.id, delta);
+              }
+            }
           }
         }
       }
@@ -1076,11 +1401,14 @@ function CanvasContent(): ReactNode {
     const editableOrInteractive = inEditable || interactiveControl;
     if (editableOrInteractive) return; // hotkeys never fire inside editors/controls
 
-    // Cmd/Ctrl+A — select every block (text selection inside editors is
-    // already handled above: the browser keeps it).
+    // Cmd/Ctrl+A — select every CANVAS block (text selection inside editors is
+    // already handled above: the browser keeps it). Pinned audio has no canvas
+    // node, so it is never included: a hidden block must not stay selected
+    // and be removed by an invisible keyboard Delete (see
+    // `canvasSelectableBlockIds`).
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
       if (!store.readOnly) {
-        applySelection(store.document.blocks.map((block) => block.id));
+        applySelection(canvasSelectableBlockIds(store.document.blocks));
       }
       event.preventDefault();
       return;
@@ -1231,6 +1559,12 @@ function CanvasContent(): ReactNode {
       }
       // New selection: select the grabbed node.
       store.selectManyBlocks([node.id]);
+      // Programmatic store write supersedes any pending RF grab echoes
+      // (Maximum-update-depth fix, part 2): RF unselects the rest of the
+      // canvas on grab (selectNodesOnDrag=false), but the store truth is
+      // now exactly [node.id] — pending echo flags must not override it in
+      // the next projection merge.
+      rfSelectDirtyRef.current = false;
     },
     [],
   );
@@ -1443,12 +1777,10 @@ function CanvasContent(): ReactNode {
    */
   const handleNodeDragStop: OnNodeDrag = useCallback(
     (_, node) => {
-      console.log(`🟢 [handleNodeDragStop] id=${node.id} pos=${JSON.stringify(node.position)} dragRef=${String(dragGestureActiveRef.current)}`);
       setDragGestureActive(false);
       dragGestureActiveRef.current = false;
       setActiveGuides({ vertical: null, horizontal: null });
       const preview = useMathInsertionStore.getState().preview;
-      console.log(`🟢 [handleNodeDragStop] preview=${preview ? JSON.stringify({ mathBlockId: preview.mathBlockId, gapFlowPos: preview.gapFlowPos }) : 'null'}`);
 
       if (preview != null && preview.mathBlockId === node.id) {
         // Insertion drop: use the position of the RENDERED gap element.
@@ -1623,7 +1955,6 @@ function CanvasContent(): ReactNode {
       const validPositions = finalPositions.filter(
         (fp) => Number.isFinite(fp.x) && Number.isFinite(fp.y),
       );
-      console.log(`🟢 [handleNodeDragStop] finalPositions=${JSON.stringify(finalPositions)} valid=${JSON.stringify(validPositions)}`);
 
       // Persist to localStorage (only valid, finite coords).
       for (const fp of validPositions) {
@@ -1725,15 +2056,25 @@ function CanvasContent(): ReactNode {
           // center when the source has no saved layout).
           const sourceLayout = loadBlockLayouts(lessonId).get(conversion.sourceId);
           const base = sourceLayout ?? viewportCenter;
-          // Placement first (pure computation chained over the live layout
-          // map), persistence second, React state last: the setLayouts
-          // updater below must stay a pure prev → next transformation with
-          // no external side effects (no saveBlockLayout / store mutation
-          // inside — render-phase mutation triggers the
+          // Placement first (pure computation chained over the live geometry:
+          // canonical document rects plus each extra placed before it, so two
+          // extras never share a spot), persistence second, React state last:
+          // the setLayouts updater below must stay a pure prev → next
+          // transformation with no external side effects (no saveBlockLayout /
+          // store mutation inside — render-phase mutation triggers the
           // LessonEditorHeader-while-rendering-CanvasContent warning).
+          // Geometry source is the document (canonical positions; pinned
+          // AUDIO is skipped — no canvas node, so no flow rect) — never only
+          // the rendered nodes or the transient overlay.
           const cursor = new Map(layoutsRef.current);
+          const extraRects = documentBlocksToRects(useEditorStore.getState().document.blocks, layoutsRef.current, {
+            liveAudioWidth: derivedAudioWidth,
+            measuredSizes: measuredSizesFor(useEditorStore.getState().document.blocks),
+          });
+          const extraSize = defaultBlockSizeForType('TEXT');
           for (const extraId of result.extraIds) {
-            const extraPosition = findFreeBlockPlacement(cursor, base);
+            const extraPosition = computeNewBlockPlacement('TEXT', base, extraRects, extraSize);
+            extraRects.push({ ...extraPosition, width: extraSize.width, height: extraSize.height });
             cursor.set(extraId, extraPosition);
             saveBlockLayout(lessonId, extraId, extraPosition);
           }
@@ -1757,6 +2098,11 @@ function CanvasContent(): ReactNode {
         }
       }
 
+      // Snapshot BEFORE the insert: the geometry source for placement is the
+      // canonical document (positions of the blocks that already exist —
+      // pinned AUDIO excluded, no canvas node) plus the transient
+      // overlay sizes. The new block itself is excluded by construction.
+      const prevBlocks = store.document.blocks;
       const id = store.insertBlockAt(type, store.document.blocks.length);
       // One-click media flows (IMAGE/AUDIO/PDF): open the native picker
       // synchronously in this click handler — the `input.click()` MUST stay
@@ -1771,18 +2117,55 @@ function CanvasContent(): ReactNode {
       if (type === 'PDF' && id != null) {
         requestPdfPick(id);
       }
+      if (type === 'EPUB' && id != null) {
+        requestEpubPick(id);
+      }
       if (id != null) {
         // After the Add flow the canvas returns to SELECT (Task 5).
         setCanvasTool('select');
         // New blocks open straight in editing mode (Add → Text/MATH → type).
         store.focusBlock(id);
-        // The new block's position is computed from the LIVE layout map
-        // (layoutsRef, synchronously advanced below so two creations in one
-        // frame never share coordinates), never from a render-time closure:
-        // the viewport center when free, otherwise the first free cascade
-        // offset. Existing entries are never touched: only the new id is
-        // added, so every existing block keeps its exact position.
-        const position = findFreeBlockPlacement(layoutsRef.current, viewportCenter);
+        // The new block's layout entry is computed from the LIVE document
+        // geometry (canonical positions of the existing blocks — pinned
+        // AUDIO excluded, no canvas node — plus the transient overlay
+        // sizes), never from a render-time closure and never from the rendered
+        // nodes alone: strictly below the selected block when one exists
+        // (same contract as the palette), otherwise the viewport center (the
+        // visible top-left corner for AUDIO), then the first cascade offset
+        // whose rectangle overlaps no existing block. AUDIO cascades straight
+        // down (x fixed) so every recording stays left-flush. The entry carries
+        // POSITION ONLY: a block without a manual-resize width keeps its
+        // compact content-driven size (detached waveform card), so baking a
+        // frame-specific width into the overlay would pin a stale size and
+        // destroy the compact default. Existing entries are
+        // never touched: only the new id is added, so every existing block
+        // keeps its exact position.
+        // Chain-end slot STRICTLY through `alignBlocksVertically` (same
+        // contract as the palette): the fresh block is appended at the chain
+        // end, so it docks exactly under the previous block (`STACK_GAP`)
+        // with x = 0 — no escape search, no diagonal. Heights prefer the
+        // live measurement, then the overlay size; the rest resolves inside
+        // `align` (collapsed PDF → 48, expanded PDF → measured/700,
+        // audio → measured/64, floors). Only the new block is committed:
+        // blocks above keep their exact positions.
+        const measuredForPlacement = measuredSizesFor(prevBlocks);
+        const panelState = usePdfPanelStore.getState();
+        const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
+        const measured = new Map<string, number>();
+        for (const block of prevBlocks) {
+          const height =
+            measuredForPlacement.get(block.id)?.height ?? layoutsRef.current.get(block.id)?.height;
+          if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+            measured.set(block.id, height);
+          }
+        }
+        const created = useEditorStore.getState().document.blocks.find((block) => block.id === id);
+        let entry = { x: 0, y: 0 };
+        if (created != null) {
+          const aligned = alignBlocksVertically([...prevBlocks, created], effectiveExpanded, measured);
+          const slot = aligned[aligned.length - 1];
+          if (slot != null) entry = { x: slot.position.x, y: slot.position.y };
+        }
         // The canvas adapter renders resting nodes from the CANONICAL
         // block.position only (the layout overlay is applied exclusively
         // during a live gesture), so the placement chosen here must be
@@ -1794,18 +2177,18 @@ function CanvasContent(): ReactNode {
         // setLayouts updater below (a store set inside a state updater
         // executes during render and triggers the
         // LessonEditorHeader-while-rendering-CanvasContent warning).
-        useEditorStore.getState().setBlockPositions([{ id, x: position.x, y: position.y }]);
-        saveBlockLayout(lessonId, id, position);
-        layoutsRef.current = new Map(layoutsRef.current).set(id, position);
+        useEditorStore.getState().setBlockPositions([{ id, x: entry.x, y: entry.y }]);
+        saveBlockLayout(lessonId, id, entry);
+        layoutsRef.current = new Map(layoutsRef.current).set(id, entry);
         setLayouts((prev) => {
           const next = new Map(prev);
-          next.set(id, position);
+          next.set(id, entry);
           return next;
         });
         focusBlockEditor(id);
       }
     },
-    [lessonId, reactFlow],
+    [lessonId, reactFlow, derivedAudioWidth],
   );
 
   /**
@@ -1827,27 +2210,6 @@ function CanvasContent(): ReactNode {
     [lessonId],
   );
 
-  // TEMP-VIEWPORT-DIAG (remove after diagnosis): logs every viewport transition
-  // with cause class (user gesture vs programmatic), then delegates unchanged.
-  const diagOnMoveEnd = useCallback(
-    (event: MouseEvent | TouchEvent | null, viewport: { x: number; y: number; zoom: number }): void => {
-      try {
-        console.log(
-          '[PDF-VIEWPORT-DIAG][change]',
-          JSON.stringify({
-            user: event != null,
-            eventType: (event as Event | null)?.type ?? null,
-            viewport,
-          }),
-        );
-      } catch {
-        /* diag must never break */
-      }
-      onMoveEnd(event, viewport);
-    },
-    [onMoveEnd],
-  );
-
   // Handle question selection from the QuestionPickerModal
   const handleQuestionSelected = useCallback(
     (activityId: number, questionId: string) => {
@@ -1860,8 +2222,15 @@ function CanvasContent(): ReactNode {
       // QUESTION_REFERENCE is created directly — createDefault intentionally
       // throws because the block cannot exist without valid IDs. The picker
       // modal guarantees both activityId and questionId are present.
+      // Placement uses the same document-geometry contract as the Add flow
+      // (canonical positions, pinned AUDIO excluded, + overlay sizes), so a
+      // picked question never lands on top of an existing block.
       const block = createQuestionReferenceBlock(activityId, questionId);
-      const position = findFreeBlockPlacement(layoutsRef.current, viewportCenter);
+      const existingRects = documentBlocksToRects(store.document.blocks, layoutsRef.current, {
+        liveAudioWidth: derivedAudioWidth,
+        measuredSizes: measuredSizesFor(store.document.blocks),
+      });
+      const position = computeNewBlockPlacement('QUESTION_REFERENCE', viewportCenter, existingRects);
       block.position = { x: position.x, y: position.y };
 
       store.insertExistingBlock(block);
@@ -1875,7 +2244,7 @@ function CanvasContent(): ReactNode {
       setQuestionPickerOpen(false);
       setCanvasTool('select');
     },
-    [reactFlow, lessonId],
+    [reactFlow, lessonId, derivedAudioWidth],
   );
 
   return (
@@ -1910,7 +2279,7 @@ function CanvasContent(): ReactNode {
               onNodeDragStop={handleNodeDragStop}
               onPaneClick={handlePaneClick}
               onSelectionChange={handleSelectionChange}
-              onMoveEnd={diagOnMoveEnd}
+              onMoveEnd={onMoveEnd}
               panOnDrag={tool === 'hand' || temporaryPan}
               // Edge auto-pan during node drag: the viewport follows the cursor
               // when a dragged block approaches the canvas edge, so a block
@@ -1927,6 +2296,8 @@ function CanvasContent(): ReactNode {
               selectNodesOnDrag={false}
               deleteKeyCode={null}
               zoomOnDoubleClick={false}
+              minZoom={MIN_ZOOM}
+              maxZoom={MAX_ZOOM}
               proOptions={PRO_OPTIONS}
             >
               <Background
@@ -1960,11 +2331,12 @@ function CanvasContent(): ReactNode {
             </Box>
 
             <CanvasControls
-              onZoomIn={() => void zoomIn({ duration: 200 })}
-              onZoomOut={() => void zoomOut({ duration: 200 })}
+              onZoomIn={() => void zoomTo(stepZoom(getViewport().zoom, 1, MIN_ZOOM, MAX_ZOOM))}
+              onZoomOut={() => void zoomTo(stepZoom(getViewport().zoom, -1, MIN_ZOOM, MAX_ZOOM))}
               onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
               isCollapsed={isNavCollapsed}
               onToggleCollapse={handleToggleNavCollapse}
+              zoomIndicator={<CanvasZoomInput minZoom={MIN_ZOOM} maxZoom={MAX_ZOOM} />}
             />
 
             {blocks.length === 0 && (

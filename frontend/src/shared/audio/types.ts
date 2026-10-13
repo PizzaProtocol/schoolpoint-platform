@@ -54,6 +54,12 @@ export interface AudioPlaybackSnapshot {
   /** Peak data reached the renderer, or was definitively unavailable. */
   waveformReady: boolean;
   failure: AudioPlaybackFailure | null;
+  /** Media element volume in `[0..1]`. Runtime-only, per player instance. */
+  volume: number;
+  /** Media element mute flag. Runtime-only, per player instance. */
+  muted: boolean;
+  /** Media element playback rate. Runtime-only, per player instance. */
+  rate: number;
 }
 
 export const INITIAL_AUDIO_SNAPSHOT: AudioPlaybackSnapshot = {
@@ -64,6 +70,9 @@ export const INITIAL_AUDIO_SNAPSHOT: AudioPlaybackSnapshot = {
   waveformLoading: false,
   waveformReady: false,
   failure: null,
+  volume: 1,
+  muted: false,
+  rate: 1,
 };
 
 /**
@@ -84,13 +93,35 @@ export interface AudioPlaybackHandle {
   seekToRatio(ratio: number): void;
   /** Seek to an absolute position in seconds. */
   seekToSeconds(seconds: number): void;
+  /** Sets the media element volume, clamped to `[0..1]`. Never recreates the transport. */
+  setVolume(volume: number): void;
+  /** Mutes or unmutes the media element. Never recreates the transport. */
+  setMuted(muted: boolean): void;
+  /** Sets the media element playback rate. Never recreates the transport. */
+  setRate(rate: number): void;
+  /**
+   * Rebinds the waveform renderer to a new mount element (view-only).
+   *
+   * Optional: only consumers whose progress visualization can move between
+   * mount points (e.g. the player density toggle swaps the JSX branch that
+   * hosts the wave canvas) need it. Re-creates the wavesurfer.js renderer
+   * against the new container from the already-loaded peaks — the transport
+   * (MediaSource, media element, position, playback state) is untouched, so
+   * playback continues across the rebinding. `null` detaches the renderer
+   * until a real element is provided.
+   */
+  setWaveformContainer?(container: HTMLElement | null): void;
   /** Stop playback, release resources, and detach every listener. */
   destroy(): void;
 }
 
 export interface AudioPlaybackAdapterOptions {
-  /** Element the waveform is rendered into. */
-  container: HTMLElement;
+  /**
+   * Element the waveform is rendered into. Required only when the waveform
+   * renderer is enabled (`renderWaveform !== false`); consumers with their
+   * own progress visualization omit it.
+   */
+  container?: HTMLElement;
   /** Fully-resolved, absolute or root-relative stream URL. Never carries a token. */
   sourceUrl: string;
   /**
@@ -114,4 +145,12 @@ export interface AudioPlaybackAdapterOptions {
    * the indirection exists so server-side peaks can replace it later.
    */
   peaksProvider?: PeaksProvider;
+  /**
+   * Whether the adapter renders a waveform (whole-file peaks fetch +
+   * decode, lazy wavesurfer.js module, canvas renderer). `false` keeps the
+   * transport, seek and snapshot untouched while skipping all of that —
+   * for consumers with their own progress visualization (no whole-asset
+   * download just to draw progress). Defaults to `true`.
+   */
+  renderWaveform?: boolean;
 }

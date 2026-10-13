@@ -54,6 +54,10 @@ vi.mock('@xyflow/react', () => ({
           { position: n.position, measured: { width: 200, height: 40 } },
         ]),
       ),
+      // The projection effect eagerly adopts canonical nodes through the raw
+      // RF store action (Maximum-update-depth fix); the double only models
+      // the lookup, so the action is a no-op here.
+      setNodes: () => undefined,
     }),
   }),
   // CanvasViewport (initial-fit gate) and TextNode (MATH spacer heights) read

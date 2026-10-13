@@ -10,9 +10,30 @@ import type { PdfBlock } from '../../model/types';
  * replace/delete behave identically wherever they are triggered.
  */
 
-/** Standard project delete flow: remove the block from `editorStore`. */
+/**
+ * Standard project delete flow: remove the block from `editorStore`.
+ * Panel hygiene (closing an expanded-then-deleted block) lives in the
+ * `deleteBlock` choke point itself, so every delete surface — node
+ * buttons, keyboard, this command — is covered without duplication.
+ */
 export function deletePdfBlock(blockId: string): void {
   useEditorStore.getState().deleteBlock(blockId);
+}
+
+/**
+ * Panel toggle decision (pure): three panel states, one node button.
+ * - closed (`expanded: false`) → open the block maximized;
+ * - collapsed-inline (`expanded: true`, dock unmounted) → back to maximized;
+ * - docked (`expanded: true`, dock mounted) → close the panel.
+ * The caller executes the returned store action; nothing here touches state,
+ * so the mapping is unit-testable without a store or Divergence risk.
+ */
+export type PdfExpandToggleAction = 'open-maximized' | 'expand-panel' | 'close';
+
+export function resolvePdfExpandToggle(expanded: boolean, collapsed: boolean): PdfExpandToggleAction {
+  if (!expanded) return 'open-maximized';
+  if (collapsed) return 'expand-panel';
+  return 'close';
 }
 
 /**

@@ -8,6 +8,7 @@ import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspa
 import { activitiesApi } from '../../activities/api/activities.api';
 import { exercisesApi } from '../../exercises/api/exercises.api';
 import type { Activity } from '../../activities/types/Activity';
+import type { Exercise } from '../../exercises/types/Exercise';
 
 vi.mock('../../activities/api/activities.api', () => ({
   activitiesApi: {

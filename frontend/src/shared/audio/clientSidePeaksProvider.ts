@@ -144,17 +144,31 @@ class ClientSidePeaksProvider implements PeaksProvider {
     const cached = cache.get(url);
     if (cached) return Promise.resolve(cached);
 
-    const pending = inFlight.get(url);
-    if (pending) return pending;
+    let pending = inFlight.get(url);
+    if (!pending) {
+      // The shared download is owned by the provider, NOT by any single
+      // consumer: aborting one player (StrictMode remount, preview closed
+      // while a second player shows the same asset, fast replace) must not
+      // reject the fetch every other consumer is awaiting. The download stays
+      // bounded by MAX_SOURCE_BYTES and still populates the cache, so a
+      // remount right after an abort usually hits the cache instead of the
+      // network. Each consumer only races the shared work against its OWN
+      // signal below.
+      const owned = new AbortController();
+      const request = this.compute(url, owned.signal, bucketCount)
+        .then((result) => remember(url, result))
+        .finally(() => {
+          if (inFlight.get(url) === request) inFlight.delete(url);
+        });
 
-    const request = this.compute(url, signal, bucketCount)
-      .then((result) => remember(url, result))
-      .finally(() => {
-        inFlight.delete(url);
-      });
+      inFlight.set(url, request);
+      pending = request;
+    }
 
-    inFlight.set(url, request);
-    return request;
+    if (signal.aborted) {
+      return Promise.reject(new DOMException('Peaks request was aborted', 'AbortError'));
+    }
+    return Promise.race([pending, abortOf(signal)]);
   }
 
   private async compute(
@@ -192,6 +206,18 @@ class ClientSidePeaksProvider implements PeaksProvider {
 }
 
 export const clientSidePeaksProvider: PeaksProvider = new ClientSidePeaksProvider();
+
+/**
+ * Rejects when the consumer's own signal fires. Never settles otherwise, so
+ * the shared download outlives any single aborted player.
+ */
+function abortOf(signal: AbortSignal): Promise<never> {
+  return new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Peaks request was aborted', 'AbortError')), {
+      once: true,
+    });
+  });
+}
 
 /** Test/reset seam for the module-level cache. */
 export function clearPeaksCache(): void {

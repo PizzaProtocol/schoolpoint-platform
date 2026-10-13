@@ -18,8 +18,9 @@ export type AudioAcceptedExtension = (typeof AUDIO_ACCEPTED_EXTENSIONS)[number];
 /** Extensions accepted by the lesson AUDIO tool (lowercase, no dot). */
 const EXTENSION_SET: ReadonlySet<string> = new Set<string>(AUDIO_ACCEPTED_EXTENSIONS);
 
-/** Value for the `<input type="file" accept>` attribute. */
-export const AUDIO_FILE_ACCEPT = '.mp3,.wav,.ogg,.m4a,.weba';
+/** Value for the `<input type="file" accept>` attribute. Derived from the
+ *  single allowlist above so picker and validation can never diverge. */
+export const AUDIO_FILE_ACCEPT = AUDIO_ACCEPTED_EXTENSIONS.map((extension) => `.${extension}`).join(',');
 
 /** Max file size: 50 MB (mirrors backend MediaProperties.audioMaxBytes default). */
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
@@ -34,14 +35,23 @@ export type AudioValidationError =
   | { kind: 'unsupported-type' }
   | { kind: 'oversize'; maxBytes: number };
 
-/** Human-readable message for an {@link AudioValidationError}. */
+/** Human-readable message for an {@link AudioValidationError}. Format names
+ *  come from the same allowlist so the message can never list a format the
+ *  picker/validation do not accept. */
 export function audioValidationMessage(error: AudioValidationError): string {
   switch (error.kind) {
     case 'unsupported-type':
-      return 'Файл должен быть аудио в формате MP3, WAV, OGG, M4A или WEBA.';
+      return `Файл должен быть аудио в формате ${formatAudioList()}.`;
     case 'oversize':
       return `Размер аудиофайла не должен превышать ${Math.round(error.maxBytes / (1024 * 1024))} МБ.`;
   }
+}
+
+/** "MP3, WAV, OGG, M4A или WEBA" — built from the allowlist (Russian list style). */
+function formatAudioList(): string {
+  const names = AUDIO_ACCEPTED_EXTENSIONS.map((extension) => extension.toUpperCase());
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(', ')} или ${names[names.length - 1]}`;
 }
 
 function extensionOf(filename: string): string | null {

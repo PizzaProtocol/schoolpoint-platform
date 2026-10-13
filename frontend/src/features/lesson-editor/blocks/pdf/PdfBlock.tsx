@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
-import { Box, Button, IconButton, Tooltip, Typography, CircularProgress, Alert } from '@mui/material';
+import { Box, IconButton, Tooltip, Typography, CircularProgress, Alert } from '@mui/material';
 import {
   PictureAsPdf as PdfIcon,
   Upload as UploadIcon,
@@ -20,8 +20,9 @@ import { useLessonEditorContext } from '../../components/LessonEditorContext';
 import { consumePdfPick } from './pdfPickRequest';
 import { LessonPdfHost } from './LessonPdfHost';
 import { resolveMoveToTopPosition } from './pdfMoveToTop';
-import { commitPdfBlockAsset } from './pdfBlockCommands';
+import { commitPdfBlockAsset, resolvePdfExpandToggle } from './pdfBlockCommands';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
+import { tokens } from '../../../../shared/design-system/tokens';
 import { PDF_FILE_ACCEPT, MAX_PDF_BYTES, pdfValidationMessage, validatePdfFileMeta } from './pdfValidation';
 
 /**
@@ -44,12 +45,20 @@ function PdfBlockPlaceholder({ block, readOnly, action }: { block: PdfBlock; rea
     block.data.pageCount != null && block.data.pageCount > 0
       ? ` · ${block.data.pageCount} стр.`
       : '';
+  // Visual-only: same persisted data (title + page count), split into a
+  // primary caption + secondary meta so the row reads like the audio player
+  // (file name + meta in one line next to the badge). No new data is fetched.
+  const titleText = block.data.title ? block.data.title : 'PDF-документ';
+  const metaText = pageHint.replace(/^ · /, '');
   // Explicit drag handle: the top strip of the PDF node (grip + title).
   // It carries NO nodrag/nopan, so a press here starts the regular ReactFlow
   // node drag; the viewer below stays nodrag/nopan. Not a ReactFlow
   // `dragHandle` restriction — the node frame stays draggable as before.
   // The optional `action` slot hosts node-level icon buttons (expand toggle):
   // callers keep those buttons nodrag/nopan themselves.
+  // Visual-only: compact single-row layout mirroring the audio player —
+  // subtle grip + PDF badge left, title + meta centre, actions right.
+  // Drag cursors, testids and the `action` slot contract are unchanged.
   return (
     <Box
       className="pdf-drag-handle"
@@ -58,17 +67,47 @@ function PdfBlockPlaceholder({ block, readOnly, action }: { block: PdfBlock; rea
         display: 'flex',
         alignItems: 'center',
         gap: 1,
-        p: 1,
+        flex: 1,
+        minWidth: 0,
+        p: 0,
         cursor: readOnly ? 'default' : 'grab',
         userSelect: 'none',
         '&:active': { cursor: readOnly ? 'default' : 'grabbing' },
       }}
     >
-      <DragHandleIcon fontSize="small" color="action" />
-      <PdfIcon color="action" />
-      <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {block.data.title ? `${block.data.title}${pageHint}` : `PDF-документ${pageHint}`}
-      </Typography>
+      <DragHandleIcon sx={{ flexShrink: 0, color: 'text.disabled', fontSize: 16 }} />
+      <Box
+        aria-hidden="true"
+        sx={{
+          width: 28,
+          height: 28,
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: `${tokens.radius.button}px`,
+          bgcolor: 'action.hover',
+          border: '1px solid',
+          borderColor: 'divider',
+          color: 'error.main',
+        }}
+      >
+        <PdfIcon sx={{ fontSize: 16 }} />
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 0.75, overflow: 'hidden' }}>
+        <Typography
+          variant="body2"
+          title={block.data.title ? `${block.data.title}${pageHint}` : undefined}
+          sx={{ flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: 'text.primary', fontSize: 13 }}
+        >
+          {titleText}
+        </Typography>
+        {metaText !== '' && (
+          <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            {metaText}
+          </Typography>
+        )}
+      </Box>
       {action}
     </Box>
   );
@@ -184,37 +223,54 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
   };
 
   // Expanded-panel state (ephemeral UI state in pdfPanelStore, never document
-  // state): when this block is expanded, LessonPdfHost portals its viewer
-  // into PdfPanelDock and the node below renders compact. Toggle only flips
-  // the panel id — no position, size, data or runtime changes. The open
-  // affordance deliberately uses OpenInNew (not OpenInFull): OpenInFull is
-  // reserved for the dock header's takeover toggle, so two visually identical
-  // "expand" icons can never be mistaken for each other.
+  // state): when this block is docked (expanded AND not collapsed),
+  // LessonPdfHost portals its viewer into PdfPanelDock and the node below
+  // renders compact. In COLLAPSED the dock is not mounted: the node renders
+  // as an ordinary compact canvas node (tight in-chain adjacency) while the
+  // viewer runtime parks invisibly. Toggle only flips panel state — no
+  // position, size, data or runtime changes. Three states, one button:
+  // closed → open maximized; collapsed-inline → back to maximized;
+  // docked → close. The open affordance deliberately uses OpenInNew (not
+  // OpenInFull): OpenInFull is reserved for the dock header's takeover
+  // toggle, so two visually identical "expand" icons can never be mistaken
+  // for each other.
   const expanded = usePdfPanelStore((state) => state.expandedBlockId === block.id);
+  const collapsed = usePdfPanelStore((state) => state.isCollapsed);
+  const docked = expanded && !collapsed;
   const openPanel = usePdfPanelStore((state) => state.open);
   const closePanel = usePdfPanelStore((state) => state.close);
   const setMaximized = usePdfPanelStore((state) => state.setMaximized);
+  const expandPanel = usePdfPanelStore((state) => state.expandPanel);
   const toggleExpanded = (): void => {
-    if (expanded) closePanel();
+    const action = resolvePdfExpandToggle(expanded, collapsed);
+    if (action === 'close') closePanel();
+    else if (action === 'expand-panel') expandPanel();
     else {
       openPanel(block.id);
       setMaximized(true);
     }
   };
   const expandToggle = (
-    <Tooltip title={expanded ? 'Свернуть панель' : 'Открыть PDF-панель'}>
+    <Tooltip title={docked ? 'Свернуть панель' : 'Открыть PDF-панель'}>
       <IconButton
         className="nodrag nopan"
         size="small"
-        aria-label={expanded ? 'Свернуть панель' : 'Открыть PDF-панель'}
+        aria-label={docked ? 'Свернуть панель' : 'Открыть PDF-панель'}
         onPointerDownCapture={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
           toggleExpanded();
         }}
-        sx={{ ml: 'auto' }}
+        sx={{
+          width: 28,
+          height: 28,
+          flexShrink: 0,
+          color: 'text.secondary',
+          bgcolor: 'transparent',
+          '&:hover': { bgcolor: 'action.hover' },
+        }}
       >
-        {expanded ? <CollapseIcon fontSize="small" /> : <OpenPanelIcon fontSize="small" />}
+        {docked ? <CollapseIcon fontSize="small" /> : <OpenPanelIcon fontSize="small" />}
       </IconButton>
     </Tooltip>
   );
@@ -336,8 +392,26 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
   //   never starts a node drag or a canvas pan.
   // The asset-less shell above stays fully nodrag (the dropzone IS the upload
   // control — same contract as the AUDIO editor root).
+  // Visual-only: compact single-row card mirroring `SchoolPointAudioPlayer`
+  // (paper surface, divider border, button-radius token). Handlers, store
+  // writes, testids and the drag contract are unchanged — only container
+  // styling and Button → IconButton presentation changed.
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+    <Box
+      sx={{
+        minWidth: 0,
+        width: '100%',
+        bgcolor: 'background.paper',
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: `${tokens.radius.button}px`,
+        px: 1.25,
+        py: 0.75,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0.5,
+      }}
+    >
       {!readOnly && (
         <input
           ref={fileInputRef}
@@ -349,37 +423,87 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
           tabIndex={-1}
         />
       )}
-      <Box data-testid="pdf-content">
-        <PdfBlockPlaceholder block={block} readOnly={readOnly} action={expandToggle} />
-        {expanded && (
-          <Typography variant="caption" color="text.secondary" sx={{ px: 1, pb: 0.5 }}>
+      <Box data-testid="pdf-content" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+          <PdfBlockPlaceholder block={block} readOnly={readOnly} action={expandToggle} />
+          {!readOnly && (
+            <Box
+              className="nodrag nopan"
+              data-testid="pdf-controls"
+              sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0 }}
+            >
+              <Tooltip title="Переместить наверх">
+                <IconButton
+                  size="small"
+                  onClick={moveToTop}
+                  aria-label="Переместить наверх"
+                  onPointerDownCapture={(event) => event.stopPropagation()}
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    color: 'text.secondary',
+                    bgcolor: 'transparent',
+                    '&:hover': { bgcolor: 'action.hover' },
+                  }}
+                >
+                  <MoveTopIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Заменить">
+                <span>
+                  <IconButton
+                    size="small"
+                    onClick={pickFile}
+                    disabled={pending}
+                    aria-label="Заменить"
+                    onPointerDownCapture={(event) => event.stopPropagation()}
+                    sx={{
+                      width: 28,
+                      height: 28,
+                      flexShrink: 0,
+                      color: 'text.secondary',
+                      bgcolor: 'transparent',
+                      '&:hover': { bgcolor: 'action.hover' },
+                    }}
+                  >
+                    <UploadIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title="Удалить">
+                <IconButton
+                  size="small"
+                  onClick={remove}
+                  aria-label="Удалить"
+                  onPointerDownCapture={(event) => event.stopPropagation()}
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    color: 'text.secondary',
+                    bgcolor: 'transparent',
+                    '&:hover': { bgcolor: 'action.hover', color: 'error.main' },
+                  }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          )}
+        </Box>
+        {docked && (
+          <Typography variant="caption" color="text.secondary" sx={{ px: 0.25 }}>
             Открыто в панели — основная работа с документом там.
           </Typography>
         )}
-        {/* LessonPdfHost stays mounted unconditionally: when expanded it
+        {/* LessonPdfHost stays mounted unconditionally: when docked it
             portals its viewer into PdfPanelDock (same runtime instance, no
-            reload); its inline shell is then empty and zero-height. */}
+            reload); its inline shell is then empty and zero-height.
+            Collapsed parks the viewer invisibly and the node below renders
+            the compact placeholder like any other canvas block. */}
         <LessonPdfHost block={block} readOnly={readOnly} />
       </Box>
-      {!readOnly && (
-        <Box className="nodrag nopan" data-testid="pdf-controls" sx={{ display: 'flex', gap: 1 }}>
-          <Button
-            size="small"
-            startIcon={<MoveTopIcon fontSize="small" />}
-            onClick={moveToTop}
-            title="Переместить наверх"
-            aria-label="Переместить наверх"
-          >
-            Переместить наверх
-          </Button>
-          <Button size="small" startIcon={<UploadIcon fontSize="small" />} onClick={pickFile} disabled={pending}>
-            Заменить
-          </Button>
-          <Button size="small" color="error" startIcon={<DeleteIcon fontSize="small" />} onClick={remove}>
-            Удалить
-          </Button>
-        </Box>
-      )}
       {upload.isError && (
         <Alert severity="error" sx={{ py: 0.25 }}>
           Не удалось загрузить PDF. Проверьте размер и формат или повторите попытку.

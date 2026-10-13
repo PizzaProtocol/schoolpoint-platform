@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, ReactNode } from 'react';
-import { Box, Button, Typography, CircularProgress, Alert, TextField } from '@mui/material';
+import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip, Menu, MenuItem, ListItemIcon } from '@mui/material';
 import {
   GraphicEq as AudioIcon,
+  PushPin as UnpinIcon,
+  PushPinOutlined as PinIcon,
   Upload as UploadIcon,
   DeleteOutline as DeleteIcon,
 } from '@mui/icons-material';
+import { MoreVertical as MoreIcon } from '../../../../shared/ui/icons';
+import { tokens } from '../../../../shared/design-system/tokens';
+import { alpha } from '@mui/material/styles';
 import type { AudioBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createAudioBlock } from '../../model/adapters';
@@ -23,25 +28,105 @@ import { AUDIO_FILE_ACCEPT, MAX_AUDIO_BYTES, audioValidationMessage, validateAud
  * NOTHING else — no URL, no peaks, no position, no MIME, no bytes.
  *
  * RUNTIME (never persisted): everything inside `SchoolPointAudioPlayer` —
- * MediaSource/SourceBuffer, the authenticated fetch, the waveform, the
- * playback position and the player status. The player owns that state
+ * MediaSource/SourceBuffer, the authenticated fetch, the progress
+ * visualization (waveform in the normal panel, thin linear bar in the
+ * detached card), the playback position and the player status. The player
+ * owns that state
  * internally, so play/pause/seek never touch the editor store: no document
  * mutation, no revision bump, no autosave, no dirty flag.
  *
- * Canvas interaction: the whole interactive area carries XYFlow's
- * `nodrag nopan` (same contract as IMAGE / TextFormattingToolbar), so
- * pressing play or seeking on the waveform never starts a node drag or
- * viewport pan.
+ * Canvas interaction (per-control press shield, the ImageNode precedent):
+ * the player-zone wrapper is deliberately NOT `nodrag`, so a press on any
+ * empty card area starts the ordinary React Flow node drag — the block is
+ * grabbed like any other node, from any part of the player. Presses that
+ * land on interactive controls (transport buttons, sliders incl. the
+ * waveform seek surface, rate menu trigger, volume, rename field) are
+ * stopped at the wrapper (`shouldShieldAudioPress`, primary button only,
+ * so right-clicks keep bubbling) and never reach the drag engine — while
+ * the node frame and every empty area stay draggable. The asset-less
+ * dropzone is draggable too, with a press-travel guard (`DROPZONE_DRAG_SLOP`,
+ * the TextNode `CLICK_DRAG_SLOP` precedent) so a drag never pops the picker
+ * on release.
  */
 
-export function AudioBlockEditor({ block, readOnly }: { block: AudioBlock; readOnly?: boolean }): ReactNode {
+/**
+ * Interactive descendants of the player card: a primary-button press here
+ * must never start a node drag (stopped at the player-zone wrapper).
+ * Covers native controls, ARIA sliders (linear bar, waveform bar, menus),
+ * the MUI volume slider root and the inline-rename field. Everything else
+ * (badges, captions, times, empty gaps) stays a drag surface.
+ */
+const AUDIO_PRESS_SHIELD_SELECTOR = [
+  'button',
+  'input',
+  'textarea',
+  'select',
+  'a[href]',
+  '[role="slider"]',
+  '[role="menu"]',
+  '[role="menuitem"]',
+  '[role="dialog"]',
+  '[role="listbox"]',
+  '[role="option"]',
+  '.MuiSlider-root',
+  '[contenteditable="true"]',
+  '[data-testid="audio-waveform"]',
+].join(', ');
+
+/**
+ * Pure press router for the player-zone wrapper (unit-tested): `true` when
+ * the press target sits on (or inside) an interactive control and the
+ * wrapper must swallow the press before React Flow's drag engine sees it.
+ */
+export function shouldShieldAudioPress(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest(AUDIO_PRESS_SHIELD_SELECTOR) != null;
+}
+
+/**
+ * Drag-vs-click slop: the dropzone is a draggable node surface AND a click
+ * target (opens the picker). A press that travelled this far is a node
+ * drag — the trailing click must not pop the file picker after the drop.
+ */
+const DROPZONE_DRAG_SLOP = 8;
+
+export function AudioBlockEditor({
+  block,
+  readOnly,
+  waveform = false,
+  selected = false,
+}: {
+  block: AudioBlock;
+  readOnly?: boolean;
+  /**
+   * Presentation switch (view-only, never persisted): `true` renders the
+   * detached compact card with a thin linear progress bar and no waveform
+   * (movable canvas node, passed by `AudioNode`); `false`/omitted renders
+   * the full-width normal panel with the real wavesurfer.js waveform
+   * (pinned band, takeover bands, preview, registry surfaces). Transport,
+   * handlers, menu and store writes are identical in both.
+   */
+  waveform?: boolean;
+  /**
+   * Canvas selection (view-only, never persisted): brightens the detached
+   * contour so selection stays visible without a second outer frame or
+   * resize markers (the node is move-only by explicit user decision).
+   * Passed by `AudioNode` only; every other surface leaves it `false`.
+   */
+  selected?: boolean;
+}): ReactNode {
   const { lessonId } = useLessonEditorContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const upload = useLessonAssetUpload(lessonId);
   const [error, setError] = useState<string | null>(null);
 
-  const commitData = (data: AudioBlock['data']): void => {
-    useEditorStore.getState().updateBlock(block.id, () => data);
+  const commitAudioData = (compute: (current: AudioBlock['data']) => AudioBlock['data']): void => {
+    // CURRENT-store commit (PDF `commitPdfBlockAsset` precedent): uploads and
+    // renames outlive renders, and a pin toggle may land between render and
+    // commit. The `updateBlock` patch argument is the current store data, so
+    // computing from it — never from this render's `block` prop — keeps
+    // concurrent pin/rename/replace changes from clobbering each other.
+    useEditorStore.getState().updateBlock(block.id, (current) => compute(current as AudioBlock['data']));
   };
 
   const pickFile = (): void => fileInputRef.current?.click();
@@ -68,7 +153,15 @@ export function AudioBlockEditor({ block, readOnly }: { block: AudioBlock; readO
     setError(null);
     upload.mutate(file, {
       onSuccess: (asset) => {
-        commitData({ assetId: asset.assetUuid, title: file.name });
+        // File replacement swaps the asset reference only: the placement flag
+        // travels with the CURRENT block, so replacing the file of a pinned
+        // player never silently moves it back to the canvas (and a pin toggled
+        // mid-upload is not clobbered either).
+        commitAudioData((current) => ({
+          assetId: asset.assetUuid,
+          title: file.name.slice(0, 255),
+          ...(current.pinned === true ? { pinned: true as const } : {}),
+        }));
       },
     });
   };
@@ -77,7 +170,45 @@ export function AudioBlockEditor({ block, readOnly }: { block: AudioBlock; readO
     useEditorStore.getState().deleteBlock(block.id);
   };
 
+  // Pinned placement toggle: flips the presentation of THIS block between
+  // the canvas node and the editor-level pinned area. The block id, asset
+  // reference, title and canvas position are untouched (see
+  // `setAudioPinned`); only `data.pinned` changes and drives the regular
+  // autosave. Edit action → read-only sessions get playback only.
+  const pinned = block.data.pinned === true;
+  const togglePinned = (): void => {
+    // CURRENT-store read (not the render prop): rapid pin/unpin presses would
+    // otherwise compute from a stale snapshot and the second press could undo
+    // the first instead of toggling. `setAudioPinned` stays the single writer.
+    const store = useEditorStore.getState();
+    const current = store.document.blocks.find((candidate) => candidate.id === block.id);
+    const currentPinned = current?.type === 'AUDIO' && (current as AudioBlock).data.pinned === true;
+    store.setAudioPinned(block.id, !currentPinned);
+  };
+
   const pending = upload.isPending;
+
+  // Overflow-menu anchor. Local UI state only — never persisted, never in
+  // the document. Opening/closing re-renders this editor but never remounts
+  // the player (same element, same handle deps), so playback continues.
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const menuOpen = menuAnchor != null;
+  const closeMenu = (): void => setMenuAnchor(null);
+
+  // Press origin for the dropzone drag-vs-click guard (see
+  // `DROPZONE_DRAG_SLOP`): recorded on pointerdown, consumed on click.
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+
+  const onDropzoneClick = (event: ReactMouseEvent): void => {
+    const origin = pressOriginRef.current;
+    pressOriginRef.current = null;
+    if (readOnly || pending) return;
+    if (origin != null) {
+      const travelled = Math.hypot(event.clientX - origin.x, event.clientY - origin.y);
+      if (!(travelled < DROPZONE_DRAG_SLOP)) return; // node drag — never pop the picker
+    }
+    pickFile();
+  };
 
   if (!block.data.assetId) {
     // An asset-less shell is a transient editor state (fresh block, cancelled
@@ -85,8 +216,12 @@ export function AudioBlockEditor({ block, readOnly }: { block: AudioBlock; readO
     // it can reach a read-only session. The dropzone is an UPLOAD action, so
     // read-only must not expose it: no picker, no click target, no focusable
     // control — just the same visual shell without affordances.
+    //
+    // Drag contract: the shell root is draggable like any other node (only
+    // `nopan` — a press here never pans the canvas); the dropzone click
+    // itself is guarded by the press-travel check above.
     return (
-      <Box className="nodrag nopan" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box className="nopan" sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%', minWidth: 0 }}>
         {!readOnly && (
           <input
             ref={fileInputRef}
@@ -99,7 +234,10 @@ export function AudioBlockEditor({ block, readOnly }: { block: AudioBlock; readO
           />
         )}
         <Box
-          onClick={!readOnly && !pending ? pickFile : undefined}
+          onPointerDownCapture={(event) => {
+            pressOriginRef.current = { x: event.clientX, y: event.clientY };
+          }}
+          onClick={onDropzoneClick}
           role={readOnly ? undefined : 'button'}
           tabIndex={readOnly ? undefined : 0}
           onKeyDown={
@@ -154,26 +292,140 @@ export function AudioBlockEditor({ block, readOnly }: { block: AudioBlock; readO
   }
 
   return (
-    <Box className="nodrag nopan" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-      <SchoolPointAudioPlayer assetUuid={block.data.assetId} title={block.data.title} />
+      <Box className="nopan" sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%', minWidth: 0 }}>
+      {/* The name lives once, inside the transport panel: display everywhere,
+          inline-editable here (double-click on the caption). The owner of
+          save stays this editor — the player only reports the draft through
+          `onRename`. Viewers keep a static caption via the same prop. */}
+      {/* Player zone: empty card areas drag the node (no `nodrag` here —
+          presses bubble to React Flow); interactive controls are shielded
+          per-press by `shouldShieldAudioPress` below, so play/seek/rename/
+          menu never start a drag. `nopan` stays: a press never pans the
+          canvas. In the detached presentation this wrapper also
+          carries the single purple contour (see below). */}
+      <Box
+        className="nopan"
+        onPointerDownCapture={(event) => {
+          // Primary-button presses on interactive controls are swallowed
+          // before the drag engine (ImageNode precedent); anything else —
+          // including right-clicks — keeps bubbling untouched.
+          if ((event.button == null || event.button === 0) && shouldShieldAudioPress(event.target)) {
+            event.stopPropagation();
+          }
+        }}
+        sx={
+          waveform
+            ? {
+                border: '2px solid',
+                borderColor: selected ? 'primary.light' : 'primary.main',
+                // Subtle selection glow on the contour itself (no second
+                // frame, no geometry change — `boxShadow` never moves layout).
+                boxShadow: selected
+                  ? (theme) => `0 0 16px ${alpha(theme.palette.primary.main, 0.45)}`
+                  : 'none',
+                borderRadius: `${tokens.radius.button + 2}px`,
+                transition: 'border-color 120ms ease, box-shadow 120ms ease',
+                '&:hover': { borderColor: 'primary.light' },
+              }
+            : undefined
+        }
+      >
+      <SchoolPointAudioPlayer
+        assetUuid={block.data.assetId}
+        title={block.data.title}
+        waveform={waveform}
+        onRename={
+          readOnly
+            ? undefined
+            : (next) => commitAudioData((current) => ({ ...current, title: next.slice(0, 255) }))
+        }
+        actions={
+          readOnly ? undefined : (
+            <>
+              <Tooltip title="Действия с аудио">
+                <IconButton
+                  size="small"
+                  className="nodrag nopan"
+                  aria-label="Действия с аудио"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onPointerDownCapture={(event) => {
+                    // Primary button only (same rule as the wrapper guard):
+                    // right-clicks keep bubbling (context menu preserved).
+                    if (event.button == null || event.button === 0) event.stopPropagation();
+                  }}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setMenuAnchor(event.currentTarget);
+                  }}
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    color: 'text.secondary',
+                    bgcolor: 'transparent',
+                    '&:hover': { bgcolor: 'action.hover' },
+                  }}
+                >
+                  <MoreIcon size={18} />
+                </IconButton>
+              </Tooltip>
+              {/* Portal menu (document.body): never clipped by the canvas
+                  node bounds or viewport transform. One op per item, then
+                  close — the existing handlers below are untouched. */}
+              <Menu anchorEl={menuAnchor} open={menuOpen} onClose={closeMenu}>
+                <MenuItem
+                  onClick={() => {
+                    closeMenu();
+                    pickFile();
+                  }}
+                  disabled={pending}
+                >
+                  <ListItemIcon sx={{ minWidth: 0, mr: 1.25, color: 'text.secondary' }}>
+                    <UploadIcon fontSize="small" />
+                  </ListItemIcon>
+                  Заменить файл
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    closeMenu();
+                    togglePinned();
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 0, mr: 1.25, color: 'text.secondary' }}>
+                    {pinned ? <UnpinIcon fontSize="small" /> : <PinIcon fontSize="small" />}
+                  </ListItemIcon>
+                  {pinned ? 'Открепить аудио' : 'Закрепить аудио'}
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    closeMenu();
+                    remove();
+                  }}
+                  sx={{ color: 'error.main', '& .MuiListItemIcon-root': { color: 'error.main' } }}
+                >
+                  <ListItemIcon sx={{ minWidth: 0, mr: 1.25 }}>
+                    <DeleteIcon fontSize="small" />
+                  </ListItemIcon>
+                  Удалить аудио
+                </MenuItem>
+              </Menu>
+            </>
+          )
+        }
+      />
+      </Box>
       {!readOnly && (
-        <TextField
-          size="small"
-          label="Название записи"
-          value={block.data.title ?? ''}
-          onChange={(e) => commitData({ ...block.data, title: e.target.value.slice(0, 255) })}
-          fullWidth
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={AUDIO_FILE_ACCEPT}
+          hidden
+          aria-hidden="true"
+          onChange={onFileChange}
+          tabIndex={-1}
         />
-      )}
-      {!readOnly && (
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button size="small" startIcon={<UploadIcon fontSize="small" />} onClick={pickFile} disabled={pending}>
-            Заменить
-          </Button>
-          <Button size="small" color="error" startIcon={<DeleteIcon fontSize="small" />} onClick={remove}>
-            Удалить
-          </Button>
-        </Box>
       )}
       {upload.isError && (
         <Alert severity="error" sx={{ py: 0.25 }}>

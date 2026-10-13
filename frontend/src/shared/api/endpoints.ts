@@ -124,6 +124,9 @@ export const API_ENDPOINTS = {
     /** Lesson readiness (system requirements + author confirmation). Backend is the source of truth. */
     lessonReadiness: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/readiness`,
+    /** Per-user Lesson Editor state (expanded PDF panel). Backend is the source of truth. */
+    lessonEditorState: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/editor-state`,
     lessonReadinessAuthor: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/readiness/author`,
     /** Homework (lesson-scoped + homework-scoped) */
