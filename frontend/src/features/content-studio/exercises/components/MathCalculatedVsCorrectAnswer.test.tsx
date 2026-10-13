@@ -20,7 +20,7 @@ import { analyzeLatex } from '../../../lesson-editor/model/math';
  *   itself is the single source of truth).
  * - NO separate «Пошаговое решение» panel — steps reach the user only
  *   through the single existing ОБЪЯСНЕНИЕ field via the explicit,
- *   non-destructive «Вставить пошаговое решение» action (never auto-written,
+ *   non-destructive «Вставить шаги Примера N» action (never auto-written,
  *   user text is appended to, never replaced).
  * - Assignment still requires the explicit «Использовать как ответ» click
  *   and always assigns the final result (e.g. `10`, never `20/2`).
@@ -172,7 +172,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.queryByTestId('math-steps')).toBeNull();
     expect(screen.queryByTestId('math-step')).toBeNull();
     expect(screen.queryByText('Пошаговое решение')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Вставить пошаговое решение' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Вставить шаги Примера 1' })).toBeInTheDocument();
 
     // 3. …but correctAnswer is still unset and explanation is NOT auto-written.
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
@@ -310,7 +310,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.queryByTestId('math-result')).toBeNull();
     expect(screen.queryByTestId('math-computed-formula')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Использовать как ответ' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
     unmount();
 
@@ -324,7 +324,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(error.textContent).toContain('Деление на ноль');
     expect(error.textContent).not.toMatch(/NaN|Infinity|undefined/);
     expect(screen.queryByRole('button', { name: 'Использовать как ответ' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
   });
 });
@@ -350,7 +350,7 @@ describe('calculatedResult vs correctAnswer (EXPRESSION placeholders)', () => {
     // …with NO separate step panel: the full sequence is available only via
     // the single explanation field (explicit insert keeps the final + steps).
     expect(screen.queryByTestId('math-steps')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Вставить пошаговое решение' }));
+    await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
     const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
     expect(explanation).toHaveValue(expect.stringContaining('Пошаговое решение:'));
     expect(explanation).toHaveValue(expect.stringContaining('\\frac{5}{6}'));
@@ -448,13 +448,13 @@ describe('single explanation field integration (no duplicate step panel)', () =>
     expect(screen.queryByText('Пошаговое решение')).toBeNull();
 
     // Explicit insert appends the generated sequence after the user text.
-    await user.click(screen.getByRole('button', { name: 'Вставить пошаговое решение' }));
+    await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
     expect(explanation).toHaveValue(expect.stringContaining('Моё объяснение'));
     expect(explanation).toHaveValue(expect.stringContaining('Пошаговое решение:'));
     expect(explanation).toHaveValue(expect.stringContaining('10'));
 
     // Inserted once → the offer hides, so no duplicate insertion is possible.
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
     // The field stays editable.
     await user.type(explanation, ' (проверено)');
@@ -472,7 +472,7 @@ describe('single explanation field integration (no duplicate step panel)', () =>
     await waitFor(() => {
       expect(screen.getByTestId('math-computed-formula').textContent).toBe('\\frac{5}{6}');
     });
-    await user.click(screen.getByRole('button', { name: 'Вставить пошаговое решение' }));
+    await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
     const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
     expect(explanation).toHaveValue(expect.stringContaining('Пошаговое решение:'));
     expect(explanation).toHaveValue(expect.stringContaining('\\frac{5}{6}'));
@@ -489,7 +489,7 @@ describe('single explanation field integration (no duplicate step panel)', () =>
 
     // No `=` → no computed UI and no insert action; stored text is intact.
     expect(screen.queryByTestId('math-computed-answer')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
     expect(screen.getByPlaceholderText(/Пошаговое решение/)).toHaveValue('Сохранённое объяснение');
   });
 });
@@ -554,7 +554,7 @@ describe('explicit = gate (no = → formula only)', () => {
     expect(screen.queryByTestId('math-computed-hint')).toBeNull();
     expect(screen.queryByTestId('math-steps')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Использовать как ответ' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
   });
 
@@ -587,7 +587,7 @@ describe('explicit = gate (no = → formula only)', () => {
       expect(screen.queryByTestId('math-computed-answer')).toBeNull();
     });
     expect(screen.queryByRole('button', { name: 'Использовать как ответ' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
 
     // Re-add = → final restored in the single answer field.
@@ -632,7 +632,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     // No `=` yet → formula only, answer context empty, no insert action.
     expect(screen.queryByTestId('math-computed-answer')).toBeNull();
     expect(screen.queryByTestId('math-steps')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
     await user.click(canvasPreview());
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
@@ -647,7 +647,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     // The full engine sequence is available ONLY through the single
     // explanation field — no second panel…
     expect(screen.queryByTestId('math-steps')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Вставить пошаговое решение' }));
+    await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
     const explanation = screen.getByPlaceholderText(/Пошаговое решение/);
     expect(explanation).toHaveValue(expect.stringContaining('10/2 + 10/2'));
     expect(explanation).toHaveValue(expect.stringContaining('10+10'));
@@ -709,7 +709,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
       expect(screen.queryByTestId('math-computed-answer')).toBeNull();
     });
     expect(screen.queryByTestId('math-steps')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Вставить пошаговое решение' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
     // Explicit `=` press is consumed as re-anchor (not inserted) and shows
     // the fresh final with its own insertable sequence.
@@ -718,7 +718,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     await waitFor(() => {
       expect(screen.getByTestId('math-computed-answer')).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: 'Вставить пошаговое решение' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Вставить шаги Примера 1' })).toBeInTheDocument();
     expect(live.value).toBe('10/2 + 11/2=');
   });
 

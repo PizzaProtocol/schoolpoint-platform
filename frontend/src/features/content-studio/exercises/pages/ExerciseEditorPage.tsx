@@ -188,7 +188,13 @@ export const ExerciseEditorPage: React.FC = () => {
   // Map questionId -> PdfDocument for linked PDFs
   const pdfDocumentsByQuestionId = useMemo(() => {
     const map = new Map<string, PdfExerciseDocumentDto>();
-    persistedPdfDocuments?.forEach((doc) => {
+    const maybeWrapped = persistedPdfDocuments as unknown as { documents?: unknown };
+    const docsList: PdfExerciseDocumentDto[] = Array.isArray(persistedPdfDocuments)
+      ? persistedPdfDocuments
+      : Array.isArray(maybeWrapped?.documents)
+      ? (maybeWrapped.documents as PdfExerciseDocumentDto[])
+      : [];
+    docsList.forEach((doc) => {
       if (doc.questionId) map.set(doc.questionId, doc);
     });
     return map;
@@ -196,7 +202,13 @@ export const ExerciseEditorPage: React.FC = () => {
 
   // Orphan docs (legacy, questionId == null) – shown only as draft technical section
   const orphanPdfDocuments = useMemo(() => {
-    return persistedPdfDocuments?.filter((doc) => !doc.questionId) ?? [];
+    const maybeWrapped = persistedPdfDocuments as unknown as { documents?: unknown };
+    const docsList: PdfExerciseDocumentDto[] = Array.isArray(persistedPdfDocuments)
+      ? persistedPdfDocuments
+      : Array.isArray(maybeWrapped?.documents)
+      ? (maybeWrapped.documents as PdfExerciseDocumentDto[])
+      : [];
+    return docsList.filter((doc) => !doc.questionId);
   }, [persistedPdfDocuments]);
 
   const queryClient = useQueryClient();
