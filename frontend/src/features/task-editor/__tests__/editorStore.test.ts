@@ -456,7 +456,7 @@ describe('editorStore', () => {
       useTaskEditorStore.getState().duplicateGroup(['text_1', 'text_2']);
       const orig = useTaskEditorStore.getState().document.nodes[0];
       const dup = useTaskEditorStore.getState().document.nodes.find(
-        (n) => n.id !== 'text_1' && n.type === 'TEXT',
+        (n) => n.id !== 'text_1' && n.id !== 'text_2' && n.type === 'TEXT',
       );
       expect(dup).toBeDefined();
       if (orig.type === 'TEXT' && dup!.type === 'TEXT') {
