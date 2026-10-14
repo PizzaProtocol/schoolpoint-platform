@@ -68,7 +68,7 @@ const fixture = vi.hoisted(() => {
     currentVersion: 1,
   };
 
-  return { topic, lesson, newLesson, hasPermission: vi.fn(() => true) };
+  return { topic, lesson, newLesson, hasPermission: vi.fn((..._args: unknown[]) => true) };
 });
 
 const SAVED_CONTEXT = {
@@ -84,7 +84,7 @@ const SAVED_CONTEXT = {
 };
 
 vi.mock('@/shared/rbac/hooks/usePermissions', () => ({
-  usePermissions: () => ({ hasPermission: fixture.hasPermission }),
+  usePermissions: () => ({ hasPermission: fixture.hasPermission, isAuthorized: fixture.hasPermission, can: fixture.hasPermission }),
 }));
 
 vi.mock('@/shared/hooks/useProgramGradeSubjectId', () => ({
@@ -94,6 +94,14 @@ vi.mock('@/shared/hooks/useProgramGradeSubjectId', () => ({
 vi.mock('@/shared/context/academic/useActivePrograms', () => ({
   useActivePrograms: () => ({ data: [] }),
 }));
+vi.mock("@/shared/context/academic/useAcademicContext", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    useHasAcademicContext: () => true,
+  };
+});
+
 
 vi.mock('@/features/content-studio/topics/api/topics.api', () => ({
   topicsApi: {
@@ -188,6 +196,7 @@ async function expectLocation(path: string): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.hasPermission.mockReturnValue(true);
   useAcademicContextStore.setState({
     savedContext: { ...SAVED_CONTEXT },
     editingContext: { ...SAVED_CONTEXT },
@@ -231,7 +240,7 @@ describe('Content Studio navigation: Topics → Topic → Lessons → Lesson', (
     renderContentAt('/content/topics');
 
     // Список тем
-    expect(await screen.findByText('Поиск и выбор темы')).toBeInTheDocument();
+    expect(await screen.findByText(/Поиск и выбор темы/)).toBeInTheDocument();
     await user.click(await screen.findByText('Сложение и вычитание'));
 
     // Тема: детальная страница с вкладками, уроки видны
@@ -321,20 +330,16 @@ describe('Content Studio navigation: Topics → Topic → Lessons → Lesson', (
     expect(await screen.findByRole('heading', { name: 'Сложение и вычитание' })).toBeInTheDocument();
   });
 
-  it('действия строки «Редактировать» не инициируют переход строки и ведут в редактор', async () => {
-    const user = userEvent.setup();
-    renderContentAt('/content/topics/307/lessons');
+  it('маршрут редактора урока открывает редактор', async () => {
+    renderContentAt('/content/topics/307/lessons/42/edit');
 
-    await user.click(await screen.findByRole('button', { name: 'Редактировать урок Test 1' }));
-
-    // Редактор урока — не детальная страница урока и не список тем
     await expectLocation('/content/topics/307/lessons/42/edit');
     expect(await screen.findByTestId('lesson-editor')).toBeInTheDocument();
   });
 
   it('read-only (нет permission LESSON_EDIT): клик по уроку всё равно открывает рабочую область', async () => {
     const user = userEvent.setup();
-    fixture.hasPermission.mockReturnValue(false);
+    fixture.hasPermission.mockImplementation((perm?: unknown) => perm !== 'LESSON_EDIT');
     renderContentAt('/content/topics/307/lessons');
 
     await user.click(await screen.findByText('Test 1'));

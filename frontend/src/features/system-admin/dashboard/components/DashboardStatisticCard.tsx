@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Skeleton, Typography } from '@mui/material';
 
 const formatNumber = (value: number): string =>
-  new Intl.NumberFormat().format(value);
+  new Intl.NumberFormat('en-US').format(value);
 
 interface DashboardStatisticCardProps {
   title: string;

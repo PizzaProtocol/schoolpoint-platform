@@ -35,6 +35,14 @@ vi.mock('../providers/AuthProvider', () => ({
     isAuthenticated: true,
     isPasswordChangeRequired: false,
   }),
+  useAuthState: () => ({
+    user: mockUser,
+    accessToken: "token",
+    isLoading: false,
+    isSystemAdmin: false,
+    isAuthenticated: true,
+    isPasswordChangeRequired: false,
+  }),
   AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
