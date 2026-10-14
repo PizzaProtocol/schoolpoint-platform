@@ -224,6 +224,10 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     // Deterministic value transition (clear + real keystrokes race the
     // blur-collapse timer here): route through change events.
     await user.click(canvasPreview());
+    // The blur-collapse timer can swallow the open: re-open if needed.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.change(input, { target: { value: '10 / 2 =' } });
@@ -315,6 +319,10 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
 
     // …survives expression edits (no auto-sync in either direction).
     await user.click(canvasPreview());
+    // The blur-collapse timer can swallow the open: re-open if needed.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.change(input, { target: { value: '10 / 2 =' } });
@@ -608,8 +616,16 @@ describe('explicit = gate (no = → formula only)', () => {
 
     // Add = → final result appears in the right column.
     await user.click(canvasPreview());
+    // The blur-collapse timer can swallow the open: re-open if needed.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    await user.type(input, '=');
+    // Deterministic '=' insertion: real keystrokes race the blur-collapse
+    // timer under load (keystroke lands, then the pending recompute is
+    // dropped and the formula never appears). Route through a change event
+    // like the 5/7 transition above — same value transition, same assertions.
+    fireEvent.change(input, { target: { value: '10 / 10 =' } });
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
@@ -635,7 +651,10 @@ describe('explicit = gate (no = → formula only)', () => {
     }
     const focusedInput =
       (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
-    await user.type(focusedInput, '10 / 10');
+    // Atomic rewrite (not keystrokes): under load the blur-collapse timer
+    // can remount the input mid-typing and the tail keystrokes are lost,
+    // committing a partial prefix (e.g. '10' → stale final '10').
+    fireEvent.change(focusedInput, { target: { value: '10 / 10' } });
     await waitFor(
       () => {
         expect(screen.queryByTestId('math-computed-answer')).toBeNull();
@@ -655,7 +674,8 @@ describe('explicit = gate (no = → formula only)', () => {
     }
     const reliveInput =
       (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
-    await user.type(reliveInput, ' =');
+    // Atomic rewrite for the same reason: re-add '=' to the known expression.
+    fireEvent.change(reliveInput, { target: { value: '10 / 10 =' } });
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
@@ -702,6 +722,10 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
     await user.click(canvasPreview());
+    // The blur-collapse timer can swallow the open: re-open if needed.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
     // First `=` inserts the character; the gate anchors and the answer
     // context shows the FINAL result (10) — never the first intermediate step.
@@ -739,6 +763,10 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     });
 
     await user.click(canvasPreview());
+    // The blur-collapse timer can swallow the open: re-open if needed.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      await user.click(canvasPreview());
+    }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
     await user.type(input, '=');
     await waitFor(

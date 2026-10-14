@@ -54,7 +54,7 @@ export function PdfFieldWidget({
   // Claim: while this listener is armed, the page-level "delete question"
   // hotkey must stay silent (FIELD DELETE > QUESTION DELETE).
   useEffect(() => {
-    if (!isSelected || mode === 'VIEW') return;
+    if (!isSelected || mode !== 'DESIGN') return;
 
     const releaseClaim = claimFieldDelete();
     const handleKeyDown = (e: KeyboardEvent) => {
