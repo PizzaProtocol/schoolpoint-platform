@@ -61,6 +61,57 @@ Exercise status: DRAFT → PUBLISHED → ARCHIVED
 
 Activities reference Exercises via exercise_id FK.
 
+### Exercise Audio (интерактивный PDF)
+
+Exercise-level audio sidecar (`Exercise 1:N ExerciseAudioDocument`, V193 —
+`exercise_audio_documents`, без привязки к вопросу): автор загружает новый
+файл или привязывает существующий lesson-less `AUDIO`-asset по storage key,
+ученик видит read-only панель треков в карточке интерактивного PDF.
+
+- **Автор:** `ExerciseAudioSection` (единая CRUD-реализация) — в
+  `ExerciseEditorPage` и во вкладке «Аудио» `PdfQuestionComposer`
+  (PDF-редактор при этом остаётся смонтирован, скрыт через CSS — состояние
+  полей/истории переживает переключение вкладок); upload / attach /
+  rename / replace / reorder (DnD, last-write-wins, серверная валидация
+  полного набора id) / delete; общий React Query key на упражнение.
+  Плееры видны прямо на странице PDF: тонкий read-only
+  `PdfComposerAudioStrip` (тот же `ExerciseAudioPlaybackPanel`, без CRUD)
+  над редактором; пусто/загрузка/нет прав → `null`. Вкладки
+  взаимоисключающие — второго экземпляра трека нет.
+- **Привязка существующего:** основной сценарий — пикер
+  `GET …/audio-documents/available-audio-assets?search=` (только lesson-less
+  `AUDIO`: свои загрузки + ссылки видимых упражнений, серверный поиск по имени,
+  флаг `alreadyAttached`; ручной UUID оставлен вторичным «Указать UUID вручную»
+  для кросс-упражнений через кнопку ⧉). `POST …/audio-documents/attach` — сервер
+  проверяет существование, тип `AUDIO` (`BlockAssetTypes`), отсутствие
+  lesson-владения и доступность ресурса пользователю (свой upload либо
+  ссылка из видимого упражнения); знание UUID ничего не даёт. Повторная
+  привязка одного asset разрешена (shared-asset семантика, GC-защита).
+- **Ученик:** `ExerciseAudioPlaybackPanel` (read-only, вне поддерева страниц
+  PDF) через student-safe `GET …/audio-documents/student-list`
+  (`EXERCISE_VIEW or QUESTION_ANSWER` + предикат видимости упражнения, тот же
+  что у PDF student-documents); воспроизведение — существующий
+  `SchoolPointAudioPlayer` + streaming transport, без второго плеера.
+  В ответы (`FillValuesMap`, `buildSubmitAnswers`) аудио не входит.
+- **Единое воспроизведение:** `exerciseAudioPlaybackCoordinator` (module
+  singleton) — старт нового трека вызывает `pause()` (с сохранением позиции)
+  у остальных; действует и между двумя карточками; аудиоблоки урока не
+  затрагиваются.
+- **Fullscreen:** `ExerciseAudioSessionHost` — единый долгоживущий владелец
+  панели на карточку; при входе/выходе стабильный контейнер перемещается
+  (`appendChild`, прецедент `LessonPdfHost.useStablePortalBox`) между якорем
+  карточки и целью `InteractivePdfFullscreenEditor` — тот же инстанс плеера,
+  позиция и буфер сохраняются, повторной загрузки нет, второго активного
+  инстанса нет.
+- **Soft-delete/restore упражнения:** аудиопривязки не каскадируются и не
+  удаляются; активные документы удерживают asset для GC
+  (`MediaAssetReferenceService`, скан игнорирует состояние parent-объекта);
+  после restore аудио снова доступно при наличии прав. Reorder —
+  `last-write-wins` без версионирования списка.
+- **Поток:** `AudioStreamAccessPolicy.requireStreamableAudio` — lesson-less
+  `AUDIO`-asset разрешён iff на него ссылается активный аудиодокумент,
+  чьё упражнение видимо пользователю; иначе 403 (deny-by-default).
+
 ## Known Issues
 
 - Content Studio is the largest feature module (15 subdirectories).

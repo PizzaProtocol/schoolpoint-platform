@@ -335,13 +335,16 @@ Three concepts, three storages — do not conflate:
 
 ### 11. Panel (`pdfPanelStore` + `PdfPanelDock` + `LessonEditor`)
 
-**Store** (`model/pdfPanelStore.ts`, Zustand, ephemeral UI state — never
-document state, never touches `editorStore`, never bumps `revision`):
+**Store** (`model/pdfPanelStore.ts`, Zustand, optimistic local mirror of the
+server editor state — never document state, never touches `editorStore`,
+never bumps `revision`):
 
 - Exactly one expanded PDF per lesson: `open(blockId)` replaces the
-  previous id. `expandedBlockId: string | null` is the single source of
-  truth for "open in panel" (read by `PdfNode`, `PdfBlockEditor`,
-  `LessonPdfHost`, `LessonEditor`).
+  previous id. `expandedBlockId: string | null` is the single in-memory
+  source of truth for "open in panel" (read by `PdfNode`, `PdfBlockEditor`,
+  `LessonPdfHost`, `LessonEditor`); the durable source of truth is the
+  backend per-user editor state (`lesson_editor_state`, one row per
+  (user, lesson), see `hooks/useLessonEditorStateSync.ts`).
 - `dock: 'LEFT' | 'RIGHT' | 'TOP'` (default `'RIGHT'`).
 - `panelEl: HTMLDivElement | null` — portal target owned by `PdfPanelDock`;
   runtime-only, never persisted (explicit field selection in `persist()`).
@@ -351,20 +354,30 @@ document state, never touches `editorStore`, never bumps `revision`):
   - `MAXIMIZED` — `{true, false}` → panel 100% (takeover), canvas wrapper
     stays mounted with `display: none` (ReactFlow instance, nodes,
     viewport survive; no viewport operation fires);
-  - `COLLAPSED` — `{false, true}` → header-only strip, content
-    `display: none`, canvas takes the freed space.
+  - `COLLAPSED` — `{false, true}` → dock unmounted; the block renders as
+    an ordinary compact canvas node (48px strip in the chain, tight
+    adjacency below its neighbours — no panel strip anywhere), while the
+    viewer runtime parks invisibly through the transplant fallback (no
+    remount, page/zoom/annotations/fields/history survive).
 - Transitions: `NORMAL → MAXIMIZED` via `toggleMaximized()`;
   `MAXIMIZED → COLLAPSED` via `collapsePanel()` (atomic
   `{isMaximized: false, isCollapsed: true}` — deliberately NOT a toggle);
   `COLLAPSED → MAXIMIZED` via `expandPanel()`; anything → closed via
   `close()` (resets both flags). Opening a block from the node
   (`toggleExpanded`) calls `open(id)` + `setMaximized(true)`.
-- **Persistence:** localStorage per lesson,
-  key `schoolpoint:lesson-pdf-panel:{lessonId}`, stores **only**
-  `{expandedBlockId, dock}`. `isMaximized`/`isCollapsed` are never
+- **Persistence:** server per-user editor state (`GET/PUT
+  /api/v1/topics/{topicId}/lessons/{lessonId}/editor-state`,
+  `LESSON_VIEW` + readable lesson; missing row reads as collapsed).
+  `open()`/`close()` apply instantly and sync via a chained PUT
+  (`useLessonEditorStateSync`: server value applied once per lesson unless
+  locally touched; responses never overwrite local state; failures surface
+  as `syncError` in the dock and retry on the next toggle). localStorage
+  per lesson, key `schoolpoint:lesson-pdf-panel:{lessonId}`, stores **only**
+  `{dock}` (per-browser chrome). `isMaximized`/`isCollapsed` are never
   persisted — reload reopens in NORMAL split. `bindLesson(lessonId)` loads
-  the entry and resets presentation flags; best-effort (storage errors
-  swallowed).
+  the dock entry and resets presentation flags; best-effort (storage errors
+  swallowed). Legacy `{expandedBlockId, dock}` entries are migrated
+  one-way on bind (expanded id dropped, dock preserved).
 
 **State diagram (verified against the store):**
 
@@ -372,7 +385,7 @@ document state, never touches `editorStore`, never bumps `revision`):
 CLOSED (expandedBlockId = null)
   │ open(id) + setMaximized(true)   [node toggle]
   ▼
-MAXIMIZED ── collapsePanel() ──► COLLAPSED (header only)
+MAXIMIZED ── collapsePanel() ──► COLLAPSED (inline compact node)
   │ ▲                              │ │
   │ └── expandPanel() ─────────────┘ │
   │ close()                            │ close()
@@ -389,20 +402,32 @@ not NORMAL — NORMAL is reached after reload or `toggleMaximized()`.)
 
 **Dock** (`components/PdfPanelDock.tsx`, presentation only, owns no
 runtime): header (title, ⋮ menu with Replace/Delete via the **same**
-`pdfBlockCommands` functions as the node — never a second implementation),
+`pdfBlockCommands` functions as the node — never a second implementation;
+toolbar-visibility toggle `isToolbarHidden`, persisted per lesson),
 presentation-state buttons, error line, and the portal target
-(`data-testid="pdf-panel-target"`). A deleted/unknown block auto-collapses.
-COLLAPSED keeps the target **mounted** with `display: none` — runtime,
-page, zoom, annotations, fields, history all survive.
+(`data-testid="pdf-panel-target"`). Hiding the toolbar unmounts only the
+`PdfToolbar` subtree inside the docked viewer (`PdfEditorCore`
+`toolbarHidden` prop) so the document takes the freed space — page, zoom,
+tool, annotations and fields stay mounted and return untouched. A deleted/unknown block auto-collapses
+while the dock is mounted; deleting the expanded block ALSO closes the
+panel from the shared `deletePdfBlock` command (the dock is unmounted in
+COLLAPSED, so its guard cannot run there — no stale expanded id lingers).
+COLLAPSED unmounts the dock — runtime, page, zoom, annotations, fields,
+history all survive parked invisibly in the inline anchor (transplant
+fallback, no remount).
 
 **Slot** (`components/LessonEditor.tsx`): the panel slot is a flex sibling
-of the canvas (never an overlay, never a ReactFlow node): NORMAL
-`flex: 0 1 40%`, takeover `1 1 100%`, collapsed `0 0 auto` (header natural
-height). Exactly ONE `PdfPanelDock` at a stable tree position (first child
-of the content row/column); dock placement is CSS only (`flexDirection` +
-`order`) so switching docks never remounts the dock nor flaps `panelEl`.
-COLLAPSED presentation is always TOP (visual mapping only — stored `dock`
-untouched). Canvas keeps its key/position in every state.
+of the canvas (never an overlay, never a ReactFlow node), rendered only
+while docked (expanded, not collapsed): NORMAL `flex: 0 1 40%`, takeover
+`1 1 100%`. Exactly ONE `PdfPanelDock` at a stable tree position (first
+child of the content row/column) while docked; dock placement is CSS only
+(`flexDirection` + `order`) so switching docks never remounts the dock nor
+flaps `panelEl`. COLLAPSED renders no slot at all — the block lives as a
+compact canvas node in document order (an audio node above the PDF block
+stays visually above it, zero panel chrome). Collapse/expand remounts the
+dock itself, which is safe by design: the viewer lives in the host-owned
+stable portal box, so only the target div identity changes. Canvas keeps
+its key/position in every state.
 
 ### 12. Portal / presentation architecture
 
@@ -430,9 +455,12 @@ verified against the installed React reconciler and covered by
   no flash). The move is idempotent (`parentNode` check, StrictMode-safe);
   unmount detaches the div.
 - The inline anchor (`data-testid="lesson-pdf-inline-target"`) is
-  `display: none` while expanded; the dock target is `display: none`
-  while collapsed — both stay mounted, so neither transition touches the
-  runtime.
+  permanently `display: none`: a closed block renders as a compact strip
+  (placeholder + controls), so a never-expanded PDF can never overlap its
+  neighbours. The viewer parks invisibly there whenever it is not in the
+  dock — closed AND collapsed alike (the same parked mode, full runtime
+  preserved across close/open without remount or re-download). The dock
+  target exists only while docked. Neither transition touches the runtime.
 
 ### 13. Multiple blocks, lesson switching, deletion
 
@@ -462,7 +490,8 @@ verified against the installed React reconciler and covered by
 | Layer | Stored where | Content |
 |---|---|---|
 | Lesson document | `lesson_document.content` JSONB via `PUT …/document` (optimistic `expectedDocumentVersion`, 409 on mismatch; autosave debounced 500 ms on `revision` change) | `PdfBlockData` (§3) + canonical `block.position`. Asset-less shells omitted. |
-| Panel | `localStorage schoolpoint:lesson-pdf-panel:{lessonId}` | `{expandedBlockId, dock}` only. |
+| Panel expanded id | `lesson_editor_state` per (user, lesson) via `GET/PUT …/editor-state` (`LESSON_VIEW` + readable; missing row = collapsed; chained PUT, last-wins, no versioning) | `expandedPdfBlockId` (UUID string or null). Unknown/missing blocks collapse the panel. |
+| Panel chrome | `localStorage schoolpoint:lesson-pdf-panel:{lessonId}` | `{dock}` only (per-browser placement). |
 | Runtime | nowhere | §3 “RUNTIME-ONLY” list. |
 | Canvas size | `blockLayout` localStorage overlay | Width/height (client-side; canonical position restored from document at rest). |
 
@@ -720,8 +749,10 @@ Verified against current code — do not silently break:
     `key={block.id:assetId}` + private buffer copies.
 11. No asset-less block ever reaches the backend (payload omission +
     `isLocalOnlyBlock` + shell preservation).
-12. Panel state is ephemeral UI state (persisted: only id + dock per
-    lesson); it never bumps `revision` and never triggers autosave.
+12. Panel expanded id is per-user server state (`lesson_editor_state`);
+  it never enters the lesson document, never bumps `revision`, never
+  triggers the document autosave and never reaches published snapshots
+  (dock placement stays per-browser localStorage).
 
 ### 23. Common pitfalls (verified only)
 

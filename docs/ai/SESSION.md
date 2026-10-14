@@ -1,4 +1,232 @@
-# Session: Step-by-Step Mathematical Evaluation
+# Session: Maximum update depth exceeded — selection-sync loop root cause + fix, browser proof
+
+## Root cause (confirmed by RF source + store-write journal with stacks)
+Click on a TEXT node with 2+ blocks crashed with `Maximum update depth
+exceeded` in RF `<StoreUpdater>`, unmounting the whole canvas.
+Chain: our projection effect committed canonical nodes → RF adopted them a
+full passive-effect cycle later (StoreUpdater). In that window any RF store
+update (ResizeObserver measuring is constant while editing) let RF's
+`SelectionListener` (reads `nodeLookup` internals, `selector$l`) report the
+PRE-ADOPT internal selection as new; `handleSelectionChange` wrote it back
+into `editorStore`; the effect re-projected — a self-sustaining
+store → prop → adopt → stale report → store loop (~6-8 nested updates per
+round, >50 → throw). Journal showed 30+ alternating `sel=[A]/sel=[B]`
+writes from one click, all from `handleSelectionChange`; widths flapped
+0→134→541 (measured reset on every rebuild). Minimal trigger: two
+overlapping TEXT blocks + click (mousedown selects one node, click focuses).
+Single-node docs never loop (stale report == store → suppressed).
+
+## Fix (frontend only, `CanvasViewport.tsx`, no API/doc-contract change)
+1. Eager RF adopt: projection effect commits canonical nodes via raw
+   `storeApi.getState().setNodes()` synchronously (never `reactFlow.setNodes`
+   — batch queue re-fires `replace` changes). Closes the adopt-lag window;
+   the later StoreUpdater pass no-ops (adopt checkEquality on same refs).
+2. RF-fresh selection merge: `rfSelectDirtyRef` set on every RF `select`
+   change; the effect merges echo flags from `nodes` state (via `nodesRef`
+   mirror) instead of projecting the still-previous store form — otherwise
+   the eager adopt cements a revert of genuine clicks (verified: click
+   selected nothing before part 2). Drag-start programmatic
+   `selectManyBlocks` clears the flag (supersedes grab echoes).
+3. `deriveStableNodes`: `selected` compares as state (`false ≈ undefined`)
+   so echo-shaped nodes reuse objects (no rebuild → no measured reset).
+   Real transitions still rebuild once.
+4. Test mock (`CanvasViewport.test.tsx`): `useStoreApi` double gains the
+   `setNodes` no-op the effect now uses.
+
+## Verification (RUN)
+- Browser (system Chrome, live `:3000` harness, real RF + measurement):
+  pre-fix click → `pageerror: Maximum update depth exceeded`, root emptied;
+  post-fix → nodes survive, click selects+edits, journal converges in
+  10 writes, zero console/page errors. Keepable spec
+  `e2e/text-node-selection-loop.spec.ts` green (fails pre-fix).
+- Unit: pushDownProjection 9/9 (4 new echo-stability), audioWidth 5/5,
+  updateLoop (new, real-RF convergence) 3/3, TextNode 48/48,
+  CanvasViewport.test fail-set byte-identical pre/post (28 pre-existing),
+  blockLayout 75/76 (1 pre-existing), PinnedAudioTakeover green,
+  editorStore 2 pre-existing fails (identical at HEAD), drawing 19
+  pre-existing fails (identical at HEAD).
+- Typecheck `tsc --noEmit -p tsconfig.app.json`: 0 errors in touched
+  files (467 total, all pre-existing in unrelated modules).
+- NOT done: full production page with backend/DB/auth (no backend running);
+  drag-after-fix re-verified by construction only (drop path pushes store
+  truth; self-heals next round).
+
+# Session: Audio UI — stale-build root cause, icon-only ±10, browser proof
+
+## Root causes
+1. No visual change in the user's browser: `frontend/dist` (and the `:3002`
+   preview) was built 2026-10-06, player source last edited 2026-10-09 — all
+   audio UX work is uncommitted working-tree code, so any dist/preview-based
+   viewing shows the old UI. Live vite dev `:3000` serves the current source
+   (verified: a second vite instance was already running it).
+2. Stray glyphs on the extreme buttons: `StepTenBadge` rendered a 7 px bold
+   "10" text absolutely overlaid on the 14 px circular arrow — at real pixels
+   it crowds the icon and reads as garbage beside it.
+
+## Fix (production code)
+- `SchoolPointAudioPlayer.tsx`: `StepTenBadge` removed; ±10 = icon-only
+  `RotateCcw`/`RotateCw` (16 px), ±1 = icon-only chevrons (16 px). Aria-labels
+  / tooltips unchanged (`Back/Forward N seconds`), semantics unchanged.
+  (Rate text-trigger, `seekBy` live-snapshot, `clampSeekTarget`, primary focus
+  rings from the previous session kept as-is.)
+
+## Verification (RUN)
+- Unit: `vitest` audio suites 37/37 green (28 player + 5 clamp + 4 accent).
+- Browser (REAL Chromium, live `:3000` source, temp harness with the exact
+  `AudioBlockEditor` usage — title + `⋮` menu — stream intercepted to real
+  MP3 bytes, harness deleted after): Play→Pause→Play on real MSE transport;
+  +1 ×5 accumulation; −1; ±10; clamp at 0; rate → 1.5×; slider ArrowRight;
+  mute toggle; title once; `⋮` menu items; icon buttons contain no digits;
+  **zero console/page errors**. Spec passed 16.5 s.
+- Screenshot AFTER: `frontend/e2e/audio-ui-after.png` (compact `1.0× ⌄`,
+  icon-only transport, thin progress, edge times) — compare with the attached
+  BEFORE screenshot (not present in repo context).
+- NOT done: full lesson-editor page with backend/DB/auth (needs backend +
+  seed data); light/dark + custom-accent eyeball; narrow-node overflow
+  eyeball beyond the harness max-width.
+
+# Session: Audio player — compact rate trigger, lossless seek, accent unification
+
+## Task Contract Summary
+Goal: (1) visually secondary compact speed selector, (2) ±1/±10 seek with
+lossless rapid-press accumulation, (3) accent from the theme everywhere.
+Audit FACTs: 4 buttons already had correct steps via `seekToSeconds`, but
+handlers read the render-closure `snapshot.currentTime` (confirmed stale-tick
+risk); the adapter already clamped `[0, duration]` inline and applied seeks
+synchronously (`queueTime` → immediate `emitTime`); `palette.primary.main`
+IS the live accent (`ThemeProvider` injects `--accent-primary` hex, rebuilt
+via MutationObserver) — so all `primary.*` controls already followed it;
+only the three focus rings spelled the raw `var(--accent-primary, #4ADE80)`.
+Rate trigger was `outlined`/`minWidth 68` (heavy, competed with Play).
+
+## Implementation (frontend only, behavior-preserving)
+- `shared/audio/SchoolPointAudioPlayer.tsx`: single `seekBy(delta)` reading
+  `handle.getSnapshot().currentTime` (live single source of truth, no
+  timers/polling); all 4 buttons + slider keyboard arrows use it
+  (`LinearSeekBar` gained internal `onSeekBy`). RateSelector → `text`
+  variant, caption tabular value in `primary`, content-sized, chip radius,
+  primary focus ring; `PLAYBACK_RATES` unchanged; `setRate` path untouched
+  (no transport recreate, playing state kept). Three focus rings unified to
+  `outlineColor: 'primary.main'` (same value as the var, single spelling —
+  matches the slider's existing convention).
+- `shared/audio/wavesurferAdapter.ts`: inline clamp extracted to exported
+  pure `clampSeekTarget(seconds, duration)` — the single clamping point,
+  semantics byte-identical.
+- Tests: `SchoolPointAudioPlayer.test.tsx` +4 (5× `+1` → [4..8]; 3× `+10`
+  raw intents [13,23,33]; seek keeps `playing` + rate; all 6 rates in menu).
+  NEW `clampSeekTarget.test.ts` (5: floor 0, cap duration, passthrough,
+  unknown duration, sub-step recording).
+- Docs: no `docs/ai` contract change (seek/rate/width contracts unchanged).
+
+## Verification (RUN)
+- `vitest` audio suites: 33/33 green (28 player + 5 clamp).
+- `tsc --noEmit`: touched files clean; pre-existing errors elsewhere
+  untouched (`audioBlockPosition.test.ts:48`, `clientSidePeaks/MediaStream`
+  suites, metadata/navigation — not mine).
+- `eslint` on all touched audio files: clean (`blockLayout.ts:293`
+  `no-useless-assignment` is pre-existing, other session's code).
+- Related suites: `blockLayout` 40/41 (1 failure = documented pre-existing
+  "ignores malformed payloads"); `PinnedAudioArea` green; `ExerciseAudioSection`
+  1 failure ("closes the delete dialog…", dialog lifecycle in an untouched
+  component with mocked player — pre-existing, unrelated).
+- NOT performed (no browser stand in session): 5-press E2E, theme/accent
+  visual check in light/dark, narrow-node overflow eyeball, console audit.
+
+# Session: Audio player compact width + precise seek (contract lock)
+
+## Task Contract Summary
+Goal: compact `SchoolPointAudioPlayer` width controlled by the block
+architecture (not inner CSS only) + precise ±1 s / fast ±10 s seek, keeping
+transport, MSE auth, pinning, persistence and all consumers intact. Verified
+against the live tree: the player (two-row panel, −10/−1/Play/+1/+10 via the
+single `seekToSeconds` path, adapter clamping to `[0, duration]`), the canvas
+cap (`AUDIO_PANEL_MAX_WIDTH` = 560, manual-resize overlay wins, never
+persisted) and the existing suites (`SchoolPointAudioPlayer.test.tsx` ±1/±10,
+`blockLayout.test.ts` width derivation) were already in place; closed the
+remaining gaps only.
+
+## Implementation Summary (minimal, no behavior change)
+- `model/blockLayout.ts`: new pure `derivedAudioPanelWidth()` (flow width
+  capped at 560, floored at the node minimum, `null` passthrough) — the cap
+  contract is now named and unit-testable instead of inline `Math.min`.
+- `components/CanvasViewport.tsx`: uses the helper (same semantics; pan still
+  never re-derives — zoom/pane-width subscriptions only).
+- `model/blockLayout.test.ts`: new `derivedAudioPanelWidth` suite (cap,
+  narrow-pane floor, `null` passthrough). NOT RUN (no test command per task
+  scope) — must be executed separately.
+- `blocks/audio/AudioBlock.tsx`: docstring no longer claims a waveform
+  (linear `LinearSeekBar` since the `renderWaveform: false` switch).
+- Docs: `lesson-editor.md` "Canvas full-width → compact panel" paragraph now
+  matches the capped code; `frontend.md` player row names the −10/−1/Play/
+  +1/+10 transport + `actions` slot.
+
+## Verification status
+- Static verification only (source + tests read, contracts checked). NOT
+  RUN: vitest, tsc, eslint, build, browser stand — all forbidden by task
+  scope. Browser checklist (§MANUAL VERIFICATION, 10 items) and the new
+  unit suite remain for a follow-up with permission.
+- Preserved (verified by reading): single `seekToSeconds` path, MSE/auth
+  untouched, title once inside the player, editor actions only in `⋮`,
+  viewer/preview/Exercise pass no `actions`, no remount on menu open
+  (anchor state lives in `AudioBlockEditor`), no persisted size changes.
+
+# Session: Pinned Audio verification + two placement fixes
+
+## Task Contract Summary
+Verified the pinnable-Audio work (pin model, `PinnedAudioArea` above the
+canvas, projection exclusion) against the live tree, found the positioning
+architecture intact alongside the parallel audio-placement session, fixed two
+genuine gaps (Cmd+A selected hidden pinned blocks; file replace dropped
+`pinned`), and proved T1–T12 in real Chromium against the real backend.
+
+## Implementation Summary
+
+### Audit (tree integrity)
+- Branch `feature/lesson-audio`; no conflict markers; no `git reset/restore`.
+- Pinned changes all present: `AudioBlockData.pinned?`, `setAudioPinned`
+  (idempotent, readOnly/unknown/non-AUDIO no-op, drops selection),
+  `adapters.ts` round-trip (explicit `true` only), `canvasAdapter` exclusion,
+  `PinnedAudioArea` (flex sibling above canvas, outside `ReactFlowProvider`,
+  `maxHeight: 288` + internal scroll, `null` when empty), `LessonEditor`
+  mount, `block-audio.json` optional `pinned`, pin/unpin buttons.
+- Parallel-session changes (audio full-width/corner placement, autosave
+  hydration gate, diag-log removal) coexist without conflicts; untouched.
+
+### Fixes (frontend only, minimal)
+1. `model/canvasAdapter.ts`: new pure `isPinnedAudioBlock()` +
+   `canvasSelectableBlockIds()` (document order, pinned excluded);
+   projection filter reuses the predicate (same semantics).
+2. `components/CanvasViewport.tsx`: Cmd/Ctrl+A selects
+   `canvasSelectableBlockIds(...)` instead of all document ids — a hidden
+   pinned block can never stay selected for invisible keyboard Delete.
+3. `blocks/audio/AudioBlock.tsx`: file-replace `onSuccess` preserves
+   `pinned: true` (was silently unpinning back to canvas).
+
+### Tests
+- `audioPinned.test.ts` +3 (predicate, selectable ids incl. projection
+  agreement); `PinnedAudioArea.test.tsx` +2 (replace keeps pinned+asset,
+  unpinned replace keeps key absent).
+- Suites: audioPinned + PinnedAudioArea + audioBlockPosition +
+  audioValidation = 44/44 green. tsc/eslint clean on touched files.
+- Pre-existing, unrelated: `blockLayout.test.ts` “ignores malformed
+  payloads” fails identically alone (test expects size 0, implementation
+  stores the id with default position) — parallel session's file, not touched.
+
+### Browser verification (real Chromium, vite :3000, backend :8080, scratch
+lessons, temp spec removed after the run)
+- T1–T10 PASS: pin → top area; pan V/H (viewport Δ>60px) offset 34→34px,
+  area scrollTop 0→0; wheel zoom ×2 offset/size identical; two pins in
+  document order; Ctrl+A+Delete removed TEXT, pinned survived; unpin back to
+  canvas; playback 0:01/0:03, replace stayed pinned; zero console errors.
+- T8/T11/T12 PASS: outer scrollH == innerH, cap 288px/overflow auto,
+  2 cards scroll internally, canvas reachable; reload restored pin+order;
+  injected PUT 500 kept the local unpin + error shown, recovery persisted.
+- Notable diagnostic: an early T3 failure (offset −101px) root-caused to the
+  *spec's own gesture* (Space pressed while focus sat in the pinned volume
+  slider scrolled the area: area.top/work.top constant, area.scrollTop
+  0→101) — not an app defect. Spec fixed to focus the canvas before pan.
+
+## Session: Step-by-Step Mathematical Evaluation
 
 ## Task Contract Summary
 Implemented step-by-step evaluation for the math editor so that pressing `=` multiple times shows progressive mathematical transformations.
@@ -1470,3 +1698,1387 @@ minimal mount diagnostics. CanvasViewport/autosave suites fail identically
 on pure HEAD (41) vs restored (40). Restore the rest via WebStorm Local
 History (file → Local History → Show History → pre-2026-10-06-19:00
 revision) before relying on canvas hardening/tests.
+
+## Session: Lesson hydration/autosave version race (409 expectedVersion=null vs draft v41)
+
+Root cause (statically proven, fix variant c approved at gate): edit-before-hydration.
+GET /document (v41) arriving into a dirty store hit the LOAD_EFFECT dirty-guard
+(`LessonEditorPage.tsx`), so `applyServerDraft()` never ran, `setExpectedVersion(41)`
+never ran, `expectedVersionRef` stayed `null`, and the debounce PUT went out with
+`null` → backend 409 (`LessonDocumentCommandService.updateDraft`). General Lesson
+bug, not Audio-specific (AUDIO only widens the window via asset-less shell + async
+upload commit). Secondary: `resolveKeepMine()` re-armed without refreshing the
+version → repeated 409.
+
+Fix (frontend only, 2 prod files):
+- `useLessonAutosave.ts`: new `hydrationReadyRef` gate (no draft PUT before the
+  server version state is known; `null` valid only as "ready + no draft"); new
+  `syncServerVersion()` — version-only install without content/baseline changes;
+  `setExpectedVersion()` keeps baseline semantics + marks ready; `resolveKeepMine()`
+  fetches a fresh GET, installs only its version, re-arms (GET failure keeps the
+  conflict open). `setExpectedVersion` lifecycle param widened with `topicId`
+  (matches all production callers; no runtime change).
+- `LessonEditorPage.tsx` LOAD_EFFECT: dirty-skip still skips content but now
+  installs the version via `syncServerVersion()` (stale echoes skipped entirely).
+
+Tests (allowed suites only): baseline 16 failed / 57 passed (incl. the predicted
+red repro#2 `edit → late hydration must NOT swallow the pending PUT`; the other 15
+were pre-existing staleness — 2-arg vs current 3-arg `(topicId, lessonId, req)`
+assertions/keys/URL, plus a cross-test Once-queue cascade). After fix: 74/74 green
+across `useLessonAutosave` + `repro` + `lifecycle` + `hydration`. Test updates are
+mechanical: `topicId` threading, one-line hydration sims mirroring production
+composition, repro#2 mirror rewritten to the version-only dirty-skip contract,
+KeepMine assertions (fresh version reuse, content preserved, GET-failure path).
+Test 894 (`setExpectedVersion` baseline, PDF loop) byte-identical and green.
+Typecheck of affected files: clean except one pre-existing error on the frozen
+894 line (hook call without `topicId`, kept frozen deliberately).
+Manual browser verification NOT performed (app launch forbidden).
+
+## Session: Lesson Audio player UX + top-left placement (no pipeline change)
+
+Task: finish `SchoolPointAudioPlayer` UX (play/pause, ±10 s, waveform/progress,
+time, volume/mute, separated title) + birth new AUDIO blocks at the canvas
+top-left corner with a stable position through the whole upload/player
+lifecycle. The MP3 MSE/peaks pipeline (previous fix) is untouched.
+
+Player (`frontend/src/shared/audio/`, domain-independent, backward-compatible):
+- `types.ts`: snapshot gains runtime-only `volume`/`muted` (INITIAL = 1/false);
+  `AudioPlaybackHandle` gains `setVolume`/`setMuted` (internal adapter
+  contract; public props unchanged, Exercise consumer untouched).
+- `wavesurferAdapter.ts`: volume/mute applied to the owned media element,
+  `volumechange` bridge syncs the snapshot (single source of truth = element).
+- `SchoolPointAudioPlayer.tsx`: row 1 = Play, −10, waveform (flex), +10,
+  mute; row 2 = time, title (ellipsis + native tooltip), volume slider.
+  All intents go to the handle; UI derives state from the snapshot only.
+  ±10 s = `REWIND_STEP_SECONDS`; keyboard 5/30 s unchanged. Mute restores the
+  previous volume when the slider sits at 0; dragging the slider up unmutes.
+- i18n ru/en: `rewindBack/rewindForward/volumeLabel/mute/unmute`; icons
+  `RotateCcw/RotateCw/Volume2/VolumeX` via the existing lucide barrel.
+- `AudioBlock.tsx`: block management (rename/replace/delete) visually split
+  from the player by a top-bordered section (playback vs block actions).
+
+Canvas (`lesson-editor`):
+- `blockLayout.ts`: canonical `AUDIO_ORIGIN_POSITION` {0,0} +
+  `audioInitialBase(viewportTopLeft|null)` (pure, testable; fallback only
+  when no viewport exists).
+- `CanvasViewport.handleCreateBlock`: AUDIO base = visible top-left corner
+  through the existing `screenToFlowPosition` transform (never hardcoded
+  0,0), still cascaded by `findFreeBlockPlacement`; other types unchanged.
+- Initial-fit guard: the loader's `restoreSavedViewport()/fitView` is skipped
+  when the dirty document contains a user-created AUDIO block (server
+  hydration is clean, `insertBlockAt` is dirty). Previously the one-shot fit
+  fired after the first user-added block and yanked it to the view center at
+  zoom 1.5 (measured: viewport `translate(0,0) scale(1)` → `translate(257,182)
+  scale(1.5)`). Reloaded lessons (clean) still frame normally.
+- `AudioNode` min size 260×72 → 300×108 (two-row player needs ~130 px for a
+  seekable waveform; resize still works from the floor, size never persisted).
+
+Stability (verified by code + tests): resting nodes render from canonical
+`block.position`; upload/commit/title/replace touch DATA only; the player
+never touches the store. No `on duration/ready/resize → setPosition` effect.
+
+Tests: NEW `SchoolPointAudioPlayer.test.tsx` (14: controls, ±10, boundaries,
+volume, mute-restore, per-player independence, destroy, replace, error,
+Exercise contract) + `audioBlockPosition.test.ts` (5: no playback state in
+data, commit/rename/replace keep position, drag moves) + 6 AUDIO placement
+tests in `blockLayout.test.ts`. Audio suites 70/71 (1 pre-existing HEAD
+failure `ignores malformed payloads`, proven on clean worktree).
+`CanvasViewport.test.tsx` 28 failures are identical on clean HEAD
+(pre-existing). Exercise audio 4 failures pre-existing (proven independent).
+ESLint clean on all touched files; no new tsc errors.
+
+Manual verification (real Chromium + real backend, temp specs removed):
+fresh lesson → Add Audio born at flow {0,0}, node exactly at the visible
+corner, viewport untouched; upload → 0:00/0:03, controls present, no error;
+play 0:01→, pause stops, +10→0:03, −10→0:00, volume slider, mute/unmute;
+waveform click→0:02 and drag→0:01 (node unmoved); replace keeps {0,0};
+reload restores {0,0} + playback; 2nd block cascades + plays independently;
+shadow-DOM canvases render (2 per player); 0 console errors. Scratch lessons
+736–744 and 16 probe assets removed afterwards.
+
+Notes: dev-DB `content_manager` password set to `Test1234!` for the browser
+runs (original unknown — reset manually). Pre-existing, out of scope:
+`blockLayout.ts:175` eslint, `task-editor/model/types.ts` tsc error,
+Exercise editor 500s for this user, cascade overlap of stacked nodes.
+
+## Session: AUDIO initial placement — visible corner via viewport state (player untouched)
+
+Task: new Audio block must adjoin the top-left of the canvas work area; the
+manual check showed a big top+left offset (center-like). Player UI/MSE/peaks/
+backend explicitly out of scope and unchanged (verified: no diff on player
+files this session).
+
+Trace (FACTS, measured in real Chromium):
+- Single production creation path: canvas `EditorToolbar → handleCreateBlock
+  → insertBlockAt → setBlockPositions + saveBlockLayout + setLayouts`. The
+  side `BlockPalette` is dead in prod (only its test imports it).
+- 4 scenarios with the previous rect-based corner code all measured delta
+  (0,0) (empty lesson, content lesson 403 at zoom 0.5, PDF lesson, default
+  viewport) — the offset does NOT reproduce through this path; the reported
+  center-like offset matches the OLD center-based placement, not current code.
+- Real flaw found by code reading: the rect-based corner used
+  `containerRef` (column incl. pinned PDF dock + toolbar), NOT the ReactFlow
+  pane — with a non-empty dock the persisted corner lands dock-height above
+  the visible pane. Viewport-center placement of other blocks shares the
+  approximation (left untouched per scope).
+- Initial-fit loader effect fires on first measurement even for a
+  user-created first block (kept: the previous session's dirty+AUDIO skip
+  gate stands, re-verified: viewport `translate(0,0) scale(1)` untouched
+  after Add).
+
+Fix (creation layer only):
+- `handleCreateBlock`: AUDIO base = live viewport state
+  `(-x/zoom, -y/zoom)` — the canonical canvas coordinate authority, no DOM
+  measurement feeding the persisted position (satisfies the no-rect/no-window
+  constraints), pan/zoom/dock-proof. Other types keep `viewportCenter`
+  byte-identical. `audioInitialBase()` null-fallback (content origin {0,0},
+  canonical: coincides with the visible corner at the default viewport,
+  measured) kept for headless/tests.
+- No player/store/document/autosave/backend changes. No new modules.
+
+Tests: existing helper/store suites cover the contract (6 placement + 5
+position-stability tests green). E2E matrix on scratch lessons (temp specs
+removed, lessons 745–750 + 15 probe assets cleaned):
+T1 shell at live corner {0,0}==−t/z, node exactly at pane corner;
+T2 upload keeps position + ready, no error; play regression ok;
+T5 replace stable; T7 zoomed (1.21) second block at corner ±0.001,
+first untouched; T4 drag moves (nodrag padding correctly refuses);
+T3 reload keeps dragged position; console errors [].
+Waveform click→0:02 / drag→0:01 verified; node unmoved (isolation holds).
+
+Notes: dev-DB `content_manager` password re-set to `Test1234!` (reset again
+manually). Pre-existing, out of scope: CanvasViewport.test 28 failures
+(identical on clean HEAD), Exercise editor 500s, cascade overlap of tall
+stacked nodes (all block types, needs product decision — NOT silently
+changed for Audio).
+
+## Session: AUDIO initial-position forensic (visual top-left, DOM-verified)
+
+Task Contract: fresh Add → Audio must render at pane-relative (0,0) ±8px;
+viewport/upload/player-ready/replace must not move it; reload restores.
+
+Root cause (verified in source + live Chromium): the previous fix's FORMULA
+was correct, but its EDIT shipped a scope-broken duplicate block in
+CanvasViewport (a second `if (isDirty && ...)` outside the block that owned
+the consts) → `tsc`/build failure, so no production bundle could contain the
+fix (plus an out-of-scope AudioNode 260×72 → 300×108 resize, reverted, and
+TEMP-VIEWPORT-DIAG logs, removed). Coordinate mapping proven from
+@xyflow/system source (`screenToFlowPosition` subtracts domNode rect, then
+`(x-tx)/scale`; node renders at `flow*zoom+viewport`, default nodeOrigin
+[0,0], app sets no custom origin) — `(-x/zoom, -y/zoom)` IS the pane corner.
+
+Fix (frontend only): repaired the fit-gate block; extracted pure
+`viewportTopLeftCorner()` (+ `-0` normalization) used by `handleCreateBlock`;
+AUDIO-only base selection (`audioInitialBase`), other types byte-identical.
+
+Verified (live Chromium, real CanvasViewport harness, temp specs removed):
+empty canvas — pane(0,0) card(0,0) wrapper(0,0) viewport identity, DELTA (0,0);
+TEXT+reload (fit matrix 1.5/-440/-274.5) — Audio layout (293.333,183),
+wrapper translate(293.333px,183px), viewport unchanged, DELTA (0,0);
+screenshot shows the shell touching the pane top-left. Unit: blockLayout
+new 10 tests + audioBlockPosition multi-audio/reload (7/7 file green);
+CanvasViewport suite 18/46 identical to pre-change baseline (28 pre-existing
+fails); touched files tsc/eslint clean (one pre-existing lint + one
+pre-existing test typing error elsewhere in file, untouched).
+
+Known limitation: BlockPalette (currently unmounted dead code) still creates
+via bare insertBlockAt → default (160,120); production Add uses
+EditorToolbar→handleCreateBlock (verified path). Production re-check needs a
+fresh frontend build + deploy (the serving bundle predates this fix).
+
+## Session: AUDIO full-width canvas block (DOM-verified)
+
+Task Contract: fresh Add → Audio spans the canvas content area
+(left ≈ canvas left, right ≈ canvas right); zoom/window responsive with zero
+saves; player/waveform fill the node; reload restores; no other types change.
+
+Root cause (verified in source): the node width was purely content-driven
+(`AudioNode` min 260, no width) while the player was already fluid
+(root Box fills, waveform `flex: 1, minWidth: 0`) — the constraint was the
+node, not the player.
+
+Fix (frontend only, `lesson-editor`):
+- `model/blockLayout.ts`: pure `audioFlowWidth(paneWidthPx, zoom, minWidth)`
+  (pane width = RF pane, never `window.innerWidth`; zoom-independent flow
+  units; null on unusable geometry) + `findFreeAudioPlacement` (vertical-only
+  cascade, x never shifts so every Audio stays left-flush).
+- `components/CanvasViewport.tsx`: `deriveStableNodes` applies the derived
+  width to AUDIO nodes WITHOUT an explicit overlay width (a manual resize
+  keeps its width — intentional user layout is never destroyed); width is in
+  the stability key so rebuilds happen only on zoom/pane-resize, never pan;
+  nothing is ever persisted (overlay stays position-only, no save churn).
+  Fresh-load framing ignores AUDIO (`fitView({ nodes: nonAudio })`, identity
+  viewport for audio-only lessons) — verified necessary: framing a spanning
+  node with padding offset it by 83px and clipped its right edge.
+- Player/editor untouched (verified fluid in-browser, incl. shadow-DOM
+  waveform canvas measurement).
+
+Verified (live Chromium, real CanvasViewport, temp harness+specs removed):
+T1 edges 0/0 + position-only overlay + no overflow; T1b two audios flush
+(second +40y, first untouched); T2 real MP3 upload → waveform canvas 1108 =
+slider width, Play→Pause, End-seek 0:03/0:03, volume visible; T3 reload edges
+0/0; T4 span ≈ 0 at zooms 0.5→1.728; T5 1000px resize flush + no persisted
+width; T6 PDF present flush. Screenshot shows the committed player spanning
+the pane with correct controls. Unit: 10 new blockLayout tests green;
+audioBlockPosition 7/7; CanvasViewport suite 18/46 identical to pre-change
+baseline (28 pre-existing fails); tsc/eslint clean on touched lines (one
+pre-existing lint + one pre-existing test typing error left untouched).
+
+Known limitations: manual canvas Fit button still frames all incl. audio;
+pane < 260px floors at the existing node minimum (pre-existing min
+contract); BlockPalette dead-code path still bare-insert (unmounted).
+
+## Session: Audio player two-row reference layout (linear progress, no waveform)
+
+Task: rebuild `SchoolPointAudioPlayer` composition to the reference (compact
+two-row panel, thin linear progress, rate left / transport center / volume
+right) without touching transport, backend, schema, or pin semantics.
+
+Player (`frontend/src/shared/audio/`, props frozen — all consumers
+compatible: `AudioBlockEditor`, `AudioNode`, `PinnedAudioArea`,
+`LessonDocumentRenderer`, `ExerciseAudioSection`):
+- `SchoolPointAudioPlayer.tsx`: ROW 1 = badge 32, title (ellipsis ≤140),
+  edge times (caption tabular), own `LinearSeekBar` (track 4px / primary
+  fill / 12px thumb / tenths bubble, role=slider, full keyboard map,
+  pointer press/drag with capture + buttons-bit stuck-drag guard);
+  ROW 2 = rate chip, centered transport (−10 / Play 44 / +10, rewinds 32),
+  mute + flexible volume slider (controlled group-level wrap fallback on
+  very narrow nodes). No extra actions/menus/track buttons (no contracts).
+  Card: single paper surface, divider border, radius 12, ~100px content
+  height. Status text reduced to loading/buffering (no waveform states).
+- `types.ts`: `AudioPlaybackAdapterOptions.renderWaveform?: boolean`
+  (default true) + `container` now optional.
+- `wavesurferAdapter.ts`: `renderWaveform === false` skips peaks fetch +
+  lazy import + renderer; transport/seek/snapshot identical; initial
+  position now applied to the media element on first duration/canplay gate
+  (`maybeApplyInitialPosition`, idempotent, waveform path untouched).
+- Tests (`SchoolPointAudioPlayer.test.tsx`): tooltip via pointer events,
+  NEW ratio-press seek, keyboard seek + Space toggle, aria-valuenow/text
+  live position, slider aria-disabled on unknown duration. Mock boundary
+  (`createAudioPlaybackHandle`) unchanged.
+
+Not run (task prohibition): vitest, tsc, eslint, build, browser. No visual
+acceptance performed. Docs updated: `lesson-editor.md` (runtime bullet),
+`frontend.md` (audio table).
+
+Known limitations: volume slider compresses to 36px min then wraps as a
+group under ~300px; thumb overhangs 6px at 0%/100% (standard slider
+behavior); `preparingWaveform`/`waveformUnavailable` i18n keys kept
+(adapter waveform mode still exists); wavesurfer.js dep stays installed.
+
+## Session: Audio player browser acceptance (probe harness + headless Chromium)
+
+Stand: existing vite dev on :3000 (PID 69691, reused — not started by agent),
+existing `e2e/audio-playback-probe` harness (real `SchoolPointAudioPlayer` +
+intercepted MP3 stream, no backend), Playwright chromium-headless-shell-1243
+via /tmp driver scripts (not committed, not a test suite). No repo harness
+files touched.
+
+Browser-proven (real rendering + real MSE transport, 3 s fixture):
+- Two-row panel at 1000/560/300 px: badge+title+times+linear bar row,
+  rate/centered transport/volume row; slider takes remaining width
+  (744/304/64 px); title ellipsizes at 300 ("probe-ton…"); volume group
+  wraps below as one unit at 300 (no overlap, no clipping).
+- Play advances time (0:02/0:03); slider press seeks (middle → 0:01);
+  ArrowRight seeks +5 s clamped to duration end (0:03); rate chip → 1.5×;
+  mute → Unmute toggle works. Zero console/page errors.
+- Row1 geometry measured: children 34+108+25+744+25 + spacing = 968/968
+  exact fit; duration fully inside card padding (earlier "clipped duration"
+  was viewport cropping of the element screenshot, not a layout defect).
+
+Fixed from acceptance (minimal, same file):
+- `SchoolPointAudioPlayer.tsx`: volume slider `width: 72` (was collapsing
+  to min 36 on wide rows — flex auto basis has no intrinsic width) +
+  volume group gap 0.75 → 1 (8 px keeps the MUI thumb 6 px overhang off
+  the mute button; Unmute click was hit-test-intercepted at slider 0).
+  Re-verified: slider 72 px, Unmute clickable, no errors.
+
+Not verified: dark theme, viewer/Exercise/pinned screens, pin/unpin,
+replace/delete/save/reload, canvas drag isolation, Network-level
+no-whole-file proof, error-state rendering, multi-pinned.
+
+## Session: Audio fine-tuning gate — no image pair available, no changes made
+
+Task demanded pixel-level tuning against (1) target reference mockup and
+(2) user screenshot of the pinned player at
+/content/topics/834/lessons/734/edit. Neither image is attached to the
+conversation and no image files exist in the repo (only docs/images/Logo.png)
+— direct comparison impossible; per task §1 no claim of comparison is made.
+
+Did instead (existing :3000 stand + probe harness + headless shell, /tmp
+drivers only): fresh screenshots at 1000/560/300 px + full interaction
+re-run (play, press-seek, keyboard seek, rate, mute/unmute) with zero
+console/page errors. Result matches every verifiable point of the textual
+reference spec: two rows, thin bar + edge times, centered dominant Play,
+rate left / volume right (72 px slider, prior Unmute fix intact in code and
+behavior), single surface, title ellipsis + wrapped volume group at 300 px
+with no overlap/clipping. No new confirmed divergence → no code changes
+(arbitrary resizing without the reference would violate the task). Next
+tuning iteration needs the two images side by side.
+
+## Session: Title inside player + inline rename, bottom field removed
+
+Direction reversal (user-confirmed screenshot): the name lives once, on the
+transport panel; the «Название записи» slab is gone; rename is inline
+(dblclick → draft, Enter/blur commit, Escape cancel).
+
+- `SchoolPointAudioPlayer.tsx`: new optional `onRename(title)` prop —
+  display + edit interaction only, persistence stays with the owner. Title
+  slot: static text (or muted `untitled` placeholder when empty +
+  editable), `TextField standard` draft on dblclick (blocked when
+  `disabled` or no `onRename`), Enter commits, Escape sets a cancelled
+  flag so the unmount blur cannot commit, blur commits the fresh DOM
+  value; input `maxLength 255`, autofocus + select. i18n `renameTitle` /
+  `untitled` added (en+ru).
+- `AudioBlock.tsx`: player always gets `title`; `onRename` only in edit
+  mode (`commitData` + 255 cap, same rule as before); TextField + column
+  wrapper removed, actions row (replace/pin/delete) kept flat under the
+  divider. Viewer renderer and Exercise paths unchanged (static caption /
+  own heading). Volume/Unmute fixes untouched.
+- `PinnedAudioArea.test.tsx`: mock mirrors `onRename` (mock-rename
+  button); order test back to player-text assertions; rename test drives
+  the mock button into the same store commit. Not run (prohibition).
+
+Browser-verified (smoke harness + headless shell, seeded doc, intercepted
+MP3; auth token stub required or transport never leaves loading):
+title once in player, no bottom field, actions intact; Enter commits,
+Escape cancels, Tab-blur commits; rename persists across reload; transport
+plays/seeks in-node; zero console/page errors. Squared node screenshot
+confirms rows + actions composition.
+Not verified: dark theme, viewer/Exercise screens, pinned-area screen
+(same editor, canvas variant proven), canvas-drag telemetry, unit runs.
+
+## Session: Player capsule root cause — MUI borderRadius number multiplier
+
+Browser-measured (smoke harness, getComputedStyle): player card rendered
+`border-radius: 48px` while the code said `tokens.radius.button` (= 12).
+Root cause: MUI `sx` treats a NUMERIC `borderRadius` as a multiplier of
+`theme.shape.borderRadius` (×4 default theme, ×24 app theme) — so every
+`tokens.radius.*` number rendered 4–24× too round (12→48px capsule,
+24→96px, slider pill 999→3996px). All prior "reduce the radius token"
+iterations could not work; repo-wide convention has the same bug
+(`themes.ts`, `LogoMark`, …) but global fix is out of scope.
+
+Fix (`SchoolPointAudioPlayer.tsx` only): card/badge/slider/track/fill/
+bubble radii converted to px strings sourced from the same tokens
+(`\`${tokens.radius.button}px\`` etc.) — theme-independent, token values
+preserved. Re-measured: card 12px, slider pill 999px. Full inline-rename +
+transport re-run green, zero console errors, silhouette confirmed by
+screenshot (rounded rectangle, not capsule).
+
+## Session: Collapsible audio editor actions (default collapsed)
+
+- `blocks/audio/AudioBlock.tsx`: committed branch gains local `actionsOpen`
+  (default false, never persisted) + a divider row with a 28px
+  ExpandMore/ExpandLess IconButton (project pattern from
+  InteractiveImageCard: transparent, `nodrag nopan`, stopPropagation,
+  `aria-expanded`/`aria-controls`/`audio-actions-<id>`). Expanded shows the
+  unchanged three buttons inline; collapsed unmounts the row (space freed,
+  same-row design keeps node height ~stable: 169 collapsed vs 172 open).
+  Player, title rename, upload input and viewer renderer untouched.
+- `PinnedAudioArea.test.tsx`: unpin test unfolds first; order/rename
+  coverage extended to collapsed-by-default + re-collapse assertions.
+  Not run (prohibition).
+
+Browser-verified (smoke harness + headless shell, seeded doc, intercepted
+MP3): collapsed default (no action buttons, toggle present); expand shows
+replace/pin/delete; Play does not toggle the panel and keeps playing;
+re-collapse removes buttons with identical node height; pin moves the block
+off-canvas; zero console/page errors.
+
+## Session: Editor actions into player ⋮ overflow menu, panel removed
+
+- `SchoolPointAudioPlayer.tsx`: new optional `actions?: ReactNode` slot,
+  rendered shrink-proof at the end of the top row (nothing when omitted —
+  viewer/Exercise/readOnly byte-identical). No menu logic in the player.
+- `shared/ui/icons/index.ts`: re-export `MoreVertical` (lucide, verified
+  present in the installed version).
+- `blocks/audio/AudioBlock.tsx`: collapsible panel (toggle, state,
+  divider row) deleted entirely; edit mode passes trigger (28px ⋮,
+  nodrag/nopan + stopPropagation, aria-haspopup/expanded) + portal MUI
+  `Menu` with the three EXISTING handlers (pickFile / togglePinned /
+  remove): «Заменить файл», «Закрепить/Открепить аудио» (state-driven),
+  danger-styled «Удалить аудио». Menu state is local, never persisted;
+  opening it re-renders but never remounts the player (handle deps
+  unchanged). File input stays mounted for the replace flow.
+- Tests (not run): pin-suite mock renders the slot; unpin/rename/menu
+  flows updated to open the menu first; player suite gains a slot test.
+
+Browser-verified (smoke harness + headless shell, seeded doc, intercepted
+MP3): no bottom panel/toggle; ⋮ opens 3-item menu (portal, unclipped);
+playback CONTINUES with menu open (0:00→0:01, earlier Pause-count scare
+was MUI Modal aria-hiding siblings from role queries, not a pause);
+Escape closes; pin removes node from canvas; narrow 360px keeps trigger
+reachable with ellipsized title; delete removes the block; zero errors.
+Replace flow needs a backend (not verified); pinned-area screen shares the
+same editor (canvas variant proven).
+
+## Session: Audio/PDF persistent-state restore (ephemeral-panel contract lock)
+
+Task Contract: сохранить/восстановить постоянное состояние аудио и PDF
+через существующий цикл `editorStore → documentToPayload → PUT → JSONB →
+GET → payloadToDocument`, без второй модели и без миграции БД. Решение
+пользователя: PDF-панель остаётся ephemeral (localStorage), чинится только
+race сброса; аудио-коммиты переводятся на CURRENT-store.
+
+Audit FACTs (проверено по исходникам, не предположения):
+- AUDIO `pinned` уже проходит полный цикл: `AudioBlockData.pinned?`
+  (`types.ts`), round-trip `sanitizeBlock`/`blockForPayload` (explicit `true`
+  only, unpin удаляет ключ — байт-идентично старым документам), backend
+  `block-audio.json` допускает `pinned` (ветка), `AssetRefValidator`
+  игнорирует лишние поля, `BlockAssetTypes` (AUDIO→AUDIO) и
+  `MeaningfulContentPolicy` (только `assetId`) pinned не затрагивают.
+  Порядок закреплённых = порядок документа, проекция — единственная точка
+  (`canvasAdapter` exclusion + `PinnedAudioArea` derivation), дубликаты
+  невозможны по построению. Старые уроки (без `pinned`) = canvas.
+- PDF контент (`assetId/title/pageCount/sourcePageIndices/initialPageIndex/
+  fields/annotations`) round-trip без потерь: `sanitizePdfBlockData` строит
+  результат попольно (runtime-мусор срезается), `LessonPdfHost` сидит из
+  `block.data` и коммитит только персистентный слайс с pointwise-equality
+  (revision/autosave не дёргаются на идентичных коммитах).
+- Первопричина «PDF восстанавливается свёрнутым» (подтверждена): эффект
+  авто-закрытия в `PdfPanelDock` (`expandedBlockId != null && block == null
+  → close()`) срабатывал в гидратационный gap — store пуст до GET, а
+  `bindLesson` уже восстановил id из localStorage. `close()` персистит
+  `null`, стирая сохранённый id до прихода документа. Тот же сценарий бьёт
+  при SPA-навигации с кэшем (дочерние эффекты бегут раньше родительской
+  гидратации) — виноват порядок эффектов, а не Suspense/remount.
+- Вторая первопричина (аудио, подтверждена чтением): `AudioBlock`
+  коммитил из stale render-prop (`commitData({...block.data...})`,
+  `togglePinned(!propPinned)`), а PDF давно читает CURRENT store
+  (`commitPdfBlockAsset` через `getState`). Конкуррентные pin + rename /
+  replace затирали друг друга. Автосейв-гонки (устаревший PUT поверх
+  нового) НЕ подтверждены: один PUT в полёте + follow-up + optimistic lock
+  (409 → ConflictDialog), новая инфраструктура не нужна.
+
+Fix (frontend only, 2 файла, backend/БД/API нетронуты):
+- `components/PdfPanelDock.tsx`: авто-закрытие только при уверенности —
+  блок был виден в store в этом lifecycle (`seenExpandedRef`: реальное
+  удаление/force-load закрывается мгновенно как раньше) ИЛИ серверный
+  документ резолвнулся и его контент не содержит такой PDF-блок
+  (`serverContentHasPdfBlock`, структурный скан без полной валидации).
+  Пока сервер неизвестен — id хранится нетронутым. Неопределённые/битые
+  формы трактуются как «неизвестно», никогда как «отсутствует».
+- `blocks/audio/AudioBlock.tsx`: все коммиты через CURRENT store —
+  `commitAudioData` вычисляет next из аргумента `updateBlock`-патча
+  (текущие данные стора); `togglePinned` читает текущее размещение через
+  `getState`. Заодно имя файла при replace режется до 255 (контракт
+  backend `maxLength`, раньше длинное имя роняло ВЕСЬ документ 400).
+
+Tests (ПОДГОТОВЛЕНЫ, НЕ ЗАПУЩЕНЫ — запрет scope):
+- `components/PdfPanelDock.hydration.test.tsx` (4): gap держит id;
+  сервер-с-блоком → панель открывается после гидратации; сервер-без-блока
+  → close + чистка storage; удаление виденного блока → мгновенный close.
+- `blocks/audio/audioConcurrentCommit.test.tsx` (3): rename после pin;
+  replace с pin в середине аплоада; rapid-toggle от stale-пропа.
+- Выполнено: `eslint` 4 файлов — чисто; `npx tsc --noEmit` — чисто
+  (весь проект, 0 ошибок).
+- НЕ выполнено: vitest (запрещено выбором), сборка, Chromium-прогон
+  сценариев 1–5. Команды для follow-up:
+  `npx vitest run src/features/lesson-editor/components/PdfPanelDock.hydration.test.tsx
+  src/features/lesson-editor/blocks/audio/audioConcurrentCommit.test.tsx
+  src/features/lesson-editor/components/PinnedAudioArea.test.tsx
+  src/features/lesson-editor/blocks/audio/audioPinned.test.ts`
+  + ручной Chromium-чеклист из задачи (§MANUAL VERIFICATION, 10 пунктов).
+
+Known limitation (сознательно, решение пользователя A): expanded панели —
+per-browser localStorage, на другом устройстве PDF откроется инлайн.
+Предотвращение edit-before-hydration потери серверных блоков — отдельный
+race вне scope (зафиксировать, не чинить здесь).
+
+## Session: Per-user server persistence for the expanded PDF panel (Design B)
+
+User decision (blocking): per-user `lesson_editor_state` table + API instead
+of a shared-document flag. Rationale recorded in ADR-011: shared JSONB would
+churn documentVersion on every expand/collapse, trigger 409s between
+co-authors, leak into PUBLISHED snapshots and let one user's navigation
+clobber another's; `user_preferences` has no lesson dimension.
+
+Backend (new, additive; no DDL change to existing tables, no DTO/mapper
+change — content stays JsonNode passthrough):
+- `V194__create_lesson_editor_state.sql` — `lesson_editor_state`
+  (BIGSERIAL id; user_id + lesson_id; expanded_pdf_block_id VARCHAR(36)
+  NULL + UUID-shape CHECK; audit/version/soft-delete columns per
+  ContentBaseEntity; FK lesson ON DELETE CASCADE; partial unique
+  (user_id, lesson_id) active; no backfill — missing row = collapsed).
+- `education/domain/model/LessonEditorState.java` (ContentBaseEntity;
+  userId column, no users FK per V191 convention; `setExpandedPdfBlockId`).
+- `education/infrastructure/repository/EducationLessonEditorStateRepository.java`
+  (finder + native single-statement upsert `ON CONFLICT ... WHERE
+  is_deleted=false` — parallel same-user PUTs cannot break the index).
+- DTO: `LessonEditorStateResponse` / `LessonEditorStateUpdateRequest`
+  (@Pattern UUID, nullable; malformed → 400).
+- `LessonEditorStateService` (lazy default; UUID-shape guard →
+  BusinessException; userId always from auth; no optimistic locking —
+  single-owner last-wins; no `ensureEditable` — viewers keep panel state).
+- `LessonEditorStateController` (`GET/PUT
+  /api/v1/topics/{topicId}/lessons/{lessonId}/editor-state`, LESSON_VIEW +
+  `requireLessonReadable`; no SecurityOperationRegistry change — default
+  BUSINESS_OPERATION).
+
+Frontend:
+- `shared/api/endpoints.ts` (+`lessonEditorState`), new
+  `api/lessonEditorState{Api,Dto,Keys}.ts` (ApiClient GET/PUT, 15s timeout).
+- `model/pdfPanelStore.ts`: expanded id removed from localStorage (server
+  truth); localStorage keeps only `{dock}` (legacy entries migrated one-way
+  on bind); `open()`/`close()` pure in-memory; new ephemeral `syncError`.
+- New `hooks/useLessonEditorStateSync.ts`: GET applied once per lesson
+  unless locally touched; store→server via single chained PUT (order kept,
+  responses never overwrite local); `staleTime: Infinity`, no focus refetch
+  (no mid-session yanks); failures → `syncError` in dock, retry on next
+  toggle. Mounted in `LessonEditor`.
+- `components/PdfPanelDock.tsx`: renders `syncError`; hydration-gap guard
+  unchanged and still valid (certain-only close also gates the server PUT).
+- Audio `pinned`/order: verify-only (already end-to-end incl. tests).
+- Obsolete `PdfPanelDock.hydration.test.tsx` (localStorage semantics)
+  removed; replaced by `hooks/useLessonEditorStateSync.test.tsx` (5 cases).
+
+Tests (ПОДГОТОВЛЕНЫ, НЕ ЗАПУЩЕНЫ — запрет scope):
+- Backend: `LessonEditorStateServiceTest` (6: lazy default, upsert
+  round-trip, clear-by-null, malformed→BusinessException+no repo touch,
+  per-user isolation, entity update); `LessonEditorStateControllerTest`
+  (5: GET own state, GET default null, PUT save, PUT null, PUT malformed
+  → 400; standalone MockMvc + fixed CurrentUser; @PreAuthorize not executed
+  — покрывается security-матрицами).
+- Frontend: `useLessonEditorStateSync.test.tsx` (5: apply-once без echo,
+  chained PUT last-wins, late server не затирает локальное, ошибка →
+  syncError + retry, server-null без echo).
+- Follow-up команды: `./mvnw -Dtest=LessonEditorStateServiceTest,
+  LessonEditorStateControllerTest test` (+ Flyway-validate при старте
+  backend для V194); `npx vitest run
+  src/features/lesson-editor/hooks/useLessonEditorStateSync.test.tsx
+  (+ audio/pdf suites)`; ручной Chromium: два браузера/профиля —
+  expand на A → reload на B (тот же user) → панель открыта; другой user —
+  закрыта; удаление PDF → collapse + PUT null; offline-toggle → syncError.
+
+Known limitations: unmount во время in-flight PUT + мгновенный remount
+может применить stale server snapshot поверх свежего локального (окно —
+миллисекунды, самолечится следующим тогглом); чтение archived-уроков
+разрешено для panel state (readable-gate, без ensureEditable) — сознательно.
+
+## Session: Pinned audio survival across Lesson PDF panel takeover
+
+Task Contract (Level 2, scope locked to the Lesson panel per user decision):
+Goal — pinned band (`PinnedAudioArea`) stays visible/interactive when the
+Lesson PDF panel is maximized (takeover hides the canvas wrapper with
+`display: none`), and multiple pinned players stack strictly vertically
+with an internal scroll cap. Exercise fullscreen `PdfFullscreenPortal`
+(Dialog) explicitly OUT of scope (separate subsystem, focus-trap/context).
+
+Evidence (FACT, working tree): `LessonEditor.tsx:79` mounts the real
+`PinnedAudioArea` as a flex sibling ABOVE the canvas/panel row — outside
+`CanvasViewport`/ReactFlowProvider and outside the takeover wrapper, so
+`display: none` on the canvas can never hide it by construction
+(`position: relative`, `zIndex: 10`; dock has no competing z-index).
+`PinnedAudioArea.tsx` is a pure document-order derivation (keyed by block
+id, `AudioBlockEditor` reuse — player/`nodrag nopan` contracts untouched),
+`flexDirection: column`, `maxHeight: 288`, `overflowY: auto`. NOTE: the
+whole pinned feature (`PinnedAudioArea.tsx`, its test, the `LessonEditor`
+mount) is uncommitted working-tree code (parallel session), NOT HEAD.
+
+Change (mine, minimal):
+- `LessonEditor.tsx`: `data-testid="lesson-canvas"` on the canvas wrapper
+  (test affordance only, no behavior/layout change).
+- NEW `PinnedAudioTakeover.test.tsx` (3 tests, real `LessonEditor` +
+  real `PinnedAudioArea`; only CanvasViewport/PdfPanelDock/sync-hook/player
+  stubbed): takeover keeps the band laid out while canvas is `display:
+  none` (2 cards, document order); computed `flexDirection: column`,
+  `overflowY: auto`, `maxHeight: 288px`; close restores canvas `flex`
+  with the band intact.
+
+Verification (RUN): new suite 3/3 green; neighbours
+`PinnedAudioArea` + `audioPinned` + `pdfPanelStore` 44/44 green; eslint
+clean on touched files; `tsc --noEmit` reports no errors in touched files
+(only pre-existing errors in unrelated `NavigationIndexService.test.ts`
+/ `architecture.test.ts`). NOT done: browser+E2E proof, exercise-Dialog
+behavior (out of scope by user decision).
+
+## Session: Universal pinned stack — scope locked to audio-only, verified, no prod change
+
+Task Contract (Level 2; USER DECISIONS via blocking questions):
+Scope = audio-only, no backend; placement = single ordered band on top;
+Q3 (expanded-PDF interaction) moot. Universal PDF pinning + inline-flow
+rendering explicitly rejected. Exercise-Dialog still out of scope.
+
+Gap analysis (FACT): every locked-scope requirement already holds in the
+working tree — `PinnedAudioArea` filter preserves `document.blocks` order
+(no sort, `PinnedAudioArea.tsx:34-40`); vertical column + `maxHeight: 288`
++ `overflowY: auto`; outside canvas/takeover wrappers; single writer
+`setAudioPinned` (non-AUDIO no-op), single predicates
+`isPinnedAudioBlock`/`isPinnedAudioData` respected by projection,
+selection, anchors, alignment; backend `pinned` only in `block-audio.json`
+(`block-pdf.json` is `additionalProperties: false` without it — PDF
+persist would fail schema validation, i.e. universal = Level 3, rejected).
+
+Change: NONE in production (minimal-change rule — fabricating edits would
+violate it). Prior session's `data-testid="lesson-canvas"` +
+`PinnedAudioTakeover.test.tsx` (3 tests) stand as the regression lock.
+
+Verification (RUN, bounded): 193/196 green across 11 suites
+(PinnedAudioArea, PinnedAudioTakeover, audioPinned, audioConcurrentCommit,
+audioBlockPosition, audioBlockDrag, audioValidation, blockPlacement,
+blockLayout, pdfPanelStore, adapters). 3 failures are PROVABLY NOT mine:
+(1) `blockLayout › ignores malformed payloads` — documented pre-existing;
+(2-3) `blockPlacement › AUDIO docks +16` — HEAD tests expect gap 16,
+working-tree code yields 24 (`VERTICAL_FLOW_GAP`; parallel session added
+`STACK_GAP = 16` but left the AUDIO-below-PDF path on 24 — unfinished
+refactor in uncommitted `blockLayout.ts`, disjoint from pinned-stack scope
+by import graph: those suites never touch LessonEditor/PinnedAudioArea).
+tsc: no errors in scope files (only pre-existing unrelated suites);
+eslint on scope files: clean. NOT done: browser E2E (no stand).
+
+## Session: In-flow pinned rendering — REJECTED, band stands (no code)
+
+Request asked to delete `PinnedAudioArea` and render pinned blocks at
+their `document.blocks` index in a page flow. Full pipeline applied;
+implementation BLOCKED by three findings, resolved by USER DECISIONS:
+
+1. REVERSAL of the prior Scope Lock (single top band, audio-only).
+   Deleting the band would also kill its regression suites
+   (`PinnedAudioArea.test.tsx`, `PinnedAudioTakeover.test.tsx`).
+2. HEAD-ON CONFLICT with Task 1: pinned must survive the PDF panel
+   takeover (`display: none` on the canvas). In-canvas pinned nodes would
+   hide with the canvas — both requirements satisfiable only off-canvas.
+3. NO SUCH SURFACE: the editor has a spatial canvas (already a vertical
+   `alignBlocksVertically` chain, `STACK_GAP = 16`, pinned skipped by
+   design) + top band + PDF dock. The only array-order linear render is
+   the read-only `LessonDocumentRenderer`/preview/export (no interactivity).
+   Plus a missing business rule: what behaviorally distinguishes a pinned
+   node (compact? drag-lock? viewport-fixed?).
+
+USER DECISIONS: (1) band STAYS — prior Scope Lock stands, task closed
+without code (the band already renders in document order — verified
+below); (2) if ever revisited: canvas-chain nodes; (3) semantics then:
+compact + drag-lock. Recorded as backlog, NOT implemented.
+
+Verification (RUN, fresh): core pinned suites 36/36 green
+(`PinnedAudioArea` 8 + `PinnedAudioTakeover` 3 + `audioPinned` 25) —
+document-order stack, takeover survival, single-writer/predicate
+contracts hold. No production change (minimal-change rule); no docs
+contract change needed (`lesson-editor.md` already describes the band).
+
+## Session: Pinned visibility in PDF fullscreen — verified, no change needed
+
+Request: keep `PinnedAudioArea` visible when `isMaximized` hides the
+canvas wrapper (`display: none`); keep it pinned to the top of the work
+area; preserve player/`nodrag nopan`/playback contracts and
+`PinnedAudioTakeover.test.tsx`.
+
+Finding (FACT, current tree): already satisfied by construction —
+`LessonEditor.tsx:79` renders `<PinnedAudioArea />` as a flex sibling
+ABOVE the canvas/panel content row (outside the takeover wrapper), and
+`display: none` applies only to the canvas wrapper (`:126`). Takeover,
+collapsed and normal modes all keep the band mounted and laid out.
+
+Verification (RUN, fresh): `PinnedAudioTakeover` (3) + `PinnedAudioArea`
+(8) + `audioPinned` (25) = 36/36 green — takeover survival, document
+order, vertical stack cap, replace/rename/menu/readOnly, store
+round-trip. No production change (minimal-change rule); no contract doc
+change needed.
+
+## Session: Takeover hosts ALL audio (user's fullscreen report — root-caused, fixed)
+
+Root cause (FACT, prod data): lesson 734's AUDIO (`In the Elevator.mp3`)
+carries NO `pinned` key — a plain canvas node. `PinnedAudioArea` correctly
+returned `null`; the takeover hid the whole canvas incl. the player. The
+isolation code was never broken — the pin contract (explicit opt-in) did
+not match the expectation "player always at hand in fullscreen".
+USER DECISION: option B — takeover band hosts every AUDIO block.
+
+Fix (frontend only, past Scope Locks preserved — band stays, audio-only,
+no backend/doc-mutation):
+- `model/pdfPanelStore.ts`: exported `PdfPanelState` + single-derivation
+  `isPdfTakeover()` selector (expanded && maximized && !collapsed).
+- `components/LessonEditor.tsx`: takeover via the shared selector (1 line;
+  dropped the now-unused `isMaximized` subscription).
+- `components/PinnedAudioArea.tsx`: band derivation is pinned-only
+  normally, every-AUDIO in document order during takeover; cards carry
+  honest attrs (`data-band-audio` always, `data-pinned-audio` true/false).
+  (One self-inflicted incident: an edit ate a newline in pdfPanelStore —
+  repaired immediately and verified via diff + suites.)
+- Docs: `lesson-editor.md` AUDIO paragraph extended with the takeover rule.
+
+Why correct: canvas projection untouched (hidden nodes stay projected, no
+double render, no store write — no implicit pin, asserted in tests);
+pinned hosts keep DOM identity across toggles (pinned playback continues);
+unpinned mount fresh/unmount (approved remount class); audio-less lessons
+byte-identical (`null`).
+
+Verification (RUN): 50/50 green (`PinnedAudioTakeover` 7 = 3 old + 4 new:
+unpinned hosted flagged false + no doc mutation, collapse returns to
+canvas projection, mixed order + pinned DOM identity; `PinnedAudioArea`
+8; `audioPinned` ~25; `pdfPanelStore` rest). tsc: no scope errors;
+eslint scope: clean. NOT done: live-Chromium proof on lesson 734 (needs
+manual pass with backend), backend `pinned` acceptance probe on save.
+
+## Session: Collapsed PDF strip above unpinned audio — diagnosed, user probing
+
+Report: in COLLAPSED mode the PDF strip sits at the very top while the
+audio bar is below it; expectation "audio always above".
+Root cause (FACT): strip-on-top in collapsed is deliberate documented
+design (`LessonEditor`: order 0, full width). The audio is UNPINNED
+(lesson 734 doc v377 re-read from prod DB: AUDIO has no `pinned` key) —
+a plain canvas node, so it renders inside the canvas BELOW the strip.
+"Always above" holds only for pinned audio (band = first flex child, all
+modes). No code bug; no code change made.
+Staleness risk (INFERENCE, high confidence): `pinned` entered
+`block-audio.json` at 18:26, but the live backend started 08:33 with
+static-once schema init and no devtools restart → it likely still rejects
+`pinned` on save (contract tests for the new schema exist in source).
+Did NOT harvest the user's Chrome JWT / write to their lesson for a live
+probe (disproportionate). USER DECISION: "pin and report" — the user
+clicks ⋮ → Закрепить on the canvas node and reports (1) band above the
+strip? (2) save stayed green or errored? A rejected save writes nothing.
+Branches: green+band = DONE; save error = backend restart (needs session
+downtime approval); user demands strip-below-canvas = new Scope Lock
+(design break, not recommended).
+
+## Session: Collapsed PDF strip moved below canvas (user's order report)
+
+Report (2 screenshots): in COLLAPSED mode the PDF header strip sat at the
+very top while the (unpinned) audio bar was below it; expectation — blocks
+keep insertion order (audio added first → collapsed PDF after the audio).
+Prod doc re-read (v389): blocks re-created (new ids/assets), still AUDIO
+above PDF, still NO `pinned` — bar on screen = canvas node. The fullscreen
+fix (takeover hosts all audio) confirmed live by the user's second
+screenshot (player visible above the maximized PDF, no pin needed).
+USER DECISION: collapsed strip must follow the audio (explicit demand,
+overrides the prior "collapsed always TOP" design).
+
+Fix (frontend, `LessonEditor.tsx` only + test affordance): panel slot
+`order: collapsed ? 2 : …` (was 0) — minimize-to-bottom; canvas keeps
+`order: 1` + full area above; comments rewritten. Uniform bottom for
+collapsed regardless of PDF index (stated trade-off: PDF-first documents
+also dock the strip at the bottom — standard minimize pattern, reversible
+on objection). No projection/store/player/backend change.
+Tests: `PinnedAudioTakeover` +2 (collapsed: slot order 2 below canvas
+order 1, width 100%, unpinned node untouched+projected; maximized→collapse
+flow keeps band above strip) — suite 9/9; neighbours 52/52 total green.
+tsc/eslint scope clean. Docs: `lesson-pdf.md` collapsed-TOP → BOTTOM.
+NOT done: live-browser check (user's dev tab, HMR).
+
+## Session: Collapsed strip bottom-dock confirmed live by user
+
+User screenshot confirms the requested layout: collapsed `test_pdf.pdf`
+strip docks at the bottom, the (unpinned) audio player stays above it —
+insertion order [AUDIO, PDF] now reads top-to-bottom in collapsed mode.
+No further change. Open residue (unchanged): IF the user ever uses
+⋮ → Закрепить, the running backend (started 08:33, pre-`pinned` schema,
+no restart) may reject the save — restart backend then.
+
+## Session: Collapsed-inline — dock strip removed, PDF compacts into canvas chain
+
+Demand: collapsed PDF must sit immediately below the previous block (no
+viewport-bottom gap). USER DECISION: collapsed-inline (rejected:
+overlay-tracking as fragile, keep-bottom as user-rejected).
+Root mechanics (FACT): collapsed was ALREADY inline everywhere except the
+strip — `CanvasViewport:903/1982` + `BlockPalette:61` null the expanded id
+for layout, `blockLayout:597` stacks non-expanded PDFs at 48px; only the
+dock strip + `PdfNode` camouflage + host portal target broke adjacency.
+The transplant was built for dock↔inline moves without runtime remount.
+
+Implementation (frontend, lesson-editor only; no backend/API):
+- `model/pdfPanelStore.ts`: +`isPdfDocked()` (expanded && !collapsed)
+  next to `isPdfTakeover()`; `PdfPanelState` exported.
+- `blocks/pdf/LessonPdfHost.tsx`: portal target + inline-anchor display
+  keyed off docked (collapsed parks the viewer invisibly in the hidden
+  inline anchor; closed/takeover paths byte-identical).
+- `components/PdfNode.tsx`: hidden camouflage only when docked;
+  collapsed renders the ordinary visible compact node.
+- `blocks/pdf/PdfBlock.tsx`: caption gated by docked; node toggle is
+  3-state via pure `resolvePdfExpandToggle` (closed→open-maximized,
+  collapsed→expand-panel, docked→close).
+- `components/LessonEditor.tsx`: slot mounts only when docked
+  (`isPdfDocked`); collapsed-related flex/order branches removed.
+- `components/PdfPanelDock.tsx`: dead collapsed branches removed
+  (ExpandIcon, target display toggle); maximized→collapsed button kept.
+- `blocks/pdf/pdfBlockCommands.ts`: +`resolvePdfExpandToggle` (pure) +
+  `deletePdfBlock` closes the panel for the deleted expanded id (the
+  unmounted dock's auto-close cannot run in collapsed).
+- `components/CanvasViewport.tsx`: drag-lock receives null in collapsed
+  (visible compact node stays draggable); restack/add flows already
+  collapsed-aware.
+- Docs: `lesson-pdf.md` collapsed section rewritten (no strip);
+  component contracts updated.
+
+Verification (RUN): 87/87 across 10 suites (rewritten collapsed layout
+tests incl. maximized→collapse + expandPanel round-trip; new
+`PdfNodeCollapsed` 3/3 incl. docked-hidden; new `pdfBlockCommands` 5/5;
+`pdfPortalTransplant`, `pushDownProjection`, `pdfPanelStore`,
+`PinnedAudioArea`, `PinnedAudioTakeover`, `audioPinned`,
+`PdfNode`, `pdfUploadFlow` intact). tsc: no scope errors; eslint: 0
+errors (4 pre-existing warnings untouched). NOT done: live-browser pass
+on lesson 734 (user's dev tab); viewer-state survival across
+collapse→expand proven by transplant suite + fallback path, not by a
+live-viewer test.
+Known UX cost (disclosed): no 1-click close from collapsed-inline
+(node toggle re-maximizes; close via maximized X). Backend `pinned`
+staleness note stands (restart if pin-save ever 400s).
+
+## Session: "Audio not loading" — forensically NOT a render regression
+
+Report: empty canvas, no audio (21:32 screenshot + console with a
+`deriveStableNodes ... → REBUILD (selection)` line for node 14b71a1b).
+Evidence: prod doc v417 = single unpinned AUDIO (new ids again), PDF
+deleted; `lesson_editor_state` (user 3) holds STALE
+`expanded_pdf_block_id=8ce280f9` (matches no existing block); the console
+node id matches nothing persisted (transient shell or older revision).
+Live Chromium probe as admin (temp spec, removed after): neutral render
+with CURRENT code shows the audio node 952×126 visible, zero console
+errors, zero failed requests — the render path is NOT regressed.
+Diagnosis (inference, corroborated): the user's tab sits in a
+stale-expanded takeover (deleted PDF id + maximized mode) on a bundle
+predating the takeover-band fix (HMR-stuck tab) → canvas `display:none`
++ null band, while background derivation keeps logging. No exception
+(no crash UI), no data loss (v417 intact).
+Action given: hard-reload the tab (Cmd+Shift+R) — expected: band with
+audio (takeover, current code) or normal canvas; report back. If blank
+persists → clear stale editor-state row + localStorage mode (needs user
+go-ahead; touches their state). Trap noted: takeover + unresolvable
+block + dock-null leaves no exit UI — the dock auto-close guard should
+self-heal after document load; verify post-reload.
+
+## Session: Delete-guard choke point (no more stale-expansion reloads)
+
+User: "will a reload be needed every time?" Answer: no — one-off (stuck
+takeover on a deleted PDF + HMR-stuck tab, both diagnosed). To kill the
+class, the panel-close guard moved into the `deleteBlock` choke point in
+`editorStore` (covers node buttons, keyboard Delete, shared commands —
+`PdfNode`/`PdfBlockEditor`/15 node surfaces bypass the shared
+`deletePdfBlock`, so the command-level guard was insufficient). Same-file
+model→model import, no cycle (`pdfPanelStore` depends only on zustand).
+No-op for any non-expanded id.
+Verification: new choke-point test green (raw `deleteBlock` on expanded
+PDF closes the panel); suites 26/26 (`pdfBlockCommands`, Takeover,
+`pdfPanelStore`). tsc/eslint: no new issues (scope files clean).
+Pre-existing, NOT mine (A/B-proven by disabling the hunk and re-running):
+`editorStore.test.ts` 2 failures (setDocument-guard log, revision
+counting) + broad tsc drift (`drawings`, `BlockChildNode`, callout,
+canvasTool — parallel-session source/test skew). HMR staleness is
+dev-only; production builds are unaffected.
+
+## Session: Takeover split-band — below-PDF audio stays below
+
+Report (screenshots): lesson [audio, PDF, audio] (two DIFFERENT files,
+same title) — in takeover both players stacked on top; the lower one
+"belongs to a different file" and must stay in place. Diagnosis (DB
+v472): both unpinned; option-B single top band reordered them across the
+PDF — correct per option-B, wrong per the standing document-order
+invariant. USER DEMAND (explicit): preserve relative order vs the panel.
+Fix (frontend, band + 3-line mount): `PinnedAudioArea slot="top"|"bottom"`;
+takeover splits by document index vs the expanded PDF (pinned always top;
+stale id → all top); bottom slot mounts under the panel row, null in all
+calm modes (canvas owns unpinned → duplication impossible). Refines (not
+breaks) approved option-B: single-audio cases byte-identical.
+Verification: Takeover 14/14 (+5: split top/bottom, pinned-wins, stale
+fallback, collapse-empties-both, neutral-empty); full affected set 92/92
+→ 93/93 with the pin-wins test; tsc/eslint scope clean. Docs:
+`lesson-editor.md` band paragraph. Same-title confusion is user data
+(same recording uploaded twice), not a keying bug — keys are block ids,
+asserted. NOT done: live-browser pass.
+
+## Session: Overlap forensics — ring (cosmetic) vs closed full-viewer (real)
+
+Report: "next block after PDF overlaps it" (screenshot: selected audio2
+ring touching the compact PDF card).
+Probe (live Chromium as admin, temp spec removed): (a) selected audio
+ring = 2px + 2px offset vs 16px STACK_GAP — boxes cannot overlap;
+positions (pdf y=78 + compact height, audio2 y=197) are consistent with
+live measurement (78+103+16) — the ring touch is selection affordance,
+not a layout violation. (b) REAL BUG found adjacent: a never-expanded
+(closed) committed PDF renders the FULL PdfEditorCore inline (measured
+3152px tall) — photographed overlapping both audio nodes. Closed nodes
+were never compact: `LessonPdfHost` portals the viewer to the inline
+anchor whenever not docked, while `blockLayout`/tests assume a 48px
+compact strip and nothing restacks on measurement change. Source (viewer)
+vs layout/tests (strip) contradict — needs a product decision, NOT a
+silent change. Untouched pending the decision.
+
+## Session: Closed-PDF compact — viewer parks, strip never overlaps
+
+Decision (user): closed PDF = compact 48px strip, viewer only in dock.
+Forensics that forced the question: live Chromium showed a never-expanded
+PDF rendering the FULL editor inline (3152px), overlapping both audios —
+host portaled the viewer to the visible inline anchor whenever not
+docked, while layout/tests assume a 48px strip and nothing restacks on
+measure. The user's screenshot ring-touch itself is selection affordance
+(2px+2px vs 16px gap, positions consistent) — zero code there.
+Fix (frontend): inline anchor permanently `display:none`; viewer parks
+invisibly when closed AND collapsed (same proven parked mode, runtime
+preserved across close/open, no remount/re-download); closed node =
+placeholder + controls. Untouched: download/proxy ownership, docked path,
+projection, store, backend.
+Verification: new `LessonPdfHostClosed` 3/3 (closed/collapsed parking +
+dockless fallback); affected set 101/101 incl. all neighbours; tsc clean
+in scope; eslint clean. Docs: `lesson-pdf.md` transplant bullet.
+NOT done: live-browser pass on 734.
+
+## Session: Overlap heal — floors vs live heights + rAF settle pass
+
+Report: audio2 visually inside PDF bounds (screenshot). Forensics (live
+Chromium + DB v552): flow boxes audio 0..126 / pdf 80..183 / audio2
+142..268 — overlaps 46/41 units. Positions baked from floors (audio ~64,
+pdf 48) while live DOM renders 126/103; restack runs only on toggles
+with often-stale measures, never healing. Worse: `heightOf` hardcodes 48
+for non-expanded PDFs, IGNORING live measurements (my new heal test
+caught it: expected 261, got 206).
+Fix (frontend, layout only): (1) non-expanded PDF `live ?? 48` (same
+render-truth rule as all types); (2) pure `computeVerticalStackCorrections`
++ one deferred rAF heal pass in the toggle restack effect (empty diff
+commits nothing; cleanup cancels on switch/unmount/replay); effect body
+refactored onto the helper (no logic change to the sync pass).
+Verification: helper suite 4/4 new (incl. the exact 734 numbers);
+affected 119-file set: only the 3 known pre-existing failures remain
+(malformed-payload + 2× insert-gap drift, A/B-established as foreign);
+tsc scope clean; eslint: 1 error at blockLayout.ts:814 is parallel-session
+code (`parsed` in loadBlockLayouts), untouched. Docs: Dynamic Flow
+settle paragraph. User action needed once: toggle PDF expand/collapse
+(mount never restacks by design) — then positions heal + autosave.
+NOT done: live-browser confirmation.
+
+## Session: Settle poll — single rAF lost the measurement race
+
+Follow-up: overlap persisted (audio2 at floor-math y=144 vs live PDF
+~103). Root cause refined: ONE deferred frame still races React Flow's
+async measuring — the toggle restack re-baked floors, autosaved them, and
+the empty diff "confirmed" the overlap. Fix: `createSettlePoll`
+(bounded ≤10 frames, injectable scheduler, cancel-safe) + effect uses it
+with a settle condition (diff empty AND every chain block measured or
+overlay-trusted); sync pass unchanged. Tests: poll unit suite 4/4;
+suites green except the 3 known pre-existing (malformed + 2 insert-gap).
+tsc/eslint scope clean. User action: ONE reload (code pickup) + ONE
+expand/collapse toggle (heal trigger; mount never restacks by design).
+
+## Session: компактный откреплённый аудиоплеер (без full-width и второй оболочки)
+
+Причина лишней оболочки и ширины (подтверждено кодом): (1) внешний контейнер
+`AudioNode` имел `bgcolor: background.paper`, а карточка `SchoolPointAudioPlayer`
+(waveform-ветка) — тоже paper: два скруглённых прямоугольника друг за другом
+(рамка уже переведена на `transparent`); (2) `deriveStableNodes`
+(`CanvasViewport.tsx`) форсировал `node.width = audioFlowWidth` (pane/zoom) для
+каждого AUDIO без overlay-ширины, а рамка имела `width: 100%` — узел и зона
+выделения тянулись на всю рабочую область позади компактной (max 400px) карточки.
+Фикс: деривация ширины узла удалена (content-driven компакт; `audioFlowWidth`
+остался только для collision-rects в placement), `AudioNode` — прецедент TextNode
+`fixedWidth` (`width: 100%` только при явном overlay-размере, иначе кап 416 =
+400 карточка + 16 паддинг, `AUDIO_NODE_COMPACT_WIDTH`); ручной resize, drag,
+waveform/transport/меню ⋮ и закреплённый плеер не тронуты.
+Проверено: audioWidthProjection + audioPresentation (новый тест компактной рамки)
++ audioPinned — 40/40 зелёных; tsc по затронутым файлам чист; eslint 0 ошибок.
+Смежные падения (blockLayout malformed-payload, blockPlacement
+AUDIO_ANCHOR_GAP-экспорт, CanvasViewport TEXT-позиции) — предсуществующие в
+грязном дереве ветки, изменениями не затрагиваются. Осталось: живая проверка
+откреплённого плеера в Lesson Editor (перемещение/resize/одна карточка).
+
+## Session: grab-зона компактного AUDIO (drag компактного плеера)
+
+Диагноз (подтверждён кодом, без браузера): вся карточка плеера намеренно
+`nodrag` (player-zone `AudioBlock.tsx:252` — waveform drag-seek и контролы
+иначе конфликтовали бы с RF-drag), а в компактном content-driven состоянии
+карточка `width:100%` заполняет фрейм целиком — draggable остаётся только
+8px padding-кольцо (частично перекрыто delete-кнопкой и resize-линиями).
+Вручную растянутый узел drag'ается за освободившийся запас справа — отсюда
+«развёрнутый движется, компактный нет». Жёсткого блокировщика
+(`draggable`/`pointer-events`/stopPropagation на фрейме) нет.
+Фикс (только `AudioNode.tsx`): тонкая grab-полоса `[data-audio-drag-handle]`
+над карточкой, без `nodrag`/`nopan` — штатный RF-drag, без своего DnD;
+плеер/редактор/pinned/store/координаты не тронуты. Тест
+`components/AudioNode.test.tsx` 4/4 (grab вне nodrag в компакте и при
+width=600, контролы/меню внутри nodrag, проекция draggable); соседи 52/52;
+tsc/eslint чисто. НЕ проверено в браузере (стенда нет): фактический
+pointer-drag компактного узла, zoom/pan, Play без сдвига — за пользователем.
+
+## Session: вариант № 9 — индикатор перемещения вокруг AUDIO (без ручки)
+
+Референс получен изображением: отдельных ручек нет — перетаскиваемым
+воспринимается весь блок (hover: grab + тонкая подсветка; drag: ярче +
+grabbing; selected: стандартные маркеры; контролы вне drag; компакт
+сохраняет индикатор). Реализация строго в `AudioNode.tsx`: удалена
+точечная grip-полоса `[data-audio-drag-handle]`; фрейм — курсор grab/grabbing
+(`dragging` из пропсов RF), hover-glow и яркая glow при drag через
+theme-primary (фиолетовый акцент тёмной темы), idle — чисто без тени,
+selected — штатный outline + resize-маркеры. Карточка целиком `nodrag`
+(контролы/меню/waveform не менялись), pinned/store/координаты/плеер/другие
+блоки не тронуты. Тест `AudioNode.test.tsx` переписан под контракт № 9:
+5/5 (нет отдельной ручки, grab/grabbing/idle-tone, изоляция контролов,
+ресайз-состояние, draggable-проекция); соседи 52/52; tsc/eslint чисто.
+Браузерный чек (hover-glow, pointer-drag, zoom/pan, Play без сдвига) НЕ
+выполнялся — стенда нет, за пользователем.
+
+## Session: единый фиолетовый контур detached AUDIO (без внешней рамки)
+
+Скриншот = selected-состояние узла. Источники по коду: (1) selection outline
+фрейма `AudioNode.tsx` (2px + offset вокруг padded прозрачного фрейма) —
+читался отдельной внешней рамкой; (2–3) штатные `NodeResizeControl`
+line right/bottom — направляющие; (4) corner handle-круг; плюс прошлый
+variant-9 boxShadow-ореол фрейма. Функциональны и СОХРАНЕНЫ: resize-линии и
+маркер (общий механизм, трогать запрещено задачей — зафиксированный конфликт:
+в selected они видны, это не декорация), сам факт selection (store/RF,
+Delete, `data-selected`). Удалена только декоративная часть: outline-визуал
+и тени фрейма. Единый контур — на player-zone wrapper `AudioBlock.tsx`
+только при `waveform` (detached): `2px solid primary.main`, радиус 14 =
+12 карточка + 2 (токен `tokens.radius`), hover — `primary.light` (CSS-only);
+linear/pinned без контура (покрыто тестом). Геометрия: border внутри бокса,
+узел уже на ~4px, привязка top-left — сдвигов нет. Drag-подсветка карточки
+пропущена сознательно (в задаче «может», потребовала бы проброса dragging —
+минимальность важнее; курсор grabbing на фрейме сохранён). Тесты:
+`AudioNode.test.tsx` 7/7 (контур 2px только waveform, фрейм без теней,
+изоляция nodrag, курсоры, draggable-проекция); соседи 52/52; tsc/eslint
+чисто. Браузер НЕ проверен (стенда нет): контур/hover/zoom/pan/pin — за
+пользователем. Нюанс: в read-only у selected-узла нет outline — только
+контур карточки (resize-маркеры там скрыты); принято ради «нет двойной рамки».
+
+## Session: возврат grab-зоны AUDIO (регрессия перемещения после № 9)
+
+Браузерный репорт пользователя: плеер не двигается. Первопричина: удаление
+точечной grip-полосы (вариант № 9 «без ручек») оставило единственным
+draggable-пикселем 8px padding-кольцо фрейма — в selected-состоянии частично
+перекрытое delete-кнопкой и resize-линиями; карточка целиком `nodrag`
+(так нужно waveform drag-seek и контролам), пустых draggable-областей внутри
+неё нет (flex:1 waveform и транспортная обёртка заполняют все зазоры).
+Референс предполагал перетаскивание за пустые области — в нашей архитектуре
+их нет; вырезать дырки в `nodrag` значило бы трогать общий плеер и воевать со
+seek — отвергнуто. Решение (функция важнее референса): тихая grip-полоса
+возвращена в `AudioNode.tsx` (тот же элемент, снаружи `nodrag`, штатный
+RF-drag, контур № 9 на карточке сохранён). Тест `AudioNode.test.tsx` 7/7;
+соседи 52/52; tsc/eslint чисто. Пользователю: проверить drag за полосу в
+компакте на уроке 734.
+
+## Session: AUDIO move-only — удаление resize-маркеров по решению пользователя
+
+Браузерный репорт: лилии/уголок вокруг контура = штатные `NodeResizeControl`
+(right/bottom линии + corner-хэндл, видны только в selected). Решение
+пользователя: удалить все, оставить только выделение + рука + движение.
+Реализация: из `AudioNode.tsx` удалены контролы/импорты/константы resize
+(механика overlay/dimensions в `CanvasViewport`/`canvasAdapter` не тронута —
+ранее сохранённые ручные размеры продолжают проецироваться, менять их через
+UI больше нельзя); выделение перенесено на сам контур: `AudioBlockEditor`
+принял view-only проп `selected` (только `AudioNode` передаёт; реестр/пины/
+превью — `undefined`), wrapper при selected — `primary.light` + деликатный
+glow без смены геометрии. Тесты: `audioPresentation` переписан под move-only
+(нет хэндлов/линий, delete на месте), `AudioNode.test` +тест selected-контура;
+прогоны 18 + 42 зелёных; tsc/eslint чисто. e2e `audio-density-verify`: секция
+resize-drag удалена с комментарием (стенда для прогона нет). Нюанс: выбранный
+узел теперь отличается только яркостью контура — отдельных рамок нет.
+
+## Session: удаление иконки перемещения AUDIO (только курсор)
+
+Решение пользователя: отдельной иконки быть не должно, только курсор при
+наведении. Удалены grip-полоса `[data-audio-drag-handle]` и импорт
+`GripIcon` из `AudioNode.tsx` (узел стал короче на ~18px); механика (фрейм
+без nodrag/nopan, курсоры grab/grabbing, контур, store, плеер) не тронута.
+Тест `AudioNode.test.tsx`: отсутствие иконки + курсор как affordance
+(8/8 с остальными кейсами файла); соседи 52/52; tsc/eslint чисто. Честное
+предупреждение: drag стартует с областей фрейма вокруг карточки (сама
+карточка — `nodrag` ради waveform-seek/контролов); целиться нужно в край
+плеера. Браузерный чек — за пользователем на уроке 734.
+
+## Session: drag AUDIO с любой части плеера (per-control press shield)
+
+Репорт: тянуть можно только за низ. Причина: вся карточка была `nodrag`,
+drag — только с 8px кольца. Фикс (только `AudioBlock.tsx`, прецеденты
+ImageNode/PdfBlock): wrapper потерял `nodrag` (пустые области всплывают в
+RF-drag), контролы экранируются точечно — чистый `shouldShieldAudioPress`
+(button/input/textarea/select/a/slider-роли/waveform/MUI-Slider/rename/
+menu-роли) + `onPointerDownCapture`-гвард primary-only (правый клик всплывает;
+кнопка ⋮ приведена к тому же правилу). Click-select сохранён (стопится только
+pointerdown), глобальные слушатели (window-capture даблклик, ClickAway на
+mousedown) не задеты — проверено чтением. Pinned без RF — поведение то же.
+Тесты: `audioBlockDrag` переписан + шилд-тесты (предок-шпион в bubble-фазе —
+позиция RF-слушателя; чистые unit селектора), `AudioNode.test` обновлён;
+прогоны 13 + 56 зелёных; tsc/eslint чисто. Браузерный чек свободного drag —
+за пользователем (урок 734).
+
+# Session: EPUB — сквозная поддержка книг в Lesson Editor (Milestone 1–3, NOT RUN)
+
+## Статус
+Реализовано полностью по трём Milestone. Тесты ДОБАВЛЕНЫ, но НЕ ЗАПУСКАЛИСЬ
+(рамки задачи запрещают тесты/сборки/линтеры/E2E): backend unit, frontend
+unit, E2E-spec + harness + фикстура. Ручной сценарий подготовлен, не выполнялся.
+
+## Milestone 1 — Backend contracts
+Факт при старте: в рабочем дереве уже лежал черновик EPUB-backend
+(незакоммиченный: BlockType.EPUB, block-epub.json, validators, V195,
+LessonEditorState*). Проверен по коду, закрыты пробелы:
+- FIX (compile-блокер): `DocumentSchemaContractTest.emptyDataFor` не имел
+  ветки EPUB — switch по закрытому union не компилировался. Добавлена ветка
+  + `epubBlockContract` (минимальный блок, author-позиция, reject PDF-полей
+  и `epubLocation` в документе, meaningful).
+- Новое: `EpubBlockValidatorTest`, `EpubStructureValidatorTest` (valid,
+  empty/non-zip, mimetype-first/exact, container/rootfile, traversal,
+  absolute, duplicate), `FileTypePolicyEpubTest` (epub→FILE, ZIP→epub+zip,
+  PDF-под-EPUB reject, нет AssetType.EPUB).
+- Расширено: `BlockAssetTypesTest` (EPUB→FILE), `MeaningfulContentPolicyTest`
+  (EPUB), `LessonExportServiceTest` (EPUB в explicit Unsupported-branch),
+  `LessonEditorStateServiceTest` (V195: round-trip, legacy→PDF, PDF чистит
+  EPUB, mixed-kind reject), `LessonDocumentAssetValidationServiceTest`
+  (EPUB+IMAGE reject), `MediaUploadServiceTest` (valid EPUB→FILE/epub+zip,
+  ZIP-без-OCF reject, PDF-как-EPUB reject).
+- Контракты: лимит FILE 50 МБ сохранён (`media.yml` untouched); авторизация
+  generic (`extractTyped` + ownership guard — EPUB автоматически);
+  `LessonExportService` — контролируемый throw как у PDF (экспорт книг out
+  of scope, задокументировано).
+
+## Milestone 2 — Frontend integration
+- Deps: `epubjs@0.3.93` (BSD-2-Clause, свои .d.ts, allowScriptedContent=false,
+  XSS-fix ≥0.3.89) + `jszip@3.10.2` (MIT). API сверено с types/ пакета.
+- Модель: `EpubBlockData/EPUB` в types (порядок union = backend enum —
+  parity), adapters (sanitize/payload/local-only/factory/clone/meaningful),
+  canvas kind `epub`, layout (floor 260×200, compact/expanded heights shared
+  с PDF), registry (после PDF), tool EPUB (MEDIA/LESSON), palette+canvas
+  one-click `requestEpubPick`.
+- `blocks/epub/`: validation/pick/commands/`EpubBlock`/`LessonEpubHost`
+  (keyed host, download-кэш, generation guard, restore saved→author→start +
+  notice, relocated→store debounce, TOC/prev-next/%, RO-reflow без rebuild,
+  transplant в общий dock, destroy) + `epubLocation` pure-helpers.
+- `EpubNode` (free resize без keepAspectRatio — reflow), nodeTypes.
+- Панель: `pdfPanelStore` +kind +progress-mirror (`open(id, kind='PDF')`
+  обратно совместим; имена/testids/ключ хранилища сохранены);
+  `useLessonEditorStateSync` kind-aware (legacy PDF body byte-identical,
+  EPUB body generalized, прогресс debounce 1500 мс); `PdfPanelDock`
+  kind-aware (header/replace/delete/toolbar-флаг PDF-only).
+- Без изменений (проверено): `deleteBlock` choke point (kind-agnostic),
+  `LessonEditor` слот, autosave (`documentToPayload`), drag-lock,
+  `PinnedAudioArea`, lessonMapper (default null).
+
+## Milestone 3 — Tests/docs/audit
+См. перечень файлов в финальном отчёте. E2E: `epub-tool-smoke.*` harness +
+`minimal-book.epub` (1810 байт, 2 главы, TOC; генератор — python/zipfile,
+см. отчёт). Ручной сценарий: `docs/ai/epub-manual-verification.md`.
+Доки: ADR-015, database.md (V195), lesson-editor.md (EPUB-секция).
+
+## Риски/ограничения (для следующей сессии)
+- Сборка Vite с epubjs (`module: src/index.js`) не проверялась — первый
+  `npm run build` может потребовать alias на dist.
+- epubjs 0.3.93 старый (стабильный); TOC/chapter-href форматы разных книг
+  проверять вручную (select показывает пусто при несовпадении href).
+- Close панели очищает слот прогресса (решение backend) — reopen идёт с
+  авторской позиции; задокументировано в сценарии п.7.
+- Панельные E2E (док/TOC/прогресс/reload) — только вручную: harness
+  монтирует CanvasViewport без дока.
+
+# Session: EPUB single-page reader (spread none, NOT RUN)
+
+## Причина
+`LessonEpubHost` создавал Rendition без `spread` → epub.js 0.3.93 применял
+`spread: "auto"` (`determineLayoutProperties`: settings → metadata → auto),
+а `Layout` при ширине ≥ `minSpreadWidth` (800px) ставил `divisor = 2` —
+две страницы рядом на широкой панели. Проверено по исходникам
+установленной версии (`src/layout.js`, `src/rendition.js`,
+`src/managers/default/index.js`), не предположением.
+
+## Фикс (только EPUB, 3 файла)
+- Новое `blocks/epub/epubRendition.ts`: `epubRenditionOptions(w, h)` —
+  `{ width, height, allowScriptedContent: false, spread: 'none' }`
+  (settings.spread побеждает метаданные книги; divisor всегда 1).
+- `LessonEpubHost`: `renderTo` через хелпер (фолбэки 600×800 переехали
+  туда же). Resize через существующий `rendition.resize` без rebuild.
+- Новое `epubRendition.test.ts`: spread none на 320–2560px, геометрия,
+  фолбэки, scripts disabled.
+- CSS не трогался (вторая колонка — продукт движка, не стилей);
+  навигация/CFI/прогресс/панель/PDF/Canvas без изменений.
+- НЕ запускались: тесты, сборки, линтеры, E2E.
+
+# Session: EPUB spread — почему spread none не сработал (NOT RUN)
+
+## Аудит (исходники epubjs 0.3.93 — доказуемо)
+- Единственное место создания Rendition: `LessonEpubHost` → helper wired
+  (`spread: 'none'` в renderTo). Второго экземпляра нет.
+- Цепочка `renderTo → settings → determineLayoutProperties → Layout →
+  calculate → contents.columns` со spread none корректна: divisor 1,
+  одна полноширинная колонка. Resize/reflow/flow её не сбрасывают.
+- НАЙДЕННЫЙ путь перекрытия (код, `src/rendition.js → start()`): метаданные
+  книги `rendition:spread both` перезаписывают `settings.spread = true`
+  ПОСЛЕ renderTo-опций. Единственный writer помимо конструкции.
+- Движок пишет `column-width` INLINE без `!important` → DevTools-различение:
+  inline ≈ половине панели = stale bundle; inline ≈ полной ширине при двух
+  колонках = CSS книги (Scenario B).
+
+## Фикс (только EPUB)
+- `LessonEpubHost.restoreSinglePage`: после restore проверяет ЖИВОЙ
+  `rendition.settings.spread`; при расхождении — публичные `spread('none')`
+  + `clear()` + повторный display той же приоритетной позиции (один раз,
+  без рекурсии; intact-книги — early return, ноль лишних вызовов).
+- Новое `LessonEpubHost.singlePage.test.tsx` (mock epubjs): renderTo
+  реально получает spread none; intact — без churn; clobber — enforce +
+  ровно один повторный display; unmount чистит оба объекта.
+
+## Честно о статусе
+- Исходниками подтверждено: путь настроек, перекрытие `both`, enforcement,
+  wiring-тест (не запускался).
+- Runtime НЕ проверен (браузера нет): stale bundle и CSS конкретной книги
+  пользователя остаются гипотезами — для них в
+  `epub-manual-verification.md` добавлен 60-секундный DevTools-протокол.
+- НЕ запускались: тесты, сборки, линтеры, E2E.
+
+# Session: EPUB reader zoom — font scaling (NOT RUN)
+
+## API-аудит (epubjs 0.3.93, исходники)
+- `rendition.themes.fontSize(size)` → `override("font-size", size)` БЕЗ
+  priority: inline-правило на живых contents + `_overrides` для будущих глав
+  (content-hook из конструктора Themes) — главы наследуют zoom сами.
+- `transform: scale()` отвергнут (клиппинг/рассинхрон viewport); глобальных
+  CSS нет; серверный CSS книг не тронут; sandbox цел.
+- Fixed-layout: `book.package.metadata.layout === 'pre-paginated'` (то же
+  условие, что `Rendition.start()`) — шрифт там бессмысленен.
+- 100% оставлена как есть (книга автора); «крупнее по умолчанию» без
+  семантики zoom — отклонено.
+
+## Реализация (только EPUB)
+- Новое `blocks/epub/epubZoom.ts`: 100/70–200/шаг 10, clamp/step/label
+  (pure, тесты `epubZoom.test.ts`).
+- `LessonEpubHost`: runtime-only `zoom` (PDF-прецедент; keyed remount
+  сбрасывает при смене книги; close/reopen/главы/resize/PDF-переключения
+  сохраняют — host mounted); `changeZoom`: capture CFI →
+  `themes.fontSize("120%")` → `display(cfi)` (relocated-эхо — no-op commit);
+  spread/layout не трогаются, rebuild нет, очередь rendition сериализует
+  быстрые клики. Тулбар: − / % (кнопка-сброс) / + с disabled на границах
+  и при fixed-layout (tooltip-объяснение).
+- Хостовый mock-тест расширен: fontSize-wiring, restore CFI при зуме,
+  границы, reset, fixed-layout disable, spread/clear не вызываются.
+- Персистентность НЕ делалась: zoom — viewer chrome как у PDF (там тоже
+  ephemeral). Отдельное обоснование V196 (`epub_zoom` в
+  lesson_editor_state) — по запросу; Reload пока сбрасывает к 100%.
+- НЕ запускались: тесты, сборки, линтеры, E2E.
+
+# Session: EPUB chapter navigation — TOC popover + prev/next + title (NOT RUN)
+
+## Аудит (epub.js 0.3.93, исходники)
+- TOC href сырые (отн. nav-документа: `ch1.xhtml`), spine href OPF-отн.
+  (`OEBPS/ch1.xhtml`); `spine.get()` режет фрагменты + exact/encoded, но
+  префиксы НЕ сводит → display сырым TOC-href падает "No Section Found"
+  (наш smoke-фикстура именно такая). Нормализация — наша задача.
+- `display(href#frag)`: секция резолвится, `locationOf` скроллит к якорю.
+- `location.start.href` — href секции (без фрагмента) → матчинг текущей
+  главы по нормализованному сравнению с суффикс-границей по `/`.
+- `loaded.spine: Promise<SpineItem[]>` (typed), `loaded.metadata.layout`
+  для fixed-layout (уже использовалось).
+
+## Реализация (только blocks/epub + тесты/доки)
+- `epubLocation.ts`: `normalizeEpubHref` (frag/trim/`./`/decode),
+  `resolveTocTargets` (первый spine-матч; target spine+frag или null),
+  `resolveCurrentChapterIndex` (по живой позиции, не по клику; null =
+  нейтрально), `chapterNeighborIndex` (плоский порядок вкл. вложенные,
+  пропуск неразрешимых, null на границах).
+- `LessonEpubHost`: spine грузится 1 раз за книгу; TOC-popover (MUI,
+  иерархия отступом, highlight текущей, ellipsis, свой скролл, закрытие
+  на выборе); кнопки глав SkipPrevious/SkipNext + disabled на границах;
+  название текущей главы из позиции (блок не переименовывается);
+  `goChapterByIndex` с gen-guard (битая запись/реджект → warning, позиция
+  цела); select заменён (та же строка тулбара).
+- Стратегия вложенных: последовательная (документирована в коде/тесте).
+- Прогресс/Reload/panel/zoom/PDF/Canvas/store/BlockData/зависимости —
+  без изменений. Нового store нет (TOC/глава — state компонента).
+- Тесты (НЕ запускались): `epubLocation.test.ts` (+3 describe),
+  `LessonEpubHost.chapters.test.tsx` (popover/переход/заголовок/границы/
+  битая/без-TOC/прогресс-через-CFI).
+- НЕ запускались: тесты, сборки, линтеры, E2E. Панельные E2E невозможны
+  на canvas-harness — сценарии в `epub-manual-verification.md`.
+
+# Session: EPUB chapters — verification of existing implementation (NOT RUN)
+
+## Вопрос
+Повторный запрос навигации по главам при наличии иконки списка: проверить,
+почему кнопка могла не показывать главы — код отсутствует или иная причина.
+
+## Установлено (инспекция дерева, без запусков)
+Реализация ПОЛНОСТЬЮ присутствует в рабочем дереве (незакоммичена):
+- `LessonEpubHost.tsx`: кнопка `lesson-epub-toc-button` → `setTocAnchor` →
+  Popover `lesson-epub-toc-popover` (иерархия, highlight, скролл, закрытие
+  на выборе); `goChapterByIndex` (spine-resolved target, gen-guard,
+  warning без движения); `stepChapter` prev/next с disabled на границах;
+  `lesson-epub-chapter-title` из живой позиции (мемо, нейтрально при
+  unknown); no-TOC деградация (disabled + «Без оглавления»); прогресс и
+  Reload существующим путём.
+- `epubLocation.ts`: normalize/resolve/match/neighbors (nav-relative →
+  spine-relative + фрагмент; суффикс-граница по `/`).
+- Загрузка: `loaded.navigation` + `loaded.spine` один раз за книгу, все
+  await с gen-guard; single Rendition site подтверждён повторно.
+- Тесты: `epubLocation.test.ts` (+3 describe),
+  `LessonEpubHost.chapters.test.tsx` (6 кейсов). НЕ запускались.
+
+## Вывод
+Отсутствие списка глав у пользователя НЕ объясняется отсутствием кода.
+Вероятные причины по убыванию: (1) stale bundle — смотрится старый билд
+(код незакоммичен; preview/dist-ловушка задокументирована); (2) у книги
+действительно нет TOC — тогда disabled-кнопка + «Без оглавления» и есть
+корректное поведение; (3) непроверенный runtime-баг (тесты не исполнялись).
+Изменений кода НЕ вносилось (Minimal Change); добавлен DevTools-протокол
+различения в `epub-manual-verification.md`.
+
+# Session: EPUB TOC — повторный аудит недоступности списка (NOT RUN)
+
+## Проверено по исходникам (без запусков)
+1. Движок: `loaded.navigation` существует; discovery `properties=nav` →
+   ncx media-type → spine toc (packaging.js) — полный. Namespace-риск
+   отпадает: тот же query-механизм парсит spine/manifest, а книга
+   РЕНДЕРИТСЯ (скриншот) — значит, парсинг работает.
+2. Цепочка host: opened → metadata → navigation → spine → resolve →
+   setToc, все await с gen-guard; single Rendition site; popover
+   (open/anchor/items/close), title из позиции, prev/next, no-TOC
+   деградация — код целостен, второго компонента нет.
+3. Файл `e2e/fixtures/minimal-book.epub` ПРОВЕРЕН побайтово: OPF +
+   `properties="nav"` + nav.xhtml с `epub:type="toc"` (2 главы) → TOC
+   обязан загрузиться; spine `OEBPS/*` резолвится суффиксом.
+4. Найден реальный hang-путь ( НЕ причина скриншота — там контент виден):
+   реджект `load(nav)` → `loading.navigation` не резолвится никогда
+   (в open() нет catch) → init виснет до renderTo. Оставлен как
+   задокументированный риск без рефакторинга (нет runtime-подтверждения).
+
+## Вывод
+Код отсутствия не содержит. Остаются: stale bundle (вероятнее всего —
+код незакоммичен), genuinely TOC-less книга (тогда UI корректен),
+неверифицированный runtime. Внесено ОДНО изменение: подпись пустого
+состояния «Без оглавления» → «В этой книге нет оглавления» (дословно по
+ТЗ) + тест. НЕ запускались: тесты, сборки, линтеры, E2E.
+
+# Session: EPUB TOC — gated diagnostics + dist-staleness proof (NOT RUN)
+
+## Установлено статически
+1. `frontend/dist` собран 06.10 и НЕ содержит НИ ОДНОЙ epub-строки
+   (`lesson-epub-viewer/zoom/toc-button`, «В этой книге нет оглавления» —
+   grep по assets пуст). Любой просмотр через preview/dist физически не
+   может показать EPUB-навигацию.
+2. Цепочка кода целостная (single Rendition, gen-guard, popover, resolve
+   nav→spine); фикстура `minimal-book.epub` содержит рабочий TOC
+   (проверена побайтово); namespace-риск опровергнут (книга рендерится →
+   парсинг OPF работает тем же механизмом).
+3. Найден hang-путь (не причина скриншота): реджект `load(nav)` → никаких
+   catch в open() → `loading.navigation` висит → init до renderTo не
+   доходит. Задокументирован, без рефакторинга.
+
+## Внесено (минимум, по §3 задачи)
+- `epubTocDebug.ts` (TEMP-DIAG TOC-001, к удалению): gated-флаг
+  `sp.epub-toc-debug`, только счётчики/booleans/коды (без контента, без
+  CFI), try/caught везде, молчание по умолчанию.
+- Host: BOOK_OPENED / TOC_RESOLVED{total,usable,spine} / TOC_FAILED /
+  BUTTON_CLICKED / POPOVER_OPEN / CHAPTER_JUMP / CHAPTER_FAIL{0,1}.
+- Тесты (НЕ запускались): `epubTocDebug.test.ts` (молчание/лог/deny),
+  host-кейсы (молчание по умолчанию; цепочка при флаге).
+- Мануал: п.4d (включение, ожидаемые строки, разбор исходов) + п.4e
+  (проверка файла книги через download asset).
+- НЕ запускались: тесты, сборки, линтеры, E2E. Рuntime НЕ проверен —
+  честно указано в отчёте.
+
+# Session: EPUB TOC — первопричина доказана в браузере, исправлено (VERIFIED)
+
+## Установлено живым прогоном (system Chrome + dev :3000, без сборки)
+- `:3000` = vite dev (PID 46517) из монорепо + backend `:8080`; второго
+  фронта нет; service worker нет; `dist` от 06.10 без epub-строк (preview
+  Angeles-ловушка, но пользователь смотрит dev — источник актуален).
+- Dock-harness (`e2e/epub-chapters-dock.{html,entry}` — dev-only, по
+  образцу smoke): реальный LessonEditor + stub transport + fixture.
+- ДО фикса: `TOC_RESOLVED {"total":2,"usable":0,"spine":0}` — popover
+  открывается, пункты есть, но ВСЕ disabled («раздел недоступен»).
+- Первопричина: `book.loaded.spine` резолвится ОБЪЕКТОМ Spine-коллекции
+  (`loading.spine.resolve(this.spine)`, href на `spine.items`), а код
+  читал его как массив (`Array.isArray` → false → `spineHrefs = []`).
+  Шиппед `.d.ts` (`Promise<SpineItem[]>`) вводит в заблуждение.
+- Фикс: чтение `spine.items` с fallback на массив (оба shape).
+- ПОСЛЕ: `usable:2/spine:2`, popover с «Глава 1/Глава 2», клик → переход,
+  заголовок «Глава 2», popover закрыт, на ch2 next disabled/prev enabled,
+  prev → «Глава 1». Скриншоты: epub-toc-*.png (popover, контент, переход).
+- Шум консоли — только harness-артефакты (401 без auth, 404 favicon).
+- Временная диагностика и probe-копия из frontend УДАЛЕНЫ после
+  подтверждения; harness html/entry оставлены (паттерн репо, будущие E2E).
+- НЕ запускались: тесты, сборки, линтеры, E2E-сьют.

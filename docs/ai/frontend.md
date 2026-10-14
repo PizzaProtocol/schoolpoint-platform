@@ -115,8 +115,8 @@ exercises or any Zustand store — all state it produces is ephemeral UI state.
 | `mediaStreamSource.ts` | `MediaSource` transport: authenticated `fetch` → `SourceBuffer.appendBuffer` → object URL on a private `<audio>` |
 | `peaksProvider.ts` | `PeaksProvider` interface (future server-side peaks) |
 | `clientSidePeaksProvider.ts` | Phase 3 provider: one deferred fetch, `OfflineAudioContext` decode at 8 kHz, downsample, 24 MB budget, LRU cache |
-| `wavesurferAdapter.ts` | Owns the transport, lazily imports wavesurfer.js, renders peaks, exposes `AudioPlaybackHandle` |
-| `SchoolPointAudioPlayer.tsx` | MUI surface: play/pause, waveform, time, status/error text, keyboard + ARIA |
+| `wavesurferAdapter.ts` | Owns the transport, lazily imports wavesurfer.js, renders peaks, exposes `AudioPlaybackHandle` (normal mode runs the renderer — `renderWaveform: true` through the SAME transport/handle, `setWaveformContainer` rebinds the canvas when the density toggle swaps the hosting branch; detached mode passes `renderWaveform: false`: no peaks/import/renderer, transport + seek + snapshot unchanged) |
+| `SchoolPointAudioPlayer.tsx` | MUI surface: two presentations of one panel, selected strictly by the explicit `waveform` mode prop — normal panel (`waveform` omitted/false: pinned band, preview, Exercise; regular two-row density with the real wavesurfer.js waveform between the edge times, compact single-row density with the thin linear bar) and detached card (`waveform` true, movable canvas audio: 400px cap, thin linear progress bar, no waveform). Rate chip left, −10/−1/Play/+1/+10 transport centered, volume right; owner `actions` slot e.g. editor overflow menu. Same transport, snapshot and subcomponents in both; play/pause, time, status/error text, keyboard + ARIA |
 
 **Why MSE instead of `<audio src>`:** backend auth is a stateless
 `Authorization: Bearer` header, and media elements cannot attach headers — the
@@ -138,6 +138,19 @@ the entire file.
 
 **Scope:** Phase 3 delivers the player only. Lesson/Exercise AUDIO integration and
 server-side waveform generation are not part of it.
+
+**Detached presentation (movable canvas audio):** `AudioNode` renders the
+same `AudioBlockEditor` with the `waveform` presentation prop, so the player
+runs the adapter with `renderWaveform: false` (no peaks, no wavesurfer.js
+import) and draws its own thin linear progress bar (`LinearSeekBar`,
+snapshot-driven position, same `seekToSeconds` transport API). The card is
+visually capped at 400px (`DETACHED_CARD_MAX_WIDTH`, presentation-only —
+node geometry/overlay untouched) and the `AudioNode` frame is transparent,
+so the player card is the single visible surface (no second shell behind
+it); drag, selection outline, resize handles and delete affordance are
+unchanged. The pinned band (`PinnedAudioArea`), takeover bands, preview
+renderer and registry surfaces render the normal waveform panel without the
+prop (full-width, no cap) — no second engine, no store or layout changes.
 
 ### Design System
 
