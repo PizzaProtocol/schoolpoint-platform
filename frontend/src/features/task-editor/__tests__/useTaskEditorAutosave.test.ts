@@ -35,7 +35,7 @@ function setupExistingQuestion() {
           createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
           createTextNode('input_1', { x: 0, y: 160 }),
         ],
-    inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+    inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
   });
 }
 
@@ -375,7 +375,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Q?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       const { result } = renderHook(() => useTaskEditorAutosave(1));
@@ -752,7 +752,7 @@ describe('useTaskEditorAutosave', () => {
           createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
           createTextNode('input_1', { x: 0, y: 160 }),
         ],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       const { result } = renderHook(() => useTaskEditorAutosave(1));
@@ -807,7 +807,7 @@ describe('useTaskEditorAutosave', () => {
       createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
       createTextNode('input_1', { x: 0, y: 160 }),
     ],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(1));
@@ -1950,7 +1950,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Q?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(1));
@@ -2157,7 +2157,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Different question?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different question?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
@@ -2251,7 +2251,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Different?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(2));
@@ -2299,7 +2299,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Q?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(1));
@@ -2386,7 +2386,7 @@ describe('useTaskEditorAutosave', () => {
         questionId: 'q-2', versionId: 'v-2', expectedVersion: 1,
         title: 'Context B', questionText: 'Different?', explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
       const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
 

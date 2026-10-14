@@ -57,8 +57,15 @@ export const useLoginMutation = () => {
 };
 
 export const useChangePasswordMutation = () => {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
   return useMutation({
     mutationFn: (data: ChangePasswordRequest) => authApi.changePassword(data),
+    onSuccess: async () => {
+      await logout();
+      navigate('/login', { replace: true });
+    },
   });
 };
 

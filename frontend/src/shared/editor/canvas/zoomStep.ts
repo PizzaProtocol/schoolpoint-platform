@@ -39,7 +39,7 @@ export function stepZoom(
   minZoom: number,
   maxZoom: number,
 ): number {
-  if (!Number.isFinite(currentZoom)) return clampZoom(1, minZoom, maxZoom);
+  if (!Number.isFinite(currentZoom)) return minZoom;
   const next = Math.round((currentZoom + direction * ZOOM_STEP) * 1000) / 1000;
   return clampZoom(next, minZoom, maxZoom);
 }

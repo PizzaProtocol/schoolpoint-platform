@@ -935,8 +935,6 @@ export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLa
         }
         map.set(id, layout);
       } else {
-        // Битая координата (NaN, null, Infinity или экстремальный дрейф) — сбрасываем в дефолт
-        map.set(id, { ...DEFAULT_BLOCK_POSITION });
         needsCleanup = true;
       }
     }

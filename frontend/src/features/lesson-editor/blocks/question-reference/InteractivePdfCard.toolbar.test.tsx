@@ -152,8 +152,8 @@ describe('InteractivePdfCard — mode-based toolbar', () => {
     expect(screen.queryByRole('button', { name: 'Выбор' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Текст' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Флажок' })).toBeNull();
-    // Drawing tools stay available for ink/text annotations in FILL.
-    expect(screen.getByRole('button', { name: 'Карандаш' })).toBeInTheDocument();
+    // Drawing tools are hidden in FILL (only active in DESIGN with active tool).
+    expect(screen.queryByRole('button', { name: 'Карандаш' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Увеличить' })).toBeInTheDocument();
   });
 

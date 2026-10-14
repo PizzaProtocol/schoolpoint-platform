@@ -130,7 +130,13 @@ describe('TaskEditorPage hydration lifecycle', () => {
       const textNode = nodesAfterHydration.find((n) => n.type === 'TEXT') as TaskTextNode;
       expect(textNode).toBeDefined();
       expect(textNode.data.children).toEqual([
-        { type: 'paragraph', children: [{ type: 'text', text: 'Original node text' }] },
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', text: 'Original node text' },
+            { type: 'inline-answer', id: 'input_1', answerType: 'TEXT' },
+          ],
+        },
       ]);
 
       act(() => {

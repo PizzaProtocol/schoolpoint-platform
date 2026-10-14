@@ -48,7 +48,7 @@ export function epubValidationMessage(error: EpubValidationError): string {
 
 function extensionOf(filename: string): string | null {
   const dot = filename.lastIndexOf('.');
-  if (dot < 0 || dot === filename.length - 1) return null;
+  if (dot <= 0 || dot === filename.length - 1) return null;
   return filename.slice(dot + 1).toLowerCase();
 }
 
