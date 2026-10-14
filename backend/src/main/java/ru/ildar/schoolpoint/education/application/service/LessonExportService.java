@@ -105,7 +105,7 @@ public class LessonExportService {
             case "YOUTUBE" -> mapYoutubeBlock(blockNode, id);
             case "IMAGE" -> mapImageBlock(blockNode, id);
             case "FILE" -> mapFileBlock(blockNode, id);
-            case "ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING", "AUDIO", "PDF" ->
+            case "ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING", "AUDIO", "PDF", "EPUB" ->
                     throw new UnsupportedOperationException(
                             "Block type not yet supported for PDF export: " + type);
             default -> throw new IllegalStateException("Unknown block type: " + type);

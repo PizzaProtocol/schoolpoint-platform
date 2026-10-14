@@ -12,6 +12,7 @@ import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
+import ru.ildar.schoolpoint.media.domain.policy.EpubStructureValidator;
 import ru.ildar.schoolpoint.media.domain.policy.FileTypePolicy;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
@@ -54,6 +55,9 @@ public class MediaUploadService {
         AssetType assetType = FileTypePolicy.resolveType(extension);
         enforceSizeLimit(assetType, file.getSize());
         String mime = verifyContent(assetType, extension, file);
+        if ("epub".equals(extension)) {
+            verifyEpubStructure(file);
+        }
         String storageKey = UUID.randomUUID().toString();
         String sha256 = writeAndHash(file, storageKey);
 
@@ -181,6 +185,19 @@ public class MediaUploadService {
             return FileTypePolicy.verifyMagicBytes(assetType, extension, head);
         } catch (IOException e) {
             throw new BusinessException("Failed to read uploaded file content", e);
+        }
+    }
+
+    /**
+     * Полная структурная проверка EPUB-контейнера (после magic bytes, до
+     * записи в storage): ZIP-целостность, OCF-файлы, защита от zip-бомб
+     * и небезопасных путей (см. {@link EpubStructureValidator}).
+     */
+    private void verifyEpubStructure(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            EpubStructureValidator.validate(in);
+        } catch (IOException e) {
+            throw new BusinessException("Failed to read uploaded EPUB content", e);
         }
     }
 

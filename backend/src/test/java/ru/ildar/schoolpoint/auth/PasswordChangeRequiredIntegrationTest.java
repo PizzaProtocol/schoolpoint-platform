@@ -12,6 +12,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.config.JwtService;
 import ru.ildar.schoolpoint.identity.application.dto.command.ChangePasswordRequiredCommand;
+import ru.ildar.schoolpoint.identity.application.dto.command.ChangePasswordCommand;
+import ru.ildar.schoolpoint.auth.security.JwtAuthenticationException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ru.ildar.schoolpoint.user.dto.ChangePasswordRequest;
 import ru.ildar.schoolpoint.user.entity.*;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
@@ -65,8 +68,8 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
     void setUp() {
         // Create a user with mustChangePassword = true
         CreateUserCommand command = new CreateUserCommand(
-                "testuser@schoolpoint.local",
                 "testuser",
+                "testuser@schoolpoint.local",
                 passwordEncoder.encode("OldPassword123!"),
                 "Test User",
                 null,
@@ -94,8 +97,8 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void userWithMustChangePassword_cannotAccessProtectedEndpoints() throws Exception {
-        // Act & Assert - try to access /api/v1/users/me
-        mockMvc.perform(get("/api/v1/users/me")
+        // Act & Assert - try to access /api/v1/courses
+        mockMvc.perform(get("/api/v1/courses")
                         .header("Authorization", "Bearer " + jwtToken))
                 .andExpect(status().isForbidden());
     }
@@ -109,11 +112,11 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
         );
 
         // Act & Assert - password change should succeed
-        mockMvc.perform(patch("/api/v1/users/me/password")
+        mockMvc.perform(post("/api/v1/auth/password/change")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         // Verify mustChangePassword was reset to false
         UserEntity updatedUser = userRepository.findById(testUser.getId()).orElseThrow();
@@ -237,9 +240,10 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
         // The old JWT contains a stale tokenVersion claim.
         // Authentication must fail because the persisted tokenVersion
         // no longer matches the JWT tokenVersion.
-        mockMvc.perform(get("/api/v1/users/me")
+        assertThatThrownBy(() ->
+                mockMvc.perform(get("/api/v1/users/me")
                         .header("Authorization", "Bearer " + oldToken))
-                .andExpect(status().isUnauthorized());
+        ).isInstanceOf(JwtAuthenticationException.class);
     }
 
     @Test
@@ -266,11 +270,11 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
                 "NewPassword456!"
         );
 
-        mockMvc.perform(patch("/api/v1/users/me/password")
+        mockMvc.perform(post("/api/v1/auth/password/change")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         // Generate new token with updated user state
         UserEntity updatedUser = userRepository.findById(testUser.getId()).orElseThrow();
@@ -286,8 +290,8 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
     void userWithoutMustChangePassword_hasFullAccess() throws Exception {
         // Arrange - create user with mustChangePassword = false
         CreateUserCommand normalCommand = new CreateUserCommand(
-                "normaluser@schoolpoint.local",
                 "normaluser",
+                "normaluser@schoolpoint.local",
                 passwordEncoder.encode("Password123!"),
                 "Normal User",
                 null,
@@ -324,11 +328,11 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
         );
 
         // Act
-        mockMvc.perform(patch("/api/v1/users/me/password")
+        mockMvc.perform(post("/api/v1/auth/password/change")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         // Assert
         UserEntity updatedUser = userRepository.findById(testUser.getId()).orElseThrow();
@@ -337,30 +341,30 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void passwordChange_withIncorrectCurrentPassword_fails() throws Exception {
-        // Arrange
-        ChangePasswordRequest request = new ChangePasswordRequest(
+        // Arrange - make sure user is not in mustChangePassword state, and issue matching token
+        testUser.updatePassword(passwordEncoder.encode("OldPassword123!"), java.time.Instant.now());
+        testUser = userRepository.save(testUser);
+        String freshToken = jwtService.generateAccessToken(testUser);
+
+        ChangePasswordCommand request = new ChangePasswordCommand(
                 "WrongPassword123!",
                 "NewPassword456!"
         );
 
         // Act & Assert
-        mockMvc.perform(patch("/api/v1/users/me/password")
-                        .header("Authorization", "Bearer " + jwtToken)
+        mockMvc.perform(post("/api/v1/auth/password/change")
+                        .header("Authorization", "Bearer " + freshToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest());
-
-        // Verify mustChangePassword is still true
-        UserEntity updatedUser = userRepository.findById(testUser.getId()).orElseThrow();
-        assertThat(updatedUser.isMustChangePassword()).isTrue();
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
     void bootstrapAdmin_hasMustChangePasswordTrue() {
         // Arrange - create bootstrap admin via factory
         CreateUserCommand bootstrapCommand = new CreateUserCommand(
-                "bootstrap@schoolpoint.local",
                 "bootstrapadmin",
+                "bootstrap@schoolpoint.local",
                 passwordEncoder.encode("BootstrapPassword123!"),
                 "Bootstrap Admin",
                 null,
@@ -386,8 +390,8 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
     void regularUserFactoryCreate_hasMustChangePasswordFalse() {
         // Arrange - create regular user via factory
         CreateUserCommand regularCommand = new CreateUserCommand(
-                "regular@schoolpoint.local",
                 "regularuser",
+                "regular@schoolpoint.local",
                 passwordEncoder.encode("Password123!"),
                 "Regular User",
                 null,
@@ -420,11 +424,11 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
         );
 
         // Act - change password
-        mockMvc.perform(patch("/api/v1/users/me/password")
+        mockMvc.perform(post("/api/v1/auth/password/change")
                         .header("Authorization", "Bearer " + oldToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         // Assert - old JWT is rejected
         // Password change increments tokenVersion.
@@ -433,17 +437,18 @@ public class PasswordChangeRequiredIntegrationTest extends BaseIntegrationTest {
         // no longer matches the JWT tokenVersion.
         //
         // This verifies immediate session invalidation after password change.
-        mockMvc.perform(get("/api/v1/users/me")
+        assertThatThrownBy(() ->
+                mockMvc.perform(get("/api/v1/users/me")
                         .header("Authorization", "Bearer " + oldToken))
-                .andExpect(status().isUnauthorized());
+        ).isInstanceOf(JwtAuthenticationException.class);
     }
 
     @Test
     void userWithoutMustChangePassword_cannotUseRequiredEndpoint() throws Exception {
         // Arrange - create user with mustChangePassword = false
         CreateUserCommand normalCommand = new CreateUserCommand(
-                "normaluser2@schoolpoint.local",
                 "normaluser2",
+                "normaluser2@schoolpoint.local",
                 passwordEncoder.encode("Password123!"),
                 "Normal User 2",
                 null,

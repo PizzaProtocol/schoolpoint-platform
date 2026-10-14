@@ -2,6 +2,10 @@ package ru.ildar.schoolpoint.media.application.service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Абстракция физического хранения медиа-активов (RFC 2: R2).
@@ -11,6 +15,11 @@ import java.io.InputStream;
  * <p>
  * {@code storageKey} — server-generated UUID из {@code media_asset.storage_key};
  * реализация обязана защититься от path traversal и не доверять ключу.
+ * <p>
+ * Physical layout (поддиректории, шардирование, legacy-форматы) — внутренняя
+ * ответственность реализации: вызывающий код работает только с непрозрачным
+ * {@code storageKey} и не должен знать о filesystem path, userId, lessonId,
+ * exerciseId или assetType внутри хранилища.
  */
 public interface MediaStorage {
 
@@ -39,4 +48,30 @@ public interface MediaStorage {
      * Удаляет объект по ключу (безопасно: отсутствующий объект — no-op).
      */
     void delete(String storageKey);
+
+    /**
+     * Снимок физического хранилища (Phase 5.4, GC physical-orphan detection).
+     * <p>
+     * Возвращает только распознанные storage keys (canonical + legacy layout)
+     * с временем последнего изменения файла; всё остальное попадает в
+     * {@code unknownLocations} и никогда не удаляется автоматически.
+     */
+    StorageInventory inventory();
+
+    /**
+     * Результат {@link #inventory()}: распознанные ключи (ключ → last-modified
+     * файла; last-modified используется GC как возраст physical-orphan) и
+     * относительные пути нераспознанных файлов (только для отчёта).
+     */
+    record StorageInventory(Map<String, Instant> storedKeys, List<String> unknownLocations) {
+
+        public StorageInventory {
+            storedKeys = storedKeys == null ? Map.of() : Map.copyOf(storedKeys);
+            unknownLocations = unknownLocations == null ? List.of() : List.copyOf(unknownLocations);
+        }
+
+        public Set<String> keys() {
+            return storedKeys.keySet();
+        }
+    }
 }

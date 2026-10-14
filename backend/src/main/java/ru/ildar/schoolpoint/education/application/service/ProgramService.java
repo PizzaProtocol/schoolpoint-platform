@@ -57,7 +57,7 @@ public class ProgramService {
     private final ProgramStructureService programStructureService;
     private final ProgramDraftFactory programDraftFactory;
     private final Audit audit;
-    private final ProgramDeletionService programDeletionService;
+    private final ProgramValidationService programValidationService;
 
     public Page<ProgramResponse> search(String search, Pageable pageable) {
         Page<Program> programs;
@@ -152,8 +152,10 @@ public class ProgramService {
     public void delete(Long id, Long userId) {
         Program program = getActiveProgram(id);
 
-        programDeletionService.delete(program);
-        log.info("PROGRAM_DELETED id={} userId={}", id, userId);
+        programValidationService.validateDelete(program);
+        program.markDeleted(userId);
+        Program saved = programRepository.save(program);
+        log.info("PROGRAM_DELETED id={} userId={}", saved.getId(), userId);
 
         audit.record()
             .custom(AuditEventType.PROGRAM_DELETED, RESOURCE_TYPE, String.valueOf(id), program.getTitle(),

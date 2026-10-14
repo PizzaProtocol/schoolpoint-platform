@@ -1,5 +1,7 @@
 package ru.ildar.schoolpoint.media.infrastructure.repository;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -7,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +32,16 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     List<MediaAsset> findByStorageKeyInAndIsDeletedFalse(Collection<String> storageKeys);
 
     boolean existsByStorageKeyAndLessonIdAndIsDeletedFalse(String storageKey, Long lessonId);
+
+    /**
+     * GC candidate scan (Phase 5.4): active assets ordered by id for stable pagination.
+     */
+    Page<MediaAsset> findByIsDeletedFalseOrderByIdAsc(boolean isDeleted, Pageable pageable);
+
+    /**
+     * GC grace-expired scan (Phase 5.4): active assets marked before the threshold.
+     */
+    Page<MediaAsset> findByIsDeletedFalseAndOrphanedAtBefore(boolean isDeleted, Instant threshold, Pageable pageable);
 
     /**
      * Picker for exercise-audio attach: lesson-less uploads of the user of the

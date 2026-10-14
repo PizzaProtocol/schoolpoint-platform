@@ -22,6 +22,9 @@ public final class FileTypePolicy {
             Map.entry("webp", AssetType.IMAGE),
 
             Map.entry("pdf", AssetType.FILE),
+            // EPUB — ZIP-контейнер книги; хранится как FILE-asset
+            // (прецедент PDF → FILE, отдельного EPUB AssetType нет).
+            Map.entry("epub", AssetType.FILE),
             Map.entry("txt", AssetType.FILE),
             Map.entry("md", AssetType.FILE),
             Map.entry("csv", AssetType.FILE),
@@ -48,6 +51,7 @@ public final class FileTypePolicy {
             Map.entry("gif", "image/gif"),
             Map.entry("webp", "image/webp"),
             Map.entry("pdf", "application/pdf"),
+            Map.entry("epub", "application/epub+zip"),
             Map.entry("txt", "text/plain"),
             Map.entry("md", "text/markdown"),
             Map.entry("csv", "text/csv"),
@@ -97,6 +101,13 @@ public final class FileTypePolicy {
             throw new BusinessException("File content does not match allowed types (magic bytes mismatch)");
         }
         String expectedName = normalized(extension);
+        // EPUB — это ZIP-контейнер: сигнатура первых байт подтверждает только
+        // ZIP (matchMagic возвращает application/zip). Полная структура EPUB
+        // (mimetype, container.xml, OPF) проверяется отдельно
+        // (см. EpubStructureValidator) по полному потоку, а не по head.
+        if ("epub".equals(expectedName) && "application/zip".equals(mime)) {
+            return "application/epub+zip";
+        }
         String expectedMime = expectedName == null ? null : EXTENSION_MIME.get(expectedName);
         if (expectedMime != null && !mime.equals(expectedMime)) {
             throw new BusinessException("File extension '" + extension + "' does not match its content ('" + mime + "')");

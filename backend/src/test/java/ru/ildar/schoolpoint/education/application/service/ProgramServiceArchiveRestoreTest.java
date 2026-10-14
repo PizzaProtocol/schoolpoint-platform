@@ -61,7 +61,7 @@ class ProgramServiceArchiveRestoreTest {
     @Mock
     private Audit audit;
     @Mock
-    private ProgramDeletionService programDeletionService;
+    private ProgramValidationService programValidationService;
 
     private ProgramService service;
 
@@ -84,7 +84,7 @@ class ProgramServiceArchiveRestoreTest {
                 topicRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
                 subjectRepository, programMapper, programStructureService,
-                mock(ProgramDraftFactory.class), audit, programDeletionService
+                mock(ProgramDraftFactory.class), audit, programValidationService
         );
 
         auditDsl = mock(AuditDsl.class);
@@ -513,12 +513,13 @@ class ProgramServiceArchiveRestoreTest {
         @Test
         void deleteActiveProgram() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
+            when(programRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             service.delete(PROGRAM_ID, USER_ID);
 
-            verify(programDeletionService).delete(activeProgram);
-            verify(activeProgram, never()).markDeleted(any());
-            verify(programRepository, never()).save(any());
+            verify(programValidationService).validateDelete(activeProgram);
+            verify(activeProgram).markDeleted(USER_ID);
+            verify(programRepository).save(activeProgram);
             verify(auditDsl).custom(
                     eq(AuditEventType.PROGRAM_DELETED),
                     eq("PROGRAM"),
@@ -533,12 +534,13 @@ class ProgramServiceArchiveRestoreTest {
         @Test
         void deleteArchivedProgram() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(archivedProgram));
+            when(programRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             service.delete(PROGRAM_ID, USER_ID);
 
-            verify(programDeletionService).delete(archivedProgram);
-            verify(archivedProgram, never()).markDeleted(any());
-            verify(programRepository, never()).save(any());
+            verify(programValidationService).validateDelete(archivedProgram);
+            verify(archivedProgram).markDeleted(USER_ID);
+            verify(programRepository).save(archivedProgram);
             verify(auditDsl).custom(
                     eq(AuditEventType.PROGRAM_DELETED),
                     eq("PROGRAM"),
@@ -562,20 +564,23 @@ class ProgramServiceArchiveRestoreTest {
                     .isInstanceOf(NotFoundException.class)
                     .hasMessageContaining("Program not found");
 
-            verify(programDeletionService, never()).delete(any());
+            verify(programValidationService, never()).validateDelete(any());
             verify(programRepository, never()).save(any());
             verifyNoInteractions(audit);
         }
 
         @Test
-        void deleteDraftWithChildren_isDelegatedToDeletionService() {
+        void deleteProgramWithActiveChildren_isRejectedWithoutMutation() {
             when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID)).thenReturn(Optional.of(activeProgram));
+            doThrow(new BusinessException("Cannot delete program: it has active topics. Delete them first."))
+                    .when(programValidationService).validateDelete(activeProgram);
 
-            service.delete(PROGRAM_ID, USER_ID);
-
-            verify(programDeletionService).delete(activeProgram);
+            assertThatThrownBy(() -> service.delete(PROGRAM_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("active topics");
             verify(programRepository, never()).save(any());
-            verify(auditDsl).commit();
+            verify(activeProgram, never()).markDeleted(any());
+            verifyNoInteractions(audit);
         }
     }
 }

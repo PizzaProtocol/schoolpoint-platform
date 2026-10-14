@@ -93,6 +93,12 @@ public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
            "WHERE t.isDeleted = false AND pgs.isDeleted = false AND pgs.programGrade.id = :programGradeId")
     boolean existsByProgramGradeIdAndIsDeletedFalse(@Param("programGradeId") Long programGradeId);
 
+    @Query("SELECT COUNT(t) > 0 FROM Topic t JOIN t.programGradeSubject pgs " +
+           "JOIN pgs.programGrade pg " +
+           "WHERE t.isDeleted = false AND pgs.isDeleted = false AND pg.isDeleted = false " +
+           "AND pg.program.id = :programId")
+    boolean existsByProgramIdAndIsDeletedFalse(@Param("programId") Long programId);
+
     @Query("SELECT t FROM Topic t WHERE t.programGradeSubject.id IN :programGradeSubjectIds")
     List<Topic> findByProgramGradeSubjectIdIn(@Param("programGradeSubjectIds") List<Long> programGradeSubjectIds);
 

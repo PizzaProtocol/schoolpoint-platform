@@ -181,6 +181,15 @@ class MeaningfulContentPolicyTest {
         assertThat(MeaningfulContentPolicy.isMeaningful(block("FILE", """
                 {"assetId": "asset-2"}
                 """))).isTrue();
+        assertThat(MeaningfulContentPolicy.isMeaningful(block("PDF", """
+                {"assetId": "asset-3"}
+                """))).isTrue();
+        assertThat(MeaningfulContentPolicy.isMeaningful(block("EPUB", """
+                {"assetId": "asset-4"}
+                """))).isTrue();
+        assertThat(MeaningfulContentPolicy.isMeaningful(block("EPUB", """
+                {}
+                """))).isFalse();
         assertThat(MeaningfulContentPolicy.isMeaningful(block("DIVIDER", """
                 {}
                 """))).isFalse();

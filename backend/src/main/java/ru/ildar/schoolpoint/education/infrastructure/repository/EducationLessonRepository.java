@@ -75,6 +75,12 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
            "AND pgs.programGrade.id = :programGradeId")
     boolean existsByProgramGradeIdAndIsDeletedFalse(@Param("programGradeId") Long programGradeId);
 
+    @Query("SELECT COUNT(l) > 0 FROM Lesson l JOIN l.topic t JOIN t.programGradeSubject pgs " +
+           "JOIN pgs.programGrade pg " +
+           "WHERE l.isDeleted = false AND t.isDeleted = false AND pgs.isDeleted = false " +
+           "AND pg.isDeleted = false AND pg.program.id = :programId")
+    boolean existsByProgramIdAndIsDeletedFalse(@Param("programId") Long programId);
+
     @Query("SELECT l FROM Lesson l WHERE l.topic.id IN :topicIds")
     List<Lesson> findByTopicIdIn(@Param("topicIds") List<Long> topicIds);
 

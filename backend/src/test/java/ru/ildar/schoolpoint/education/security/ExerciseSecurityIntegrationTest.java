@@ -16,8 +16,10 @@ import ru.ildar.schoolpoint.education.application.dto.ExerciseCreateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ExerciseUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.ExerciseMapper;
 import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.education.application.port.out.ExerciseStatisticsPort;
 import ru.ildar.schoolpoint.education.application.port.out.TopicPersistencePort;
 import ru.ildar.schoolpoint.education.application.service.ExerciseCommandService;
+import ru.ildar.schoolpoint.education.application.service.ExerciseQueryService;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTopicRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ExerciseTagRepository;
@@ -29,8 +31,10 @@ import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseType;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 
+import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -78,8 +82,11 @@ class ExerciseSecurityIntegrationTest {
     private ProgramGradeRepository programGradeRepository;
     @Mock
     private TagRepository tagRepository;
+    @Mock
+    private ExerciseStatisticsPort exerciseStatisticsPort;
 
     private ExerciseCommandService commandService;
+    private ExerciseQueryService queryService;
 
     private static final Long SCHOOL_A_ID = 100L;
     private static final Long SCHOOL_B_ID = 200L;
@@ -101,6 +108,9 @@ class ExerciseSecurityIntegrationTest {
                 subjectRepository, exerciseMapper, schoolContext, permissionResolver,
                 exerciseGradeRepository, exerciseTopicRepository, exerciseTagRepository,
                 programGradeSubjectRepository, programGradeRepository, tagRepository);
+        queryService = new ExerciseQueryService(
+                exercisePersistencePort, exerciseMapper, exerciseStatisticsPort, schoolContext,
+                exerciseGradeRepository, exerciseTopicRepository, exerciseTagRepository);
     }
 
     // ─── Helper methods ──────────────────────────────────────────────────
@@ -144,13 +154,13 @@ class ExerciseSecurityIntegrationTest {
 
     private ExerciseCreateRequest createRequest(Long topicId) {
         return new ExerciseCreateRequest(
-                "Test Exercise", "Description", "OPEN_ENDED",
+                "Test Exercise", "Description", "TASK",
                 10, 30, topicId, null, null, null, null, null, null, null);
     }
 
     private ExerciseUpdateRequest updateRequest(Long topicId) {
         return new ExerciseUpdateRequest(
-                "Updated Exercise", "Description", "OPEN_ENDED",
+                "Updated Exercise", "Description", "TASK",
                 10, 30, topicId, null, null, null, null, 1L, null, null, null, null);
     }
 
@@ -221,10 +231,8 @@ class ExerciseSecurityIntegrationTest {
         @DisplayName("School A user cannot attach School B topic to exercise")
         void schoolA_cannot_attach_schoolB_topic() {
             stubSchoolContext(SCHOOL_A_ID);
-            when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_SCHOOL_A, SCHOOL_A_ID))
-                    .thenReturn(Optional.of(mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID)));
-            when(permissionResolver.hasAnyPermission("EXERCISE_SYSTEM_EDIT", "SYSTEM_ADMIN_EDIT"))
-                    .thenReturn(false);
+            // NOTE: create() never looks the exercise up by id — no exercise
+            // stub here. The cross-school topic lookup fails first.
             when(topicPersistencePort.findByIdAndSchoolId(TOPIC_SCHOOL_B, SCHOOL_A_ID))
                     .thenReturn(Optional.empty());
 
@@ -249,29 +257,37 @@ class ExerciseSecurityIntegrationTest {
         void schoolA_can_read_systemExercise() {
             stubSchoolContext(SCHOOL_A_ID);
             Exercise systemExercise = mockExercise(EXERCISE_SYSTEM, null);
-            when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_SYSTEM, SCHOOL_A_ID))
+            // NOTE: reads go through the query service (school-scoped
+            // visibility), never through commandService.update() — update of a
+            // system exercise without EXERCISE_SYSTEM_EDIT is read-only-denied
+            // by production rules (see schoolA_cannot_modify_systemExercise).
+            when(exercisePersistencePort.findByIdAndSchoolIdVisible(EXERCISE_SYSTEM, SCHOOL_A_ID, null))
                     .thenReturn(Optional.of(systemExercise));
+            when(exerciseStatisticsPort.getStatsForExerciseId(EXERCISE_SYSTEM))
+                    .thenReturn(Optional.empty());
+            when(exerciseGradeRepository.findGradeIdsByExerciseId(EXERCISE_SYSTEM))
+                    .thenReturn(List.of());
+            when(exerciseTopicRepository.findTopicIdsByExerciseId(EXERCISE_SYSTEM))
+                    .thenReturn(List.of());
+            when(exerciseTagRepository.findTagIdsByExerciseId(EXERCISE_SYSTEM))
+                    .thenReturn(List.of());
+            when(exerciseMapper.toResponse(any(), any(), any(), any(), any())).thenReturn(null);
 
-            // Use update as a proxy for "read + access check"
-            when(exercisePersistencePort.save(any())).thenReturn(systemExercise);
-            when(exerciseMapper.toResponse(any())).thenReturn(null);
+            assertThatCode(() -> queryService.findById(EXERCISE_SYSTEM))
+                    .doesNotThrowAnyException();
 
-            commandService.update(EXERCISE_SYSTEM, updateRequest(null), null, SCHOOL_USER_ID);
-
-            verify(exercisePersistencePort).findByIdAndSchoolId(EXERCISE_SYSTEM, SCHOOL_A_ID);
+            verify(exercisePersistencePort).findByIdAndSchoolIdVisible(EXERCISE_SYSTEM, SCHOOL_A_ID, null);
         }
 
         @Test
         @DisplayName("School A user CAN attach system topic to school exercise")
         void schoolA_can_attach_systemTopic_to_schoolExercise() {
             stubSchoolContext(SCHOOL_A_ID);
-            Exercise schoolExercise = mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID);
-            when(exercisePersistencePort.findByIdAndSchoolId(EXERCISE_SCHOOL_A, SCHOOL_A_ID))
-                    .thenReturn(Optional.of(schoolExercise));
-            when(permissionResolver.hasAnyPermission("EXERCISE_SYSTEM_EDIT", "SYSTEM_ADMIN_EDIT"))
-                    .thenReturn(false);
+            // NOTE: create() never looks the exercise up by id — only the
+            // topic lookup, save and mapping are stubbed here.
             when(topicPersistencePort.findByIdAndSchoolId(TOPIC_SYSTEM, SCHOOL_A_ID))
                     .thenReturn(Optional.of(mock(Topic.class)));
+            Exercise schoolExercise = mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID);
             when(exercisePersistencePort.save(any())).thenReturn(schoolExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
@@ -315,7 +331,8 @@ class ExerciseSecurityIntegrationTest {
         void systemExercise_cannot_attach_schoolTopic() {
             stubSchoolContext(null);
             stubSystemAdminPermissions();
-            when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
+            // NOTE: no sequence stub — create() fails at the system-topic
+            // lookup before generateCode() is ever reached.
             when(topicPersistencePort.findSystemTopicById(TOPIC_SCHOOL_A))
                     .thenReturn(Optional.empty());
 
@@ -373,7 +390,8 @@ class ExerciseSecurityIntegrationTest {
         void systemAdmin_cannot_attach_schoolTopic_to_systemExercise() {
             stubSchoolContext(null);
             stubSystemAdminPermissions();
-            when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
+            // NOTE: no sequence stub — create() fails at the system-topic
+            // lookup before generateCode() is ever reached.
             when(topicPersistencePort.findSystemTopicById(TOPIC_SCHOOL_A))
                     .thenReturn(Optional.empty());
 
@@ -400,7 +418,8 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
             when(topicPersistencePort.findByIdAndSchoolId(TOPIC_SYSTEM, SCHOOL_A_ID))
                     .thenReturn(Optional.of(mock(Topic.class)));
-            when(exercisePersistencePort.save(any())).thenReturn(mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID));
+            Exercise schoolExercise = mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID);
+            when(exercisePersistencePort.save(any())).thenReturn(schoolExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
             ExerciseCreateRequest request = createRequest(TOPIC_SYSTEM);
@@ -417,7 +436,8 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
             when(topicPersistencePort.findByIdAndSchoolId(TOPIC_SCHOOL_A, SCHOOL_A_ID))
                     .thenReturn(Optional.of(mock(Topic.class)));
-            when(exercisePersistencePort.save(any())).thenReturn(mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID));
+            Exercise schoolExercise = mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID);
+            when(exercisePersistencePort.save(any())).thenReturn(schoolExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
             ExerciseCreateRequest request = createRequest(TOPIC_SCHOOL_A);
@@ -435,7 +455,8 @@ class ExerciseSecurityIntegrationTest {
             when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
             when(topicPersistencePort.findSystemTopicById(TOPIC_SYSTEM))
                     .thenReturn(Optional.of(mock(Topic.class)));
-            when(exercisePersistencePort.save(any())).thenReturn(mockExercise(EXERCISE_SYSTEM, null));
+            Exercise systemExercise = mockExercise(EXERCISE_SYSTEM, null);
+            when(exercisePersistencePort.save(any())).thenReturn(systemExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
             ExerciseCreateRequest request = createRequest(TOPIC_SYSTEM);
@@ -450,7 +471,8 @@ class ExerciseSecurityIntegrationTest {
         void systemExercise_cannot_reference_schoolTopic() {
             stubSchoolContext(null);
             stubSystemAdminPermissions();
-            when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
+            // NOTE: no sequence stub — create() fails at the system-topic
+            // lookup before generateCode() is ever reached.
             when(topicPersistencePort.findSystemTopicById(TOPIC_SCHOOL_A))
                     .thenReturn(Optional.empty());
 
@@ -466,7 +488,8 @@ class ExerciseSecurityIntegrationTest {
         void null_topicId_is_allowed() {
             stubSchoolContext(SCHOOL_A_ID);
             when(exercisePersistencePort.getNextExerciseCodeSequenceValue()).thenReturn(1L);
-            when(exercisePersistencePort.save(any())).thenReturn(mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID));
+            Exercise schoolExercise = mockExercise(EXERCISE_SCHOOL_A, SCHOOL_A_ID);
+            when(exercisePersistencePort.save(any())).thenReturn(schoolExercise);
             when(exerciseMapper.toResponse(any())).thenReturn(null);
 
             ExerciseCreateRequest request = createRequest(null);
