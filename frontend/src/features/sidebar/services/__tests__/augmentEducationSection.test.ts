@@ -64,7 +64,7 @@ const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider')[] = [
 
 describe('augmentEducationSection', () => {
   describe('education group creation', () => {
-    it('creates education group with all 6 children and 1 divider when all backend nodes are present', () => {
+    it('creates education group with all children and 1 divider when all backend nodes are present', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
@@ -86,7 +86,7 @@ describe('augmentEducationSection', () => {
       expect(educationGroup.titleKey).toBe('navigation.education');
       expect(educationGroup.icon).toBe('hub');
 
-      // 6 menu items + 1 divider = 7 total children
+      // Menu items + 1 divider = 7 total children
       expect(educationGroup.children).toHaveLength(7);
     });
 
@@ -103,7 +103,6 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
 
-      // 6 menu items + 1 divider = 7 total children
       expect(educationGroup.children).toHaveLength(7);
 
       const items = educationGroup.children.map((c) =>
