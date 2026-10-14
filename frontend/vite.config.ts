@@ -37,13 +37,15 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: true,
-    // Unit tests only: exclude Playwright E2E specs and browser-dependent
+    // Unit tests only: Vitest runs *.test.* from src/ — never Playwright
+    // *.spec.* (different runner API) and never browser-dependent
     // integration tests (they require a real browser / Playwright runner).
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}'],
     exclude: [
       ...configDefaults.exclude,
       'e2e/**',
       '**/e2e/**',
+      '**/*.spec.{ts,tsx}',
       'src/features/document-export/integration/**',
     ],
   },

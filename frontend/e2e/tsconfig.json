@@ -1,0 +1,26 @@
+{
+  // Standalone E2E config: ONLY Playwright + node globals.
+  // Kept separate from tsconfig.app.json so @playwright/test globals
+  // (test, expect, describe) never leak into src/ unit tests, and
+  // vitest globals never leak into e2e/. Not part of the root
+  // project references — check manually, never during app build.
+  // NOTE: "vite/client" is included only for import.meta.env / *.css
+  // module declarations of src/ files pulled in transitively — it declares
+  // NO test globals, so Playwright↔Vitest isolation is preserved. "paths"
+  // mirrors tsconfig.app.json (@/* alias used by e2e harnesses).
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["@playwright/test", "node", "vite/client"],
+    "paths": {
+      "@/*": ["../src/*"]
+    },
+    "skipLibCheck": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true
+  },
+  "include": ["."]
+}
