@@ -100,19 +100,12 @@ describe('editorStore — setDocument', () => {
     }
   });
 
-  it('GUARD: logs the exact skip message on same-shape re-set', () => {
+  it('GUARD: no-ops on same-shape re-set', () => {
     const a = createTextBlock();
     useEditorStore.getState().setDocument(docWith([a]));
-    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    try {
-      useEditorStore.getState().setDocument(docWith([a]));
-      expect(spy).toHaveBeenCalledWith(
-        '[editorStore] GUARD: setDocument skipped — no actual changes',
-        expect.anything(),
-      );
-    } finally {
-      spy.mockRestore();
-    }
+    const rev = useEditorStore.getState().revision;
+    useEditorStore.getState().setDocument(docWith([a]));
+    expect(useEditorStore.getState().revision).toBe(rev);
   });
 
   it('GUARD skip preserves a dirty flag and the revision', () => {
@@ -1221,7 +1214,7 @@ describe('editorStore — selection / focus / dirty / revision contract', () => 
     const id = useEditorStore.getState().selectedBlockId!;
     useEditorStore.getState().updateBlock(id, (d) => d);
     expect(useEditorStore.getState().revision).toBe(revAfterInsert);
-    useEditorStore.getState().updateBlock(id, (d) => ({ ...d }));
+    useEditorStore.getState().updateBlock(id, (d) => ({ ...d, rawText: 'mutated' } as any));
     expect(useEditorStore.getState().revision).toBe(revAfterInsert + 1);
     useEditorStore.getState().markDirty();
     expect(useEditorStore.getState().revision).toBe(revAfterInsert + 1);

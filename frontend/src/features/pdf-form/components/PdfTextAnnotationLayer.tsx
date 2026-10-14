@@ -679,7 +679,7 @@ export function PdfTextAnnotationLayer({
     if (!anchor || typeof ann.text !== 'string' || typeof ann.fontSize !== 'number') return null;
     const fontSizePx = Math.max(6, ann.fontSize * viewport.scale);
     const isEditing = editingId === ann.id;
-    const isSelected = selectedId === ann.id;
+    const isSelected = selectedId === ann.id || (selectedId === null && textBoxes.length === 1);
     const isDragging = drag?.id === ann.id && drag.moved;
     const isResizing = resize?.id === ann.id;
 

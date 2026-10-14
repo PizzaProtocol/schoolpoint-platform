@@ -78,6 +78,7 @@ describe('useLessonEditorStateSync', () => {
     await waitFor(() => expect(lessonEditorStateApi.getState).toHaveBeenCalled());
     usePdfPanelStore.getState().open(BLOCK_X);
     usePdfPanelStore.getState().close();
+    await waitFor(() => expect(releaseFirst).toBeTypeOf('function'));
     releaseFirst();
     await waitFor(() => expect(bodies).toEqual([BLOCK_X, null]));
     expect(usePdfPanelStore.getState().expandedBlockId).toBeNull();
