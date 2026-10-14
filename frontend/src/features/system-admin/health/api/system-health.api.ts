@@ -1,7 +1,8 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import type { SystemHealthResponse } from '../types/system-health.types';
 
-const ENDPOINT = '/api/v1/admin/system-health';
+const ENDPOINT = API_ENDPOINTS.admin.systemHealth;
 
 export interface CreateSystemAdminRequest {
   username: string;
@@ -15,6 +16,6 @@ export const systemHealthApi = {
   },
 
   createSystemAdmin: async (data: CreateSystemAdminRequest): Promise<void> => {
-    await apiClient.post('/api/v1/admin/system-admins', data);
+    await apiClient.post(API_ENDPOINTS.admin.systemAdmins, data);
   },
 };

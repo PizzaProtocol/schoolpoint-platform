@@ -23,16 +23,6 @@ const SKIP_PATTERNS = [
   'translation-api.ts',
   'accountApi.ts',
   'auditAnalytics.api.ts',
-  'access-recovery.api.ts',
-  'audit.api.ts',
-  'dashboard-admin.api.ts',
-  'topicProposals.api.ts',
-  'administrators.api.ts',
-  'staff.api.ts',
-  'system-admin/dashboard/api/dashboard.api.ts',
-  'system-admin/dashboard/api/health.api.ts',
-  'system-health.api.ts',
-  'context.api.ts',
 ];
 
 function collectFiles(dir: string, pattern: RegExp, files: string[] = []): string[] {

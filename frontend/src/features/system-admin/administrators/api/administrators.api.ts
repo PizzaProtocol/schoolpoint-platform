@@ -1,8 +1,9 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import { NotFoundError } from '../../../../shared/api/errors';
 import type { AdministratorStats, AdministratorDetails, AdministratorAuditEvent, AdministratorListResponse, AdministratorListRequest } from '../types/administrators.types';
 
-const ENDPOINT = '/api/v1/admin/administrators';
+const ENDPOINT = API_ENDPOINTS.admin.administrators;
 
 function buildListParams(req: AdministratorListRequest): string {
   const params = new URLSearchParams();
