@@ -683,6 +683,7 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
 
     // Deselect via empty canvas click (tool stays armed).
     fireEvent.pointerDown(document.querySelector('[data-text-placement-layer]')!, { button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerUp(document.querySelector('[data-text-placement-layer]')!, { button: 0, clientX: 400, clientY: 300 });
     expect(first).not.toHaveAttribute('data-text-box-selected');
 
     // Retargeting the default must not mutate the existing box…
