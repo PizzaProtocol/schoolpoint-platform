@@ -221,16 +221,36 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
 
     // 5/7. Change the expression: result updates to the new final, stored
     // answer does not; the answer field keeps showing the stale value.
-    // Deterministic value transition (clear + real keystrokes race the
-    // blur-collapse timer here): route through change events.
-    await user.click(canvasPreview());
-    // The blur-collapse timer can swallow the open: re-open if needed.
+    // The editor auto-opens on mount (block-count effect focuses the math
+    // block), so click the canvas preview only when the input is closed:
+    // clicking the inline preview while open merely blurs the focused input
+    // and arms the 150ms blur-collapse timer, which unmounts it mid-scenario
+    // and silently drops the change below (stale `1` in CI).
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
       await user.click(canvasPreview());
     }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(input, { target: { value: '' } });
-    fireEvent.change(input, { target: { value: '10 / 2 =' } });
+    // Let the `=`-gate commit `equals-absent` (anchor cleared, stale `1`
+    // hidden per contract) before introducing the new expression — two
+    // synchronous changes batch into one render and the intermediate state
+    // is otherwise skipped, leaving a stale anchor.
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('math-computed-answer')).toBeNull();
+      },
+      { timeout: 3000 },
+    );
+    // The blur-collapse timer may have unmounted the input while waiting:
+    // re-open if needed. A cleared value renders the canvas placeholder
+    // (no `equation-preview`), so prefer it over the KaTeX preview.
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      const opener =
+        screen.queryByText('Нажмите, чтобы ввести пример') ?? canvasPreview();
+      await user.click(opener);
+    }
+    const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
+    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
@@ -318,14 +338,33 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
 
     // …survives expression edits (no auto-sync in either direction).
-    await user.click(canvasPreview());
-    // The blur-collapse timer can swallow the open: re-open if needed.
+    // The editor auto-opens on mount (see note above): click the canvas
+    // preview only when the input is closed, otherwise the click merely
+    // blurs the focused input and the 150ms blur-collapse timer unmounts it
+    // mid-scenario, silently dropping the change below.
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
       await user.click(canvasPreview());
     }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(input, { target: { value: '' } });
-    fireEvent.change(input, { target: { value: '10 / 2 =' } });
+    // Same deterministic transition as above: commit `equals-absent` first
+    // so the new `=` re-anchors from a clean gate state instead of racing
+    // the stale `10 / 10` anchor.
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId('math-computed-answer')).toBeNull();
+      },
+      { timeout: 3000 },
+    );
+    // The blur-collapse timer may have unmounted the input while waiting:
+    // re-open if needed (placeholder when the cleared canvas has no preview).
+    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
+      const opener =
+        screen.queryByText('Нажмите, чтобы ввести пример') ?? canvasPreview();
+      await user.click(opener);
+    }
+    const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
+    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
