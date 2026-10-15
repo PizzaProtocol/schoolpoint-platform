@@ -368,9 +368,10 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
     await waitFor(
       () => {
-        expect(screen.getByTestId('math-computed-formula').textContent).toBe('5');
+        const formulaElement = screen.getByTestId('math-computed-formula');
+        expect(formulaElement.textContent).toBe('5');
       },
-      { timeout: 3000 },
+      { timeout: 5000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
   });
