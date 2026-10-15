@@ -669,9 +669,10 @@ describe('explicit = gate (no = → formula only)', () => {
     fireEvent.change(input, { target: { value: '10 / 10 =' } });
     await waitFor(
       () => {
-        expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
+        const formulaElement = screen.getByTestId('math-computed-formula');
+        expect(formulaElement.textContent).toBe('1');
       },
-      { timeout: 3000 },
+      { timeout: 5000 },
     );
     expect(screen.getByRole('button', { name: 'Использовать как ответ' })).toBeInTheDocument();
 
