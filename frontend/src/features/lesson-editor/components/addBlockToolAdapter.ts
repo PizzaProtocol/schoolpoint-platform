@@ -26,6 +26,8 @@ export function addBlockToolToLessonType(tool: AddBlockTool): LessonBlockType | 
       return 'AUDIO';
     case 'PDF':
       return 'PDF';
+    case 'EPUB':
+      return 'EPUB';
     case 'YOUTUBE':
       return 'YOUTUBE';
     case 'QUESTION_REFERENCE':

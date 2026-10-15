@@ -2,13 +2,21 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import type { Activity } from '../../content-studio/activities/types/Activity';
 
-const mockActivity = {
+const mockActivity: Activity = {
   id: 100,
+  lessonId: 10,
+  code: 'ACT-100',
   title: 'Решение уравнения с числами до 20',
   activityType: 'TASK',
+  questionCount: 0,
   difficulty: 'MEDIUM',
   basePoints: 20,
+  sortOrder: 0,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  version: 1,
 };
 
 vi.mock('react-router-dom', async () => {

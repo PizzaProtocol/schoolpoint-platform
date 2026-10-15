@@ -83,6 +83,10 @@ vi.mock('../components/LessonDetailHeader', () => ({
   LessonDetailHeader: () => <div data-testid="lesson-header" />,
 }));
 
+vi.mock('../components/LessonReadinessPanel', () => ({
+  LessonReadinessPanel: () => <div data-testid="readiness-panel" />,
+}));
+
 vi.mock('../components/LessonActivitiesWorkspace', () => ({
   LessonActivitiesWorkspace: () => <div data-testid="activities-workspace" />,
 }));

@@ -321,8 +321,18 @@ describe('QuestionComposer', () => {
   });
 
   describe('Fraction hint (числитель / знаменатель)', () => {
-    async function openMathEditorWithFraction() {
-      const user = userEvent.setup();
+    /**
+     * Canvas formula preview: первый в DOM-порядке (левая колонка раньше
+     * KaTeX-превью правой колонки) — тот же подход, что canvasPreview()
+     * в MathCalculatedVsCorrectAnswer.test.tsx.
+     */
+    function canvasPreview(): HTMLElement {
+      const all = screen.getAllByTestId('equation-preview');
+      if (all.length === 0) throw new Error('no equation-preview found');
+      return all[0]!;
+    }
+
+    async function openMathEditorWithFraction() {      const user = userEvent.setup();
       mockGetQuestion.mockReturnValue(numberQuestion);
       renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
       await waitFor(() => {
@@ -336,6 +346,14 @@ describe('QuestionComposer', () => {
       await waitFor(() => {
         expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
       });
+      // Вставка через тулбар не фокусирует блок сама: поле ввода и хинт
+      // рендерятся только в фокусе — кликаем по KaTeX-превью блока.
+      await user.click(canvasPreview());
+      await waitFor(() => {
+        expect(
+          screen.getByPlaceholderText('Введите пример, например: 10 + x = 15'),
+        ).toBeInTheDocument();
+      });
       return user;
     }
 
@@ -348,8 +366,10 @@ describe('QuestionComposer', () => {
       expect(getFractionHintPart(latex, null)).toBe('fraction');
       expect(getFractionHintPart('10+x=12', 2)).toBeNull();
       // Вложенные скобки: курсор внутри a^{2} — всё ещё числитель.
+      // (indexOf без скобок нашёл бы 'a' в имени команды \frac — берём позицию
+      // открывающей скобки числителя, как в проверках выше.)
       const nested = '\\frac{a^{2}}{b}';
-      expect(getFractionHintPart(nested, nested.indexOf('a') + 1)).toBe('numerator');
+      expect(getFractionHintPart(nested, nested.indexOf('{a^{2}}') + 1)).toBe('numerator');
       expect(getFractionHintPart(nested, nested.indexOf('{b}') + 1)).toBe('denominator');
       // Незакрытая конструкция не роняет парсер.
       expect(getFractionHintPart('\\frac{a}{b', 7)).toBe('fraction');
@@ -361,8 +381,9 @@ describe('QuestionComposer', () => {
       expect(hint.textContent).toContain('Замените a на числитель, а b — на знаменатель');
       expect(hint.textContent).toContain('a/b → 3/5');
       expect(hint.textContent).not.toContain('\\frac');
-      // Подсказка — отдельный элемент, математическое выражение не изменено.
-      expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+      // Подсказка — отдельный элемент, математическое выражение не изменено
+      // (canvasPreview: справа тоже могут быть KaTeX-превью результата).
+      expect(canvasPreview().textContent).toContain('\\frac{a}{b}');
     });
 
     it('контекстно показывает «Числитель» / «Знаменатель» по позиции курсора', async () => {
@@ -563,7 +584,13 @@ describe('QuestionComposer', () => {
       expect(answerInput.value).toBe('');
       await user.type(answerInput, '42');
 
-      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      // Кнопка может быть временно disabled (живой переанализ/загрузка) —
+      // ждём доступности перед кликом.
+      const submitButton = screen.getByRole('button', { name: 'Создать' });
+      await waitFor(() => {
+        expect(submitButton).not.toBeDisabled();
+      });
+      await user.click(submitButton);
       await waitFor(() => {
         expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
       });

@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 import ru.ildar.schoolpoint.common.entity.ContentBaseEntity;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -57,6 +58,25 @@ public class MediaAsset extends ContentBaseEntity {
 
     @Column(name = "sha256", nullable = false, length = 64)
     private String sha256;
+
+    /**
+     * GC grace-period marker (Phase 5.4, V192).
+     * <p>
+     * {@code null} — asset is not in grace state; non-null — the instant the
+     * asset was last observed without references. Deliberately separate from
+     * {@code is_deleted}: a marked row stays fully active (readable,
+     * streamable, linkable) until final cleanup.
+     */
+    @Column(name = "orphaned_at")
+    private Instant orphanedAt;
+
+    public void markOrphaned(Instant now) {
+        this.orphanedAt = Objects.requireNonNull(now, "orphanedAt must not be null");
+    }
+
+    public void clearOrphaned() {
+        this.orphanedAt = null;
+    }
 
     public MediaAsset(Lesson lesson, AssetType assetType, String originalName, String storageKey,
                       String mimeType, Long sizeBytes, String sha256, Long uploadedBy) {

@@ -38,8 +38,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+type DockableEdge = Exclude<DockEdge, 'free'>;
+
 function computeDockPosition(
-  edge: DockEdge,
+  edge: DockableEdge,
   toolbarWidth: number,
   toolbarHeight: number,
   headerHeight: number,
@@ -171,7 +173,7 @@ export function useDraggableToolbar(
   useEffect(() => {
     const handleResize = (): void => {
       setState((prev) => {
-        if (prev.isDocked) {
+        if (prev.isDocked && prev.dockEdge !== 'free') {
           const dockedPos = computeDockPosition(prev.dockEdge, toolbarWidth, toolbarHeight, headerHeight);
           return { ...prev, position: dockedPos };
         }
@@ -312,7 +314,7 @@ export function useDraggableToolbar(
 
   // Recalculate dock position when toolbar dimensions change.
   useEffect(() => {
-    if (state.isDocked) {
+    if (state.isDocked && state.dockEdge !== 'free') {
       const dockedPos = computeDockPosition(state.dockEdge, toolbarWidth, toolbarHeight, headerHeight);
       if (dockedPos.x !== state.position.x || dockedPos.y !== state.position.y) {
         setState((prev) => ({ ...prev, position: dockedPos }));

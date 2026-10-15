@@ -59,6 +59,14 @@ export interface PdfEditorCoreProps {
    * exercise callers pass `true` and see byte-identical UI.
    */
   enableExerciseActions?: boolean;
+  /**
+   * Hides the `PdfToolbar` row (view-only): the viewer flex-fills the freed
+   * space while the runtime (page, zoom, tool, mode, annotations, fields)
+   * stays mounted and untouched, so showing it again restores the exact
+   * working state. Omitted/false = toolbar visible (existing callers,
+   * incl. Exercise, see byte-identical UI).
+   */
+  toolbarHidden?: boolean;
   /** Called when PDF bytes change due to add pages merge. Parent should reload pdf proxy. */
   onPdfBytesChange?: (buffer: ArrayBuffer, pageCount: number) => void | Promise<void>;
   onFieldsChange?: (fields: PdfExerciseField[]) => void;
@@ -110,6 +118,7 @@ export function PdfEditorCore({
   onRuntimeSliceChange,
   externalFields,
   externalAnnotations,
+  toolbarHidden = false,
 }: PdfEditorCoreProps): React.JSX.Element {
   const [state, dispatch] = useReducer(editorReducer, {
     ...INITIAL_STATE,
@@ -611,6 +620,11 @@ export function PdfEditorCore({
         overflowY: 'auto',
       }}
     >
+      {/* Toolbar visibility is pure view chrome (lesson dock toggle): the
+          branch below mounts/unmounts only the toolbar subtree — the reducer,
+          zoom, page and tool state live in this core and survive hiding, so
+          the exact working state returns with it. */}
+      {!toolbarHidden && (
       <PdfToolbar
         mode={mode}
         onModeChange={handleModeChange}
@@ -646,6 +660,7 @@ export function PdfEditorCore({
         textBoxColor={effectiveTextBoxColor}
         onTextBoxColorChange={handleTextBoxColorChange}
       />
+      )}
       {enableExerciseActions && (
         <input
           ref={addPagesInputRef}

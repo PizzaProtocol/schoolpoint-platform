@@ -24,7 +24,13 @@ import { TaskTextNode } from './TaskTextNode';
 import { TaskMathNode } from './TaskMathNode';
 import { TaskQuestionGroupNode } from './TaskQuestionGroupNode';
 import { EditorToolbar, type EditorTool } from '../../../shared/editor/toolbar';
-import { CanvasControls } from '../../../shared/editor/canvas';
+import {
+  CanvasControls,
+  CanvasZoomInput,
+  DEFAULT_MAX_ZOOM,
+  DEFAULT_MIN_ZOOM,
+  stepZoom,
+} from '../../../shared/editor/canvas';
 import { AnswerPropertiesPanel } from './AnswerPropertiesPanel';
 import { AlignmentGuides } from './AlignmentGuides';
 import { SelectionActionToolbar } from './SelectionActionToolbar';
@@ -57,7 +63,7 @@ const nodeTypes: NodeTypes = {
 function TaskCanvasContent(): ReactNode {
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const { fitView, getViewport, zoomTo } = useReactFlow();
 
   // ── Canvas nav controls collapse state (persisted) ──────
   const [isNavCollapsed, setIsNavCollapsed] = useState(() => {
@@ -550,11 +556,12 @@ function TaskCanvasContent(): ReactNode {
 
       {/* ── Canvas zoom controls (outside ReactFlow to avoid viewport transform) ── */}
       <CanvasControls
-        onZoomIn={() => void zoomIn({ duration: 200 }).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR zoom-in', err))}
-        onZoomOut={() => void zoomOut({ duration: 200 }).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR zoom-out', err))}
+        onZoomIn={() => void zoomTo(stepZoom(getViewport().zoom, 1, DEFAULT_MIN_ZOOM, DEFAULT_MAX_ZOOM)).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR zoom-in', err))}
+        onZoomOut={() => void zoomTo(stepZoom(getViewport().zoom, -1, DEFAULT_MIN_ZOOM, DEFAULT_MAX_ZOOM)).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR zoom-out', err))}
         onFitView={() => void fitView({ padding: 0.2, duration: 300 }).catch((err: unknown) => reportAsyncFailure('TASK_EDITOR fit-view', err))}
         isCollapsed={isNavCollapsed}
         onToggleCollapse={handleToggleNavCollapse}
+        zoomIndicator={<CanvasZoomInput />}
       />
 
       <AlignmentGuides guides={alignmentGuides} viewport={viewport} />

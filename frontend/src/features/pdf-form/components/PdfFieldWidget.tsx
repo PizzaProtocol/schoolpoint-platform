@@ -36,6 +36,7 @@ export function PdfFieldWidget({
   onMove,
   onResize,
   onTabNavigation,
+  onOpenTextSettings,
 }: PdfFieldWidgetProps): React.JSX.Element {
   const domRect = pdfRectToDomRect(field.rect, viewport);
   const [isHovered, setIsHovered] = useState(false);
@@ -269,29 +270,53 @@ export function PdfFieldWidget({
           e.stopPropagation();
           onSelect();
         }}
+        onDoubleClick={() => {
+          if (mode === 'VIEW' || field.importedFromAcroForm || field.type !== 'TEXT') return;
+          if (isSelected) onOpenTextSettings?.();
+        }}
       >
         {mode === 'FILL' && (
           <>
             {field.type === 'TEXT' ? (
-              <input
-                type="text"
-                value={String(field.value)}
-                onChange={handleValueChange}
-                readOnly={field.readOnly}
+              <div
+                data-field-text-wrapper
                 style={{
+                  display: 'flex',
+                  alignItems: 'center',
                   width: '100%',
                   height: '100%',
-                  border: 'none',
-                  background: 'transparent',
-                  padding: '2px 6px',
-                  lineHeight: 1.2,
-                  fontSize: `${fillTextFontPx(domRect.height, field.fontSize ? field.fontSize * 0.75 : null)}px`,
-                  fontFamily: 'Helvetica, Arial, sans-serif',
-                  outline: 'none',
                   boxSizing: 'border-box',
-                  pointerEvents: 'auto',
+                  overflow: 'hidden',
                 }}
-              />
+              >
+                <textarea
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    if (field.importedFromAcroForm || field.type !== 'TEXT') return;
+                    if (isSelected) onOpenTextSettings?.();
+                  }}
+                  value={String(field.value)}
+                  onChange={(e) => onValueChange(e.target.value)}
+                  readOnly={field.readOnly}
+                  rows={1}
+                  placeholder="Введите текст"
+                  style={{
+                    width: '100%',
+                    maxHeight: '100%',
+                    overflow: 'auto',
+                    border: 'none',
+                    background: 'transparent',
+                    padding: '2px 6px',
+                    lineHeight: 1.2,
+                    fontSize: `${field.fontSize != null ? field.fontSize * viewport.scale : fillTextFontPx(domRect.height, null)}px`,
+                    fontFamily: 'Helvetica, Arial, sans-serif',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    pointerEvents: 'auto',
+                    resize: 'none',
+                  }}
+                />
+              </div>
             ) : isTrueFalse ? (
               <TrueFalseSelector
                 ariaLabel={`${field.name}: ${tfValue === '' ? 'не отвечено' : tfValue}`}
@@ -329,7 +354,7 @@ export function PdfFieldWidget({
               position: 'absolute',
               inset: 0,
               display: 'flex',
-              alignItems: 'flex-end',
+              alignItems: 'center',
               padding: '0 4px 2px 4px',
               fontSize: `${field.fontSize ?? 12}px`,
               fontFamily: 'Helvetica, Arial, sans-serif',

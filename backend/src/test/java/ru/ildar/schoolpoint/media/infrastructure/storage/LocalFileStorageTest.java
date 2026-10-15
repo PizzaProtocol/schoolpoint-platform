@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ru.ildar.schoolpoint.media.application.service.MediaStorage;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
 
 import java.io.ByteArrayInputStream;
@@ -32,7 +33,7 @@ class LocalFileStorageTest {
     }
 
     @Test
-    @DisplayName("save → exists → open возвращает те же байты → delete")
+    @DisplayName("save → exists → open возвращает те же байты → delete (canonical layout)")
     void roundtrip() throws IOException {
         String key = UUID.randomUUID().toString();
         byte[] content = "hello media".getBytes(StandardCharsets.UTF_8);
@@ -41,7 +42,9 @@ class LocalFileStorageTest {
 
         assertThat(storage.exists(key)).isTrue();
         assertThat(storage.open(key).readAllBytes()).isEqualTo(content);
-        assertThat(Files.exists(tempDir.resolve(key))).isTrue();
+        // Canonical layout: <root>/assets/{shard}/{key}; плоский файл не создаётся.
+        assertThat(Files.exists(tempDir.resolve(key))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("assets/" + key.substring(0, 2) + "/" + key))).isTrue();
 
         storage.delete(key);
         assertThat(storage.exists(key)).isFalse();
@@ -94,5 +97,143 @@ class LocalFileStorageTest {
         storage.save(key, new ByteArrayInputStream("old".getBytes()));
         storage.save(key, new ByteArrayInputStream("new".getBytes()));
         assertThat(storage.open(key).readAllBytes()).isEqualTo("new".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("Новый UUID пишется в assets/{shard}/{uuid}; shard — первые 2 hex-символа")
+    void savesToCanonicalShardedLayout() throws IOException {
+        String key = "ab12cd34-ef56-7890-ab12-cd34ef567890";
+        byte[] content = "canonical".getBytes(StandardCharsets.UTF_8);
+
+        storage.save(key, new ByteArrayInputStream(content));
+
+        Path canonical = tempDir.resolve("assets/ab/" + key);
+        assertThat(Files.exists(canonical)).isTrue();
+        assertThat(Files.readAllBytes(canonical)).isEqualTo(content);
+        // Legacy flat directory не используется для новых uploads.
+        assertThat(Files.exists(tempDir.resolve(key))).isFalse();
+    }
+
+    @Test
+    @DisplayName("Shard нормализуется в lowercase; parent directories создаются при записи")
+    void shardIsLowercasedAndParentsCreated() throws IOException {
+        String key = "AB12CD34-EF56-7890-AB12-CD34EF567890";
+
+        storage.save(key, new ByteArrayInputStream("x".getBytes()));
+
+        assertThat(Files.exists(tempDir.resolve("assets/ab/" + key))).isTrue();
+        assertThat(storage.open(key).readAllBytes()).isEqualTo("x".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("Physical filename совпадает с ключом: без extension и path-компонентов")
+    void physicalFilenameEqualsKey() throws IOException {
+        String key = UUID.randomUUID().toString();
+
+        storage.save(key, new ByteArrayInputStream("x".getBytes()));
+
+        Path file = tempDir.resolve("assets/" + key.substring(0, 2) + "/" + key);
+        assertThat(file.getFileName().toString()).isEqualTo(key);
+    }
+
+    @Test
+    @DisplayName("Legacy flat-файл читается через fallback без миграции")
+    void readsLegacyFlatFile() throws IOException {
+        String key = UUID.randomUUID().toString();
+        byte[] content = "legacy bytes".getBytes(StandardCharsets.UTF_8);
+        Files.write(tempDir.resolve(key), content);
+
+        assertThat(storage.exists(key)).isTrue();
+        assertThat(storage.open(key).readAllBytes()).isEqualTo(content);
+        // Fallback не копирует и не перемещает legacy-файл.
+        assertThat(Files.exists(tempDir.resolve(key))).isTrue();
+        assertThat(Files.exists(tempDir.resolve("assets/" + key.substring(0, 2) + "/" + key))).isFalse();
+    }
+
+    @Test
+    @DisplayName("При наличии обоих layout приоритет у нового (canonical)")
+    void newLayoutTakesPriorityOverLegacy() throws IOException {
+        String key = UUID.randomUUID().toString();
+        Files.write(tempDir.resolve(key), "legacy".getBytes(StandardCharsets.UTF_8));
+        storage.save(key, new ByteArrayInputStream("canonical".getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(storage.open(key).readAllBytes()).isEqualTo("canonical".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("delete удаляет файл в обоих layout")
+    void deleteRemovesBothLayouts() throws IOException {
+        String key = UUID.randomUUID().toString();
+        Files.write(tempDir.resolve(key), "legacy".getBytes(StandardCharsets.UTF_8));
+        storage.save(key, new ByteArrayInputStream("canonical".getBytes(StandardCharsets.UTF_8)));
+
+        storage.delete(key);
+
+        assertThat(storage.exists(key)).isFalse();
+        assertThat(Files.exists(tempDir.resolve(key))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("assets/" + key.substring(0, 2) + "/" + key))).isFalse();
+    }
+
+    @Test
+    @DisplayName("delete legacy-файла работает без canonical-копии")
+    void deleteRemovesLegacyOnlyFile() throws IOException {
+        String key = UUID.randomUUID().toString();
+        Files.write(tempDir.resolve(key), "legacy".getBytes(StandardCharsets.UTF_8));
+
+        storage.delete(key);
+
+        assertThat(storage.exists(key)).isFalse();
+    }
+
+    @Test
+    @DisplayName("exists для небезопасного ключа отклоняется (guard на resolve)")
+    void rejectsUnsafeKeyOnExists() {
+        assertThatThrownBy(() -> storage.exists("../secret"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("inventory: canonical + legacy ключи распознаются, чужое — unknown")
+    void inventoryRecognizesBothLayouts() throws IOException {
+        String canonicalKey = "ab12cd34-ef56-7890-ab12-cd34ef567890";
+        String legacyKey = UUID.randomUUID().toString();
+        storage.save(canonicalKey, new ByteArrayInputStream("canonical".getBytes()));
+        Files.write(tempDir.resolve(legacyKey), "legacy".getBytes(StandardCharsets.UTF_8));
+        Files.write(tempDir.resolve("notes.txt"), "not media".getBytes(StandardCharsets.UTF_8));
+
+        MediaStorage.StorageInventory inventory = storage.inventory();
+
+        assertThat(inventory.keys()).containsExactlyInAnyOrder(canonicalKey, legacyKey);
+        assertThat(inventory.storedKeys().get(canonicalKey)).isNotNull();
+        assertThat(inventory.unknownLocations()).containsExactly("notes.txt");
+    }
+
+    @Test
+    @DisplayName("inventory: файл не в своём шарде и глубокая вложенность — unknown, не удаляются")
+    void inventoryTreatsMisplacedFilesAsUnknown() throws IOException {
+        String key = "ab12cd34-ef56-7890-ab12-cd34ef567890";
+        Path wrongShard = tempDir.resolve("assets/zz");
+        Files.createDirectories(wrongShard);
+        Files.write(wrongShard.resolve(key), "misplaced".getBytes(StandardCharsets.UTF_8));
+        Path deep = tempDir.resolve("assets/ab/nested");
+        Files.createDirectories(deep);
+        Files.write(deep.resolve(key), "deep".getBytes(StandardCharsets.UTF_8));
+
+        MediaStorage.StorageInventory inventory = storage.inventory();
+
+        assertThat(inventory.keys()).isEmpty();
+        assertThat(inventory.unknownLocations()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("inventory: директории ключами не являются; отсутствующий root — пустой inventory")
+    void inventoryIgnoresDirectoriesAndMissingRoot() throws IOException {
+        Files.createDirectories(tempDir.resolve("assets/ab"));
+
+        assertThat(storage.inventory().keys()).isEmpty();
+
+        MediaProperties properties = new MediaProperties();
+        properties.setStoragePath(tempDir.resolve("no-such-dir").toString());
+        assertThat(new LocalFileStorage(properties).inventory().keys()).isEmpty();
     }
 }

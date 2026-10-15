@@ -22,7 +22,7 @@ export const ClassTemplateDialog: React.FC<ClassTemplateDialogProps> = ({ open, 
 
   useEffect(() => { if (open) { setGradeLevelId(null); setClassLetterId(null); } }, [open]);
 
-  const activeLevels = gradeLevels.filter((gl) => gl.active);
+  const activeLevels = gradeLevels.filter((gl) => gl.isActive);
   const activeLetters = classLetters.filter((cl) => cl.active);
 
   const noLevels = activeLevels.length === 0;

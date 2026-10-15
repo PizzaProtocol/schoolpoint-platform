@@ -151,7 +151,7 @@ describe('PdfFieldWidget TEXT editing - Backspace/Delete UX', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it('5. Selected field but textarea NOT focused -> Delete deletes PDF field', async () => {
+  it('5. Selected field but textarea NOT focused -> Delete does NOT delete PDF field in FILL', async () => {
     const onDelete = vi.fn();
     const field = makeField({ id: 'f1', value: 'abc' });
     render(
@@ -171,14 +171,14 @@ describe('PdfFieldWidget TEXT editing - Backspace/Delete UX', () => {
     // Ensure textarea not focused (focus body)
     (document.activeElement as HTMLElement | null)?.blur();
     document.body.focus();
-    // Dispatch window Delete when target is body (not editable)
+    // Dispatch window Delete when target is body (not editable).
+    // FILL owns no structural ops (DESIGN-only contract): the field survives.
     fireEvent.keyDown(window, { key: 'Delete', code: 'Delete' });
-    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
 
-    // Also Backspace should delete when not in editable
-    onDelete.mockClear();
+    // Backspace likewise never deletes in FILL when not in editable.
     fireEvent.keyDown(window, { key: 'Backspace', code: 'Backspace' });
-    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
   });
 
   it('6. DESIGN mode selected field not in textarea -> Delete deletes field', async () => {

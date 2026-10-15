@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "EPUB Block",
+  "description": "Книга EPUB урока: ссылка на EPUB-asset в media-модуле (assetId — storage key FILE-asset, как у PDF; байты книги в документе не хранятся) + необязательная авторская начальная позиция. Персональный прогресс чтения — в lesson_editor_state, не в документе (ADR-011). PDF-поля неприменимы.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assetId"],
+  "properties": {
+    "assetId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "title": { "type": "string", "maxLength": 255 },
+    "initialEpubLocation": { "type": "string", "maxLength": 2048 }
+  }
+}

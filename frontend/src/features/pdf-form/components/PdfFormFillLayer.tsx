@@ -199,37 +199,30 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
         // FILL toggle is handled by hit-area, not by inner input. Visual is pointerEvents none, hit-area does toggle.
         if (field.type === 'CHECKBOX') {
           const isChecked = value === true;
+          if (!isActive && !isChecked) return null;
           return (
-            <div
+            <input
+              type="checkbox"
               key={`visual-${field.id}`}
               data-field-id={field.id}
-              data-fill-visual={isActive ? '' : undefined}
-              data-fill-preview={!isActive ? '' : undefined}
+              data-fill-visual={isActive ? "" : undefined}
+              data-fill-preview={!isActive ? "" : undefined}
               aria-label={field.name}
+              checked={isChecked}
+              readOnly
               style={{
-                position: 'absolute',
+                position: "absolute",
                 left: `${displayRect.left}px`,
                 top: `${displayRect.top}px`,
                 width: `${displayRect.width}px`,
                 height: `${displayRect.height}px`,
-                boxSizing: 'border-box',
-                pointerEvents: 'none',
+                boxSizing: "border-box",
+                pointerEvents: "none",
                 zIndex: 2,
-                border: '1.5px solid #222',
-                backgroundColor: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 1,
+                margin: 0,
                 opacity: field.readOnly ? 0.7 : 1,
               }}
-            >
-              {isChecked && (
-                <svg viewBox="0 0 24 24" width="70%" height="70%" style={{ display: 'block' }} aria-hidden>
-                  <path d="M5 13l4 4L19 7" stroke="#1976d2" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </div>
+            />
           );
         }
 

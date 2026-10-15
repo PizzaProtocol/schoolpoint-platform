@@ -102,6 +102,7 @@ export const ProfilePasswordForm: React.FC = () => {
           error={!!errors.currentPassword}
           helperText={errors.currentPassword?.message}
           disabled={isPending}
+          visibilityToggleTestId="currentPassword-visibility-toggle"
           slotProps={{ htmlInput: { 'data-testid': 'currentPassword' } }}
         />
 
@@ -112,6 +113,7 @@ export const ProfilePasswordForm: React.FC = () => {
           error={!!errors.newPassword}
           helperText={errors.newPassword?.message}
           disabled={isPending}
+          visibilityToggleTestId="newPassword-visibility-toggle"
           slotProps={{ htmlInput: { 'data-testid': 'newPassword' } }}
         />
 
@@ -122,6 +124,7 @@ export const ProfilePasswordForm: React.FC = () => {
           error={!!errors.confirmPassword}
           helperText={errors.confirmPassword?.message}
           disabled={isPending}
+          visibilityToggleTestId="confirmPassword-visibility-toggle"
           slotProps={{ htmlInput: { 'data-testid': 'confirmPassword' } }}
         />
 

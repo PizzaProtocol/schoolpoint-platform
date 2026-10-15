@@ -51,7 +51,7 @@ function makeTree(): NavigationNode[] {
       code: 'divider_1',
       nodeType: 'divider',
       titleKey: '',
-      target: 'DIVIDER_ADMIN_SYSTEM',
+      target: null,
     }),
     createNode({
       code: 'audit',
@@ -337,7 +337,7 @@ describe('NavigationIndexService', () => {
       service.build(tree1, 'system');
       expect(service.getByCode('users')).toBeDefined();
 
-      const tree2 = [createNode({ code: 'new_node', titleKey: 'new.title', target: 'NEW_TARGET' })];
+      const tree2 = [createNode({ code: 'new_node', titleKey: 'new.title', target: 'MY_DASHBOARD' })];
       service.build(tree2, 'system');
 
       expect(service.getByCode('users')).toBeUndefined();

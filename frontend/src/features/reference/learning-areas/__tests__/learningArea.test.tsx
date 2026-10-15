@@ -252,7 +252,7 @@ describe('LearningAreaDialog', () => {
       />
     );
     expect(getByDisplayValue('STEM')).toBeTruthy();
-    expect(getByDisplayValue('stem')).toBeTruthy();
+    expect(getByDisplayValue('desc')).toBeTruthy();
   });
 
   it('renders view dialog', () => {

@@ -199,20 +199,26 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
   // annotations and fields all live here). The viewer below is rendered
   // through a portal whose container is a STABLE div owned by
   // `useStablePortalBox` (see its contract): the reconciler therefore always
-  // reuses the same HostPortal fiber, and expand/collapse/dock switches only
-  // transplant that div between two anchors —
-  //   collapsed → inline anchor (this node's own div);
-  //   expanded  → PdfPanelDock target, falling back to the inline anchor while
-  //                the dock target is not yet bound (restore order).
+  // reuses the same HostPortal fiber, and dock switches only transplant that
+  // div between two anchors —
+  //   docked (expanded, not collapsed) → PdfPanelDock target, falling back
+  //     to the inline anchor while the dock target is not yet bound;
+  //   collapsed or closed → inline anchor (collapsed keeps the anchor
+  //     hidden, so the runtime parks invisibly and the node stays compact).
   // A portal whose CONTAINER OBJECT changes (inline div ↔ panel div) does NOT
   // preserve children: ReactChildFiber.updatePortal takes the Insert branch
   // whenever containerInfo differs, replacing the whole subtree (full
   // PdfEditorCore remount). That is why the container here never changes and
   // only its DOM parent moves.
-  const isExpanded = usePdfPanelStore((state) => state.expandedBlockId === blockId);
+  const isDocked = usePdfPanelStore((state) => state.expandedBlockId === blockId && !state.isCollapsed);
   const panelTarget = usePdfPanelStore((state) => state.panelEl);
+  // Toolbar visibility (dock-header toggle): view chrome only. The flag
+  // reaches `PdfEditorCore` as a prop and hides just the toolbar subtree —
+  // the portal, the runtime and this host are untouched, so page/zoom/tool
+  // state survives hiding.
+  const toolbarHidden = usePdfPanelStore((state) => state.isToolbarHidden);
   const [inlineEl, setInlineEl] = useState<HTMLDivElement | null>(null);
-  const transplantTarget = isExpanded ? (panelTarget ?? inlineEl) : inlineEl;
+  const transplantTarget = isDocked ? (panelTarget ?? inlineEl) : inlineEl;
   const portalBox = useStablePortalBox(transplantTarget);
 
   if (downloadError != null || loadError != null) {
@@ -280,6 +286,7 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
       >
         <PdfEditorCore
         pdf={pdf}
+        toolbarHidden={toolbarHidden}
         initialFields={seedFields}
         initialAnnotations={seedAnnotations}
         numPages={numPages}
@@ -301,12 +308,20 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
   // (except the intentional fresh runtime on asset replace via the outer
   // key). While no anchor is bound yet the box stays detached — content
   // mounts into it invisibly and appears on the first transplant, pre-paint.
+  //
+  // The inline anchor is PERMANENTLY hidden: a closed block renders as a
+  // compact strip (placeholder + controls) matching the layout math (48px
+  // pre-measure fallback), so a never-expanded PDF can never overlap its
+  // neighbours. The viewer parks invisibly here whenever it is not in the
+  // dock — closed AND collapsed alike (the same proven parked mode) — and
+  // keeps its full runtime (page/zoom/drafts/history) across close/open
+  // cycles without remount or re-download.
   return (
     <>
       <Box
         ref={setInlineEl}
         data-testid="lesson-pdf-inline-target"
-        sx={{ display: isExpanded ? 'none' : 'contents' }}
+        sx={{ display: 'none' }}
       />
       {createPortal(viewer, portalBox)}
     </>

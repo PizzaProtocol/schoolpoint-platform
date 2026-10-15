@@ -10,7 +10,7 @@ interface InlineInputProps {
   disabled?: boolean;
 }
 
-function getInputMode(inputType: InputType): string {
+function getInputMode(inputType: InputType): 'text' | 'decimal' | 'numeric' {
   switch (inputType) {
     case 'NUMBER':
       return 'numeric';

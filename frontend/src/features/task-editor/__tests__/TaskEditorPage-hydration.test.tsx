@@ -49,8 +49,9 @@ function makeQuestion(overrides: Partial<QuestionResponse> = {}): QuestionRespon
   return {
     id: 'q-1',
     createdBy: 1,
-    activityId: 100,
     currentVersion: {
+      sentenceBuilderContent: null,
+      answerFeedbackMode: 'IMMEDIATE',
       id: 'v-1',
       versionNumber: 1,
       title: 'Original Title',
@@ -85,6 +86,7 @@ function makeQuestion(overrides: Partial<QuestionResponse> = {}): QuestionRespon
     updatedAt: new Date().toISOString(),
     version: 1,
     versions: [],
+    exerciseId: null,
     ...overrides,
   };
 }
@@ -128,7 +130,13 @@ describe('TaskEditorPage hydration lifecycle', () => {
       const textNode = nodesAfterHydration.find((n) => n.type === 'TEXT') as TaskTextNode;
       expect(textNode).toBeDefined();
       expect(textNode.data.children).toEqual([
-        { type: 'paragraph', children: [{ type: 'text', text: 'Original node text' }] },
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', text: 'Original node text' },
+            { type: 'inline-answer', id: 'input_1', answerType: 'TEXT' },
+          ],
+        },
       ]);
 
       act(() => {

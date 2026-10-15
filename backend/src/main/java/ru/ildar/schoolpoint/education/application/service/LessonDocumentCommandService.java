@@ -13,7 +13,6 @@ import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.media.application.service.MediaAssetOwnershipGuard;
 
 /**
  * Командный конвейер черновика {@link LessonDocument}: валидация →
@@ -39,7 +38,7 @@ public class LessonDocumentCommandService {
     private final EducationLessonRepository lessonRepository;
     private final LessonDocumentPersistenceService lessonDocumentPersistenceService;
     private final LessonDocumentValidationService lessonDocumentValidationService;
-    private final MediaAssetOwnershipGuard mediaAssetOwnershipGuard;
+    private final LessonDocumentAssetValidationService lessonDocumentAssetValidationService;
 
     @Transactional
     public LessonDocument saveDraft(Long lessonId, LessonDocumentUpdateRequest request, Long userId) {
@@ -49,7 +48,7 @@ public class LessonDocumentCommandService {
         JsonNode content = request.getContent().deepCopy();
         lessonDocumentValidationService.validateContent(content);
         BlockNormalizer.normalize(content);
-        mediaAssetOwnershipGuard.assertOwnedByLesson(lessonId, BlockAssetKeys.extract(content));
+        lessonDocumentAssetValidationService.validateReferences(lessonId, BlockAssetKeys.extractTyped(content));
 
         LessonDocument draft = lessonDocumentPersistenceService.findDraftForUpdate(lessonId)
                 .map(existing -> updateDraft(existing, request, content, userId))

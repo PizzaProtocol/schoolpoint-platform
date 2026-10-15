@@ -155,6 +155,7 @@ export function PdfToolbar({
 
   return (
     <Box
+      data-testid="pdf-toolbar"
       sx={{
         display: 'flex', alignItems: 'center', gap: 0.5,
         px: 1.5, py: 0.75,

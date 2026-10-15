@@ -64,17 +64,17 @@ const learningAreaEntity = defineEntity({
   fields: [
     field('name')
       .type('text').required().searchable().sortable().label('Name')
-      .renderer('learning-area-name'),
+      .renderer('learning-area-name').build(),
     field('description')
       .type('textarea').label('Description')
-      .renderer('learning-area-description'),
-    field('icon').type('text').label('Icon'),
-    field('color').type('text').label('Color'),
+      .renderer('learning-area-description').build(),
+    field('icon').type('text').label('Icon').build(),
+    field('color').type('text').label('Color').build(),
     field('sortOrder')
-      .type('number').required().sortable().label('Sort Order'),
+      .type('number').required().sortable().label('Sort Order').build(),
     field('active')
       .type('boolean').defaultValue(true).label('Active').filterable()
-      .renderer('learning-area-status'),
+      .renderer('learning-area-status').build(),
   ],
   permissions: {
     view: PermissionCode.LEARNING_AREA_VIEW,

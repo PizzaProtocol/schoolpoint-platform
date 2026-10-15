@@ -151,6 +151,68 @@ class DocumentSchemaContractTest {
                 """)))).isInstanceOf(BlockValidationException.class);
     }
 
+    // ── AUDIO pinned placement flag ───────────────────────────────────────
+
+    @Test
+    @DisplayName("AUDIO pinned: true/false валидны, не-boolean отклоняется, assetId всё ещё обязателен")
+    void audioPinnedFlagContract() {
+        // pinned — presentation-флаг размещения (pinned area vs canvas):
+        // оба значения проходят schema + Java-валидаторы.
+        assertThatCode(() -> validateContent(document(block("AUDIO",
+                "{\"assetId\": \"%s\", \"pinned\": true}".formatted(BLOCK_ID)))))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> validateContent(document(block("AUDIO",
+                "{\"assetId\": \"%s\", \"pinned\": false}".formatted(BLOCK_ID)))))
+                .doesNotThrowAnyException();
+        // Отсутствие флага — старый контракт (canvas по умолчанию).
+        assertThatCode(() -> validateContent(document(block("AUDIO",
+                "{\"assetId\": \"%s\"}".formatted(BLOCK_ID)))))
+                .doesNotThrowAnyException();
+        // Не-boolean значение отклоняется схемой.
+        assertThatThrownBy(() -> validateContent(document(block("AUDIO",
+                "{\"assetId\": \"%s\", \"pinned\": \"yes\"}".formatted(BLOCK_ID)))))
+                .isInstanceOf(BlockValidationException.class);
+        // pinned не заменяет ссылку на asset.
+        assertThatThrownBy(() -> validateContent(document(block("AUDIO", "{\"pinned\": true}"))))
+                .isInstanceOf(BlockValidationException.class);
+    }
+
+    // ── EPUB ──────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("EPUB: минимальный блок валиден, PDF-поля отклоняются, прогресс в документе запрещён")
+    void epubBlockContract() {
+        // Минимальный блок (только assetId) проходит schema + Java-валидатор.
+        assertThatCode(() -> validateContent(document(block("EPUB",
+                "{\"assetId\": \"%s\"}".formatted(BLOCK_ID)))))
+                .doesNotThrowAnyException();
+        // Авторская начальная позиция — часть документа.
+        assertThatCode(() -> validateContent(document(block("EPUB",
+                "{\"assetId\": \"%s\", \"title\": \"Книга\", \"initialEpubLocation\": \"epubcfi(/6/2)\"}".formatted(BLOCK_ID)))))
+                .doesNotThrowAnyException();
+        // Без assetId отклоняется.
+        assertThatThrownBy(() -> validateContent(document(block("EPUB", "{}"))))
+                .isInstanceOf(BlockValidationException.class);
+        // Не-UUID assetId отклоняется.
+        assertThatThrownBy(() -> validateContent(document(block("EPUB", "{\"assetId\": \"not-a-uuid\"}"))))
+                .isInstanceOf(BlockValidationException.class);
+        // PDF-поля к EPUB неприменимы: схема additionalProperties:false их отклоняет.
+        assertThatThrownBy(() -> validateContent(document(block("EPUB",
+                "{\"assetId\": \"%s\", \"fields\": []}".formatted(BLOCK_ID)))))
+                .isInstanceOf(BlockValidationException.class);
+        assertThatThrownBy(() -> validateContent(document(block("EPUB",
+                "{\"assetId\": \"%s\", \"annotations\": []}".formatted(BLOCK_ID)))))
+                .isInstanceOf(BlockValidationException.class);
+        // Персональный прогресс (epubLocation) — только lesson_editor_state, не документ.
+        assertThatThrownBy(() -> validateContent(document(block("EPUB",
+                "{\"assetId\": \"%s\", \"epubLocation\": \"epubcfi(/6/2)\"}".formatted(BLOCK_ID)))))
+                .isInstanceOf(BlockValidationException.class);
+        // EPUB содержателен при наличии assetId (как PDF).
+        assertThat(MeaningfulContentPolicy.isMeaningful(block("EPUB",
+                "{\"assetId\": \"%s\"}".formatted(BLOCK_ID)))).isTrue();
+        assertThat(MeaningfulContentPolicy.isMeaningful(block("EPUB", "{}"))).isFalse();
+    }
+
     // ── Disabled / unknown types ──────────────────────────────────────────
 
     @Test
@@ -314,6 +376,7 @@ class DocumentSchemaContractTest {
             case IMAGE, FILE -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case AUDIO -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case PDF -> json("{\"assetId\": \"%s\", \"fields\": [], \"annotations\": []}".formatted(BLOCK_ID));
+            case EPUB -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case DRAWING -> json("{\"strokes\": []}");
             case EXCALIDRAW, CALCULATOR -> json("{}");
             case ACTIVITY_REFERENCE -> json("{\"activityId\": 1}");

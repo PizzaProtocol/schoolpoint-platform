@@ -3,7 +3,7 @@ import { API_ENDPOINTS } from '../../../shared/api/endpoints';
 import type { AuditSearchRequest } from './models/AuditSearchRequest';
 import type { AuditSearchResponse } from './models/AuditSearchResponse';
 
-const ENDPOINT = '/api/v1/admin/audit/events';
+const ENDPOINT = API_ENDPOINTS.admin.audit.events;
 
 export const auditApi = {
   search: async (request: AuditSearchRequest): Promise<AuditSearchResponse> => {

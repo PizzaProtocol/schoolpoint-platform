@@ -54,6 +54,7 @@ import { ExerciseSolverDialog } from '../components/ExerciseSolverDialog';
 import { ImageQuestionComposer, type ImageExerciseDraft } from '../components/ImageQuestionComposer';
 import { pdfExerciseDocumentApi } from '../api/pdfExerciseDocument.api';
 import type { PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
+import { ExerciseAudioSection } from '../components/ExerciseAudioSection';
 import { usePdfExerciseDocuments, useUpdatePdfDocumentTitle } from '../hooks/usePdfExerciseDocuments';
 import { questionsApi } from '../../questions/api/questions.api';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
@@ -64,6 +65,7 @@ import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import type { QuestionResponse } from '../../questions/types/Question';
 import { QUESTION_TYPE_LABELS } from '../../activities/constants/activityLabels';
 import type { ExerciseType } from '../types/Exercise';
+import type { VisibilityScope } from '../../topics/types/Topic';
 import {
   EXERCISE_TYPE_LABELS,
   EXERCISE_STATUS_LABELS,
@@ -127,7 +129,7 @@ export const ExerciseEditorPage: React.FC = () => {
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [purpose, setPurpose] = useState('');
   const [language, setLanguage] = useState('');
-  const [visibilityScope, setVisibilityScope] = useState<string>('PRIVATE');
+  const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>('PRIVATE');
   const [gradeIds, setGradeIds] = useState<number[]>([]);
   const [topicIds, setTopicIds] = useState<number[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
@@ -186,7 +188,13 @@ export const ExerciseEditorPage: React.FC = () => {
   // Map questionId -> PdfDocument for linked PDFs
   const pdfDocumentsByQuestionId = useMemo(() => {
     const map = new Map<string, PdfExerciseDocumentDto>();
-    persistedPdfDocuments?.forEach((doc) => {
+    const maybeWrapped = persistedPdfDocuments as unknown as { documents?: unknown };
+    const docsList: PdfExerciseDocumentDto[] = Array.isArray(persistedPdfDocuments)
+      ? persistedPdfDocuments
+      : Array.isArray(maybeWrapped?.documents)
+      ? (maybeWrapped.documents as PdfExerciseDocumentDto[])
+      : [];
+    docsList.forEach((doc) => {
       if (doc.questionId) map.set(doc.questionId, doc);
     });
     return map;
@@ -194,7 +202,13 @@ export const ExerciseEditorPage: React.FC = () => {
 
   // Orphan docs (legacy, questionId == null) – shown only as draft technical section
   const orphanPdfDocuments = useMemo(() => {
-    return persistedPdfDocuments?.filter((doc) => !doc.questionId) ?? [];
+    const maybeWrapped = persistedPdfDocuments as unknown as { documents?: unknown };
+    const docsList: PdfExerciseDocumentDto[] = Array.isArray(persistedPdfDocuments)
+      ? persistedPdfDocuments
+      : Array.isArray(maybeWrapped?.documents)
+      ? (maybeWrapped.documents as PdfExerciseDocumentDto[])
+      : [];
+    return docsList.filter((doc) => !doc.questionId);
   }, [persistedPdfDocuments]);
 
   const queryClient = useQueryClient();
@@ -1655,6 +1669,19 @@ export const ExerciseEditorPage: React.FC = () => {
                 )}
               </Box>
             </Card>
+          )}
+
+          {/* Section 2b: Exercise-level Audio sidecar (Phase 6.2). Exercise has
+              no Canvas and audio is not a Question element: this section owns
+              upload/playback/rename/replace/reorder/delete of
+              ExerciseAudioDocuments and never touches question state,
+              content_json, PDF/IMAGE sidecars, solver wiring or metadata. */}
+          {!isCreateMode && exercise && (
+            <ExerciseAudioSection
+              exerciseId={exercise.id}
+              canView={hasPermission(PermissionCode.EXERCISE_VIEW)}
+              canEdit={hasPermission(PermissionCode.EXERCISE_EDIT)}
+            />
           )}
 
           {((orphanPdfDocuments.length > 0) || pdfDrafts.length > 0 || imageDrafts.length > 0) && (

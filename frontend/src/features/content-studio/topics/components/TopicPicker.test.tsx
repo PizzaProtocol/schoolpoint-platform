@@ -135,12 +135,12 @@ describe('TopicPicker — server-side search', () => {
     expect(fixture.onChange).toHaveBeenCalledWith(expect.objectContaining({ id: 308 }));
   });
 
-  it('строка опции показывает вторичную строку (subjectName · статус)', async () => {
+  it('строка опции показывает статус чипом (без subjectName)', async () => {
     fixture.state.options = [makeTopic({ subjectName: 'Математика', status: 'PUBLISHED' })];
     const user = userEvent.setup();
     renderPicker();
 
     await user.click(screen.getByRole('combobox'));
-    expect(await screen.findByRole('option', { name: /Математика · Опубликована/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /Опубликована/ })).toBeInTheDocument();
   });
 });

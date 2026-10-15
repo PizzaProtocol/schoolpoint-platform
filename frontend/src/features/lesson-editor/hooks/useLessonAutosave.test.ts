@@ -55,8 +55,10 @@ const draftResponse = (documentVersion: number) => ({
 describe('useLessonAutosave', () => {
   it('debounces user mutations into a single PUT', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
     expect(result.current.saveState).toBe('idle');
+    // Simulate completed hydration (no draft yet) before the first edit.
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -69,7 +71,7 @@ describe('useLessonAutosave', () => {
   });
 
   it('does not create a draft for an untouched empty document', async () => {
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS * 2);
     await flush();
     expect(saveDraftMock).not.toHaveBeenCalled();
@@ -79,9 +81,10 @@ describe('useLessonAutosave', () => {
   it('stays armed after a React StrictMode mount → unmount → remount cycle', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
     const strictClient = createTestQueryClient();
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), {
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), {
       wrapper: ({ children }) => createElement(QueryClientProvider, { client: strictClient }, createElement(StrictMode, null, children)),
     });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -94,8 +97,10 @@ describe('useLessonAutosave', () => {
 
   it('creates the document on first edit with expectedDocumentVersion=null', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
     expect(result.current.saveState).toBe('idle');
+    // Simulate completed hydration (no draft yet) before the first edit.
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     // First edit with no server draft: PUT must carry expectedDocumentVersion null.
     useEditorStore.getState().insertBlock('TEXT');
@@ -104,7 +109,7 @@ describe('useLessonAutosave', () => {
     await flush();
 
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
-    expect(saveDraftMock).toHaveBeenNthCalledWith(1, 1, {
+    expect(saveDraftMock).toHaveBeenNthCalledWith(1, 1, 1, {
       expectedDocumentVersion: null,
       content: expect.objectContaining({
         schemaVersion: 1,
@@ -116,15 +121,16 @@ describe('useLessonAutosave', () => {
 
   it('sends the last known server version as expectedDocumentVersion', async () => {
     saveDraftMock.mockResolvedValueOnce(draftResponse(5)).mockResolvedValueOnce(draftResponse(6));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
-    act(() => result.current.setExpectedVersion(4, { lessonId: 1, generation: 0 }));
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
+    act(() => result.current.setExpectedVersion(4, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('DIVIDER');
     await flush();
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    expect(saveDraftMock).toHaveBeenNthCalledWith(1, 1, {
+    expect(saveDraftMock).toHaveBeenNthCalledWith(1, 1, 1, {
       expectedDocumentVersion: 4,
       content: expect.objectContaining({ schemaVersion: 1 }),
     });
@@ -134,7 +140,7 @@ describe('useLessonAutosave', () => {
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    expect(saveDraftMock).toHaveBeenNthCalledWith(2, 1, {
+    expect(saveDraftMock).toHaveBeenNthCalledWith(2, 1, 1, {
       expectedDocumentVersion: 5,
       content: expect.objectContaining({ schemaVersion: 1 }),
     });
@@ -144,7 +150,8 @@ describe('useLessonAutosave', () => {
     saveDraftMock.mockRejectedValueOnce(new ConflictError('conflict'));
     saveDraftMock.mockResolvedValueOnce(draftResponse(2));
     getDocumentMock.mockResolvedValue(draftResponse(2));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -155,16 +162,58 @@ describe('useLessonAutosave', () => {
     expect(result.current.saveState).toBe('conflict');
 
     act(() => result.current.resolveKeepMine());
+    // Keep Mine first fetches the fresh server version (async GET), then
+    // re-arms the debounce: flush the GET, advance past the debounce, flush
+    // the PUT.
+    await flush();
+    vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+    await flush();
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
     expect(result.current.saveState).toBe('saved');
     expect(saveDraftMock).toHaveBeenCalledTimes(2);
+    // The retry must carry the version from the fresh GET (2), not the
+    // stale pre-409 value — otherwise the 409 would repeat.
+    expect(saveDraftMock).toHaveBeenLastCalledWith(1, 1, {
+      expectedDocumentVersion: 2,
+      content: expect.objectContaining({ schemaVersion: 1 }),
+    });
+    // Keep Mine never replaces the local content with the server draft.
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+
+  it('keep-mine keeps the conflict open when the fresh version GET fails', async () => {
+    saveDraftMock.mockRejectedValueOnce(new ConflictError('conflict'));
+    getDocumentMock.mockResolvedValue(draftResponse(2));
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    // Simulate completed hydration (no draft yet) before the first edit.
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
+
+    useEditorStore.getState().insertBlock('TEXT');
+    await flush();
+    vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+    await flush();
+
+    expect(result.current.saveState).toBe('conflict');
+
+    // The recovery GET fails: no version sync happened, so no retry PUT may
+    // go out and the conflict must stay open for an explicit retry.
+    getDocumentMock.mockRejectedValueOnce(new Error('network down'));
+    act(() => result.current.resolveKeepMine());
+    await flush();
+    vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+    await flush();
+
+    expect(saveDraftMock).toHaveBeenCalledTimes(1);
+    expect(result.current.saveState).toBe('conflict');
+    expect(result.current.conflict).not.toBeNull();
   });
 
   it('reports retryable network errors', async () => {
     saveDraftMock.mockRejectedValue(new ApiError({ status: 0, code: 'NETWORK', message: 'network down', timestamp: new Date().toISOString() }));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
@@ -182,7 +231,7 @@ describe('useLessonAutosave', () => {
   });
 
   it('does not schedule saves while disabled (read-only)', async () => {
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1, enabled: false }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1, enabled: false }), { wrapper: createWrapper() });
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS * 2);
@@ -193,7 +242,8 @@ describe('useLessonAutosave', () => {
 
   it('PUTs the updated document after deleteBlock (deleted block absent from payload)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     useEditorStore.getState().insertBlock('DIVIDER');
@@ -209,7 +259,7 @@ describe('useLessonAutosave', () => {
     await flush();
 
     expect(saveDraftMock).toHaveBeenCalledTimes(2);
-    expect(saveDraftMock).toHaveBeenNthCalledWith(2, 1, {
+    expect(saveDraftMock).toHaveBeenNthCalledWith(2, 1, 1, {
       expectedDocumentVersion: 1,
       content: expect.objectContaining({
         schemaVersion: 1,
@@ -220,7 +270,8 @@ describe('useLessonAutosave', () => {
 
   it('tracks hasUnsavedChanges through edit → save → edit', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
     expect(result.current.hasUnsavedChanges).toBe(false);
 
     useEditorStore.getState().insertBlock('TEXT');
@@ -236,7 +287,8 @@ describe('useLessonAutosave', () => {
   });
 
   it('discardChanges cancels the pending save and marks the state clean', async () => {
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -253,7 +305,8 @@ describe('useLessonAutosave', () => {
 
   it('flush is a no-op when the document is already saved', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -269,12 +322,13 @@ describe('useLessonAutosave', () => {
 
   it('awaits the in-flight save and persists edits made during it', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
 
-    let first: Promise<boolean>;
+    let first!: Promise<boolean>;
     act(() => {
       first = result.current.flush();
     });
@@ -282,7 +336,7 @@ describe('useLessonAutosave', () => {
     useEditorStore.getState().insertBlock('DIVIDER');
     await flush();
 
-    let second: Promise<boolean>;
+    let second!: Promise<boolean>;
     act(() => {
       second = result.current.flush();
     });
@@ -291,7 +345,7 @@ describe('useLessonAutosave', () => {
     await flush();
 
     expect(saveDraftMock).toHaveBeenCalledTimes(2);
-    expect(saveDraftMock).toHaveBeenNthCalledWith(2, 1, {
+    expect(saveDraftMock).toHaveBeenNthCalledWith(2, 1, 1, {
       expectedDocumentVersion: 1,
       content: expect.objectContaining({
         blocks: [
@@ -305,7 +359,8 @@ describe('useLessonAutosave', () => {
   });
 
   it('prevents browser unload while changes are unsaved, allows it after save', async () => {
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -327,7 +382,8 @@ describe('useLessonAutosave', () => {
   it('fires a best-effort keepalive PUT on unload while dirty', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
-    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -337,7 +393,7 @@ describe('useLessonAutosave', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/api/v1/lessons/1/document');
+    expect(url).toBe('/api/v1/topics/1/lessons/1/document');
     expect(init).toMatchObject({ method: 'PUT', keepalive: true });
     const body = JSON.parse(init.body);
     expect(body.expectedDocumentVersion).toBeNull();
@@ -347,8 +403,8 @@ describe('useLessonAutosave', () => {
 
   it('flushes pending edits for an existing document on unmount', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(6));
-    const { result, unmount } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
-    act(() => result.current.setExpectedVersion(5, { lessonId: 1, generation: 0 }));
+    const { result, unmount } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(5, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -357,7 +413,7 @@ describe('useLessonAutosave', () => {
     await flush();
 
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
-    expect(saveDraftMock).toHaveBeenCalledWith(1, {
+    expect(saveDraftMock).toHaveBeenCalledWith(1, 1, {
       expectedDocumentVersion: 5,
       content: expect.objectContaining({
         blocks: [expect.objectContaining({ type: 'TEXT' })],
@@ -371,9 +427,11 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
     let generation = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, gen }) => useLessonAutosave({ lessonId, lifecycleGeneration: gen }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, gen: 0 } },
+      ({ topicId, lessonId, gen }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration: gen }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, gen: 0 } },
     );
+    // Simulate completed hydration for lesson 1 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     // Simulate edits on lesson 1
     useEditorStore.getState().insertBlock('TEXT');
@@ -387,7 +445,7 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
 
     // Navigate to lesson 2 (bump generation like LessonEditorPage does)
     generation += 1;
-    act(() => rerender({ lessonId: 2, gen: generation }));
+    act(() => rerender({ topicId: 1, lessonId: 2, gen: generation }));
     await flush();
 
     expect(result.current.saveState).toBe('idle');
@@ -404,9 +462,11 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
 
     let generation = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, gen }) => useLessonAutosave({ lessonId, lifecycleGeneration: gen }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, gen: 0 } },
+      ({ topicId, lessonId, gen }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration: gen }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, gen: 0 } },
     );
+    // Simulate completed hydration for lesson 1 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     // Edit on lesson 1 and trigger save
     useEditorStore.getState().insertBlock('TEXT');
@@ -416,7 +476,7 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
 
     // Save is in flight — navigate to lesson 2 (bump generation)
     generation += 1;
-    act(() => rerender({ lessonId: 2, gen: generation }));
+    act(() => rerender({ topicId: 1, lessonId: 2, gen: generation }));
     await flush();
 
     // Resolve the PUT for lesson 1
@@ -432,13 +492,15 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     const queryClient = createTestQueryClient();
     saveDraftMock.mockResolvedValue({ ...draftResponse(1), lessonId: 1 });
 
-    const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
+    const { result, rerender } = renderHook(
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
       {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
-        initialProps: { lessonId: 1 },
+        initialProps: { topicId: 1, lessonId: 1 },
       },
     );
+    // Simulate completed hydration for lesson 1 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -446,19 +508,21 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     await flush();
 
     // Cache should have lesson 1's data
-    const cacheKey1 = lessonDocumentKeys.document(1);
+    const cacheKey1 = lessonDocumentKeys.document(1, 1);
     expect(queryClient.getQueryData(cacheKey1)).toBeDefined();
 
     // Navigate to lesson 2
     saveDraftMock.mockResolvedValue({ ...draftResponse(2), lessonId: 2 });
-    act(() => rerender({ lessonId: 2 }));
+    act(() => rerender({ topicId: 1, lessonId: 2 }));
+    // Simulate completed hydration for lesson 2 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 2, generation: 0 }));
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
     // Cache should have lesson 2's data, and lesson 1's data should still exist
-    const cacheKey2 = lessonDocumentKeys.document(2);
+    const cacheKey2 = lessonDocumentKeys.document(1, 2);
     expect(queryClient.getQueryData(cacheKey2)).toBeDefined();
     expect(queryClient.getQueryData(cacheKey1)).toBeDefined();
   });
@@ -466,11 +530,11 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
   it('flush on unmount saves the correct lesson before state is reset', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(5));
     const { result, unmount } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1 } },
     );
 
-    act(() => result.current.setExpectedVersion(4, { lessonId: 1, generation: 0 }));
+    act(() => result.current.setExpectedVersion(4, { topicId: 1, lessonId: 1, generation: 0 }));
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
 
@@ -478,7 +542,7 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     await flush();
 
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
-    expect(saveDraftMock).toHaveBeenCalledWith(1, {
+    expect(saveDraftMock).toHaveBeenCalledWith(1, 1, {
       expectedDocumentVersion: 4,
       content: expect.objectContaining({ blocks: [expect.objectContaining({ type: 'TEXT' })] }),
     });
@@ -486,10 +550,12 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
 
   it('new lesson starts with clean expectedVersion (null)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+    const { result, rerender } = renderHook(
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1 } },
     );
+    // Simulate completed hydration for lesson 1 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     // Complete a save on lesson 1
     useEditorStore.getState().insertBlock('TEXT');
@@ -499,8 +565,10 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
 
     // Navigate to lesson 2
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    act(() => rerender({ lessonId: 2 }));
+    act(() => rerender({ topicId: 1, lessonId: 2 }));
     await flush();
+    // Simulate completed hydration for lesson 2 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 2, generation: 0 }));
 
     // Lesson 2's first save should carry expectedDocumentVersion=null
     useEditorStore.getState().insertBlock('TEXT');
@@ -508,7 +576,7 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
     await flush();
 
-    expect(saveDraftMock).toHaveBeenLastCalledWith(2, {
+    expect(saveDraftMock).toHaveBeenLastCalledWith(1, 2, {
       expectedDocumentVersion: null,
       content: expect.objectContaining({ schemaVersion: 1 }),
     });
@@ -518,7 +586,8 @@ describe('useLessonAutosave — lesson lifecycle isolation', () => {
 describe('useLessonAutosave — runtime verification', () => {
   it('error preserves hasUnsavedChanges=true so user never loses data silently', async () => {
     saveDraftMock.mockRejectedValue(new ApiError({ status: 500, code: 'SERVER', message: 'server error', timestamp: new Date().toISOString() }));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -534,7 +603,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
   it('rapid edits coalesce into a single PUT (debounce)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -554,7 +624,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
   it('consecutive save → mutation → save cycle works correctly', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1)).mockResolvedValueOnce(draftResponse(2));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -574,10 +645,10 @@ describe('useLessonAutosave — runtime verification', () => {
   });
 
   it('initial load with setExpectedVersion shows saved state without any PUT', async () => {
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
     expect(result.current.saveState).toBe('idle');
 
-    act(() => result.current.setExpectedVersion(3, { lessonId: 1, generation: 0 }));
+    act(() => result.current.setExpectedVersion(3, { topicId: 1, lessonId: 1, generation: 0 }));
     expect(result.current.saveState).toBe('saved');
     expect(result.current.hasUnsavedChanges).toBe(false);
     expect(saveDraftMock).not.toHaveBeenCalled();
@@ -585,7 +656,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
   it('conflict preserves hasUnsavedChanges=true', async () => {
     saveDraftMock.mockRejectedValueOnce(new ConflictError('conflict'));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
     getDocumentMock.mockResolvedValue(draftResponse(2));
 
     useEditorStore.getState().insertBlock('TEXT');
@@ -599,7 +671,7 @@ describe('useLessonAutosave — runtime verification', () => {
   });
 
   it('no PUT is sent when revision stays 0 (untouched document)', async () => {
-    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
 
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS * 3);
     await flush();
@@ -610,7 +682,8 @@ describe('useLessonAutosave — runtime verification', () => {
   describe('flush() after autosave — stale revisionRef race condition', () => {
     it('flush() returns true after a debounce save already persisted the current revision', async () => {
       saveDraftMock.mockResolvedValue(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       // Edit → debounce timer scheduled
       useEditorStore.getState().insertBlock('TEXT');
@@ -634,7 +707,8 @@ describe('useLessonAutosave — runtime verification', () => {
     it('flush() returns false with lastError when in-flight autosave fails', async () => {
       // First save succeeds (creates the draft)
       saveDraftMock.mockResolvedValueOnce(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -669,7 +743,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('flush() returns false with conflict state when save gets 409', async () => {
       saveDraftMock.mockResolvedValueOnce(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -695,8 +770,10 @@ describe('useLessonAutosave — runtime verification', () => {
 
   describe('flush() Save & Exit comprehensive scenarios', () => {
     it('Test 1: flush() returns true immediately when idle (no changes)', async () => {
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
       expect(result.current.saveState).toBe('idle');
+      // Simulate completed hydration (no draft yet).
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       const flushResult = await act(async () => result.current.flush());
       expect(flushResult).toBe(true);
@@ -707,7 +784,8 @@ describe('useLessonAutosave — runtime verification', () => {
     it('Test 2: flush() reuses in-flight PUT instead of sending a duplicate', async () => {
       // First edit triggers autosave
       saveDraftMock.mockResolvedValue(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -732,7 +810,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('Test 3: flush() returns true after a completed debounce save', async () => {
       saveDraftMock.mockResolvedValue(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -748,7 +827,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('Test 4: flush() returns false with error when PUT returns 400 validation error', async () => {
       saveDraftMock.mockResolvedValueOnce(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -780,7 +860,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('Test 5: flush() returns false with conflict state on 409', async () => {
       saveDraftMock.mockResolvedValueOnce(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -805,7 +886,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('Test 6: flush() returns false with error on network failure', async () => {
       saveDraftMock.mockResolvedValueOnce(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
@@ -836,12 +918,13 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('Test 7: flush() handles revision changes during in-flight save', async () => {
       saveDraftMock.mockResolvedValueOnce(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       useEditorStore.getState().insertBlock('TEXT');
       await flush();
       // Trigger flush while save is in-flight (or just triggered)
-      let firstFlush: Promise<boolean>;
+      let firstFlush!: Promise<boolean>;
       act(() => {
         firstFlush = result.current.flush();
       });
@@ -852,7 +935,7 @@ describe('useLessonAutosave — runtime verification', () => {
 
       // Second flush should trigger a follow-up save
       saveDraftMock.mockResolvedValueOnce(draftResponse(2));
-      let secondFlush: Promise<boolean>;
+      let secondFlush!: Promise<boolean>;
       act(() => {
         secondFlush = result.current.flush();
       });
@@ -869,7 +952,8 @@ describe('useLessonAutosave — runtime verification', () => {
 
     it('Test 8: full Save & Exit success flow (edit → flush → proceed)', async () => {
       saveDraftMock.mockResolvedValue(draftResponse(1));
-      const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+      const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
       // User edits
       useEditorStore.getState().insertBlock('TEXT');
@@ -893,7 +977,9 @@ describe('useLessonAutosave — runtime verification', () => {
 describe('useLessonAutosave — hydration / dirty-flag regression (PDF autosave-loop)', () => {
   it('hydration (setExpectedVersion) does not arm a spurious PUT for pre-hydration revisions', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(633));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: undefined as unknown as number, lessonId: 1 }), {
+      wrapper: createWrapper(),
+    });
 
     // Mount-time edits (e.g. CanvasViewport one-shots): revision 0 → 2.
     useEditorStore.getState().insertBlock('TEXT');
@@ -915,7 +1001,8 @@ describe('useLessonAutosave — hydration / dirty-flag regression (PDF autosave-
 
   it('a successful full save clears the store dirty flag', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -930,7 +1017,8 @@ describe('useLessonAutosave — hydration / dirty-flag regression (PDF autosave-
 
   it('a save with an asset-less shell keeps the dirty flag (shell never reaches the server)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
-    renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
 
     useEditorStore.getState().insertBlock('TEXT');
     useEditorStore.getState().insertBlock('IMAGE');
@@ -941,7 +1029,7 @@ describe('useLessonAutosave — hydration / dirty-flag regression (PDF autosave-
 
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
     // The IMAGE shell is omitted from the wire — only the TEXT block is sent.
-    const sentContent = saveDraftMock.mock.calls[0]?.[1]?.content as { blocks?: unknown[] };
+    const sentContent = saveDraftMock.mock.calls[0]?.[2]?.content as { blocks?: unknown[] };
     expect(sentContent.blocks).toHaveLength(1);
     // …so the store must stay dirty: server-unknown bytes remain locally.
     expect(useEditorStore.getState().isDirty).toBe(true);

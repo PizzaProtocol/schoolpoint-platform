@@ -9,13 +9,15 @@ vi.mock('../assetResolver', () => ({
   }),
 }));
 
-function baseBlock<T extends LessonBlock>(overrides: T): T {
+function baseBlock(
+  overrides: { type: LessonBlock['type']; data: LessonBlock['data']; id?: string },
+): LessonBlock {
   return {
     ...overrides,
     id: overrides.id ?? 'block-1',
     version: 1 as const,
     position: { x: 0, y: 0 },
-  } as T;
+  } as LessonBlock;
 }
 
 describe('lessonMapper', () => {
@@ -257,6 +259,15 @@ describe('lessonMapper', () => {
     const block = baseBlock({
       type: 'QUESTION_REFERENCE' as const,
       data: { activityId: 1, questionId: 'q-1' },
+    });
+    const doc = await mapLessonToExportDocument('T', [block]);
+    expect(doc.blocks).toHaveLength(0);
+  });
+
+  it('EPUB block returns null (unsupported — book export out of scope, like PDF/AUDIO)', async () => {
+    const block = baseBlock({
+      type: 'EPUB' as const,
+      data: { assetId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', title: 'book.epub' },
     });
     const doc = await mapLessonToExportDocument('T', [block]);
     expect(doc.blocks).toHaveLength(0);

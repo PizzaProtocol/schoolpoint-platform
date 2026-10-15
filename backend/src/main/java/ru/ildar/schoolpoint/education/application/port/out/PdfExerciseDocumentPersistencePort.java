@@ -28,5 +28,24 @@ public interface PdfExerciseDocumentPersistencePort {
     @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND d.question IS NOT NULL AND d.isDeleted = false")
     List<PdfExerciseDocumentEntity> findByExerciseIdAndQuestionIdIsNotNullAndIsDeletedFalse(@Param("exerciseId") Long exerciseId);
 
+    /**
+     * GC reference scan (Phase 5.4): storage keys of all documents that hold a
+     * reference. Soft-deleted documents are excluded; parent exercise state is
+     * intentionally ignored (deleted/archived exercises are restorable). Mirrors
+     * the question-deleted exclusion of {@code findByExercise_IdAndIsDeletedFalse}.
+     */
+    @Query("SELECT d.mediaAsset.storageKey FROM PdfExerciseDocumentEntity d "
+            + "WHERE d.isDeleted = false AND (d.question IS NULL OR d.question.isDeleted = false)")
+    List<String> findActiveReferencedStorageKeys();
+
+    /**
+     * GC final reference re-check (Phase 5.4): whether any reference to the
+     * storage key exists. Used only for deletion candidates.
+     */
+    @Query("SELECT CASE WHEN COUNT(d) > 0 THEN true ELSE false END FROM PdfExerciseDocumentEntity d "
+            + "WHERE d.mediaAsset.storageKey = :storageKey AND d.isDeleted = false "
+            + "AND (d.question IS NULL OR d.question.isDeleted = false)")
+    boolean existsActiveReference(@Param("storageKey") String storageKey);
+
     <S extends PdfExerciseDocumentEntity> S save(S entity);
 }

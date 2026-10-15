@@ -7,6 +7,14 @@ import { useLessonEditorContext } from './LessonEditorContext';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
 import { requestAudioPick } from '../blocks/audio/audioPickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
+import { requestEpubPick } from '../blocks/epub/epubPickRequest';
+import {
+  alignBlocksVertically,
+  findAnchorBlock,
+  loadBlockLayouts,
+  saveBlockLayout,
+} from '../model/blockLayout';
+import { usePdfPanelStore } from '../model/pdfPanelStore';
 
 /**
  * Block palette (toolbar panel). Consumed from the registry — a future
@@ -19,17 +27,55 @@ import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
  */
 export function BlockPalette(): ReactNode {
   const definitions = getPaletteDefinitions();
-  const { disabled } = useLessonEditorContext();
+  const { disabled, lessonId } = useLessonEditorContext();
 
   const insertAfterSelection = (type: LessonBlockType): void => {
     const { document, selectedBlockId, insertBlockAt } = useEditorStore.getState();
     const blocks = document.blocks;
+    // Anchor = explicit selection, else the LAST canvas block (pinned AUDIO
+    // skipped — no canvas node). Sequential adds therefore keep stacking
+    // even when the click was released: Audio → PDF → Audio always knows
+    // the PDF came before it. Array order still decides the insert index.
+    const anchorBlock = findAnchorBlock(blocks, selectedBlockId);
     let at = blocks.length;
-    if (selectedBlockId != null) {
-      const index = blocks.findIndex((block) => block.id === selectedBlockId);
+    if (anchorBlock != null) {
+      const index = blocks.findIndex((block) => block.id === anchorBlock.id);
       if (index >= 0) at = index + 1;
     }
+    // Geometry snapshot BEFORE the insert (canonical document). The chain
+    // slot is computed STRICTLY through `alignBlocksVertically`: the fresh
+    // block is appended at the chain end, so it docks exactly under the
+    // previous block (`STACK_GAP`) with x = 0 — no escape search, no
+    // diagonal. The palette has no live measurements: overlay sizes feed
+    // the height map, everything else resolves inside `align` (collapsed
+    // PDF → 48, expanded PDF → 700, audio → 64, floors).
+    const prevBlocks = blocks;
+    const prevLayouts = loadBlockLayouts(lessonId);
     const id = insertBlockAt(type, at);
+    if (id == null) return;
+    // The canvas adapter renders resting nodes from the CANONICAL
+    // block.position, so the slot must be committed to the document —
+    // otherwise the block stays at the factory default on top of the
+    // previous one. Only the new block is committed: blocks above keep
+    // their exact positions even when the ideal chain drifted.
+    const panelState = usePdfPanelStore.getState();
+    const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
+    const measured = new Map<string, number>();
+    for (const block of prevBlocks) {
+      const height = prevLayouts.get(block.id)?.height;
+      if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+        measured.set(block.id, height);
+      }
+    }
+    const created = useEditorStore.getState().document.blocks.find((block) => block.id === id);
+    let entry = { x: 0, y: 0 };
+    if (created != null) {
+      const aligned = alignBlocksVertically([...prevBlocks, created], effectiveExpanded, measured);
+      const slot = aligned[aligned.length - 1];
+      if (slot != null) entry = { x: slot.position.x, y: slot.position.y };
+    }
+    useEditorStore.getState().setBlockPositions([{ id, x: entry.x, y: entry.y }]);
+    saveBlockLayout(lessonId, id, entry);
     // IMAGE opens the file picker immediately: no second click inside the block.
     if (type === 'IMAGE' && id != null) {
       requestImagePick(id);
@@ -43,6 +89,10 @@ export function BlockPalette(): ReactNode {
     // effect/async continuation loses browser user activation.
     if (type === 'PDF' && id != null) {
       requestPdfPick(id);
+    }
+    // Same one-click flow for EPUB (synchronous user activation, as above).
+    if (type === 'EPUB' && id != null) {
+      requestEpubPick(id);
     }
   };
 

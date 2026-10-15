@@ -122,6 +122,15 @@ public final class DocumentLimits {
     /** Максимальная длина отображаемого названия PDF-блока. */
     public static final int MAX_PDF_TITLE_LENGTH = 255;
 
+    /* ── EPUB block limits (block-epub.json должна оставаться синхронизированной) ── */
+
+    /**
+     * Максимальная длина авторской начальной позиции EPUB-блока
+     * (CFI/href; тот же порядок, что персональный прогресс
+     * в lesson_editor_state.epub_location).
+     */
+    public static final int MAX_EPUB_LOCATION_LENGTH = 2048;
+
     /** Максимальная длина текста TEXT_BOX-аннотации. */
     public static final int MAX_PDF_TEXT_BOX_LENGTH = 2000;
 

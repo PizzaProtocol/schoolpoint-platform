@@ -18,7 +18,7 @@ vi.mock('@/shared/api/client/ApiClient', () => ({
   },
 }));
 
-function renderSelect(props: { value?: number[]; subjectId?: number | null; disabled?: boolean } = {}) {
+function renderSelect(props: { value?: number[]; subjectId?: number | null; programId?: number | null; disabled?: boolean } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -30,6 +30,7 @@ function renderSelect(props: { value?: number[]; subjectId?: number | null; disa
           value={props.value ?? []}
           onChange={fixture.onChange}
           subjectId={props.subjectId !== undefined ? props.subjectId : 10}
+          programId={props.programId !== undefined ? props.programId : 1}
           disabled={props.disabled}
         />
       </ThemeProvider>
@@ -44,7 +45,7 @@ beforeEach(() => {
       return { content: [{ id: 501, subjectId: 10 }] };
     }
     if (url.includes('/topics')) {
-      return { content: [] };
+      return [];
     }
     return { content: [] };
   });
@@ -57,18 +58,18 @@ describe('TopicMultiSelect', () => {
     expect(labels.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('loads topics when subjectId is provided', async () => {
+  it('loads topics when subjectId and programId are provided', async () => {
     mockGet.mockImplementation(async (url: string) => {
       if (url.includes('/program-grade-subjects') && !url.includes('/topics')) {
         return { content: [{ id: 501, subjectId: 10 }] };
       }
       if (url.includes('/topics')) {
-        return { content: [{ id: 1, title: 'Алгебра', code: 'T-1' }] };
+        return [{ id: 1, title: 'Алгебра', code: 'T-1' }];
       }
       return { content: [] };
     });
 
-    renderSelect({ subjectId: 10 });
+    renderSelect({ subjectId: 10, programId: 1 });
 
     await userEvent.click(screen.getByRole('combobox'));
 
@@ -83,12 +84,12 @@ describe('TopicMultiSelect', () => {
         return { content: [{ id: 501, subjectId: 10 }] };
       }
       if (url.includes('/topics')) {
-        return { content: [{ id: 1, title: 'Алгебра', code: 'T-1' }] };
+        return [{ id: 1, title: 'Алгебра', code: 'T-1' }];
       }
       return { content: [] };
     });
 
-    renderSelect({ subjectId: 10 });
+    renderSelect({ subjectId: 10, programId: 1 });
 
     await userEvent.click(screen.getByRole('combobox'));
     await userEvent.click(await screen.findByRole('option', { name: /Алгебра/ }));
@@ -109,7 +110,7 @@ describe('TopicMultiSelect', () => {
   });
 
   it('shows empty state when no topics found', async () => {
-    renderSelect({ subjectId: 10 });
+    renderSelect({ subjectId: 10, programId: 1 });
 
     await userEvent.click(screen.getByRole('combobox'));
 
@@ -124,21 +125,34 @@ describe('TopicMultiSelect', () => {
         return { content: [{ id: 501, subjectId: 10 }] };
       }
       if (url.includes('/topics')) {
-        return { content: [{ id: 1, title: 'Алгебра', code: 'T-1' }] };
+        return [
+          { id: 1, title: 'Алгебра', code: 'T-1' },
+          { id: 2, title: 'Геометрия', code: 'T-2' },
+        ];
       }
       return { content: [] };
     });
 
-    renderSelect({ subjectId: 10 });
+    renderSelect({ subjectId: 10, programId: 1 });
 
+    // Поиск дебаунсится (~300мс) и фильтруется на клиенте:
+    // запрос уходит без search-параметра, фильтр применяется к загруженному списку.
     const combobox = screen.getByRole('combobox');
     await userEvent.type(combobox, 'алг');
 
     await waitFor(() => {
-      expect(mockGet).toHaveBeenCalledWith(
-        expect.stringContaining('/topics'),
-        expect.objectContaining({ params: expect.objectContaining({ search: 'алг' }) }),
-      );
+      expect(screen.getByRole('option', { name: /Алгебра/ })).toBeInTheDocument();
+    });
+    // После срабатывания дебаунса (~300мс) несовпадающая опция отфильтровывается
+    await waitFor(() => {
+      expect(screen.queryByRole('option', { name: /Геометрия/ })).not.toBeInTheDocument();
+    });
+
+    // Несовпадающий запрос — пустое состояние
+    await userEvent.clear(combobox);
+    await userEvent.type(combobox, 'xyz');
+    await waitFor(() => {
+      expect(screen.getByText('Темы не найдены')).toBeInTheDocument();
     });
   });
 });

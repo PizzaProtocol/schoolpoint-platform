@@ -24,7 +24,7 @@ function findMissing(
 
 function findKnownPermissionCodes(): string[] {
   return PermissionCatalog.values().filter(
-    (v): v is string => typeof v === 'string',
+    (v) => typeof v === 'string',
   );
 }
 

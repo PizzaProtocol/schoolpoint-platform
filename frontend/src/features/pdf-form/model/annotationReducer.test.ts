@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { editorReducer } from './editorReducer';
 import { INITIAL_STATE } from './types';
+import type { EditorState } from './types';
 import type { PdfAnnotation } from './annotationTypes';
 
 function makePencil(pageIndex = 0, sortOrder = 0, id = 'a1'): PdfAnnotation {
@@ -36,7 +37,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('ADD_ANNOTATION stores in PDF coords and respects sortOrder', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, pageDimensions: { 0: { width: 612, height: 792 } } };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, pageDimensions: { 0: { width: 612, height: 792 } } };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a1') });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 1, 'a2') });
     expect(state.annotations).toHaveLength(2);
@@ -50,14 +51,14 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('DELETE_ANNOTATION removes by id', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a1') });
     state = editorReducer(state, { type: 'DELETE_ANNOTATION', annotationId: 'a1' });
     expect(state.annotations).toHaveLength(0);
   });
 
   it('CLEAR_PAGE_ANNOTATIONS is page-specific', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a1') });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(1, 1, 'a2') });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makeHighlight(0, 2, 'h1') });
@@ -66,7 +67,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('annotations are isolated per pageIndex', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a0') });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(1, 1, 'a1') });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(2, 2, 'a2') });
@@ -76,7 +77,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('UNDO/REDO includes annotations (single history)', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a1') });
     expect(state.annotations).toHaveLength(1);
     state = editorReducer(state, { type: 'UNDO' });
@@ -87,7 +88,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('DELETE_PAGE removes annotations of that source page', () => {
-    let state = {
+    let state: EditorState = {
       ...INITIAL_STATE,
       mode: 'DESIGN' as const,
       totalPages: 2,
@@ -101,9 +102,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('old exercises without annotations field still work (SET_FIELDS preserves annotations)', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotations: [makePencil(0, 0, 'a1')] } as any;
     // Simulate old snapshot without annotations key
-    const oldState = { ...INITIAL_STATE, fields: [], mode: 'DESIGN' as const } as any;
     // Should not crash when annotations is undefined; reducer treats as []
     const withAnno = editorReducer({ ...INITIAL_STATE, annotations: [], mode: 'DESIGN' as const }, { type: 'SET_ANNOTATIONS', annotations: undefined as unknown as PdfAnnotation[] });
     expect(withAnno.annotations).toEqual([]);
@@ -116,7 +115,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('UNDO DELETE_ANNOTATION restores, REDO re-deletes (single history)', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a1') });
     state = editorReducer(state, { type: 'DELETE_ANNOTATION', annotationId: 'a1' });
     expect(state.annotations).toHaveLength(0);
@@ -128,7 +127,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('VIEW blocks DELETE_ANNOTATION and CLEAR_PAGE_ANNOTATIONS', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a1') });
     // Switch to VIEW and attempt delete
     state = { ...state, mode: 'VIEW' as const };
@@ -160,7 +159,7 @@ describe('Annotation reducer — Phase 2/3', () => {
     const a2 = makePencil(0, 2, 'a2');
     const a0 = makePencil(0, 0, 'a0');
     const a1 = makePencil(0, 1, 'a1');
-    let state = {
+    let state: EditorState = {
       ...INITIAL_STATE,
       mode: 'DESIGN' as const,
       fields: [{ id: 'f1', name: 'field', type: 'TEXT' as const, pageIndex: 0, rect: { x: 0, y: 0, width: 20, height: 10 }, value: '', required: false, readOnly: false }],
@@ -173,7 +172,7 @@ describe('Annotation reducer — Phase 2/3', () => {
   });
 
   it('CLEAR_PAGE_ANNOTATIONS undo restores only cleared page', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const };
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(0, 0, 'a0') });
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: makePencil(1, 1, 'a1') });
     state = editorReducer(state, { type: 'CLEAR_PAGE_ANNOTATIONS', pageIndex: 0 });

@@ -26,7 +26,7 @@ function useSubjectSearch(search: string, enabled: boolean) {
   return useQuery({
     queryKey: ['subjects', 'search', search],
     queryFn: async (): Promise<SubjectOption[]> => {
-      const params: Record<string, string | number> = { page: 0, size: 20, sort: 'name,asc', active: true };
+      const params: Record<string, string | number | boolean> = { page: 0, size: 20, sort: 'name,asc', active: true };
       if (search) params.search = search;
       const data = await apiClient.get<{ content: { id: number; name: string; active: boolean }[] }>(
         `${API_ENDPOINTS.reference.subjects}`,

@@ -102,14 +102,14 @@ function AssignmentDiff({ details }: { details: Record<string, string | null> })
           <Typography variant="caption" sx={{ fontSize: '0.65rem', color: 'text.secondary', minWidth: 80, fontWeight: 500 }}>
             {t('roleAudit.previousRole')}
           </Typography>
-          <Chip label={prev ? roleDisplayName(prev, t as (key: string) => string) : '—'} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} variant="outlined" />
+          <Chip label={prev ? roleDisplayName(prev) : '—'} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} variant="outlined" />
         </Box>
         <Typography variant="caption" sx={{ fontSize: '0.6rem', color: alpha('#000', 0.25), pl: 11 }}>↓</Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Typography variant="caption" sx={{ fontSize: '0.65rem', color: 'text.secondary', minWidth: 80, fontWeight: 500 }}>
             {t('roleAudit.newRole')}
           </Typography>
-          <Chip label={next ? roleDisplayName(next, t as (key: string) => string) : '—'} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} color="primary" variant="outlined" />
+          <Chip label={next ? roleDisplayName(next) : '—'} size="small" sx={{ fontSize: '0.65rem', height: 22, fontWeight: 600, fontFamily: 'monospace' }} color="primary" variant="outlined" />
         </Box>
       </Stack>
     </Box>

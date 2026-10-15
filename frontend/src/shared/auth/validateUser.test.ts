@@ -22,7 +22,11 @@ function baseUser(overrides: Partial<User> = {}): User {
 
 describe('validateUser permissions', () => {
   it('accepts legacy/deprecated permission codes present in the DB but not in the catalog', () => {
-    const user = baseUser({
+    // validateUser takes an unknown wire payload and intentionally tolerates
+    // legacy codes (see validatePermissionsArray), so the payload is built at
+    // the raw level: User.permissions is deliberately typed as catalog-only.
+    const result = validateUser({
+      ...baseUser(),
       permissions: [
         PermissionCode.DASHBOARD_VIEW,
         'ADMIN_WORKSPACE',
@@ -30,7 +34,6 @@ describe('validateUser permissions', () => {
         'USER_VERIFY_EMAIL',
       ],
     });
-    const result = validateUser(user);
     expect(result.permissions).toContain('ADMIN_WORKSPACE');
     expect(result.permissions).toContain('SETTINGS_MANAGE');
   });

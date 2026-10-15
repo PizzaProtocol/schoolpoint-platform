@@ -19,11 +19,66 @@ lesson-editor/
   pages/         Top-level editor page
 ```
 
-### Block Types (14 registered)
+### Block Types (15 registered)
 
-TEXT, HEADING, QUOTE, CALLOUT, DIVIDER, MATH, YOUTUBE, IMAGE, FILE, **AUDIO**, **PDF**, DRAWING, ACTIVITY_REFERENCE, QUESTION_REFERENCE
+TEXT, HEADING, QUOTE, CALLOUT, DIVIDER, MATH, YOUTUBE, IMAGE, FILE, **AUDIO**, **PDF**, **EPUB**, DRAWING, ACTIVITY_REFERENCE, QUESTION_REFERENCE
 
 Disabled placeholders: EXCALIDRAW, CALCULATOR
+
+### EPUB book (unified document panel)
+
+Native lesson block for EPUB books (ADR-015). Backend contract mirrors
+PDF: `BlockType.EPUB`, `document-schema/block-epub.json` (`assetId` UUID
+required, `title` ≤255, `initialEpubLocation` ≤2048 optional,
+`additionalProperties: false`), `EpubBlockValidator`, `BlockRegistry` entry
+(`enabled/publishable/meaningful = true`), `MeaningfulContentPolicy`
+(`assetId` non-blank), `BlockAssetTypes` EPUB→FILE, `BlockAssetKeys`
+generic (ownership on save AND publish via
+`LessonDocumentAssetValidationService`). Upload: `.epub` → FILE asset
+(`application/epub+zip`), magic bytes + full OCF check
+(`EpubStructureValidator`: mimetype-first, container.xml, OPF rootfile,
+XXE-safe, traversal/duplicate/zip-bomb caps) in `MediaUploadService`
+before storage; 50 MB shared FILE budget. Export: explicit
+`UnsupportedOperationException` next to PDF (frontend mapper skips `null`).
+
+- **Persisted**: `data.assetId` + optional `title` + optional author
+  `initialEpubLocation`. Nothing else — no progress, no chapters, no bytes.
+- **Personal progress**: `lesson_editor_state` V195 (`expanded_block_kind`,
+  `expanded_epub_block_id`, `epub_location` ≤2048 opaque CFI/href; legacy
+  pdf column untouched). Restore: saved → author → start; stale CFI falls
+  through with a notice. Close clears the progress slot (one slot, no
+  history). PUTs: structural immediate (PDF states keep the legacy body),
+  progress debounced 1500 ms.
+- **Frontend**: `EpubBlockData`/`EpubBlock` (`model/types.ts`),
+  `epubBlockDefinition` (registry, after PDF — parity order),
+  `EPUB` tool (MEDIA, LESSON-only, `addBlockToolToLessonType`),
+  `blocks/epub/` (`epubValidation`, `epubPickRequest` one-click flow,
+  `epubBlockCommands`, `EpubBlock` editor, `LessonEpubHost` on epub.js
+  0.3.93 + `epubLocation` pure helpers), `EpubNode` (free resize, no
+  `keepAspectRatio` — reflow content), unified `PdfPanelDock` (kind-aware
+  header/replace/delete, stable testids), `pdfPanelStore` kind + progress
+  mirror (PDF callers unchanged via `open(id)` default).
+- **Viewer**: `allowScriptedContent: false` (no book JS), bytes from the
+  authenticated download (no viewer network), generation guard +
+  `key={block.id:assetId}` + stable-portal transplant (one runtime),
+  ResizeObserver reflow (no rebuild), TOC/chapters/prev-next/%.
+- **Chapter navigation**: TOC resolved once per book against the loaded
+  spine (nav-relative → spine-relative + fragment; unresolvable entries get
+  an explicit error path, never a blind display). Toolbar: page prev/next,
+  chapter prev/next (sequential flat order incl. nested, bounds-disabled),
+  TOC popover button (hierarchy indent, current highlight, own scroll),
+  current-chapter title derived from the live position (neutral when
+  unknown — never stale; block title untouched). No-TOC books: controls
+  disabled, page turning intact. Progress/Reload/panel unaffected.
+- **Geometry**: layout overlay only (`defaultBlockSizeForType` EPUB floor
+  260×200 from `EPUB_NODE_MIN_*`; compact/expanded chain heights shared
+  with PDF).
+- **Tests**: backend (`EpubBlockValidatorTest`, `EpubStructureValidatorTest`,
+  `FileTypePolicyEpubTest`, V195 service tests, upload/schema/asset/export
+  cases) + frontend (validation/pick/commands/location/tool/adapters/panel/
+  sync/mapper) + `e2e/epub-tool-smoke.*` harness with `minimal-book.epub`
+  fixture — all PREPARED, NOT RUN.
+- Manual scenario: `docs/ai/epub-manual-verification.md`.
 
 ### AUDIO block
 
@@ -33,28 +88,90 @@ additive and mirrors IMAGE/FILE: `BlockType.AUDIO`,
 `additionalProperties: false`), `SimpleBlockValidators.AUDIO`
 (`AssetRefValidator("AUDIO", false)`), `BlockRegistry` entry
 (`enabled/publishable/meaningful = true`), `MeaningfulContentPolicy`
-(`assetId` non-blank), and `BlockAssetKeys.extract` — AUDIO **must** stay in
-that last one, otherwise `MediaAssetOwnershipGuard` would stop checking
+(`assetId` non-blank), and `BlockAssetKeys.extractTyped` — AUDIO **must** stay in
+that last one, otherwise the asset validation would stop checking
 cross-lesson asset references on draft save and publish.
+- **Reference integrity (Phase 5.2):** every media reference is validated
+before persistence, identically for draft save and publish, in a single
+batch query: the asset must exist, be non-deleted, belong to the lesson,
+and match the block's expected `AssetType` (`BlockAssetTypes`:
+IMAGE→IMAGE, FILE→FILE, PDF→FILE, AUDIO→AUDIO). Mismatches are rejected
+with `BusinessException`; runtime streaming (`AudioStreamAccessPolicy`)
+stays an additional, not replacing, protection layer.
 
 - **Persisted**: `data.assetId` (media asset UUID, same convention as
-  IMAGE/FILE) + optional `data.title`. Nothing else — no URL, no peaks, no
-  position, no MIME, no bytes.
-- **Runtime only** (never in the document): MediaSource/SourceBuffer, the
-  authenticated stream fetch, the waveform, playback position and player
-  status all live inside `SchoolPointAudioPlayer`
-  (`frontend/src/shared/audio/`, ADR-009). Play/pause/seek never touch
-  `editorStore`, so there is no revision bump, no autosave and no dirty flag.
+IMAGE/FILE) + optional `data.title` + optional `data.pinned` presentation
+flag (`true` = editor-level pinned area, missing = canvas; backend
+`block-audio.json` allows the boolean explicitly). Nothing else — no URL, no
+peaks, no position, no MIME, no bytes.
+- **Canvas default, explicit pin:** `createAudioBlock()` carries NO `pinned`
+key, so a fresh AUDIO is born as an ordinary canvas block strictly below
+the selected block (`placeBelowRect`: `newY = prev.y + prev.currentHeight
++ GAP`, same column — shared by the palette and canvas Add flows).
+Pinning stays an explicit user action (the card menu "Закрепить"), which
+moves the block into the compact editor-level `PinnedAudioArea` above the
+canvas (slim band, no title row). While the Lesson PDF panel holds the
+full-area takeover (maximized: the canvas wrapper leaves layout and canvas
+nodes become unreachable), the bands temporarily host EVERY audio block,
+split by document position relative to the expanded PDF — audios above it
+on top, audios below it in a bottom band under the panel — so no player
+ever jumps across the PDF. Pinned blocks always stay on top; a
+stale/unknown expanded id falls back to a single top band. Unpinned players
+mount fresh on takeover enter and
+return to the canvas on collapse with no document mutation (no implicit
+pin is ever written); pinned players keep stable keys/DOM identity across
+the toggle, so pinned playback is not interrupted. The takeover predicate
+is shared (`isPdfTakeover` in `pdfPanelStore`, used by both `LessonEditor`
+and `PinnedAudioArea`). The upload commit (`commitAudioData`)
+preserves the CURRENT flag (never forced), so an explicit mid-upload unpin
+is not clobbered and fresh blocks stay on canvas. `sanitizeBlock` /
+`blockForPayload` round-trip an explicit `true` only — legacy documents
+without the key keep hydrating as canvas blocks (never implicitly
+re-pinned).
+- **Runtime only** (never persisted): MediaSource/SourceBuffer, the
+authenticated stream fetch, playback position and player
+status all live inside `SchoolPointAudioPlayer`
+(`frontend/src/shared/audio/`, ADR-009). Progress is the real wavesurfer.js
+waveform in the normal regular panel (`WaveformBar`, snapshot-driven
+times/keyboard; click/drag seek owned by the renderer) and a component-owned
+thin linear bar (`LinearSeekBar`, same `seekToSeconds` transport API) in the
+normal compact density and in the detached card;
+the adapter runs with `renderWaveform: true` in normal mode and `false` in
+detached mode (no peaks/import there) through the same transport either way.
+Play/pause/seek never touch
+`editorStore`, so there is no revision bump, no autosave and no dirty flag.
 - Files: `blocks/audio/AudioBlock.tsx` (definition + editor + renderer),
-  `audioValidation.ts` (extension/size client check mirroring
-  `MediaProperties.audioMaxBytes` = 50 MB), `audioPickRequest.ts` (one-click
-  picker after palette insert), `components/AudioNode.tsx` (canvas node).
+`audioValidation.ts` (extension/size client check mirroring
+`MediaProperties.audioMaxBytes` = 50 MB), `audioPickRequest.ts` (one-click
+picker after palette insert), `components/AudioNode.tsx` (canvas node).
 - Canvas: `canvasAdapter` projects AUDIO to canvas kind `audio`, so the node
   hosts the registry editor permanently (like `ImageNode`) instead of the
   read-only `StaticBlockNode` — the upload dropzone and the Add flow's pending
   picker live in the editor. Resize uses the generic `NodeResizeControl` +
   CanvasViewport `dimensions` overlay (client-side, **not** persisted, because
   the AUDIO document contract stores only `assetId` + `title`).
+- Canvas compact card: a detached AUDIO node keeps its natural
+  content-driven size — the compact two-row waveform card (capped at 400px
+  `DETACHED_CARD_MAX_WIDTH` + 16px frame padding = 416px
+  `AUDIO_NODE_COMPACT_WIDTH`), never the full working-area width. No
+  pane-derived width is applied to the node (`deriveStableNodes` ignores the
+  `audioFlowWidth` value for sizing; the frame follows the TextNode
+  `fixedWidth` precedent: `width: 100%` only when the layout overlay carries
+  an explicit manual-resize width, otherwise capped content size).
+   `audioFlowWidth` survives placement-only (collision rects in
+   `documentBlocksToRects`), so new blocks still reserve a full-pane
+   footprint when cascading and never overlap. A manually resized AUDIO
+   keeps its overlay width (same field, never clobbered). Nothing is
+   persisted to the document either way. The node frame itself is
+   transparent (`bgcolor: transparent`) — the player card is the only paper
+   surface, so there is no second rounded rectangle behind it; the
+   selection/hover outline and resize markers are untouched.
+   New AUDIO blocks
+   cascade straight down (x fixed, `findFreeAudioPlacement`) so every
+   recording stays left-flush. Fresh-load framing (`fitView`) ignores AUDIO
+   nodes (a lone recording keeps the identity viewport). Pinned area, preview
+   and Exercise keep their own container widths and the full-width normal
+   waveform panel (the detached canvas card keeps the thin linear bar).
 - Pointer isolation: the player area carries XYFlow's `nodrag nopan`, so
   pressing play or seeking never starts a node drag or a canvas pan; empty
   areas of the node still drag it.
@@ -185,6 +302,16 @@ PdfNode → PdfBlockEditor → LessonPdfHost → LessonPdfAdapter
   nodes and viewport survive, no viewport operation fires. Toggle button in
   the dock header («Развернуть»/«Свернуть обратно»); dock-agnostic, portal
   and runtime untouched.
+- **Panel expanded id** (per-user server state, ADR-011): `expandedBlockId`
+  is owned by `lesson_editor_state` (one row per (user, lesson),
+  `GET/PUT …/editor-state`, `LESSON_VIEW` + readable). The panel store is
+  the optimistic mirror (`open()`/`close()` apply instantly);
+  `useLessonEditorStateSync` applies the server value once per lesson
+  unless locally touched and persists toggles through a chained PUT
+  (last-wins, responses never overwrite local state, failures surface as
+  `syncError`). Never enters `lesson_document`: no `revision` bump, no
+  document autosave, no 409, no publish pollution. Dock placement stays a
+  per-browser localStorage preference.
 - **Adapter** (`blocks/pdf/lessonPdfAdapter.ts`, pure): `PdfBlockField` ↔
   `PdfExerciseField` (geometry + prefill + additive `fontSize`/`textColor`
   round-trip; grading/correctAnswers/detector metadata never cross);
@@ -225,6 +352,61 @@ PdfNode → PdfBlockEditor → LessonPdfHost → LessonPdfAdapter
 - The empty placeholder is UI-only in both modes (idle preview `Box`, editing `::before`) and never becomes block content.
 - Because a click opens an editing session, the canvas keyboard guards (Delete/Backspace remove a node) only apply when no block is being edited: click → `Escape` → `Delete`.
 
+### Dynamic Flow — Push-Down / Pull-Up + expanded drag lock
+
+Universal, type-agnostic vertical flow for ANY block type (Audio, PDF, Text,
+Image, …):
+
+- **Pure shift** (`shiftBlocksBelow` in `model/blockLayout.ts`): given the
+  changed block id and `deltaHeight`, every block with
+  `position.y > anchor.y` moves to `newY = currentY + deltaHeight`, `x`
+  unchanged. Immutable, no-op (same reference) for unknown ids, zero /
+  non-finite deltas, or nothing below.
+- **Store** (`applyBlockHeightDelta` in `model/editorStore.ts`): applies the
+  pure shift to the canonical document in ONE revision bump (regular
+  autosave) with debounced history (live resize frames collapse into one
+  undo step, the typing precedent). Full no-op under readOnly.
+- **Live wiring** (`CanvasViewport`): a resize gesture whose height axis
+  moves shifts the blocks below per-frame by the exact delta (per-gesture
+  baseline ref, so rapid frames never double-shift); width-only frames never
+  shift. Panel open/close deliberately does NOT move positions (the expanded
+  PDF node is hidden and the panel is a flex sibling — no canvas overlap).
+- **Settle poll:** placements bake pre-measure floors while the live DOM
+  renders taller (player chrome, placeholder + controls) — a single
+  toggle-time pass often reads stale heights (hidden nodes measure
+  nothing), so a bounded `createSettlePoll` keeps re-checking with settled
+  measurements until the diff is empty AND every chain block is measured
+  (manual overlay sizes count as settled) or the frame cap hits — never
+  infinite. Empty diffs commit nothing; cleanup cancels on lesson
+  switch/unmount/StrictMode replay. Non-expanded PDFs let live
+  measurements win (`live ?? 48`), same render-truth rule as every other
+  type.
+- **Expanded drag lock** (`deriveStableNodes(..., expandedBlockId)`): the
+  expanded block's node gets `draggable: false` + the `nodrag` wrapper class
+  (part of the node stability key — expand/collapse rebuilds exactly that
+  node once).
+- **Strict below-anchor placement** (`placeBelowRect` + `VERTICAL_FLOW_GAP`,
+  used by the palette `insertAfterSelection` and the canvas Add flow):
+  the anchor is the explicit selection, else the LAST canvas block
+  (`findAnchorBlock` — pinned AUDIO skipped, `null` on empty documents).
+  The new block is placed EXACTLY at `newX = prev.x`,
+  `newY = prev.y + prev.currentHeight + GAP` with NO collision-escape
+  search on the anchor path (any escape on a mis-estimated height throws
+  the block hundreds of pixels away; the anchor is the last block, so the
+  spot is free by construction). AUDIO docks tighter (`AUDIO_ANCHOR_GAP` =
+  16: a player below a collapsed PDF strip lands at `anchor.y + 48 + 16`);
+  every other type uses `VERTICAL_FLOW_GAP` (24). `currentHeight` = live
+  measurement → overlay size → compact `COLLAPSED_PDF_HEIGHT` (48) for a
+  compact PDF anchor (non-expanded placeholder or panel-collapsed dock) →
+  per-type floor. The cascade survives only on the anchor-less path (empty
+  document).
+- **AUDIO drag zones (split, the PDF precedent):** the node frame and empty
+  areas drag the canvas node (`draggable: true`, no `nodrag` on the editor
+  root); only the player subtree carries `nodrag nopan`, so transport
+  gestures never start a drag. The asset-less dropzone is draggable with a
+  press-travel guard (`DROPZONE_DRAG_SLOP` = 8, the TextNode precedent), so
+  a drag never pops the file picker on release.
+
 ### Document Format (JSONB)
 
 ```json
@@ -244,11 +426,11 @@ PdfNode → PdfBlockEditor → LessonPdfHost → LessonPdfAdapter
 
 ### State Management (editorStore.ts)
 
-Key state: document, selectedBlockId, selectedBlockIds, focusedBlockId, isDirty, revision, readOnly, drawingPast/drawingFuture
+Key state: document, selectedBlockId, selectedBlockIds, focusedBlockId, isDirty, revision, readOnly, history (document-level undo/redo)
 
 **Key invariants:**
 - MAX_BLOCKS = 128
-- DRAWING_HISTORY_LIMIT = 100
+- HistoryManager cap = 200 entries (debounced typing collapses into one step)
 - `revision` drives autosave; `isDirty` is UI-only
 - Unknown block ids silently ignored
 - **Local-only shell preservation:** asset-less IMAGE/AUDIO/PDF blocks
@@ -286,7 +468,7 @@ Plugin-based: `defineBlock<TType>()` registers a block with type inference. `cre
 - PencilSurface / EraserSurface — pointer-event-based
 - One DRAWING block per lesson (V1 limitation)
 - Split strokes by eraser path algorithm
-- Drawing undo/redo is isolated (in-memory only, reload drops history)
+- Drawing commits are part of the document-level undo/redo history (in-memory only, reload drops history)
 
 ### Backend API
 
@@ -305,7 +487,7 @@ Max 128 blocks, max 10000 chars per text node, max 256 paragraphs, max 4000 char
 
 ## Known Issues
 
-- No general undo/redo (only drawing-specific undo).
+- Undo/redo is document-level (shared HistoryManager); no per-feature stacks.
 - Single DRAWING block per lesson (V1 design).
 - EXCALIDRAW and CALCULATOR are registered but disabled.
 - CanvasViewport has TODO: "clean up diagnostic audit blocks".

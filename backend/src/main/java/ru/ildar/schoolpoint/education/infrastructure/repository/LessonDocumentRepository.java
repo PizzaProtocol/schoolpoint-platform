@@ -10,6 +10,8 @@ import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 @Repository
 public interface LessonDocumentRepository extends JpaRepository<LessonDocument, Long> {
@@ -25,4 +27,22 @@ public interface LessonDocumentRepository extends JpaRepository<LessonDocument, 
     Optional<LessonDocument> findActiveDraftForUpdate(@Param("lessonId") Long lessonId);
 
     boolean existsByLessonIdAndDocumentVersionAndIsDeletedFalse(Long lessonId, Integer documentVersion);
+
+    /**
+     * GC reference scan (Phase 5.4): all active document rows (draft + published
+     * snapshots) ordered by id for stable pagination. Parent lesson state is
+     * intentionally ignored — archived/deleted lessons are restorable, so their
+     * documents keep blocking asset deletion.
+     */
+    @Query("SELECT ld FROM LessonDocument ld WHERE ld.isDeleted = false ORDER BY ld.id ASC")
+    Page<LessonDocument> findActiveOrdered(Pageable pageable);
+
+    /**
+     * GC final reference re-check (Phase 5.4): whether any active document
+     * references the storage key. Single indexed-query-free existence probe —
+     * used only for deletion candidates, never in a per-asset loop over all assets.
+     */
+    @Query(nativeQuery = true, value = "SELECT EXISTS(SELECT 1 FROM lesson_document "
+            + "WHERE is_deleted = false AND content @> CAST(:fragment AS jsonb))")
+    boolean existsActiveReference(@Param("fragment") String assetIdFragment);
 }

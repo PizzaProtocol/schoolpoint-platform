@@ -48,6 +48,32 @@ import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
  * position.
  */
 
+/**
+ * Pinned-audio predicate: an AUDIO block with the explicit `pinned: true`
+ * presentation flag. Such blocks render in the editor-level `PinnedAudioArea`
+ * (outside the ReactFlow viewport transform) and never as canvas nodes —
+ * while staying in the canonical document.
+ */
+export function isPinnedAudioBlock(block: LessonBlock): boolean {
+  return block.type === 'AUDIO' && block.data.pinned === true;
+}
+
+/**
+ * Ids of the blocks that have a canvas node (everything except pinned
+ * audio). Canvas-originated selection gestures (Cmd/Ctrl+A, marquee echo)
+ * must use this — never the raw document id list — so a block hidden from
+ * the canvas can never stay selected and be removed by an invisible
+ * keyboard Delete (deletion of pinned blocks stays explicit via the pinned
+ * card's own delete action). Order follows the document order.
+ */
+export function canvasSelectableBlockIds(blocks: readonly LessonBlock[]): string[] {
+  const ids: string[] = [];
+  for (const block of blocks) {
+    if (!isPinnedAudioBlock(block)) ids.push(block.id);
+  }
+  return ids;
+}
+
 export interface ConversionResult {
   mathId: string;
   sourceId: string;
@@ -68,7 +94,7 @@ export interface ConversionResult {
 }
 
 export interface CanvasNodeData extends Record<string, unknown> {
-  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing' | 'activity_reference' | 'question_reference' | 'image' | 'audio' | 'pdf';
+  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing' | 'activity_reference' | 'question_reference' | 'image' | 'audio' | 'pdf' | 'epub';
   blockId?: string;
   block?: LessonBlock;
   onConversionComplete?: (result: ConversionResult) => void;
@@ -152,7 +178,16 @@ export function documentBlocksToCanvasNodes(
   onConversionComplete?: (result: ConversionResult) => void,
   livePositions: ReadonlySet<string> = new Set(),
 ): Node<CanvasNodeData>[] {
-  const nodes = blocks.map((block) => {
+  // Pinned AUDIO blocks live in the editor-level `PinnedAudioArea` (outside
+  // the ReactFlow viewport transform) and are EXCLUDED from the canvas node
+  // projection — while staying in the canonical document (single source of
+  // truth: no copy, no divergent list). This is the ONLY projection choke
+  // point, so drag, resize, selection, autosave and hydration automatically
+  // treat pinned audio as non-canvas. Order of the remaining nodes is
+  // untouched; pinned order itself is the document order (rendered by the
+  // pinned area from the same `blocks` array).
+  const visible = blocks.filter((block) => !isPinnedAudioBlock(block));
+  const nodes = visible.map((block) => {
     const layout = layouts.get(block.id);
     // A layout entry may override the canonical position ONLY while a live
     // gesture owns the block (CanvasViewport feeds per-frame drag positions
@@ -182,7 +217,9 @@ export function documentBlocksToCanvasNodes(
                         ? 'audio'
                         : block.type === 'PDF'
                           ? 'pdf'
-                          : 'block';
+                          : block.type === 'EPUB'
+                            ? 'epub'
+                            : 'block';
     const node: Node<CanvasNodeData> = {
       id: block.id,
       type: canvasKind,

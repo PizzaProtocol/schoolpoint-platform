@@ -287,7 +287,17 @@ export class AudioMediaStream {
     if (!mediaSource || this.destroyed) return;
 
     this.sourceBuffer = mediaSource.addSourceBuffer(mime);
-    this.sourceBuffer.mode = 'segments';
+    try {
+      this.sourceBuffer.mode = 'segments';
+    } catch {
+      // Byte-stream containers with generated timestamps (notably MP3) reject
+      // 'segments' mode with a TypeError. 'sequence' appends strictly in
+      // arrival order, which is exactly how the linear pump below feeds data
+      // (from byte 0, no out-of-order range appends), so it is always safe
+      // here. Without this fallback every MP3 fails with an unclassified
+      // transport error and the player reports playback failure at 0:00/0:00.
+      this.sourceBuffer.mode = 'sequence';
+    }
   }
 
   /** Reports a finite duration once and pins it on the MediaSource. */

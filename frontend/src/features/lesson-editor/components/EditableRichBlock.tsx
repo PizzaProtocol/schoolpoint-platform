@@ -223,6 +223,16 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
   /** Range snapshot taken on toolbar mousedown — survives focus/click handling. */
   const savedRangeRef = useRef<Range | null>(null);
   /**
+   * Caret snapshot taken on toolbar mousedown — INCLUDING collapsed carets.
+   * savedRangeRef deliberately keeps only non-collapsed ranges (the valid op
+   * target for formatting), but insertion ops (icon/highlight) target exactly
+   * a collapsed caret. Picker/menu popovers steal focus and collapse the live
+   * selection, so without this snapshot insertion falls back to a stale live
+   * range (e.g. the editor root at offset 0) and lands before existing text.
+   * Read ONLY by insertion handlers; formatting paths never touch it.
+   */
+  const caretSnapshotRef = useRef<Range | null>(null);
+  /**
    * Set to true after a successful Σ conversion so that the pending blur →
    * commit path does not write back stale post-split DOM content for the
    * (now-removed) source TEXT block.
@@ -397,7 +407,10 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
   const insertHtmlAtCursor = useCallback((html: string): boolean => {
     const root = rootRef.current;
     if (!root) return false;
-    root.focus();
+    // Capture the target range BEFORE focusing: focusing the surface may
+    // reset the live selection (picker/menu focus theft collapses it; jsdom
+    // resets the caret to the root start on focus), while the Range object
+    // captured beforehand stays valid — focus never detaches nodes.
     const selection = root.ownerDocument.getSelection();
     let range: Range;
     if (selection && selection.rangeCount > 0) {
@@ -412,8 +425,22 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       range.selectNodeContents(root);
       range.collapse(false);
     }
+    root.focus();
     if (!range.collapsed) {
       range.deleteContents();
+    }
+    // Range.insertNode() inserts BEFORE the start container when it is a
+    // Text node — it never splits at the offset. A collapsed caret inside a
+    // text run (offset > 0) must therefore split the run first, otherwise the
+    // fragment lands before the existing text instead of at the caret.
+    if (range.collapsed && range.startContainer.nodeType === Node.TEXT_NODE) {
+      const textNode = range.startContainer as Text;
+      const offset = Math.min(range.startOffset, textNode.length);
+      if (offset > 0) {
+        textNode.splitText(offset);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+      }
     }
     const temp = root.ownerDocument.createElement('div');
     temp.innerHTML = html;
@@ -631,6 +658,11 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     const root = rootRef.current;
     if (!root) return;
     const range = getCurrentRange(root);
+    // Stash the toolbar-mousedown caret for insertion ops even when collapsed
+    // (see caretSnapshotRef) — formatting snapshot semantics below unchanged.
+    if (range != null) {
+      caretSnapshotRef.current = range.cloneRange();
+    }
     // Only update if we have a valid non-collapsed range.
     // Never overwrite a good snapshot with a collapsed one.
     if (range != null && !range.collapsed) {
@@ -938,7 +970,10 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     const def = CALLOUT_DEFINITIONS[variant];
     const html = `<span class="inline-highlight" data-highlight-id="${id}" data-variant="${variant}" contenteditable="false"><img src="${def.asset}" alt="" aria-hidden="true" style="width:20px;height:20px;vertical-align:middle;margin-right:4px;">${def.label}:&nbsp;</span>`;
     root.focus();
-    const snapshot = savedRangeRef.current;
+    // Prefer the toolbar-mousedown caret (survives menu focus theft);
+    // fall back to the formatting snapshot, then to the live selection.
+    const snapshot = caretSnapshotRef.current ?? savedRangeRef.current;
+    caretSnapshotRef.current = null;
     if (snapshot != null && snapshot.startContainer.isConnected && root.contains(snapshot.startContainer)) {
       const selection = root.ownerDocument.getSelection();
       if (selection) {
@@ -963,7 +998,10 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     if (!def) return;
     const html = `<span class="inline-icon" data-icon-id="${iconId}" data-instance-id="${id}" contenteditable="false"><img src="${def.asset}" alt="" aria-hidden="true" style="width:20px;height:20px;vertical-align:middle;"></span>&nbsp;`;
     root.focus();
-    const snapshot = savedRangeRef.current;
+    // Prefer the toolbar-mousedown caret (survives menu focus theft);
+    // fall back to the formatting snapshot, then to the live selection.
+    const snapshot = caretSnapshotRef.current ?? savedRangeRef.current;
+    caretSnapshotRef.current = null;
     if (snapshot != null && snapshot.startContainer.isConnected && root.contains(snapshot.startContainer)) {
       const selection = root.ownerDocument.getSelection();
       if (selection) {

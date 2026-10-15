@@ -14,7 +14,7 @@ export const ClassLetterTab: React.FC = () => {
   const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const activeParam = statusFilter === 'all' ? undefined : statusFilter === 'active';
-  const { data, isLoading, isError, refetch } = useClassLetters(activeParam);
+  const { data, isLoading, isError, error, refetch } = useClassLetters(activeParam);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItem, setEditItem] = useState<ClassLetter | null>(null);
@@ -49,7 +49,7 @@ export const ClassLetterTab: React.FC = () => {
   };
 
   if (isLoading) return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>;
-  if (isError) return <LoadErrorState onRetry={refetch} />;
+  if (isError) return <LoadErrorState error={error} label={t('classReference.classLetters')} onRetry={refetch} />;
 
   return (
     <Box>

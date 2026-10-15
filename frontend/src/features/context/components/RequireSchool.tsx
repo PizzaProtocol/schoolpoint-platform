@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Box, Typography } from '@mui/material';
-import { useSchool } from '../../../shared/context/useContext';
+import { useExecutionSchool } from '../../../shared/context/useContext';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
 import { requireSchoolContainerSx } from './contextStyles';
 
@@ -10,7 +10,7 @@ interface RequireSchoolProps {
 
 export const RequireSchool = ({ children }: RequireSchoolProps) => {
   const { t } = useTranslation();
-  const school = useSchool();
+  const school = useExecutionSchool();
 
   if (!school) {
     return (

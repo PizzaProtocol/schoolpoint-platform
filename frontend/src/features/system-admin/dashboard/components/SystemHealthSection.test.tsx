@@ -1,8 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SystemHealthSection } from './SystemHealthSection';
-import { healthApi } from '../api/health.api';
 
 vi.mock('../../../../shared/i18n/useTranslation', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -14,9 +10,31 @@ vi.mock('../api/health.api', () => ({
   },
 }));
 
+vi.mock('@/shared/rbac', () => ({
+  usePermissions: () => ({
+    hasPermission: () => true,
+    hasAnyPermission: () => true,
+    permissions: [],
+  }),
+  PermissionCode: {
+    SYSTEM_HEALTH_VIEW: 'SYSTEM_HEALTH_VIEW',
+  },
+}));
+
+import { render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SystemHealthSection } from './SystemHealthSection';
+import { healthApi } from '../api/health.api';
+
 const renderSection = () => {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+        staleTime: 0,
+      },
+    },
   });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -30,7 +48,7 @@ describe('SystemHealthSection', () => {
     vi.clearAllMocks();
   });
 
-  it('renders title', () => {
+  it('renders title', async () => {
     vi.mocked(healthApi.get).mockResolvedValue({
       status: 'UP',
       components: [
@@ -55,6 +73,7 @@ describe('SystemHealthSection', () => {
       ],
     });
     renderSection();
+
     await waitFor(() => {
       expect(screen.getByText('systemAdminDashboard.healthBackend')).toBeInTheDocument();
       expect(screen.getByText('systemAdminDashboard.healthDatabase')).toBeInTheDocument();
@@ -66,8 +85,12 @@ describe('SystemHealthSection', () => {
   it('shows error state on API failure', async () => {
     vi.mocked(healthApi.get).mockRejectedValue(new Error('Fail'));
     renderSection();
-    await waitFor(() => {
-      expect(screen.getByText('systemAdminDashboard.healthLoadFailed')).toBeInTheDocument();
-    }, { timeout: 5000 });
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('systemAdminDashboard.healthLoadFailed')).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
   });
 });

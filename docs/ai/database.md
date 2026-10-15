@@ -3,7 +3,7 @@
 ## Current Implementation
 
 - **Database:** PostgreSQL, **Migrations:** Flyway 10.15.0
-- **Total migrations:** 184 files, **Latest:** V190
+- **Total migrations:** 189 files, **Latest:** V195
 - **Extensions:** uuid-ossp, pgcrypto
 
 ### Key Tables
@@ -18,9 +18,13 @@
 
 **Homework:** homework (1:1 per lesson), homework_item (EXERCISE or TEST)
 
-**Media:** media_asset (IMAGE/FILE/VIDEO, SHA-256 — now lesson_id nullable for exercise-PDF reuse)
+**Media:** media_asset (IMAGE/FILE/VIDEO, SHA-256 — now lesson_id nullable for exercise-PDF reuse; orphaned_at GC grace marker, Phase 5.4)
+
+**Lesson editor state:** lesson_editor_state (V194+V195, at most one active row per (user, lesson): expanded_pdf_block_id UUID-string NULL (V194, untouched by V195); V195 adds expanded_block_kind ('PDF'|'EPUB', NULL = legacy row reads via pdf column), expanded_epub_block_id UUID-string NULL, epub_location VARCHAR(2048) NULL (personal EPUB progress, opaque frontend string); FK→lesson ON DELETE CASCADE; partial unique active index; no backfill — missing row reads as collapsed)
 
 **PDF Exercises:** pdf_exercise_documents (UUID PK, FK→exercise, FK→media_asset, pageCount), pdf_exercise_fields (UUID PK, FK→pdf_exercise_documents, page/sort order, DOUBLE PRECISION rect, fieldType, name, required, readOnly)
+
+**Exercise Audio:** exercise_audio_documents (UUID PK, FK→exercise, FK→media_asset, title, sort_order; soft-delete via is_deleted/deleted_at; NO question linkage — audio belongs to the Exercise as a whole)
 
 **Audit:** audit_events (immutable, SHA-256 hash chain), audit_hash_chain_state (singleton)
 
@@ -44,4 +48,4 @@ One active draft per program (unique partial on copied_from_program_id)
 
 ### Recent Changes (V121-V178)
 
-V121: NOT NULL constraints finalized. V130: Direct FK topic→PGS. V131: Dropped curriculum+grade_subject. V132: Dropped grading. V133: Renamed program→education_program. V135: Copy-on-write. V139: lesson_document table. V140: lesson.status. V141: media_asset. V143: homework tables. V149: exercise table. V150: permission category fix. V155: Dropped exercise content column. V174: exercise_references. V177: exercise junction IDs. **V178: PDF exercise tables (pdf_exercise_documents + pdf_exercise_fields); media_asset.lesson_id made nullable.** V190: lesson_readiness_requirement (lesson_id 1:1 FK ON DELETE CASCADE, min_exercises 0..1000 CHECK, partial unique active index; no backfill — missing row reads as 0). V191: lesson_author_readiness (lesson_id 1:1 FK ON DELETE CASCADE, confirmed/confirmed_by/confirmed_at, partial unique active index; no backfill — missing row reads as authorReady=false; unconfirm clears confirmed_by/confirmed_at; archived lessons rejected via Lesson.ensureEditable; lesson.status untouched).
+V121: NOT NULL constraints finalized. V130: Direct FK topic→PGS. V131: Dropped curriculum+grade_subject. V132: Dropped grading. V133: Renamed program→education_program. V135: Copy-on-write. V139: lesson_document table. V140: lesson.status. V141: media_asset. V143: homework tables. V149: exercise table. V150: permission category fix. V155: Dropped exercise content column. V174: exercise_references. V177: exercise junction IDs. **V178: PDF exercise tables (pdf_exercise_documents + pdf_exercise_fields); media_asset.lesson_id made nullable.** V190: lesson_readiness_requirement (lesson_id 1:1 FK ON DELETE CASCADE, min_exercises 0..1000 CHECK, partial unique active index; no backfill — missing row reads as 0). V191: lesson_author_readiness (lesson_id 1:1 FK ON DELETE CASCADE, confirmed/confirmed_by/confirmed_at, partial unique active index; no backfill — missing row reads as authorReady=false; unconfirm clears confirmed_by/confirmed_at; archived lessons rejected via Lesson.ensureEditable; lesson.status untouched). V192: media_asset.orphaned_at (GC grace-period marker, NULL = not in grace; row stays active while marked; no backfill). V193: exercise_audio_documents (Exercise 1:N audio sidecar: UUID PK, FK→exercise, FK→media_asset, title NOT NULL, sort_order ≥ 0 CHECK, version/is_deleted/deleted_at; partial index (exercise_id, sort_order) WHERE is_deleted = FALSE; ordering key sort_order ASC, created_at ASC). V194: lesson_editor_state ((user_id, lesson_id) active-unique, FK lesson ON DELETE CASCADE, expanded_pdf_block_id UUID-string NULL + shape CHECK, partial unique active index; no backfill — missing row reads as collapsed; per-user panel state, never in lesson_document). V195: lesson_editor_state unified document panel (ADD COLUMN expanded_block_kind VARCHAR(16) NULL + CHECK IN ('PDF','EPUB'), expanded_epub_block_id VARCHAR(36) NULL + UUID-shape CHECK, epub_location VARCHAR(2048) NULL; pdf column untouched — legacy rows keep restoring; no backfill — new columns NULL mean "no EPUB open / no progress"; forward-only, manual DOWN documented in-file).

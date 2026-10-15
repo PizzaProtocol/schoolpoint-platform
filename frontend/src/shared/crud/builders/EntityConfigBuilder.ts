@@ -92,9 +92,9 @@ export class EntityConfigBuilder<
 
   build(): EntityConfig<TEntity, TFilters> {
     return {
-      domain: this.cfg.domain,
-      endpoint: this.cfg.endpoint,
-      queryKey: this.cfg.queryKey,
+      domain: this.cfg.domain ?? '',
+      endpoint: this.cfg.endpoint ?? '',
+      queryKey: this.cfg.queryKey ?? [],
       columns: this.cfg.columns,
       formFields: this.cfg.formFields,
       permissions: this.cfg.permissions,

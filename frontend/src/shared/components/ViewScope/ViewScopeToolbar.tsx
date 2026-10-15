@@ -1,15 +1,16 @@
 import React from 'react';
-import { Box, Divider, Stack, Typography } from '@mui/material';
-import { TenantViewModeSwitch } from './TenantViewModeSwitch';
-import { ViewScopeIndicator } from './ViewScopeIndicator';
+import { Box, Chip, Stack, Typography } from '@mui/material';
+import { Visibility as VisibilityIcon } from '@mui/icons-material';
+import { useSchoolViewMode } from '../../context/useContext';
 import { useTranslation } from '../../i18n/useTranslation';
 
 /**
- * ViewScopeToolbar provides a unified UI for controlling view scope.
+ * ViewScopeToolbar provides a unified UI for displaying view scope.
  *
  * ARCHITECTURE:
- * Currently only modifies view.tenantMode in Zustand.
- * Backend integration will be implemented in Stage 2B.
+ * Tenant-scope UI was removed by product decision (school-view only).
+ * This toolbar now only reflects view.schoolMode from Zustand and
+ * creates no tenant state. It currently has no external consumers.
  */
 
 interface ViewScopeToolbarProps {
@@ -22,10 +23,26 @@ interface ViewScopeToolbarProps {
 export const ViewScopeToolbar: React.FC<ViewScopeToolbarProps> = ({
   showSchool = false,
   showIndicator = true,
-  disabled = false,
   variant = 'compact',
 }) => {
   const { t } = useTranslation();
+  const schoolMode = useSchoolViewMode();
+
+  const indicator =
+    showIndicator && showSchool ? (
+      <Stack direction="row" spacing={1} alignItems="center">
+        <VisibilityIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+          {t('viewScope.viewing')}:
+        </Typography>
+        <Chip
+          label={schoolMode === 'ALL' ? t('viewScope.allSchools') : t('viewScope.currentSchool')}
+          size="small"
+          color={schoolMode === 'ALL' ? 'primary' : 'default'}
+          variant={schoolMode === 'ALL' ? 'filled' : 'outlined'}
+        />
+      </Stack>
+    ) : null;
 
   if (variant === 'compact') {
     return (
@@ -42,13 +59,7 @@ export const ViewScopeToolbar: React.FC<ViewScopeToolbarProps> = ({
           backgroundColor: 'background.paper',
         }}
       >
-        <TenantViewModeSwitch disabled={disabled} />
-        {showIndicator && (
-          <>
-            <Divider orientation="vertical" flexItem />
-            <ViewScopeIndicator showSchool={showSchool} />
-          </>
-        )}
+        {indicator}
       </Box>
     );
   }
@@ -68,15 +79,7 @@ export const ViewScopeToolbar: React.FC<ViewScopeToolbarProps> = ({
       <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
         {t('viewScope.title')}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }}>
-        <TenantViewModeSwitch disabled={disabled} />
-        {showIndicator && (
-          <>
-            <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
-            <ViewScopeIndicator showSchool={showSchool} />
-          </>
-        )}
-      </Stack>
+      {indicator}
     </Stack>
   );
 };

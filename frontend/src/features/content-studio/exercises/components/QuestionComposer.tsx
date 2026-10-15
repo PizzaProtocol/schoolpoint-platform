@@ -390,6 +390,9 @@ const MathToolButton: React.FC<{ symbol: string; label: string; display?: string
     <Button
       size="small"
       onClick={() => onInsert(symbol)}
+      // Не уводить фокус из формулы: иначе сработает onBlurMathBlock
+      // и редактор схлопнется до вставки (см. «Сделать пропуск» ниже).
+      onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
       aria-label={label}
       sx={{
         minWidth: 34, px: 0.75, py: 0.4, fontSize: '0.85rem',
@@ -447,6 +450,7 @@ const MathToolbarInline: React.FC<MathToolbarInlineProps> = ({ onInsertSymbol })
             <Button
               size="small"
               onClick={() => setOtherExpanded((prev) => !prev)}
+              onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               aria-expanded={otherExpanded}
               aria-label={MATH_OTHER_TOGGLE_LABEL}
               sx={{
@@ -472,6 +476,7 @@ const MathToolbarInline: React.FC<MathToolbarInlineProps> = ({ onInsertSymbol })
                 <Button
                   size="small"
                   onClick={() => onInsertSymbol(sym)}
+                  onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
                   aria-label={sym}
                   sx={{
                     minWidth: 0, px: 0.75, py: 0.15, fontSize: '0.75rem',
@@ -671,7 +676,7 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
   // The `=`-gate/stepping stays owned by the hook; unmount clears the entry
   // so a removed block never leaves a stale result upstairs.
   useEffect(() => {
-    if (block.type !== 'math') return;
+    if (block.type !== 'math' || mathAnalysis === null) return;
     onMathAnalysisChange?.(block.id, { analysis: mathAnalysis, anchored: mathStep.anchored });
     return () => {
       onMathAnalysisChange?.(block.id, null);

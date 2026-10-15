@@ -53,12 +53,12 @@ const subjectTypeEntity = defineEntity({
   fields: [
     field('name')
       .type('text').required().searchable().sortable().label('Name')
-      .renderer('subject-type-name'),
+      .renderer('subject-type-name').build(),
     field('sortOrder')
-      .type('number').required().sortable().label('Sort Order'),
+      .type('number').required().sortable().label('Sort Order').build(),
     field('active')
       .type('boolean').defaultValue(true).label('Active').filterable()
-      .renderer('subject-type-status'),
+      .renderer('subject-type-status').build(),
   ],
   permissions: {
     view: PermissionCode.SUBJECT_TYPE_VIEW,

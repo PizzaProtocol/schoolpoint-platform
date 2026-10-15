@@ -16,6 +16,9 @@ import type { InlineIconDefinition } from './inlineIconRegistry';
 import type { PdfRect } from '../../pdf-form/model/types';
 import type { PdfAnnotation } from '../../pdf-form/model/annotationTypes';
 
+export type { InputType };
+export type AnswerInputType = InputType;
+
 export const DOCUMENT_SCHEMA_VERSION = 1 as const;
 
 export const BLOCK_VERSION = 1 as const;
@@ -38,6 +41,9 @@ export const MAX_PDF_TITLE_LENGTH = 255;
 /** Maximum length of a generic PDF field default value. */
 export const MAX_PDF_FIELD_VALUE_LENGTH = 2000;
 
+/** Maximum length of an EPUB location (author initial position / personal progress). */
+export const MAX_EPUB_LOCATION_LENGTH = 2048;
+
 /* ── Block types ─────────────────────────────────────────────────────────── */
 
 /**
@@ -59,6 +65,7 @@ export const LESSON_BLOCK_TYPES = [
   'FILE',
   'AUDIO',
   'PDF',
+  'EPUB',
   'DRAWING',
   'EXCALIDRAW',
   'CALCULATOR',
@@ -243,13 +250,23 @@ export interface FileBlockData {
 /**
  * AUDIO block data — mirrors the backend `block-audio.json` schema:
  * required `assetId` (UUID of the media asset), optional `title`
- * (max 255). Only the reference is persisted: audio bytes, peaks,
- * playback position and every other runtime concern stay in
- * `SchoolPointAudioPlayer` and are never written to the document.
+ * (max 255), optional `pinned` presentation flag. Only the reference is
+ * persisted: audio bytes, peaks, playback position and every other runtime
+ * concern stay in `SchoolPointAudioPlayer` and are never written to the
+ * document.
+ *
+ * `pinned` is a placement property, NOT geometry: `true` renders the block
+ * in the editor-level `PinnedAudioArea` (outside the ReactFlow viewport
+ * transform) and excludes it from the canvas node projection; missing/false
+ * renders a normal canvas node. Missing = canvas (backward compatible with
+ * documents written before pinning existed). The pinned order is the
+ * document order — no separate order field. The canvas `position` is kept
+ * intact while pinned so unpin restores it.
  */
 export interface AudioBlockData {
   assetId: string;
   title?: string;
+  pinned?: boolean;
 }
 
 /* ── PDF block data (generic lesson PDF, NOT exercise-bound) ─────────────── */
@@ -337,6 +354,31 @@ export interface PdfBlockData {
 }
 
 /**
+ * EPUB book data. Mirrors the backend `block-epub.json` schema: a reference
+ * to a FILE-type media asset holding the book bytes (`assetId`, storage key
+ * like PDF — there is no separate EPUB AssetType) plus the optional
+ * AUTHOR's initial reading position (`initialEpubLocation`: CFI/href owned
+ * by the lesson content).
+ *
+ * NEVER persisted here (three-level state separation, ADR-011):
+ * - the reader's PERSONAL progress (CFI/href) lives in `lesson_editor_state`
+ *   (per-user, per-lesson) and is mirrored optimistically in `pdfPanelStore`;
+ * - canvas geometry lives in the `blockLayout` overlay;
+ * - runtime objects (Book/Rendition, blob buffers, DOM refs, TOC) live in
+ *   `LessonEpubHost` memory only.
+ *
+ * PDF fields (pageCount/sourcePageIndices/fields/annotations) do not apply:
+ * a book has chapters, not fixed pages — the schema rejects them
+ * (`additionalProperties: false`).
+ */
+export interface EpubBlockData {
+  assetId: string;
+  title?: string;
+  /** Author's initial position (CFI or href), ≤2048 chars. Absent = book start. */
+  initialEpubLocation?: string;
+}
+
+/**
  * Freehand drawing data (Pencil tool). Mirrors the backend
  * `block-drawing.json` schema: `strokes` is an array of stroke objects, each
  * with a UUID `id`, a HEX `color` (`^#[0-9A-Fa-f]{6}$`), a `width` in
@@ -401,9 +443,10 @@ export type EditorBlockData =
   | YoutubeBlockData
   | ImageBlockData
   | FileBlockData
-  | AudioBlockData
-  | PdfBlockData
-  | DrawingBlockData
+   | AudioBlockData
+   | PdfBlockData
+   | EpubBlockData
+   | DrawingBlockData
   | ExcalidrawBlockData
   | CalculatorBlockData
   | ActivityReferenceBlockData
@@ -483,6 +526,11 @@ export interface PdfBlock extends BaseBlock {
   data: PdfBlockData;
 }
 
+export interface EpubBlock extends BaseBlock {
+  type: 'EPUB';
+  data: EpubBlockData;
+}
+
 export interface DrawingBlock extends BaseBlock {
   type: 'DRAWING';
   data: DrawingBlockData;
@@ -518,9 +566,10 @@ export type LessonBlock =
   | YoutubeBlock
   | ImageBlock
   | FileBlock
-  | AudioBlock
-  | PdfBlock
-  | DrawingBlock
+   | AudioBlock
+   | PdfBlock
+   | EpubBlock
+   | DrawingBlock
   | ExcalidrawBlock
   | CalculatorBlock
   | ActivityReferenceBlock
@@ -543,6 +592,7 @@ export type LessonBlockByType = {
   FILE: FileBlock;
   AUDIO: AudioBlock;
   PDF: PdfBlock;
+  EPUB: EpubBlock;
   DRAWING: DrawingBlock;
   EXCALIDRAW: ExcalidrawBlock;
   CALCULATOR: CalculatorBlock;

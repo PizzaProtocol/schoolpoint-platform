@@ -8,7 +8,7 @@ import {
   inlineNodeToHtml,
   emptyParagraph,
 } from './textAstHtml';
-import type { TextMark } from './types';
+import type { InlineNode, TextMark } from './types';
 
 describe('escapeHtml', () => {
   it('escapes &, <, > and quotes', () => {
@@ -354,7 +354,7 @@ describe('unified walker: marks inherited around links', () => {
   });
 
   it('round trips a link with a full mark set through HTML (uppercase color preserved, canonical order via normalizeMarks)', () => {
-    const source = [
+    const source: InlineNode[] = [
       {
         type: 'link' as const,
         url: 'https://example.com',
@@ -455,7 +455,7 @@ describe('round-trip invariants', () => {
   });
 
   it('AST → HTML → AST preserves a full mark set in canonical order', () => {
-    const node = {
+    const node: InlineNode = {
       type: 'text' as const,
       text: 'Привет',
       marks: [

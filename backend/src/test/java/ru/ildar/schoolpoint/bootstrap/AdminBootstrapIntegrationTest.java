@@ -45,7 +45,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         // overwritten — it never is.
         "app.admin.sync-on-startup=true",
         "app.admin.allow-insecure-passwords=false",
-        "app.admin.enabled=true"
+        "app.admin.enabled=true",
+        // Strict policy MUST be true here (overrides application-test.properties):
+        // AdminPasswordPolicy reads strictness from the Environment, while
+        // AdminBootstrapService gates on the AdminProperties record — both must
+        // agree (as in production) for the weak-password rejection tests below.
+        // @TestPropertySource wins over application-test.properties and applies
+        // only to this class's ApplicationContext.
+        "app.admin.strict-password-policy=true"
 })
 @Import(AdminBootstrapIntegrationTest.RolesTestConfig.class)
 public class AdminBootstrapIntegrationTest extends BaseIntegrationTest {

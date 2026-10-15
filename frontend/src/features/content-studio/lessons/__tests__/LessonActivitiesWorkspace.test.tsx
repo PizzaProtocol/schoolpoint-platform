@@ -8,6 +8,7 @@ import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspa
 import { activitiesApi } from '../../activities/api/activities.api';
 import { exercisesApi } from '../../exercises/api/exercises.api';
 import type { Activity } from '../../activities/types/Activity';
+import type { Exercise } from '../../exercises/types/Exercise';
 
 vi.mock('../../activities/api/activities.api', () => ({
   activitiesApi: {
@@ -52,6 +53,33 @@ vi.mock('../../questions/hooks/useQuestions', () => ({
 
 const theme = createTheme();
 
+const CREATED_EXERCISE: Exercise = {
+  id: 99,
+  code: 'EX-000099',
+  title: 'Test',
+  description: null,
+  exerciseType: 'TASK',
+  basePoints: 10,
+  estimatedTimeMinutes: null,
+  status: 'DRAFT',
+  topicId: null,
+  schoolId: 1,
+  subjectId: null,
+  purpose: null,
+  language: null,
+  visibilityScope: 'PRIVATE',
+  usageCount: 0,
+  questionsCount: 0,
+  totalPoints: 10,
+  averageDifficultyLevel: null,
+  gradeIds: [],
+  topicIds: [],
+  tagIds: [],
+  createdAt: '2025-01-01T00:00:00Z',
+  updatedAt: '2025-01-01T00:00:00Z',
+  version: 1,
+};
+
 function wrapper({ children }: { children: React.ReactNode }) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -79,6 +107,7 @@ const MOCK_ACTIVITIES: Activity[] = [
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',
     version: 1,
+    questionCount: 0,
   },
   {
     id: 2,
@@ -93,6 +122,7 @@ const MOCK_ACTIVITIES: Activity[] = [
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',
     version: 1,
+    questionCount: 0,
   },
   {
     id: 3,
@@ -107,6 +137,7 @@ const MOCK_ACTIVITIES: Activity[] = [
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',
     version: 1,
+    questionCount: 0,
   },
 ];
 
@@ -205,7 +236,7 @@ describe('LessonActivitiesWorkspace', () => {
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '0' } });
-    const saveButton = screen.getByRole('button', { name: /Добавить/i });
+    const saveButton = screen.getByRole('button', { name: 'Создать и перейти к вопросам' });
     expect(saveButton).toBeDisabled();
   });
 
@@ -222,12 +253,13 @@ describe('LessonActivitiesWorkspace', () => {
     });
     const basePointsInput = screen.getByRole('spinbutton', { name: /баллы/i });
     fireEvent.change(basePointsInput, { target: { value: '-5' } });
-    const saveButton = screen.getByRole('button', { name: /Добавить/i });
+    const saveButton = screen.getByRole('button', { name: 'Создать и перейти к вопросам' });
     expect(saveButton).toBeDisabled();
   });
 
   it('does not send code or sortOrder in create request', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    vi.mocked(exercisesApi.create).mockResolvedValue(CREATED_EXERCISE);
     vi.mocked(activitiesApi.create).mockResolvedValue({
       id: 1,
       lessonId: 10,
@@ -241,6 +273,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -253,16 +286,17 @@ describe('LessonActivitiesWorkspace', () => {
     });
     const titleInput = screen.getByRole('textbox', { name: /название/i });
     fireEvent.change(titleInput, { target: { value: 'Test' } });
-    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать и перейти к вопросам' }));
     await waitFor(() => {
-      expect(activitiesApi.create).toHaveBeenCalledWith(10, {
-        lessonId: 10,
+      // Пейлоад строит mapExerciseToActivityPayload (exerciseId/estimatedTimeMinutes
+      // добавляются маппером), поэтому проверяем вхождение + отсутствие code/sortOrder.
+      expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         title: 'Test',
         description: null,
         activityType: 'TASK',
         difficulty: 'MEDIUM',
         basePoints: 10,
-      });
+      }));
     });
     const callArgs = vi.mocked(activitiesApi.create).mock.calls[0][1];
     expect(callArgs).not.toHaveProperty('code');
@@ -271,6 +305,7 @@ describe('LessonActivitiesWorkspace', () => {
 
   it('sends difficulty and basePoints in create request', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    vi.mocked(exercisesApi.create).mockResolvedValue(CREATED_EXERCISE);
     vi.mocked(activitiesApi.create).mockResolvedValue({
       id: 1,
       lessonId: 10,
@@ -284,6 +319,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -296,7 +332,7 @@ describe('LessonActivitiesWorkspace', () => {
     });
     const titleInput = screen.getByRole('textbox', { name: /название/i });
     fireEvent.change(titleInput, { target: { value: 'Test' } });
-    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать и перейти к вопросам' }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         difficulty: 'MEDIUM',
@@ -326,12 +362,10 @@ describe('LessonActivitiesWorkspace', () => {
     const typeSelect = screen.getByLabelText('Тип');
     fireEvent.mouseDown(typeSelect);
     await waitFor(() => {
+      // Диалог создаёт упражнение: опции — типы упражнений (EXERCISE_TYPE_OPTIONS),
+      // а не каталог типов активностей.
       expect(screen.getAllByText('Тест').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Медиа').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Задание').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Проверочная работа').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Видео').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Документ').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Карточки').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Игра').length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText('Симуляция').length).toBeGreaterThanOrEqual(1);
@@ -343,6 +377,7 @@ describe('LessonActivitiesWorkspace', () => {
 
   it('sends enum value TASK when "Задание" is selected', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    vi.mocked(exercisesApi.create).mockResolvedValue(CREATED_EXERCISE);
     vi.mocked(activitiesApi.create).mockResolvedValue({
       id: 1,
       lessonId: 10,
@@ -356,6 +391,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -374,7 +410,7 @@ describe('LessonActivitiesWorkspace', () => {
       expect(screen.getAllByText('Задание').length).toBeGreaterThanOrEqual(1);
     });
     fireEvent.click(screen.getByRole('option', { name: 'Задание' }));
-    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать и перейти к вопросам' }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         activityType: 'TASK',
@@ -384,6 +420,7 @@ describe('LessonActivitiesWorkspace', () => {
 
   it('sends enum value QUIZ when "Тест" is selected', async () => {
     vi.mocked(activitiesApi.listByLesson).mockResolvedValue([]);
+    vi.mocked(exercisesApi.create).mockResolvedValue({ ...CREATED_EXERCISE, exerciseType: 'QUIZ' });
     vi.mocked(activitiesApi.create).mockResolvedValue({
       id: 1,
       lessonId: 10,
@@ -397,6 +434,7 @@ describe('LessonActivitiesWorkspace', () => {
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
       version: 1,
+      questionCount: 0,
     });
     render(<LessonActivitiesWorkspace lessonId={10} />, { wrapper });
     fireEvent.click(screen.getByText('Создать активность'));
@@ -415,7 +453,7 @@ describe('LessonActivitiesWorkspace', () => {
       expect(screen.getAllByText('Тест').length).toBeGreaterThanOrEqual(1);
     });
     fireEvent.click(screen.getByRole('option', { name: 'Тест' }));
-    fireEvent.click(screen.getByRole('button', { name: /Добавить/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать и перейти к вопросам' }));
     await waitFor(() => {
       expect(activitiesApi.create).toHaveBeenCalledWith(10, expect.objectContaining({
         activityType: 'QUIZ',
