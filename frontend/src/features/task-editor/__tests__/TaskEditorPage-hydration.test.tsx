@@ -271,4 +271,46 @@ describe('TaskEditorPage hydration lifecycle', () => {
       expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
     });
   });
+
+  describe('Invariant F: options-based question does not loop or attach', () => {
+    it('TEST F1: SINGLE_CHOICE (content null) renders without update-depth loop and stays unattached', async () => {
+      // Regression: choice-based versions store data in `options` with
+      // `contentJson` = null (backend SSOT). Hydration must neither throw
+      // "Maximum update depth exceeded" (resetDocument re-firing its own
+      // effect) nor attach the unsupported question to the store — attaching
+      // would arm the autosave UPDATE path (questionType INPUT, options []),
+      // silently converting the choice question on the next save.
+      const base = makeQuestion({ id: 'q-choice-1' });
+      const choiceQuestion: QuestionResponse = {
+        ...base,
+        currentVersion: {
+          ...base.currentVersion!,
+          questionType: 'SINGLE_CHOICE',
+          content: null,
+          options: [
+            { id: 'o-1', text: 'go', correct: false, orderNumber: 0 },
+            { id: 'o-2', text: 'goes', correct: true, orderNumber: 1 },
+          ],
+        },
+      };
+      mockUseTaskDocument.mockReturnValue({
+        data: [choiceQuestion],
+        isLoading: false,
+      });
+
+      renderPage();
+
+      // Settles without throwing: pre-fix this render looped resetDocument
+      // until React raised "Maximum update depth exceeded".
+      await waitFor(() => {
+        expect(useTaskEditorStore.getState().document.title).toBe('Test Activity');
+      });
+
+      // Unsupported question stays unattached: no questionId/versionId, clean
+      // state, so autosave can only CREATE (never UPDATE/clobber it).
+      expect(useTaskEditorStore.getState().document.questionId).toBeNull();
+      expect(useTaskEditorStore.getState().document.versionId).toBeNull();
+      expect(useTaskEditorStore.getState().isDirty).toBe(false);
+    });
+  });
 });

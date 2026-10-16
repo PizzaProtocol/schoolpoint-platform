@@ -619,6 +619,9 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
     block.type === 'math' ? block.latex : '',
   );
   const mathInputRef = useRef<HTMLInputElement>(null);
+  /* Pending delayed-blur collapse (150ms grace): kept on a ref so a
+     re-focus inside the grace window can cancel it (see onBlur/onFocus). */
+  const mathBlurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /* Позиция каретки в LaTeX-поле — только для контекстной подсказки дроби (UX-only). */
   const [mathCursor, setMathCursor] = useState<number | null>(null);
 
@@ -924,8 +927,24 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
                   onKeyUp={syncMathCaret}
                   onClick={syncMathCaret}
                   onKeyDown={handleMathKeyDown}
+                  onFocus={() => {
+                    // Re-focus inside the 150ms grace window cancels the
+                    // pending collapse: blur → focus-back (toolbar/canvas
+                    // click, programmatic refocus) must never unmount a
+                    // focused, actively edited input — the delayed collapse
+                    // used to fire anyway, dropping any edit dispatched in
+                    // that window (and the React onChange with it).
+                    if (mathBlurTimerRef.current != null) {
+                      clearTimeout(mathBlurTimerRef.current);
+                      mathBlurTimerRef.current = null;
+                    }
+                  }}
                   onBlur={() => {
-                    setTimeout(() => {
+                    if (mathBlurTimerRef.current != null) {
+                      clearTimeout(mathBlurTimerRef.current);
+                    }
+                    mathBlurTimerRef.current = setTimeout(() => {
+                      mathBlurTimerRef.current = null;
                       closeSuggestion();
                       onBlurMathBlock();
                     }, 150);

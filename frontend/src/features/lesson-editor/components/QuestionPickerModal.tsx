@@ -113,7 +113,7 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
         )}
         <QuestionIcon color="primary" />
         <Typography variant="h6" component="span">
-          {step === 1 ? 'Выберите упражнение' : `Вопросы: ${selectedActivity?.title ?? 'Без названия'}`}
+          {step === 1 ? 'Выберите упражнение урока' : `Вопросы: ${selectedActivity?.title ?? 'Без названия'}`}
         </Typography>
       </DialogTitle>
 
@@ -152,7 +152,9 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
             {!activitiesLoading && !activitiesError && activityList.length === 0 && (
               <Box sx={{ textAlign: 'center', py: 4, px: 3 }}>
                 <Typography variant="body2" color="text.secondary">
-                  {search ? 'Упражнения не найдены' : 'В уроке пока нет упражнений'}
+                  {search
+                    ? 'Упражнения не найдены в этом уроке'
+                    : 'В урок пока не добавлены упражнения из библиотеки. Добавьте упражнение через «Активности» урока.'}
                 </Typography>
               </Box>
             )}

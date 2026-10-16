@@ -164,7 +164,14 @@ export function TaskEditorPage(): ReactNode {
 
     lastHydratedQuestionId.current = question.id;
     setDocument(doc);
-  }, [isLoading, activity, questions, setDocument, resetDocument, isDirty, taskDocument]);
+    // NOTE: deps intentionally use taskDocument.questionId / .explanation —
+    // the only document fields read above — instead of the whole taskDocument
+    // object. resetDocument()/setDocument() always create a new object
+    // identity, so depending on the whole document re-fired this effect from
+    // its own state update: for an activity without questions/content the
+    // reset branch ran again on every pass (isDirty stays false after reset)
+    // and React bailed out with "Maximum update depth exceeded".
+  }, [isLoading, activity, questions, setDocument, resetDocument, isDirty, taskDocument.questionId, taskDocument.explanation]);
 
   // ── Navigation guard: block SPA navigation while there are unsaved
   //    changes. The browser close/reload case is covered by beforeunload
