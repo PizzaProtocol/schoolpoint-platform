@@ -26,6 +26,7 @@ function resetStore(): void {
     isMaximized: false,
     isCollapsed: false,
     isToolbarHidden: false,
+    epubThemeMode: 'app',
   });
 }
 
@@ -131,7 +132,7 @@ describe('pdfPanelStore — visual mode persistence', () => {
     usePdfPanelStore.getState().toggleMaximized();
     usePdfPanelStore.getState().setDock('TOP');
     const raw = JSON.parse(localStorage.getItem(pdfPanelStorageKey(7))!);
-    expect(raw).toEqual({ dock: 'TOP', panelMode: 'maximized', toolbarHidden: false });
+    expect(raw).toEqual({ dock: 'TOP', panelMode: 'maximized', toolbarHidden: false, epubThemeMode: 'app' });
   });
 
   it('never stores both flags at once', () => {
@@ -159,10 +160,10 @@ describe('pdfPanelStore — toolbar visibility preference', () => {
     usePdfPanelStore.getState().bindLesson(7);
     usePdfPanelStore.getState().toggleToolbarHidden();
     expect(usePdfPanelStore.getState().isToolbarHidden).toBe(true);
-    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'normal', toolbarHidden: true });
+    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'normal', toolbarHidden: true, epubThemeMode: 'app' });
     usePdfPanelStore.getState().toggleToolbarHidden();
     expect(usePdfPanelStore.getState().isToolbarHidden).toBe(false);
-    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'normal', toolbarHidden: false });
+    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'normal', toolbarHidden: false, epubThemeMode: 'app' });
   });
 
   it('restores a hidden toolbar on bindLesson', () => {
@@ -194,7 +195,7 @@ describe('pdfPanelStore — toolbar visibility preference', () => {
     usePdfPanelStore.getState().toggleToolbarHidden();
     usePdfPanelStore.getState().close();
     expect(usePdfPanelStore.getState().isToolbarHidden).toBe(true);
-    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'normal', toolbarHidden: true });
+    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'normal', toolbarHidden: true, epubThemeMode: 'app' });
   });
 
   it('mode toggles preserve the toolbar preference', () => {
@@ -202,6 +203,6 @@ describe('pdfPanelStore — toolbar visibility preference', () => {
     usePdfPanelStore.getState().toggleToolbarHidden();
     usePdfPanelStore.getState().toggleMaximized();
     expect(usePdfPanelStore.getState().isToolbarHidden).toBe(true);
-    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'maximized', toolbarHidden: true });
+    expect(storedEntry(7)).toEqual({ dock: 'RIGHT', panelMode: 'maximized', toolbarHidden: true, epubThemeMode: 'app' });
   });
 });

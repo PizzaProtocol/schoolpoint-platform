@@ -22,14 +22,27 @@ import type { EpubBlock } from '../../model/types';
  *     detected on the live instance and enforced back through public API
  *     (`spread('none')` + `clear()` + one fresh display).
  *
- * The mock mirrors the real engine contract (0.3.93): settings object owned
- * by the rendition, `display()` resolving after start, `clear()` dropping
- * views. Full CSS-column rendering is NOT asserted here (jsdom has no
+ * The mock reproduces one verified engine rule (0.3.93,
+ * `src/rendition.js` `start()`): book metadata `rendition:spread` (parsed in
+ * `src/packaging.js`) overwrites construction options — `'both'` becomes
+ * `settings.spread = true`. The real queue runs `start()` before the first
+ * `_display`, so the divergence is observable after `await display()`; the
+ * mock applies the same metadata-driven rule to reach the same observable
+ * post-condition. It does NOT replicate the engine's internal task queue.
+ * The clobber fires once (init phase — no re-init on recovery display),
+ * and the `spread()` mock models the verified public-API effect (writes
+ * `settings.spread`; layout/manager internals not modeled), so the test can
+ * assert the end state, not just the calls.
+ * Full CSS-column rendering is NOT asserted here (jsdom has no
  * layout) — the engine divisor math is verified by source audit; the manual
  * DevTools protocol lives in `docs/ai/epub-manual-verification.md`.
  */
 
 vi.mock('epubjs', () => ({ default: vi.fn() }));
+
+vi.mock('../../../../app/providers/ThemeProvider', () => ({
+  useThemeMode: () => ({ mode: 'light', preference: 'light', setPreference: () => undefined }),
+}));
 
 vi.mock('../../hooks/useLessonAsset', () => ({
   downloadAssetBufferShared: vi.fn(),
@@ -53,6 +66,9 @@ interface FakeRendition {
 interface FakeBook {
   opened: Promise<void>;
   loaded: { navigation: Promise<{ toc: never[] }>; metadata: Promise<{ layout: string }> };
+  // Parsed OPF metadata channel (`rendition:spread` → `metadata.spread`,
+  // cf. `src/packaging.js`): the only engine input the clobber test drives.
+  package?: { metadata?: { spread?: string } };
   renderTo: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
   rendition: FakeRendition;
@@ -125,6 +141,9 @@ describe('LessonEpubHost — single-page wiring on the live rendition', () => {
     await renderHost();
 
     expect(book.renderTo).toHaveBeenCalledTimes(1);
+    // The rendition under test is the one `renderTo` returned (single
+    // runtime — the mock has no second instance to confuse it with).
+    expect(book.renderTo).toHaveReturnedWith(rendition);
     const options = book.renderTo.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(options?.['spread']).toBe('none');
     expect(options?.['allowScriptedContent']).toBe(false);
@@ -148,12 +167,28 @@ describe('LessonEpubHost — single-page wiring on the live rendition', () => {
 
   it('enforces single-page back when post-start settings diverge (metadata both)', async () => {
     const rendition = makeRendition();
-    // Mirror the real clobber: `Rendition.start()` overwrites
-    // `settings.spread` from book metadata around display time.
+    const book = makeBook(rendition);
+    // Engine input, not engine simulation: metadata `rendition:spread both`
+    // is what real `Rendition.start()` reads. The mock `display()` below
+    // applies the verified `start()` rule (metadata wins over construction
+    // options) instead of hardcoding an arbitrary mutation.
+    book.package = { metadata: { spread: 'both' } };
+    // Init-phase only: real `start()` (queued before the first `_display`)
+    // applies metadata once — the recovery `display()` never
+    // re-initializes the rendition, so a second clobber must not happen.
+    let initClobberApplied = false;
     rendition.display.mockImplementation(async () => {
-      rendition.settings['spread'] = true;
+      if (!initClobberApplied && book.package?.metadata?.spread === 'both') {
+        initClobberApplied = true;
+        rendition.settings['spread'] = true;
+      }
     });
-    vi.mocked(ePub).mockReturnValue(makeBook(rendition) as unknown as ReturnType<typeof ePub>);
+    // Verified public-API effect (`src/rendition.js` `spread()` writes
+    // `this.settings.spread` first; layout/manager internals not modeled).
+    rendition.spread.mockImplementation((value: unknown) => {
+      rendition.settings['spread'] = value;
+    });
+    vi.mocked(ePub).mockReturnValue(book as unknown as ReturnType<typeof ePub>);
 
     await renderHost();
 
@@ -164,6 +199,12 @@ describe('LessonEpubHost — single-page wiring on the live rendition', () => {
     // …then exactly one fresh display re-renders the position (no loop:
     // enforcement runs once per restore, never recursively).
     expect(rendition.display).toHaveBeenCalledTimes(2);
+    // The fresh display re-renders the same restore target (book start
+    // here — no saved/author position), not an arbitrary location.
+    expect(rendition.display).toHaveBeenLastCalledWith(undefined);
+    // End state: the public API call restored the setting, and the recovery
+    // display did not re-clobber it (no re-init in production).
+    expect(rendition.settings['spread']).toBe('none');
   });
 
   it('destroys book and rendition on unmount (no second viewer)', async () => {

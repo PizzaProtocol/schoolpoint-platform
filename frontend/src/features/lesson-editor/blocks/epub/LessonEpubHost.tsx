@@ -10,6 +10,8 @@ import {
   List,
   ListItemButton,
   ListItemText,
+  Menu,
+  MenuItem,
   Popover,
   Tooltip,
   Typography,
@@ -18,13 +20,15 @@ import {
   ChevronLeft,
   ChevronRight,
   List as ListIcon,
+  Palette,
   SkipNext,
   SkipPrevious,
   ZoomIn,
   ZoomOut,
 } from '@mui/icons-material';
 import ePub from 'epubjs';
-import type { Book, Location, Rendition } from 'epubjs';
+import type { Book, Contents, Location, Rendition } from 'epubjs';
+import { useThemeMode } from '../../../../app/providers/ThemeProvider';
 import { downloadAssetBufferShared } from '../../hooks/useLessonAsset';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
 import { useStablePortalBox } from '../pdf/pdfPortalTransplant';
@@ -44,6 +48,14 @@ import {
 import { extractSectionTitle } from './epubSectionTitle';
 import type { ChapterStepDirection, ResolvedTocEntry } from './epubLocation';
 import { epubRenditionOptions } from './epubRendition';
+import {
+  applyEpubAppTheme,
+  clearEpubAppTheme,
+  ensureEpubThemeForContent,
+  registerEpubThemes,
+  type EpubAppTheme,
+} from './epubTheme';
+import type { EpubThemeMode } from '../../model/pdfPanelStore';
 import {
   EPUB_ZOOM_DEFAULT,
   EPUB_ZOOM_MAX,
@@ -135,11 +147,34 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
   // font zoom is meaningless there, so the controls disable with an
   // explanation instead of silently doing nothing.
   const [isFixedLayout, setIsFixedLayout] = useState(false);
+  // Reader theme menu anchor (null = closed). Overlay only — the book
+  // iframe is never affected by the menu scroll.
+  const [themeAnchor, setThemeAnchor] = useState<HTMLElement | null>(null);
+
+  // Reader theme preference: `app` follows the SchoolPoint app theme,
+  // `original` restores the author's book styles. Persisted per lesson
+  // (the toolbarHidden precedent — display chrome, never the document).
+  const themeMode = usePdfPanelStore((state) => state.epubThemeMode);
+  const { mode: appMode } = useThemeMode();
+  // Live mirror for the async open flow below (a load finishing
+  // mid-switch must apply the LATEST app theme, not the captured one).
+  // Ref writes belong in effects, never in render (react-hooks/refs) —
+  // every reader runs post-commit (open effect, content hook), so the
+  // effect-synced value is exactly what render-time assignment provided.
+  const appModeRef = useRef<EpubAppTheme>(appMode);
+  useEffect(() => {
+    appModeRef.current = appMode;
+  }, [appMode]);
 
   const bookRef = useRef<Book | null>(null);
   const renditionRef = useRef<Rendition | null>(null);
   const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const genRef = useRef(0);
+  // Last (mode, app theme) pair already applied to the LIVE rendition.
+  // The open flow applies once with the latest values (no redisplay — the
+  // book is not painted yet); the reactive effect below skips while the
+  // pair is unchanged, so opening never pays a redundant re-display.
+  const appliedThemeRef = useRef<{ mode: EpubThemeMode; app: EpubAppTheme } | null>(null);
   // True once the open document's start position was restored for the
   // current (book, open-session): later store echoes (our own commits, slow
   // server snapshots) must never yank the reader.
@@ -152,7 +187,12 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
     (state) => state.expandedBlockId === blockId && state.expandedBlockKind === 'EPUB' && !state.isCollapsed,
   );
   const isOpenDocRef = useRef(isOpenDoc);
-  isOpenDocRef.current = isOpenDoc;
+  // Same contract: async readers (`relocated` listener, restore flow) must
+  // see the committed panel state, never a stale closure. This effect is
+  // declared before those effects, so it syncs first on every commit.
+  useEffect(() => {
+    isOpenDocRef.current = isOpenDoc;
+  }, [isOpenDoc]);
 
   // Current chapter DERIVED from the live reading position (never from
   // the last clicked item): every relocated/restore updates `currentHref`,
@@ -215,6 +255,45 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
     [block.data.initialEpubLocation, displayTarget],
   );
 
+  // Reader theme application on the LIVE rendition (no Book/Rendition
+  // rebuild, no reload, no chapter change). Reflow may shift pagination,
+  // so the pre-switch CFI is captured first (the changeZoom precedent)
+  // and re-displayed: the relocated echo commits the same value (a store
+  // no-op). Zoom travels on a separate channel (`override("font-size")`)
+  // the theme helpers never touch, so it survives every switch. A theme
+  // failure is a silent no-op — the reader keeps working unthemed.
+  const applyReaderTheme = useCallback(
+    (
+      rendition: Rendition,
+      nextMode: EpubThemeMode,
+      nextApp: EpubAppTheme,
+      gen: number,
+      redisplay = true,
+    ): void => {
+      let cfi: string | null = null;
+      if (redisplay) {
+        try {
+          const current = rendition.currentLocation() as unknown as
+            | { start?: { cfi?: unknown } }
+            | undefined;
+          const maybe = current?.start?.cfi;
+          if (isUsableLocation(maybe)) cfi = maybe;
+        } catch {
+          cfi = null;
+        }
+      }
+      const ok =
+        nextMode === 'original'
+          ? clearEpubAppTheme(rendition)
+          : applyEpubAppTheme(rendition, nextApp);
+      if (!ok) return;
+      if (cfi != null) {
+        void displayTarget(rendition, cfi, gen);
+      }
+    },
+    [displayTarget],
+  );
+
   // Post-start single-page enforcement (engine override guard).
   //
   // PROVEN CLOBBER PATH (epub.js 0.3.93 `Rendition.start()`): book metadata
@@ -234,7 +313,11 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
     async (rendition: Rendition, gen: number): Promise<void> => {
       await restorePosition(rendition, gen);
       if (gen !== genRef.current) return;
-      let clobbered = false;
+      // No initializer: the `try` assigns on success and the `catch`
+      // assigns on failure, so an initial value would be overwritten
+      // before any read (no-useless-assignment). Both paths below assign,
+      // so the read after is definitely-assigned.
+      let clobbered: boolean;
       try {
         clobbered = rendition.settings?.spread !== 'none';
       } catch {
@@ -274,6 +357,8 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
     setRestoreNotice(false);
     setNavError(null);
     setTocAnchor(null);
+    setThemeAnchor(null);
+    appliedThemeRef.current = null;
     restoredForSessionRef.current = false;
     // Fresh book = fresh viewer chrome (a replacement never inherits zoom).
     setZoom(EPUB_ZOOM_DEFAULT);
@@ -410,6 +495,42 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
             epubRenditionOptions(container.clientWidth, container.clientHeight),
           );
           renditionRef.current = rendition;
+          // Reader themes are registered BEFORE the first display. NOTE:
+          // `select()` alone cannot theme chapters (epub.js 0.3.93 skips
+          // SERIALIZED themes in its content hook and only touches live
+          // contents — empty at this point), so a `hooks.content` handler
+          // converges EVERY chapter document as it loads, reading the
+          // LATEST preference at fire time (no stale closure across
+          // mid-load switches). Isolated try/catch: hook installation is
+          // best-effort and must never fail the book open.
+          registerEpubThemes(rendition);
+          try {
+            rendition.hooks.content.register((content: Contents) => {
+              if (cancelled || gen !== genRef.current) return;
+              ensureEpubThemeForContent(
+                content,
+                usePdfPanelStore.getState().epubThemeMode,
+                appModeRef.current,
+              );
+            });
+          } catch {
+            /* engine without hooks — select() still covers live contents */
+          }
+          applyReaderTheme(
+            rendition,
+            usePdfPanelStore.getState().epubThemeMode,
+            appModeRef.current,
+            gen,
+            false,
+          );
+          // A replaced book (stale gen) must not poison the applied-pair:
+          // the winning flow owns both the rendition and this record.
+          if (gen === genRef.current) {
+            appliedThemeRef.current = {
+              mode: usePdfPanelStore.getState().epubThemeMode,
+              app: appModeRef.current,
+            };
+          }
         } catch {
           fail('Не удалось подготовить область чтения.');
           return;
@@ -510,6 +631,22 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
   useEffect(() => {
     if (!isOpenDoc) restoredForSessionRef.current = false;
   }, [isOpenDoc]);
+
+  // Reactive reader theme: any change of the preference (`themeMode`) or
+  // of the SchoolPoint app theme (`appMode`) re-themes the ALREADY OPEN
+  // book in place — no Book/Rendition rebuild, no reload, no chapter
+  // change, CFI and zoom preserved (see `applyReaderTheme`). Stale-guard:
+  // a switch racing a book replace applies only to its own generation,
+  // and a destroyed rendition is never touched (helpers no-op on it).
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    const rendition = renditionRef.current;
+    if (rendition == null) return;
+    const applied = appliedThemeRef.current;
+    if (applied != null && applied.mode === themeMode && applied.app === appMode) return;
+    applyReaderTheme(rendition, themeMode, appMode, genRef.current);
+    appliedThemeRef.current = { mode: themeMode, app: appMode };
+  }, [phase, themeMode, appMode, applyReaderTheme]);
 
   const goPrev = useCallback(() => {
     const rendition = renditionRef.current;
@@ -789,6 +926,54 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
             </span>
           </Tooltip>
         </Box>
+        {/* Reader theme: a single menu button (the toolbar stays compact —
+            no permanent switch). `app` follows the SchoolPoint theme live,
+            `original` restores the author's book styles. The open book is
+            re-themed in place, never reloaded. */}
+        <Tooltip title="Тема оформления">
+          <span>
+            <IconButton
+              size="small"
+              aria-label="Тема оформления книги"
+              aria-haspopup="menu"
+              aria-expanded={themeAnchor != null}
+              data-testid="lesson-epub-theme-button"
+              onClick={(event) => setThemeAnchor(event.currentTarget)}
+              disabled={phase !== 'ready'}
+            >
+              <Palette fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Menu
+          data-testid="lesson-epub-theme-menu"
+          anchorEl={themeAnchor}
+          open={themeAnchor != null}
+          onClose={() => setThemeAnchor(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        >
+          <MenuItem
+            selected={themeMode === 'app'}
+            data-testid="lesson-epub-theme-app"
+            onClick={() => {
+              setThemeAnchor(null);
+              usePdfPanelStore.getState().setEpubThemeMode('app');
+            }}
+          >
+            Как в приложении
+          </MenuItem>
+          <MenuItem
+            selected={themeMode === 'original'}
+            data-testid="lesson-epub-theme-original"
+            onClick={() => {
+              setThemeAnchor(null);
+              usePdfPanelStore.getState().setEpubThemeMode('original');
+            }}
+          >
+            Оригинальная тема книги
+          </MenuItem>
+        </Menu>
       </Box>
       {/* TOC popover: compact overlay list (never a permanent sidebar —
           the reading width is untouched). Nested hierarchy via indent,

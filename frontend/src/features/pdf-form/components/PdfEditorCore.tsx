@@ -1,6 +1,7 @@
 import React, { useReducer, useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { EditorMode, EditorState, PdfExerciseField } from '../model/types';
+import type { EditorMode, EditorState, PdfExerciseField, PdfExerciseFieldType } from '../model/types';
+import type { TextLayerResponse } from '../api/textLayerClient';
 import type { AnnotationStyle, AnnotationTool, PdfAnnotation } from '../model/annotationTypes';
 import { INITIAL_STATE } from '../model/types';
 import { editorReducer } from '../model/editorReducer';
@@ -20,6 +21,10 @@ import { PdfFieldProperties } from './PdfFieldProperties';
 import { PdfPreviewDialog } from './PdfPreviewDialog';
 import { AddPagesDialog } from './AddPagesDialog';
 import { Box, Alert, Snackbar } from '@mui/material';
+import { ThemeProvider as MuiThemeProvider, useTheme } from '@mui/material/styles';
+import { buildPdfShellTheme } from '../model/pdfShellTheme';
+import { usePdfTheme } from '../hooks/usePdfTheme';
+import { usePdfNightMode } from '../hooks/usePdfNightMode';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
 
 /**
@@ -60,6 +65,21 @@ export interface PdfEditorCoreProps {
    */
   enableExerciseActions?: boolean;
   /**
+   * Lesson parity surface: the SAME authoring sections as
+   * `enableExerciseActions` (Detect, Save Fillable/Flatten, Add/Delete pages,
+   * Preview, field properties sidebar, dialogs) enabled for the Lesson PDF
+   * block. Internally ORed with `enableExerciseActions`, so Exercise callers
+   * are unaffected. TRUE_FALSE stays excluded on the Lesson surface through
+   * `PdfFieldProperties.allowedTypes` (lesson content model is TEXT/CHECKBOX).
+   */
+  enableLessonActions?: boolean;
+  /**
+   * Text layer for search + text-selection actions. Absent/null = no layer
+   * (existing callers, incl. Exercise, see byte-identical behavior — search
+   * UI renders but finds nothing). Lesson passes the fetched layer.
+   */
+  textLayer?: TextLayerResponse | null;
+  /**
    * Hides the `PdfToolbar` row (view-only): the viewer flex-fills the freed
    * space while the runtime (page, zoom, tool, mode, annotations, fields)
    * stays mounted and untouched, so showing it again restores the exact
@@ -87,6 +107,9 @@ function clampInitialPage(raw: number | undefined, effectiveCount: number): numb
   return raw;
 }
 
+/** Lesson content model (`block-pdf.json` enum): TRUE_FALSE is Exercise-only. */
+const LESSON_PDF_FIELD_TYPES: readonly PdfExerciseFieldType[] = ['TEXT', 'CHECKBOX'];
+
 /**
  * Shared PDF editor runtime — the SINGLE assembly of the Exercise PDF
  * pipeline (`PdfToolbar` → `PdfViewer` → `PdfPage` → shared layers) over the
@@ -112,6 +135,8 @@ export function PdfEditorCore({
   readOnly,
   fillPersistence = 'persist',
   enableExerciseActions = false,
+  enableLessonActions = false,
+  textLayer,
   onPdfBytesChange,
   onFieldsChange,
   onSourcePageIndicesChange,
@@ -137,6 +162,29 @@ export function PdfEditorCore({
   // by reducer construction, so every structural dispatch is a no-op there.
   const mode: EditorMode = readOnly ? 'VIEW' : state.mode;
   const ephemeralFill = fillPersistence === 'ephemeral';
+  // Authoring surface visibility: Exercise (`enableExerciseActions`) and the
+  // Lesson PDF block (`enableLessonActions`) share the SAME sections and
+  // handlers — the flag is purely additive, so existing exercise callers keep
+  // byte-identical behavior and generic embeddings (neither flag) stay bare.
+  const surfaceActions = enableExerciseActions || enableLessonActions;
+
+  // Scoped PDF shell theme (Phase 1 provider, Phase 2 builder): the provider
+  // in the render output is ALWAYS mounted (stable tree — switching never
+  // remounts PdfViewer/PdfPage and never resets page/zoom/search/annotations/
+  // fill state). `system` passes the live app theme object through (mode +
+  // accent follow the app automatically); forced modes reuse the matching
+  // base theme with the live user accent and the ruRU locale re-applied
+  // (`buildPdfShellTheme`, mirroring the app ThemeProvider). The page canvas
+  // itself stays untouched (no filters, no PDF.js option changes).
+  const appTheme = useTheme();
+  const pdfTheme = usePdfTheme();
+  // Page night mode (Phase 3): independent boolean, canvas-only presentation.
+  // Never linked to the shell preference — any shell/night combination works.
+  const pdfNight = usePdfNightMode();
+  const scopedPdfTheme = useMemo(
+    () => buildPdfShellTheme(pdfTheme.preference, pdfTheme.effective, appTheme),
+    [pdfTheme.preference, pdfTheme.effective, appTheme],
+  );
 
   const [exportError, setExportError] = useState<string | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);
@@ -145,6 +193,15 @@ export function PdfEditorCore({
   const [isAddingPages, setIsAddingPages] = useState(false);
   const [addPagesSuccess, setAddPagesSuccess] = useState<string | null>(null);
   const addPagesInputRef = useRef<HTMLInputElement>(null);
+
+  // Latest logical page mapping for async structural ops: handleAddPagesDialogConfirm
+  // awaits mergePdfBuffersSelected, so the closure snapshot of state.sourcePageIndices
+  // may be stale if DELETE_PAGE lands mid-merge. Reading this ref after the await
+  // keeps the concurrent deletion instead of resurrecting the removed page.
+  const sourcePageIndicesRef = useRef(state.sourcePageIndices);
+  useEffect(() => {
+    sourcePageIndicesRef.current = state.sourcePageIndices;
+  }, [state.sourcePageIndices]);
 
   // Add pages modal state (selection of external PDF pages)
   const [addPagesDialogOpen, setAddPagesDialogOpen] = useState(false);
@@ -160,6 +217,28 @@ export function PdfEditorCore({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPreviewGenerating, setIsPreviewGenerating] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // Track mounted state to avoid state updates after unmount.
+  // Mount-only effect: never tied to previewUrl, so preview Blob URL
+  // rotations cannot falsely flip the flag mid-generation.
+  const mountedRef = useRef(true);
+  // Generation counter to handle race between handlePreview and handlePreviewClose
+  const previewGenerationRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Preview Blob URL lifetime only: revokes the previous URL when it is
+  // replaced and the current one on unmount. Never touches mountedRef.
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   useEffect(() => {
     onFieldsChange?.(state.fields);
@@ -439,17 +518,22 @@ export function PdfEditorCore({
   }, [pdf, state.fields, state.sourcePageIndices]);
 
   const handleDeletePageRequest = useCallback((sourcePageIndex: number) => {
+    // Structural lock: no parallel delete while pages are being added.
+    if (isAddingPages) return;
     setPendingDeletePageIndex(sourcePageIndex);
     setDeletePageConfirmOpen(true);
-  }, []);
+  }, [isAddingPages]);
 
   const handleDeletePageConfirm = useCallback(() => {
+    // Structural lock: a confirm armed before the merge started must not
+    // land mid-merge and be silently undone by the stale ADD_PAGES snapshot.
+    if (isAddingPages) return;
     if (pendingDeletePageIndex != null) {
       dispatch({ type: 'DELETE_PAGE', sourcePageIndex: pendingDeletePageIndex });
     }
     setDeletePageConfirmOpen(false);
     setPendingDeletePageIndex(null);
-  }, [pendingDeletePageIndex]);
+  }, [pendingDeletePageIndex, isAddingPages]);
 
   const handleDeletePageCancel = useCallback(() => {
     setDeletePageConfirmOpen(false);
@@ -506,9 +590,9 @@ export function PdfEditorCore({
       const selectedBytes = pendingAddPagesBytes;
       const currentBytes = await pdf.getData();
 
+      // Physical page count is stable for the duration of the merge (bytes
+      // change only via onPdfBytesChange below), so it stays a pre-await snapshot.
       const oldOriginalCount = pdf.numPages;
-      const effectiveBefore = state.sourcePageIndices != null ? state.sourcePageIndices.length : oldOriginalCount;
-      const firstAddedExerciseIndex = effectiveBefore;
 
       const { mergedBytes, addedPageCount, mergedPageCount } = await mergePdfBuffersSelected(
         currentBytes as unknown as Uint8Array,
@@ -516,8 +600,11 @@ export function PdfEditorCore({
         selectedIndices
       );
 
-      // Compute new effective mapping — adding strictly to the end, existing fields stay
-      const currentEffective = state.sourcePageIndices;
+      // Compute new effective mapping — adding strictly to the end, existing fields stay.
+      // Uses the LATEST logical mapping (not the pre-await closure): combined with
+      // the isAddingPages delete lock this is defense-in-depth — even if a deletion
+      // slipped through mid-merge, it is preserved instead of resurrected.
+      const currentEffective = sourcePageIndicesRef.current;
       let newSourceIndices: number[] | null;
       let newTotalPages: number;
       if (currentEffective != null) {
@@ -539,8 +626,9 @@ export function PdfEditorCore({
       }
 
       dispatch({ type: 'ADD_PAGES', sourcePageIndices: newSourceIndices, totalPages: newTotalPages });
-      // Switch to first added page for user feedback
-      const targetIndex = Math.min(firstAddedExerciseIndex, Math.max(0, newTotalPages - 1));
+      // Switch to first added page for user feedback — derived from the final
+      // mapping so a concurrent structural change cannot shift the target.
+      const targetIndex = Math.max(0, newTotalPages - addedPageCount);
       dispatch({ type: 'SET_CURRENT_PAGE', pageIndex: targetIndex });
 
       setAddPagesSuccess(`Добавлено страниц: ${addedPageCount} (всего ${newTotalPages})`);
@@ -552,10 +640,12 @@ export function PdfEditorCore({
     } finally {
       setIsAddingPages(false);
     }
-  }, [pdf, pendingAddPagesBytes, state.sourcePageIndices, onPdfBytesChange]);
+  }, [pdf, pendingAddPagesBytes, onPdfBytesChange]);
 
   // ── Предпросмотр PDF (сглаженный вид для ученика) ──
   const handlePreview = useCallback(async () => {
+    const generation = ++previewGenerationRef.current;
+    if (!mountedRef.current) return;
     setPreviewOpen(true);
     setIsPreviewGenerating(true);
     setPreviewError(null);
@@ -574,18 +664,25 @@ export function PdfEditorCore({
         snapshot,
         'FLATTEN',
       );
+      // Check if still mounted and this is the latest generation
+      if (!mountedRef.current || generation !== previewGenerationRef.current) return;
       const blob = new Blob([data as BlobPart], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       setPreviewUrl(url);
     } catch (err) {
+      if (!mountedRef.current || generation !== previewGenerationRef.current) return;
       const msg = err instanceof Error ? err.message : 'Предпросмотр не удался';
       setPreviewError(msg);
     } finally {
-      setIsPreviewGenerating(false);
+      if (mountedRef.current && generation === previewGenerationRef.current) {
+        setIsPreviewGenerating(false);
+      }
     }
   }, [pdf, state.fields, state.sourcePageIndices]);
 
   const handlePreviewClose = useCallback(() => {
+    // Increment generation to invalidate any in-flight preview generation
+    previewGenerationRef.current += 1;
     setPreviewOpen(false);
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -608,7 +705,9 @@ export function PdfEditorCore({
   );
 
     return (
+    <MuiThemeProvider theme={scopedPdfTheme}>
     <Box
+      data-pdf-theme={pdfTheme.effective}
       sx={{
         display: 'flex',
         flexDirection: 'column',
@@ -632,19 +731,19 @@ export function PdfEditorCore({
         canRedo={state.redoStack.length > 0}
         onUndo={() => dispatch({ type: 'UNDO' })}
         onRedo={() => dispatch({ type: 'REDO' })}
-        onSaveFillable={enableExerciseActions ? handleSaveFillable : undefined}
-        onSaveFlatten={enableExerciseActions ? handleSaveFlatten : undefined}
+        onSaveFillable={surfaceActions ? handleSaveFillable : undefined}
+        onSaveFlatten={surfaceActions ? handleSaveFlatten : undefined}
         pageCount={state.totalPages}
         currentPage={state.currentPageIndex}
         onPageChange={(p) => dispatch({ type: 'SET_CURRENT_PAGE', pageIndex: p })}
         fieldsCount={state.fields.length}
-        isDetecting={enableExerciseActions ? isDetecting : undefined}
-        onDetectFields={enableExerciseActions ? handleDetectFields : undefined}
+        isDetecting={surfaceActions ? isDetecting : undefined}
+        onDetectFields={surfaceActions ? handleDetectFields : undefined}
         sourcePageIndices={state.sourcePageIndices}
-        onDeletePage={enableExerciseActions ? handleDeletePageRequest : undefined}
-        onAddPages={enableExerciseActions ? handleAddPagesTrigger : undefined}
-        isAddingPages={enableExerciseActions ? isAddingPages : undefined}
-        onPreview={enableExerciseActions ? handlePreview : undefined}
+        onDeletePage={surfaceActions && !isAddingPages ? handleDeletePageRequest : undefined}
+        onAddPages={surfaceActions ? handleAddPagesTrigger : undefined}
+        isAddingPages={surfaceActions ? isAddingPages : undefined}
+        onPreview={surfaceActions ? handlePreview : undefined}
         zoom={zoom}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
@@ -659,9 +758,13 @@ export function PdfEditorCore({
         onTextBoxFontSizeChange={handleTextBoxFontSizeChange}
         textBoxColor={effectiveTextBoxColor}
         onTextBoxColorChange={handleTextBoxColorChange}
+        pdfThemePreference={pdfTheme.preference}
+        onPdfThemePreferenceChange={pdfTheme.setPreference}
+        pdfNightMode={pdfNight.enabled}
+        onPdfNightModeChange={pdfNight.setEnabled}
       />
       )}
-      {enableExerciseActions && (
+      {surfaceActions && (
         <input
           ref={addPagesInputRef}
           type="file"
@@ -718,14 +821,18 @@ export function PdfEditorCore({
             placementRequest={textBoxRequest}
             onPlacementCancel={handleTextBoxCancel}
             onTextBoxSelectionChange={handleTextBoxSelectionChange}
+            nightMode={pdfNight.enabled}
+            textLayer={textLayer ?? null}
           />
         </Box>
 
-        {enableExerciseActions && mode === 'DESIGN' && selectedField && (
+        {surfaceActions && mode === 'DESIGN' && selectedField && (
           <PdfFieldProperties
             field={selectedField}
             onRename={(name) => handleFieldRename(selectedField.id, name)}
             onTypeChange={(type) => handleFieldTypeChange(selectedField.id, type)}
+            allowedTypes={enableExerciseActions ? undefined : LESSON_PDF_FIELD_TYPES}
+            nightMode={enableExerciseActions ? false : pdfNight.enabled}
             onValueChange={(value) => handleFillValueChange(selectedField.id, value)}
             onFontSizeChange={(size) => handleFontSizeChange(selectedField.id, size)}
             onTextColorChange={(color) => handleTextColorChange(selectedField.id, color)}
@@ -734,7 +841,7 @@ export function PdfEditorCore({
         )}
       </Box>
 
-      {enableExerciseActions && (() => {
+      {surfaceActions && (() => {
         // Display page number = index in current exercise (1-based). For null sourcePageIndices, display = source+1
         const displayNumber = pendingDeletePageIndex != null
           ? (state.sourcePageIndices != null
@@ -754,7 +861,7 @@ export function PdfEditorCore({
         );
       })()}
 
-      {enableExerciseActions && (
+      {surfaceActions && (
         <PdfPreviewDialog
           open={previewOpen}
           onClose={handlePreviewClose}
@@ -764,7 +871,7 @@ export function PdfEditorCore({
           onDownload={handlePreviewDownload}
         />
       )}
-      {enableExerciseActions && (
+      {surfaceActions && (
         <AddPagesDialog
           open={addPagesDialogOpen}
           onClose={handleAddPagesDialogClose}
@@ -774,12 +881,13 @@ export function PdfEditorCore({
         />
       )}
       <Snackbar
-        open={enableExerciseActions && !!addPagesSuccess}
+        open={surfaceActions && !!addPagesSuccess}
         autoHideDuration={3000}
         onClose={() => setAddPagesSuccess(null)}
         message={addPagesSuccess ?? ''}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       />
     </Box>
+    </MuiThemeProvider>
   );
 }

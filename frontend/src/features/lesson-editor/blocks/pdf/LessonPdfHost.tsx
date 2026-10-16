@@ -2,15 +2,20 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Box, CircularProgress, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import { usePdfDocument } from '../../../pdf-form/hooks/usePdfDocument';
 import { PdfEditorCore } from '../../../pdf-form/components/PdfEditorCore';
 import type { PdfEditorRuntimeSlice } from '../../../pdf-form/components/PdfEditorCore';
 import type { PdfAnnotation } from '../../../pdf-form/model/annotationTypes';
 import type { PdfExerciseField } from '../../../pdf-form/model/types';
-import { downloadAssetBufferShared } from '../../hooks/useLessonAsset';
+import { fetchTextLayer } from '../../../pdf-form/api/textLayerClient';
+import type { TextLayerResponse } from '../../../pdf-form/api/textLayerClient';
+import { downloadAssetBufferShared, useLessonAssetUpload } from '../../hooks/useLessonAsset';
 import { useEditorStore } from '../../model/editorStore';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
+import { useLessonEditorContext } from '../../components/LessonEditorContext';
 import { useStablePortalBox } from './pdfPortalTransplant';
+import { commitPdfBlockMergedPages } from './pdfBlockCommands';
 import type { PdfBlock } from '../../model/types';
 import {
   arePersistedSlicesEqual,
@@ -33,7 +38,14 @@ import {
  *   cross into the lesson document);
  * - projecting the persisted slice (`fields`/`annotations`/`sourcePageIndices`)
  *   back through `updateBlockData` with pointwise equality (no revision bump
- *   on identical commits).
+ *   on identical commits);
+ * - the Lesson authoring surface (`enableLessonActions`: detect, add/delete
+ *   pages, export/preview, field properties) — the SAME shared sections as
+ *   Exercise, with TRUE_FALSE excluded by the lesson content model;
+ * - the text layer for search/selection (fetched once per asset through the
+ *   shared detector-service client, same pattern as the Interactive PDF card);
+ * - the "Add pages" asset swap (merged bytes uploaded as a new lesson asset;
+ *   `assetId`/`pageCount`/`sourcePageIndices` committed together).
  *
  * Everything PDF-specific (rendering, pages, navigation, zoom, coordinates,
  * annotations, fields, selection, drawing, TEXT_BOX logic, fill inputs,
@@ -62,8 +74,26 @@ export function LessonPdfHost({ block, readOnly }: { block: PdfBlock; readOnly?:
 function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: boolean }): ReactNode {
   const blockId = block.id;
   const assetId = block.data.assetId;
+  const { lessonId } = useLessonEditorContext();
   const { pdf, isLoading, error: loadError, numPages, loadDocument, resetDocument } = usePdfDocument();
   const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  // Text layer for search + text-selection actions (same react-query pattern
+  // as the Interactive PDF card). Served from the shared content-addressed
+  // asset cache, so the bytes are already in memory after the initial
+  // download — one extra query, no second network fetch. Independent of
+  // `readOnly`: the viewer's search works in read-only sessions too.
+  const { data: textLayer } = useQuery<TextLayerResponse | null>({
+    queryKey: ['lesson-pdf-text-layer', assetId],
+    queryFn: async () => {
+      const buffer = await downloadAssetBufferShared(assetId);
+      return fetchTextLayer(new Uint8Array(buffer), `${assetId}.pdf`);
+    },
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
 
   // Seed for the shared runtime (Lesson → Exercise mapping). The runtime
   // clones the seed at mount; `externalFields`/`externalAnnotations` below
@@ -126,9 +156,9 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
       annotations: nextSlice.annotations,
       // The backend schema declares `sourcePageIndices` as array-only (never
       // null): omit the key when the lesson holds no subset, exactly like a
-      // fresh block. (A null-after-array transition is unreachable from the
-      // lesson UI — page add/delete actions are hidden — so omitting can
-      // never strand a stale subset here.)
+      // fresh block. (A null→array transition happens on the first page
+      // delete; array→null is unreachable from the lesson UI — add-pages
+      // keeps null as null — so omitting can never strand a stale subset.)
       ...(nextSlice.sourcePageIndices != null
         ? { sourcePageIndices: [...nextSlice.sourcePageIndices] }
         : {}),
@@ -160,6 +190,42 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
     // `loadDocument`/`resetDocument` are stable callbacks by construction.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetId]);
+
+  // "Add pages" merge (shared core merges client-side, then calls back):
+  // upload the merged bytes as a NEW lesson asset (same Replace mechanics as
+  // the block header menu) and commit `assetId`/`pageCount`/
+  // `sourcePageIndices` together — the validator cross-checks indices against
+  // pageCount, so a split commit could 400 the autosave. The assetId commit
+  // changes the outer key → this host remounts, re-downloads the new asset
+  // and reseeds the runtime from the committed block data; the core's
+  // follow-up ADD_PAGES dispatch lands on the unmounted pre-remount core and
+  // is a harmless no-op. Errors propagate to the core, which surfaces them
+  // in the toolbar alert.
+  const upload = useLessonAssetUpload(lessonId);
+  const handlePdfBytesChange = useCallback(
+    async (buffer: ArrayBuffer, mergedPageCount: number) => {
+      const file = new File([buffer], 'merged.pdf', { type: 'application/pdf' });
+      const asset = await upload.mutateAsync(file);
+      const store = useEditorStore.getState();
+      const current = store.document.blocks.find((b) => b.id === blockId);
+      if (current?.type !== 'PDF') return;
+      const prevIndices = current.data.sourcePageIndices ?? null;
+      // Pre-merge source page count: this callback runs BEFORE the core
+      // dispatches ADD_PAGES and before the remount, so `pdf` is still the
+      // pre-merge proxy.
+      const previousSourcePageCount = pdf?.numPages ?? 0;
+      const addedPageCount = Math.max(mergedPageCount - previousSourcePageCount, 0);
+      const nextIndices =
+        prevIndices != null
+          ? [
+              ...prevIndices,
+              ...Array.from({ length: addedPageCount }, (_, i) => previousSourcePageCount + i),
+            ]
+          : null;
+      commitPdfBlockMergedPages(blockId, asset.assetUuid, mergedPageCount, nextIndices);
+    },
+    [blockId, pdf, upload],
+  );
 
   // External-move gate: `externalFields`/`externalAnnotations` exist so the
   // shared runtime adopts store moves that did NOT originate from its own
@@ -295,6 +361,9 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
         initialMode="DESIGN"
         readOnly={readOnly}
         fillPersistence="ephemeral"
+        enableLessonActions={!readOnly}
+        textLayer={textLayer ?? null}
+        onPdfBytesChange={handlePdfBytesChange}
         onRuntimeSliceChange={handleRuntimeSliceChange}
         externalFields={externalOverride?.fields}
         externalAnnotations={externalOverride?.annotations}

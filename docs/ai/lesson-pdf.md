@@ -106,7 +106,7 @@ backend mirror: `backend/src/main/resources/document-schema/block-pdf.json`
 | `pageCount` | no, 1..2000 | Cached page count. Absent = unknown. Deliberately **not** synced back after load (avoids revision/autosave churn). |
 | `sourcePageIndices` | no (absent/null = all pages) | Subset of source pages, unique entries, each < `pageCount` when `pageCount` is known. Single normalization point; logical ↔ physical mapping lives in the adapter. |
 | `initialPageIndex` | no, logical | Authoring default for the first visible page. **Not** the runtime current page. |
-| `fields` | array, ≤1000 | Authored form fields (see §9). Each: `id` UUID, `pageIndex`, `rect`, `fieldType` (`TEXT`/`CHECKBOX`), `name` 1..128, optional `required`/`readOnly`/`value` (string ≤2000 / boolean). |
+| `fields` | array, ≤1000 | Authored form fields (see §9). Each: `id` UUID, `pageIndex`, `rect`, `fieldType` (`TEXT`/`CHECKBOX`), `name` 1..128, optional `required`/`readOnly`/`value` (string ≤2000 / boolean) / `fontSize` (positive finite ≤200; UI clamps 8..48) / `textColor` (1..64). |
 | `annotations` | array, ≤2000 | Authored annotations (see §9). Each: `id` UUID, `pageIndex`, `type` (`PENCIL`/`BRUSH`/`HIGHLIGHT`/`TEXT_BOX`), `color`, `opacity` 0..1, optional `width`/`points`/`rects`/`text`/`fontSize`, `sortOrder`. Budgets: ≤5000 points/annotation, ≤500 rects/annotation, ≤20000 points total, TEXT_BOX `text` 1..2000 (required non-blank), coordinates within ±100000. |
 
 Geometry is always canonical `PdfRect` in **PDF page coordinates (points,
@@ -224,7 +224,7 @@ All under `frontend/src/features/pdf-form/`:
 
 | Piece | File | Lesson usage |
 |---|---|---|
-| Runtime assembly | `components/PdfEditorCore.tsx` | Rendered directly. Lesson passes `initialMode="DESIGN"`, `fillPersistence="ephemeral"`, no `enableExerciseActions` (export/detect/add-pages UI stays hidden; Exercise callers are byte-identical), `onRuntimeSliceChange`, external overrides. |
+| Runtime assembly | `components/PdfEditorCore.tsx` | Rendered directly. Lesson passes `initialMode="DESIGN"`, `fillPersistence="ephemeral"`, `enableLessonActions` (the same authoring sections as Exercise — detect, add/delete pages, export/preview, field properties; TRUE_FALSE excluded via `allowedTypes`; `readOnly` ⇒ `false` so read-only sessions stay view-only; Exercise callers are byte-identical), `textLayer` (search/selection), `onPdfBytesChange` (add-pages asset swap), `onRuntimeSliceChange`, external overrides. |
 | State machine | `model/editorReducer.ts` | Used as-is (see action list in §5.6). |
 | Toolbar | `components/PdfToolbar.tsx` | Reused directly; no `LessonPdfToolbar` exists. Export actions are optional props — omitted ⇒ section hidden. |
 | Viewer | `components/PdfViewer.tsx` | Continuous page container; props: `pdf`, `fields`, `annotations`, `mode`, `sourcePageIndices`, `currentPageIndex`, field/annotation/fill callbacks, `zoom`, `annotationTool`, placement requests. |
@@ -234,8 +234,10 @@ All under `frontend/src/features/pdf-form/`:
 | Fill values | `hooks/usePdfFormFill.ts` | Ephemeral `FillValuesMap` keyed by field id; reset on field-composition change. |
 | History | `hooks/usePdfHistory.ts` | Cmd+Z / Cmd+Shift+Z over the reducer. |
 | Coordinates | `pdf/pdfCoordinates.ts` | Single conversion authority: `pdfRectToDomRect`, `domRectToPdfRect`, `domDragToPdfRect`, `domResizeToPdfRect`, `domMoveToPdfRect`, `clampRectToPage`, `pdfPageDimensions`, `pdfPointToViewportPoint`, … No inline coordinate math in components. |
-| Serialization | `pdf/pdfSerializer.ts` | Fillable/flatten export (Exercise surface only; Lesson omits the callbacks). |
-| Detection client | `api/detectorClient.ts` | Exercise auto-field search (Lesson does not call it). |
+| Serialization | `pdf/pdfSerializer.ts` | Fillable/flatten export + preview — shared surface, enabled for Lesson through `enableLessonActions`. |
+| Detection client | `api/detectorClient.ts` | Auto-field search — shared surface, enabled for Lesson through `enableLessonActions` (results cross the adapter as `TEXT`/`CHECKBOX` only). |
+| Text layer client | `api/textLayerClient.ts` | `LessonPdfHost` fetches the layer once per asset (react-query, content-addressed cache) and forwards it as `textLayer` — search/selection work in the Lesson viewer (incl. read-only). |
+| Page merge | `pdf/pdfMerger.ts` + `components/AddPagesDialog.tsx` | "Add pages" merge — shared surface; the host uploads the merged bytes as a new asset and commits `assetId`/`pageCount`/`sourcePageIndices` together (`commitPdfBlockMergedPages`). |
 
 Constraint: changes to any shared file must stay backward-compatible
 with **both** consumers (Lesson host + Exercise composer/card). See §15.
@@ -523,6 +525,15 @@ verified against the installed React reconciler and covered by
   failure); server rejects with validation errors (400-shape) or 409 on
   version conflict (`ConflictDialog`); asset-less shells can never 400 the
   whole document because they are omitted from the payload.
+- **Add pages:** the shared core merges the selected pages client-side
+  (`pdfMerger.ts`), then the host uploads the merged bytes as a NEW asset
+  (same `POST /lessons/{lessonId}/assets` as Replace) and commits
+  `assetId` + `pageCount` + `sourcePageIndices` in ONE store write
+  (`commitPdfBlockMergedPages`) — the validator cross-checks
+  `sourcePageIndices[i] < pageCount`, so a split commit could 400. The
+  assetId change remounts the host (keyed by block+asset), which
+  re-downloads and reseeds from the committed data. The pre-merge asset
+  is orphaned (platform-wide, same as Replace).
 
 ### 16. ReadOnly behavior
 
@@ -532,10 +543,11 @@ Verified in `PdfBlock.tsx` / `LessonPdfHost.tsx` / `PdfEditorCore.tsx` /
 - No picker, no dropzone affordance (same visual shell, no click target).
 - No Replace/Delete/MoveTop controls; node delete button hidden.
 - No resize handles; store writes are no-ops under `readOnly`.
-- Viewer works (pages, navigation, zoom, text selection, search); toolbar
-  stays for navigation/zoom; runtime is forced to `VIEW` so every
-  structural dispatch is a no-op — no authoring, no field edits, no
-  annotation mutations, no commits.
+- Viewer works (pages, navigation, zoom, text selection, search — the
+  text layer is fetched regardless of `readOnly`); toolbar stays for
+  navigation/zoom; runtime is forced to `VIEW` and `enableLessonActions`
+  is `false`, so every structural dispatch is a no-op — no authoring, no
+  field edits, no annotation mutations, no commits.
 
 ### 17. Security / authorization boundaries
 
@@ -872,23 +884,14 @@ Verified against current code — do not silently break:
 
 ## Known Issues
 
-- Lesson `fontSize`/`textColor` on fields round-trip through the adapter
-  but the backend `block-pdf.json` field schema declares
-  `additionalProperties: false` without these keys — persisting a field
-  with non-`undefined` typography requires an additive backend schema
-  change. All lesson-authored fields currently leave them `undefined`
-  (verified in `model/types.ts`).
 - No orphan-asset cleanup exists platform-wide (documented, same for
-  IMAGE/AUDIO/FILE) — deleting a PDF block leaves the asset row.
+  IMAGE/AUDIO/FILE) — deleting a PDF block leaves the asset row; the
+  add-pages merge also orphans the pre-merge asset (same as Replace).
 - PDF is excluded from lesson export by design (backend throws,
   frontend skips).
 
 ## Needs Verification
 
-- Exact `PdfToolbar` button inventory for the Lesson surface (audited only
-  to the level: shared toolbar reused, export sections hidden because
-  `onSaveFillable`/`onSaveFlatten` are omitted, `enableExerciseActions`
-  is false).
 - Live browser behavior (expansion animation smoothness, large-PDF
   raster performance budgets) — not measured in this audit; no claims
   made above depend on it.

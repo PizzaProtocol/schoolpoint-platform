@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Box, IconButton, Typography, CircularProgress, Alert, Button, Skeleton, Divider, Tooltip, ToggleButton, ToggleButtonGroup, Chip } from '@mui/material';
+import { Box, IconButton, Typography, CircularProgress, Alert, Button, Skeleton, Divider, Tooltip, ToggleButton, ToggleButtonGroup, Chip, Dialog } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -13,10 +13,13 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { QuestionReferenceBlock } from '../../model/types';
 import { PdfPage } from '../../../pdf-form/components/PdfPage';
 import { PdfViewer } from '../../../pdf-form/components/PdfViewer';
+import { PdfShellThemeProvider } from '../../../pdf-form/components/PdfShellThemeProvider';
+import { usePdfNightMode } from '../../../pdf-form/hooks/usePdfNightMode';
 import { usePdfExerciseDocuments, pdfDocumentKeys } from '../../../content-studio/exercises/hooks/usePdfExerciseDocuments';
 import { pdfExerciseDocumentApi } from '../../../content-studio/exercises/api/pdfExerciseDocument.api';
 import { fetchTextLayer } from '../../../pdf-form/api/textLayerClient';
 import type { TextLayerResponse } from '../../../pdf-form/api/textLayerClient';
+import { detectFieldsFromPdfBytes } from '../../../pdf-form/api/detectorClient';
 import type { EditorMode, PdfExerciseField } from '../../../pdf-form/model/types';
 import { usePdfFormFill } from '../../../pdf-form/hooks/usePdfFormFill';
 import { usePdfFullscreenStore } from '../../model/pdfFullscreenStore';
@@ -75,11 +78,7 @@ function parseCorrectAnswers(raw?: string | null): string[] | undefined {
       // fall through to single value
     }
   }
-  // If raw looks like JSON array but failed, or comma-separated fallback
-  if (trimmed.includes(',')) {
-    // do not split if it was intended single answer containing comma — prefer whole value as single answer
-    // But if it failed JSON parse, treat as single answer
-  }
+  // Non-JSON input (including comma-containing single answers) is one answer.
   return [trimmed];
 }
 
@@ -233,6 +232,15 @@ export function InteractivePdfCard({
     }
     return null;
   });
+  // Which document the `pdf` instance above belongs to. While a new document
+  // loads, `pdf` briefly keeps the previous instance — consumers render the
+  // key-matched instance only (see `visiblePdf` below).
+  const [pdfKey, setPdfKey] = useState<string | null>(() => {
+    if (exerciseId && document?.id && getCachedPdf(exerciseId, document.id)) {
+      return pdfCacheKey(exerciseId, document.id);
+    }
+    return null;
+  });
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const pdfRef = useRef<PDFDocumentProxy | null>(null);
@@ -243,6 +251,7 @@ export function InteractivePdfCard({
   useEffect(() => {
     if (!arrayBuffer) {
       setPdf(null);
+      setPdfKey(null);
       setPdfError(null);
       setPdfLoading(false);
       return;
@@ -252,6 +261,7 @@ export function InteractivePdfCard({
     const cached = pdfCache.get(cacheKey);
     if (cached) {
       setPdf(cached);
+      setPdfKey(cacheKey);
       setPdfError(null);
       setPdfLoading(false);
       return;
@@ -285,14 +295,18 @@ export function InteractivePdfCard({
         activePdf = loaded;
         pdfCache.set(cacheKey, loaded);
         setPdf(loaded);
+        setPdfKey(cacheKey);
       } catch (err) {
         if (!cancelled) {
           setPdfError(err instanceof Error ? err.message : 'Не удалось загрузить PDF');
           setPdf(null);
+          setPdfKey(null);
         }
       } finally {
-        // Must always clear loading — cancelled remount must not leave spinner forever
-        setPdfLoading(false);
+        // Only the current operation owns the loading flag: a superseded
+        // load must not clear the spinner of the newer one (and settling
+        // after unmount is a no-op — a remount starts with `false`).
+        if (!cancelled) setPdfLoading(false);
       }
     };
     void load();
@@ -310,6 +324,14 @@ export function InteractivePdfCard({
       }
     };
   }, [arrayBuffer, document?.id, exerciseId]);
+
+  // Rendered instance must belong to the current document: `pdf` state can
+  // briefly hold the previous document's instance while the new one loads,
+  // so every consumer below renders the key-matched instance only. Never
+  // cleared eagerly — same-document reloads keep showing the current
+  // instance until its replacement arrives.
+  const currentPdfKey = exerciseId && document?.id ? pdfCacheKey(exerciseId, document.id) : null;
+  const visiblePdf = pdf != null && pdfKey != null && pdfKey === currentPdfKey ? pdf : null;
 
   const openFullscreen = usePdfFullscreenStore((s) => s.open);
   const fsIsOpen = usePdfFullscreenStore((s) => s.isOpen);
@@ -347,7 +369,11 @@ export function InteractivePdfCard({
   }, [document?.id]);
 
   // When baseFields content changes externally (e.g. initial load or after invalidation), sync if ids differ
-  // Keep selection — do not clear on save-triggered refetch
+  // Keep selection — do not clear on save-triggered refetch.
+  // NOTE: no `else` branch — it would require equal lengths while
+  // local is empty and base is not, which is self-contradictory.
+  // (Empty-vs-non-empty always lands in the branch above: sizes differ,
+  // so the id sets cannot match and the sync runs.)
   useEffect(() => {
     if (!document) return;
     if (localFields.length !== baseFields.length) {
@@ -358,8 +384,6 @@ export function InteractivePdfCard({
         for (const id of localIds) if (!baseIds.has(id)) { sameIds = false; break; }
       }
       if (!sameIds) setLocalFields(baseFields);
-    } else if (localFields.length === 0 && baseFields.length > 0) {
-      setLocalFields(baseFields);
     }
   }, [baseFields, document, localFields]);
 
@@ -642,6 +666,54 @@ export function InteractivePdfCard({
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, rect } : f)));
   }, [previewRole, mode]);
 
+  // ── DESIGN auto-detect (same surface contract as InteractiveImageCard) ──
+  // Candidates await explicit confirmation (non-null = dialog open). The user
+  // confirms the DETECTION RESULT (count), never a blind pre-run consent.
+  // Gated exactly like every other authoring gesture here: DESIGN-only,
+  // CONTENT_MANAGER-only (preview roles never mutate).
+  const [detectCandidates, setDetectCandidates] = useState<PdfExerciseField[] | null>(null);
+  const [isDetecting, setIsDetecting] = useState(false);
+
+  const runDetection = useCallback(async () => {
+    if (!arrayBuffer || !document?.id) return;
+    setIsDetecting(true);
+    try {
+      const unknownBuf = arrayBuffer as unknown;
+      let bytes: Uint8Array;
+      if (unknownBuf instanceof ArrayBuffer) bytes = new Uint8Array(unknownBuf);
+      else if (unknownBuf instanceof Uint8Array) bytes = unknownBuf as Uint8Array;
+      else if (unknownBuf instanceof Blob) bytes = new Uint8Array(await (unknownBuf as Blob).arrayBuffer());
+      else bytes = new Uint8Array(arrayBuffer as unknown as ArrayBuffer);
+      const detected = await detectFieldsFromPdfBytes(bytes);
+      // Candidates only — applied on explicit Применить, never silently.
+      setDetectCandidates(detected);
+      setPersistError(null);
+    } catch (err) {
+      setPersistError(err instanceof Error ? err.message : 'Не удалось найти поля');
+      setDetectCandidates(null);
+    } finally {
+      setIsDetecting(false);
+    }
+  }, [arrayBuffer, document]);
+
+  const handleDetectClick = useCallback(() => {
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (isDetecting) return;
+    void runDetection();
+  }, [previewRole, mode, isDetecting, runDetection]);
+
+  const handleConfirmDetectApply = useCallback(() => {
+    if (!detectCandidates) return;
+    // Detection apply is a single undoable step (undo restores pre-detection fields).
+    applyFieldsRef.current(detectCandidates);
+    setDetectCandidates(null);
+  }, [detectCandidates]);
+
+  const handleConfirmDetectCancel = useCallback(() => {
+    // Cancel never touches existing fields.
+    setDetectCandidates(null);
+  }, []);
+
   const handleAnswersChange = useCallback((fieldId: string, answers: string[]) => {
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, correctAnswers: answers } : f)));
   }, []);
@@ -711,17 +783,17 @@ export function InteractivePdfCard({
   }, [selectedFieldId, answerSettingsFieldId]);
 
   const effectivePageIndices = useMemo(() => {
-    if (!pdf || !document) return EMPTY_PAGE_INDICES;
+    if (!visiblePdf || !document) return EMPTY_PAGE_INDICES;
     const src = document.sourcePageIndices;
     if (src && src.length > 0) return src;
-    return Array.from({ length: pdf.numPages }, (_, i) => i);
-  }, [pdf, document]);
+    return Array.from({ length: visiblePdf.numPages }, (_, i) => i);
+  }, [visiblePdf, document]);
 
   // Fill support for expanded mode — reuse existing engine
   const fill = usePdfFormFill({ fields });
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   useEffect(() => { setCurrentPageIndex(0); }, [document?.id]);
-  const effectivePageCount = effectivePageIndices.length > 0 ? effectivePageIndices.length : (pdf?.numPages ?? 0);
+  const effectivePageCount = effectivePageIndices.length > 0 ? effectivePageIndices.length : (visiblePdf?.numPages ?? 0);
   useEffect(() => {
     if (currentPageIndex >= effectivePageCount && effectivePageCount > 0) setCurrentPageIndex(effectivePageCount - 1);
   }, [effectivePageCount, currentPageIndex]);
@@ -763,6 +835,10 @@ export function InteractivePdfCard({
   }, []);
 
   // ── Render helpers that never unmount pdf (stable lifecycle) ──
+  // Page night mode (Phase 3): follows the stored preference, no switcher on
+  // this surface (no PdfToolbar here). FILL/DESIGN runtime and answers untouched.
+  const pdfNight = usePdfNightMode();
+
   const renderBodyContent = (): ReactNode => {
     if (docsLoading) {
       return (
@@ -795,7 +871,7 @@ export function InteractivePdfCard({
         </Box>
       );
     }
-    if (!pdf) {
+    if (!visiblePdf) {
       if (fileLoading || fileFetching || pdfLoading) {
         return (
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, p: 2 }}>
@@ -815,6 +891,12 @@ export function InteractivePdfCard({
     if (pinned) {
       const sourcePageIndices = document.sourcePageIndices ?? null;
       return (
+        // Scoped PDF shell theme (Phase 2): the pinned editor surface (role
+        // bar, FormEditorToolbar, viewer, answers sidebar) follows the stored
+        // PDF preference with accent + ruRU, no switcher here (no PdfToolbar
+        // on this surface). Card header keeps its bespoke styling; runtime,
+        // fields and answers untouched.
+        <PdfShellThemeProvider>
         <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {/* Preview Role — local simulation, reuses ExportAudience ToggleButtonGroup pattern */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 0.5, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexWrap: 'wrap' }}>
@@ -868,6 +950,9 @@ export function InteractivePdfCard({
               disabledTools={['CHECKBOX']}
               disabledReason="Не поддерживается для PDF"
               hiddenTools={['HIGHLIGHT']}
+              showDetect
+              onDetect={handleDetectClick}
+              detecting={isDetecting}
               zoom={zoom}
               onZoomIn={handleZoomIn}
               onZoomOut={handleZoomOut}
@@ -936,10 +1021,10 @@ export function InteractivePdfCard({
               {persistError}
             </Alert>
           )}
-          <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', bgcolor: '#eef1f5', display: 'flex' }}>
+          <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', bgcolor: 'background.paper', display: 'flex' }}>
             <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', display: 'flex' }}>
               <PdfViewer
-                pdf={pdf}
+                pdf={visiblePdf}
                 fields={fields}
                 annotations={displayedAnnotations}
                 mode={mode}
@@ -973,6 +1058,7 @@ export function InteractivePdfCard({
                 eraserRadiusPx={eraserRadiusPx}
                 placementRequest={textBoxRequest}
                 onPlacementCancel={handleTextBoxCancel}
+                nightMode={pdfNight.enabled}
               />
             </Box>
             {isAnswerSettingsOpen && answerSettingsField && (
@@ -988,6 +1074,33 @@ export function InteractivePdfCard({
             )}
           </Box>
         </Box>
+        <Dialog open={detectCandidates !== null} onClose={handleConfirmDetectCancel} maxWidth="xs" fullWidth>
+          <Box sx={{ p: 3 }}>
+            <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+              Автоматический поиск полей
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {(detectCandidates?.length ?? 0) > 0
+                ? `Найдено полей: ${detectCandidates!.length}`
+                : 'Поля не найдены'}
+            </Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+              {(detectCandidates?.length ?? 0) > 0 ? (
+                <>
+                  <Button onClick={handleConfirmDetectCancel}>Отмена</Button>
+                  <Button variant="contained" onClick={handleConfirmDetectApply} disabled={isDetecting}>
+                    Применить
+                  </Button>
+                </>
+              ) : (
+                <Button variant="contained" onClick={handleConfirmDetectCancel}>
+                  Закрыть
+                </Button>
+              )}
+            </Box>
+          </Box>
+        </Dialog>
+        </PdfShellThemeProvider>
       );
     }
 
@@ -1003,7 +1116,7 @@ export function InteractivePdfCard({
           ) : (
             <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', overflow: 'hidden', borderRadius: '8px', bgcolor: '#fff' }}>
               <PdfPage
-                pdf={pdf}
+                pdf={visiblePdf}
                 pageIndex={firstPageIndex}
                 fields={fields}
                 annotations={displayedAnnotations}
@@ -1043,8 +1156,8 @@ export function InteractivePdfCard({
             size="small"
             variant="contained"
             color="primary"
-            onClick={() => { if (pdf && document && exerciseId) openFullscreen({ pdf, pdfDocument: document, exerciseId }); }}
-            disabled={!pdf}
+            onClick={() => { if (visiblePdf && document && exerciseId) openFullscreen({ pdf: visiblePdf, pdfDocument: document, exerciseId }); }}
+            disabled={!visiblePdf}
             aria-label="Открыть PDF"
             sx={{ textTransform: 'none', fontWeight: 600, fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '14px', borderRadius: '8px', px: 2, py: 0.5 }}
           >
