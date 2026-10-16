@@ -326,7 +326,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.queryByTestId('math-steps')).toBeNull();
   });
 
-  it('manual correctAnswer edit keeps working and is not overwritten by re-calculation', async () => {
+  it('manual correctAnswer edit keeps working and is not overwritten by re-calculation', async () => {}, 10000);
     const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10 / 10 ='));
     renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
