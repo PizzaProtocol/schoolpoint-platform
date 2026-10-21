@@ -93,6 +93,74 @@ describe('TEXT answer (TextAnswerValidator parity)', () => {
   });
 });
 
+/**
+ * Parity со строковым сравнением без учёта регистра в Java
+ * (`TextAnswerValidator` → `String.equalsIgnoreCase`).
+ *
+ * `String.equalsIgnoreCase` сравнивает символы по канонической форме
+ * `toLowerCase(toUpperCase(c))` и использует ПРОСТУЮ (1:1) карту регистра,
+ * тогда как `String.prototype.toLowerCase()` в JS применяет полное отображение
+ * Unicode (SpecialCasing). Расхождения видны на турецких `İ`/`ı`, на длинной `ſ`
+ * и на греческой финальной сигме `ς`.
+ *
+ * Ожидаемые результаты сверены с OpenJDK 21 (`String.equalsIgnoreCase`).
+ */
+describe('TEXT answer — регистр по правилам Java String.equalsIgnoreCase', () => {
+  const textInput = (overrides: Partial<InputDefinition> = {}) =>
+    input({ id: 'p1', inputType: 'TEXT', correctAnswers: ['Москва'], ...overrides });
+
+  const javaParity: Array<[string, string, boolean]> = [
+    ['İ', 'i', true],            // U+0130 / U+0069
+    ['ı', 'I', true],            // U+0131 / U+0049
+    ['ı', 'i', true],            // U+0131 / U+0069
+    ['ſ', 's', true],            // U+017F / U+0073
+    ['ſ', 'S', true],            // U+017F / U+0053
+    ['Σ', 'ς', true],            // U+03A3 / U+03C2 (финальная сигма)
+    ['ß', 'SS', false],          // U+00DF / «SS» — длина различается
+    ['İ', 'i̇', false],      // U+0130 / U+0069 U+0307 — длина различается
+    ['A', 'a', true],
+    ['Москва', 'москва', true],
+    ['Москва', 'МОСКВА', true],
+  ];
+
+  it.each(javaParity)(
+    'Java equalsIgnoreCase(%j, %j) = %s — зеркало совпадает',
+    (reference, answer, expected) => {
+      const definition = textInput({ correctAnswers: [reference] });
+      expect(verify(definition, answer)).toBe(expected);
+      // Сравнение симметрично: порядок аргументов не влияет на результат.
+      expect(verify(textInput({ correctAnswers: [answer] }), reference)).toBe(expected);
+    },
+  );
+
+  it('не делает строки разной длины эквивалентными', () => {
+    expect(verify(textInput({ correctAnswers: ['İ'] }), 'i̇')).toBe(false);
+    expect(verify(textInput({ correctAnswers: ['ß'] }), 'SS')).toBe(false);
+  });
+
+  it('caseSensitive: true оставляет различие регистра значимым', () => {
+    expect(verify(textInput({ correctAnswers: ['İ'], caseSensitive: true }), 'i')).toBe(false);
+    expect(verify(textInput({ correctAnswers: ['ı'], caseSensitive: true }), 'I')).toBe(false);
+    expect(verify(textInput({ correctAnswers: ['ſ'], caseSensitive: true }), 's')).toBe(false);
+    expect(verify(textInput({ correctAnswers: ['Σ'], caseSensitive: true }), 'ς')).toBe(false);
+    // Точное совпадение при caseSensitive: true остаётся верным.
+    expect(verify(textInput({ correctAnswers: ['İ'], caseSensitive: true }), 'İ')).toBe(true);
+  });
+
+  it('публичный путь checkInputAnswers даёт те же вердикты', () => {
+    const inputs: InputDefinition[] = [
+      { id: 'p1', inputType: 'TEXT', correctAnswers: ['Σ'], caseSensitive: false },
+    ];
+    expect(checkInputAnswers(inputs, { p1: 'ς' }).status).toBe('CORRECT');
+    expect(checkInputAnswers(inputs, { p1: 'ς' }).inputStatuses.p1).toBe('CORRECT');
+
+    const sharp: InputDefinition[] = [
+      { id: 'p1', inputType: 'TEXT', correctAnswers: ['ß'], caseSensitive: false },
+    ];
+    expect(checkInputAnswers(sharp, { p1: 'SS' }).status).toBe('INCORRECT');
+  });
+});
+
 describe('NUMBER answer (NumberAnswerValidator / BigDecimal parity)', () => {
   const numberInput = (answers: string[]) =>
     input({ id: 'p1', inputType: 'NUMBER', correctAnswers: answers });
@@ -112,17 +180,24 @@ describe('NUMBER answer (NumberAnswerValidator / BigDecimal parity)', () => {
   });
 
   it('accepts BigDecimal grammar: plus sign, exponent, leading/trailing dot', () => {
+    // Проверено на JDK (OpenJDK 21): `new BigDecimal("4.")` = 4 и
+    // `new BigDecimal(".5")` = 0.5 — сервер их ПРИНИМАЕТ, поэтому зеркало тоже.
     expect(verify(numberInput(['4']), '+4')).toBe(true);
     expect(verify(numberInput(['1000']), '1e3')).toBe(true);
     expect(verify(numberInput(['0.5']), '5E-1')).toBe(true);
     expect(verify(numberInput(['4']), '4.')).toBe(true);
     expect(verify(numberInput(['0.5']), '.5')).toBe(true);
+    // ".2" == 0.2, но не "2" — значение сравнивается, а не форма записи.
+    expect(verify(numberInput(['2']), '.2')).toBe(false);
   });
 
   it('rejects invalid numbers and decimal separators for NUMBER', () => {
+    // `new BigDecimal` бросает NumberFormatException на: запятой, буквах,
+    // пустой строке и экспоненте без цифр.
     expect(verify(numberInput(['4']), 'abc')).toBe(false);
     expect(verify(numberInput(['4.5']), '4,5')).toBe(false);
     expect(verify(numberInput(['4']), '')).toBe(false);
+    expect(verify(numberInput(['4']), '4e')).toBe(false);
   });
 
   it('accepts any of the reference values', () => {

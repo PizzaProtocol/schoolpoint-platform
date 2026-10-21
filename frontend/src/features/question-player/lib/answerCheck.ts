@@ -15,8 +15,10 @@ import type {
  * Правила ниже повторяют серверные, включая неочевидные дефолты:
  * - TEXT: `trimWhitespace != false` → trim; `normalizeWhitespace == true` →
  *   схлопывание; `normalizeYo == true` → ё/Ё → е/Е; `caseSensitive` управляет
- *   только финальным сравнением;
- * - NUMBER: `BigDecimal`-грамматика (`02`, `2.0`, `+4`, `1e3`, `-0`);
+ *   только финальным сравнением (без учёта регистра сравнение идёт по правилам
+ *   Java `String.equalsIgnoreCase`);
+ * - NUMBER: `BigDecimal`-грамматика (`02`, `2.0`, `+4`, `1e3`, `-0`); точка
+ *   допустима с любой стороны (`4.`, `.5` — `BigDecimal` их принимает);
  * - DECIMAL: только один разделитель `,` или `.`;
  * - SENTENCE_BUILDER: точное равенство упорядоченных `tokenId`.
  *
@@ -87,7 +89,12 @@ interface CanonicalDecimal {
 
 /**
  * NUMBER: грамматика `new BigDecimal(String)`.
- * Допускает `+`, `-`, ведущую/хвостовую точку и экспоненту.
+ *
+ * Проверено на JDK (OpenJDK 21) — `BigDecimal` ПРИНИМАЕТ ведущую и хвостовую
+ * точку: `new BigDecimal("2.")` = 2, `new BigDecimal(".2")` = 0.2. Серверный
+ * `NumberAnswerValidator.parse` использует ровно этот вызов, поэтому зеркало
+ * допускает те же формы (`4.`, `.5` — корректные числа), и отвергает то, что
+ * отвергает `BigDecimal`: `4,5`, `abc`, пустую строку, экспоненту без цифр.
  */
 const NUMBER_PATTERN = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/;
 
@@ -150,6 +157,71 @@ function decimalsEqual(left: CanonicalDecimal, right: CanonicalDecimal): boolean
     && left.exponent === right.exponent;
 }
 
+/**
+ * Простая (1:1) карта регистра одного символа — как в Java
+ * `Character.toUpperCase/toLowerCase` (таблица UnicodeData, без SpecialCasing).
+ *
+ * `String.prototype.toUpperCase()/toLowerCase()` в JS применяют ПОЛНОЕ
+ * отображение Unicode (SpecialCasing): `ß` → «SS», `ﬁ` → «FI», `İ` → «i» + U+0307.
+ * Простое отображение — это отображение «один символ → один символ» (либо его
+ * отсутствие), которым пользуется `String.equalsIgnoreCase`.
+ *
+ * Если полное отображение расширяется, простого отображения нет — символ
+ * остаётся как есть. Исключение — U+0130 (`İ`): простое нижнее отображение
+ * существует (`i`), а полное — «i» + U+0307.
+ */
+const SIMPLE_LOWER_EXCEPTIONS: Readonly<Record<string, string>> = {
+  '\u0130': 'i',
+};
+
+function simpleUpperCase(ch: string): string {
+  const full = ch.toUpperCase();
+  return Array.from(full).length === 1 ? full : ch;
+}
+
+function simpleLowerCase(ch: string): string {
+  const full = ch.toLowerCase();
+  if (Array.from(full).length === 1) return full;
+  return SIMPLE_LOWER_EXCEPTIONS[ch] ?? ch;
+}
+
+/**
+ * Каноническая форма символа для сравнения без учёта регистра.
+ *
+ * Java сравнивает символы по правилу `toLowerCase(toUpperCase(c))` — это
+ * объясняет, почему `İ` (U+0130) и `ı` (U+0131) равны серверу, хотя их
+ * простые отображения различаются.
+ */
+function caseFoldChar(ch: string): string {
+  return simpleLowerCase(simpleUpperCase(ch));
+}
+
+/**
+ * Сравнение без учёта регистра по правилам Java `String.equalsIgnoreCase`.
+ *
+ * Java: длины сравниваются в UTF-16 code units, а сами символы — по code
+ * points; эквивалентность символа определяется канонической формой
+ * `toLowerCase(toUpperCase(c))`.
+ *
+ * Локаль не используется (результат не зависит от настроек браузера),
+ * Unicode-нормализация (NFC/NFD) не применяется — она изменила бы контракт.
+ */
+function equalsIgnoreCase(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  const leftChars = Array.from(left);
+  const rightChars = Array.from(right);
+  if (leftChars.length !== rightChars.length) return false;
+  for (let i = 0; i < leftChars.length; i++) {
+    const a = leftChars[i];
+    const b = rightChars[i];
+    if (a === b) continue;
+    if (caseFoldChar(a) === caseFoldChar(b)) continue;
+    return false;
+  }
+  return true;
+}
+
 function isTextCorrect(definition: InputDefinition, answer: string): boolean {
   const normalizedAnswer = normalizeText(answer, definition);
 
@@ -158,7 +230,7 @@ function isTextCorrect(definition: InputDefinition, answer: string): boolean {
     const normalizedReference = normalizeText(reference, definition);
     if (definition.caseSensitive) {
       if (normalizedReference === normalizedAnswer) return true;
-    } else if (normalizedReference.toLowerCase() === normalizedAnswer.toLowerCase()) {
+    } else if (equalsIgnoreCase(normalizedReference, normalizedAnswer)) {
       return true;
     }
   }

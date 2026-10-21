@@ -37,6 +37,39 @@ class NumberAnswerValidatorTest {
         assertTrue(validator.isCorrect(definition, "2.00"));
     }
 
+    /**
+     * `BigDecimal` accepts a leading OR a trailing decimal point:
+     * {@code new BigDecimal("2.")} = 2 and {@code new BigDecimal(".2")} = 0.2
+     * (measured on OpenJDK 21). Such answers are therefore CORRECT, and the
+     * local lesson preview mirror (frontend
+     * {@code features/question-player/lib/answerCheck.ts}) must accept them too.
+     *
+     * <p>Pinned here because a wrong reading of the {@code BigDecimal}
+     * grammar (claiming it rejects these forms) would silently break the
+     * mirror/server parity.
+     */
+    @Test
+    void leadingOrTrailingDot_isCorrect() {
+        // "2." parses as 2 -> equal to the reference "2".
+        assertTrue(validator.isCorrect(definition, "2."));
+        // ".2" parses as 0.2 -> equal to the reference "0.2" (not to "2").
+        InputDefinition tenth = new InputDefinition("input_1", InputType.NUMBER, List.of("0.2"), false);
+        assertTrue(validator.isCorrect(tenth, ".2"));
+        assertFalse(validator.isCorrect(definition, ".2"));
+    }
+
+    @Test
+    void signAndExponent_areCorrect() {
+        assertTrue(validator.isCorrect(definition, "+2"));
+        assertTrue(validator.isCorrect(definition, "2e0"));
+        assertTrue(validator.isCorrect(definition, "20E-1"));
+    }
+
+    @Test
+    void exponentWithoutDigits_isIncorrect() {
+        assertFalse(validator.isCorrect(definition, "2e"));
+    }
+
     @Test
     void whitespace_isIgnored() {
         assertTrue(validator.isCorrect(definition, " 2 "));

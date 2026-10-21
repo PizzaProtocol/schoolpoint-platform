@@ -138,23 +138,55 @@ function makeClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-function renderCard(
-  options: { readOnly?: boolean; blocks?: QuestionReferenceBlock[] } = {},
-) {
+function cardTree(
+  client: QueryClient,
+  options: {
+    readOnly?: boolean;
+    blocks?: QuestionReferenceBlock[];
+    /** Render outside the lesson editor — a student-facing surface. */
+    withoutEditorContext?: boolean;
+    /** Confirmed completion of the WHOLE assignment. */
+    assignmentCompleted?: boolean;
+  },
+): React.ReactNode {
   const body = (options.blocks ?? [questionBlock()]).map((block) => (
-    <QuestionReferenceCard key={block.id} block={block} />
+    <QuestionReferenceCard
+      key={block.id}
+      block={block}
+      assignmentCompleted={options.assignmentCompleted ?? false}
+    />
   ));
-  return render(
-    <QueryClientProvider client={makeClient()}>
-      <ThemeProvider theme={createTheme()}>
-        <LessonEditorContext.Provider
-          value={{ ...lessonsCtx, readOnly: options.readOnly ?? false }}
-        >
-          {body}
-        </LessonEditorContext.Provider>
-      </ThemeProvider>
-    </QueryClientProvider>,
+  const content = options.withoutEditorContext ? (
+    body
+  ) : (
+    <LessonEditorContext.Provider
+      value={{ ...lessonsCtx, readOnly: options.readOnly ?? false }}
+    >
+      {body}
+    </LessonEditorContext.Provider>
   );
+  return (
+    <QueryClientProvider client={client}>
+      <ThemeProvider theme={createTheme()}>
+        {content}
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+function renderCard(
+  options: {
+    readOnly?: boolean;
+    blocks?: QuestionReferenceBlock[];
+    /** Render outside the lesson editor — a student-facing surface. */
+    withoutEditorContext?: boolean;
+    /** Confirmed completion of the WHOLE assignment. */
+    assignmentCompleted?: boolean;
+  } = {},
+) {
+  const client = makeClient();
+  const result = render(cardTree(client, options));
+  return { ...result, client, options };
 }
 
 function fieldInput(id: string, index = 0): HTMLInputElement {
@@ -374,6 +406,216 @@ describe('FILL_GAPS local check', () => {
   });
 });
 
+describe('local check — invalidation when the checked data changes (D-B)', () => {
+  function versionWith(
+    inputs: Array<Record<string, unknown>>,
+    overrides: Record<string, unknown> = {},
+    content?: Array<Record<string, unknown>>,
+  ) {
+    return baseVersion({
+      ...overrides,
+      content: {
+        content: content ?? [
+          { type: 'TEXT', value: '2 + 2 = ' },
+          { type: 'INPUT', id: 'p1' },
+          { type: 'TEXT', value: ', а y = ' },
+          { type: 'INPUT', id: 'p2' },
+        ],
+        inputs,
+      },
+    });
+  }
+
+  const twoFields = [
+    { id: 'p1', inputType: 'NUMBER', correctAnswers: ['4'], caseSensitive: false },
+    { id: 'p2', inputType: 'TEXT', correctAnswers: ['y'], caseSensitive: false },
+  ];
+
+  function publish(version: unknown) {
+    state.question = { data: questionResponse(version), isLoading: false, error: null };
+  }
+
+  it('drops the verdict when the reference answers change, but keeps the typed answer', () => {
+    const { rerender, client, options } = renderCard();
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    // Same question id, same version id — only the reference answer changed.
+    publish(versionWith([
+      { id: 'p1', inputType: 'NUMBER', correctAnswers: ['5'], caseSensitive: false },
+      { id: 'p2', inputType: 'TEXT', correctAnswers: ['y'], caseSensitive: false },
+    ]));
+    rerender(cardTree(client, options));
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(fieldInput('p1').value).toBe('4');
+  });
+
+  it('drops the verdict when the check settings of a field change', () => {
+    const { rerender, client, options } = renderCard();
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    publish(versionWith([
+      { id: 'p1', inputType: 'NUMBER', correctAnswers: ['4'], caseSensitive: false },
+      { id: 'p2', inputType: 'TEXT', correctAnswers: ['y'], caseSensitive: true },
+    ]));
+    rerender(cardTree(client, options));
+
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(fieldInput('p1').value).toBe('4');
+  });
+
+  it('keeps the verdict and the answer when a refetch returns equivalent data', () => {
+    const { rerender, client, options } = renderCard();
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    // A new response object with the same checked data (ordinary refetch).
+    publish(versionWith(twoFields.map((input) => ({ ...input }))));
+    rerender(cardTree(client, options));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(fieldInput('p1').value).toBe('4');
+  });
+
+  it('keeps the verdict and the answer when only title, points or explanation change', () => {
+    const { rerender, client, options } = renderCard();
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    publish(versionWith(twoFields.map((input) => ({ ...input })), {
+      title: 'Другое название',
+      points: 7,
+      explanation: 'Новое объяснение.',
+    }));
+    rerender(cardTree(client, options));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(fieldInput('p1').value).toBe('4');
+    // The explanation always comes from the current version.
+    expect(screen.getByText('Новое объяснение.')).toBeInTheDocument();
+  });
+
+  it('drops the verdict when a field is removed and keeps the remaining answers', () => {
+    const { rerender, client, options } = renderCard();
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    // p2 is gone, p3 is new and empty.
+    publish(versionWith(
+      [
+        { id: 'p1', inputType: 'NUMBER', correctAnswers: ['4'], caseSensitive: false },
+        { id: 'p3', inputType: 'TEXT', correctAnswers: ['z'], caseSensitive: false },
+      ],
+      {},
+      [
+        { type: 'TEXT', value: '2 + 2 = ' },
+        { type: 'INPUT', id: 'p1' },
+        { type: 'TEXT', value: ', а y = ' },
+        { type: 'INPUT', id: 'p3' },
+      ],
+    ));
+    rerender(cardTree(client, options));
+
+    expect(screen.queryByRole('status')).toBeNull();
+    // The value of the surviving field is kept; the removed one is gone.
+    expect(fieldInput('p1').value).toBe('4');
+    expect(screen.queryByTestId('input-p2')).toBeNull();
+    // The new empty field blocks the check until it is filled.
+    expect(fieldInput('p3').value).toBe('');
+    expect(checkButton()).toBeDisabled();
+  });
+});
+
+/**
+ * Два независимых уровня обратной связи:
+ * вердикт о правильности (сразу) и авторская обратная связь — объяснение
+ * (только после подтверждённого завершения всего задания).
+ */
+describe('local check — обратная связь: вердикт сразу, объяснение отложенно', () => {
+  function publishExplained(overrides: Record<string, unknown> = {}) {
+    state.question = {
+      data: questionResponse(baseVersion({
+        explanation: 'Сложите числа.',
+        ...overrides,
+      })),
+      isLoading: false,
+      error: null,
+    };
+  }
+
+  it('ученик видит вердикт сразу, но объяснение не раскрыто до завершения задания', () => {
+    publishExplained();
+    const { client, options } = renderCard({ withoutEditorContext: true });
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+
+    // Уровень 1 — вердикт виден сразу после проверки.
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    // Уровень 2 — авторское объяснение не раскрыто.
+    expect(screen.queryByText('Сложите числа.')).toBeNull();
+    expect(screen.queryByText('Объяснение')).toBeNull();
+
+    // Повторная проверка тоже не раскрывает объяснение.
+    fireEvent.click(checkButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(screen.queryByText('Сложите числа.')).toBeNull();
+    void client;
+    void options;
+  });
+
+  it('после подтверждённого завершения задания объяснение раскрывается', () => {
+    publishExplained();
+    const { rerender, client, options } = renderCard({
+      withoutEditorContext: true,
+      assignmentCompleted: true,
+    });
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(screen.getByText('Сложите числа.')).toBeInTheDocument();
+
+    rerender(cardTree(client, options));
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+  });
+
+  it('CREATOR_ONLY: объяснение не раскрывается ученику даже после завершения задания', () => {
+    publishExplained({ answerFeedbackMode: 'CREATOR_ONLY' });
+    renderCard({ withoutEditorContext: true, assignmentCompleted: true });
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(screen.queryByText('Сложите числа.')).toBeNull();
+  });
+
+  it('автор в редакторе видит объяснение сразу после проверки', () => {
+    publishExplained();
+    renderCard();
+
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(screen.getByText('Сложите числа.')).toBeInTheDocument();
+  });
+});
+
 describe('SENTENCE_BUILDER local check', () => {
   it('shows no result before the user checks', () => {
     state.question = {
@@ -465,6 +707,75 @@ describe('SENTENCE_BUILDER local check', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
 
     expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+  });
+
+  it('drops the result and the assembled answer when the canonical tokens change', () => {
+    const { rerender, client, options } = renderCard();
+
+    state.question = {
+      data: questionResponse(sentenceVersion()),
+      isLoading: false,
+      error: null,
+    };
+    rerender(cardTree(client, options));
+
+    buildSentence('Альфа', 'Бета', 'Гамма');
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    // Same question id and version id — the canonical tokens are new.
+    state.question = {
+      data: questionResponse(sentenceVersion({
+        sentenceBuilderContent: {
+          tokens: [
+            { id: 't1', text: 'Один' },
+            { id: 't2', text: 'Два' },
+          ],
+        },
+      })),
+      isLoading: false,
+      error: null,
+    };
+    rerender(cardTree(client, options));
+
+    // The old verdict is gone and the assembled answer (stale token ids) is reset.
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryAllByTestId(/^sentence-answer-token-/)).toHaveLength(0);
+  });
+
+  it('keeps the result and the assembled answer when only the presentation order changes', () => {
+    const { rerender, client, options } = renderCard();
+
+    state.question = {
+      data: questionResponse(sentenceVersion()),
+      isLoading: false,
+      error: null,
+    };
+    rerender(cardTree(client, options));
+
+    buildSentence('Альфа', 'Бета', 'Гамма');
+    fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+
+    // Only the display order of the bank changes — the canonical answer is the same.
+    state.question = {
+      data: questionResponse(sentenceVersion({
+        sentenceBuilderContent: {
+          tokens: [
+            { id: 's1', text: 'Альфа' },
+            { id: 's2', text: 'Бета' },
+            { id: 's3', text: 'Гамма' },
+          ],
+          presentationOrder: ['s3', 's1', 's2'],
+        },
+      })),
+      isLoading: false,
+      error: null,
+    };
+    rerender(cardTree(client, options));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(screen.getAllByTestId(/^sentence-answer-token-/)).toHaveLength(3);
   });
 
   it('shows the authored explanation after the check', () => {

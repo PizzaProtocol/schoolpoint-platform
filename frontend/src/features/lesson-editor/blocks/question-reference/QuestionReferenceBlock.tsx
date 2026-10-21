@@ -21,6 +21,7 @@ import type {
   InputDefinition,
   QuestionType,
   QuestionVersionResponse,
+  SentenceToken,
 } from '../../../content-studio/questions/types/Question';
 import {
   questionDisplayParts,
@@ -45,6 +46,8 @@ import {
   isSentenceBuilderAnswerCorrect,
 } from '@/features/question-player/lib/answerCheck';
 import type { InputCheckResult } from '@/features/question-player/lib/answerCheck';
+import { resolveFeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
+import type { FeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
 import { InlineInputQuestionRenderer } from '../../../student/components/InlineInputQuestionRenderer';
 import { LocalCheckFeedback } from './LocalCheckFeedback';
 import type { LocalCheckDetail } from './LocalCheckFeedback';
@@ -330,6 +333,49 @@ function QuestionCardShell({
 }
 
 /**
+ * Отпечаток данных, определяющих результат локальной проверки.
+ *
+ * Включены ровно те поля `InputDefinition`, которые читает зеркало
+ * `answerCheck.ts` (`TextAnswerValidator` / `NumberAnswerValidator` /
+ * `DecimalAnswerValidator` + `EvaluationMode`): идентификатор поля, тип,
+ * эталонные ответы, настройки регистра/нормализации и оцениваемости.
+ * Состав полей (порядок и id) тоже значим — от него зависят и агрегат
+ * результата, и подписи «Поле N».
+ *
+ * НЕ включены `title`, `points`, `explanation`, `questionText` и прочие поля
+ * версии: они не влияют на вычисление вердикта, поэтому их изменение не
+ * должно сбрасывать ни результат, ни пользовательский ввод.
+ */
+function inputCheckFingerprint(inputs: InputDefinition[]): string {
+  return inputs
+    .map((definition) => [
+      definition.id,
+      definition.inputType,
+      JSON.stringify(definition.correctAnswers ?? []),
+      definition.caseSensitive ? '1' : '0',
+      // null/undefined трактуются как true — как в серверном TextAnswerValidator.
+      definition.trimWhitespace === false ? '0' : '1',
+      definition.normalizeWhitespace === true ? '1' : '0',
+      definition.normalizeYo === true ? '1' : '0',
+      definition.evaluationMode ?? 'IMMEDIATE',
+    ].join('\u001f'))
+    .join('\u001e');
+}
+
+/**
+ * Отпечаток канонических токенов SENTENCE_BUILDER.
+ *
+ * Оценка идёт по упорядоченной последовательности `tokenId`
+ * (`isSentenceBuilderAnswerCorrect` → `SentenceBuilderAnswerEvaluator`), поэтому
+ * значимы только идентификаторы токенов и их порядок. `presentationOrder` НЕ
+ * включён: он влияет лишь на порядок предъявления банка слов, а не на
+ * канонический ответ.
+ */
+function sentenceTokensFingerprint(tokens: SentenceToken[]): string {
+  return tokens.map((token) => token.id).join('\u001e');
+}
+
+/**
  * Local answer DRAFT for the INPUT/FILL_GAPS body — a teacher-side preview.
  *
  * NOTHING leaves the browser:
@@ -354,6 +400,7 @@ function LocalAnswerDraft({
   readOnly,
   draftKey,
   explanation,
+  feedback,
 }: {
   content: InputContentElement[];
   inputs: InputDefinition[];
@@ -362,34 +409,45 @@ function LocalAnswerDraft({
   draftKey: string;
   /** Authored explanation, shown only after a completed local check. */
   explanation?: string | null;
+  /**
+   * Политика раскрытия (уровень 1 — вердикт, уровень 2 — авторская обратная
+   * связь). Считается карточкой, чтобы правило жило в одном месте.
+   */
+  feedback: FeedbackVisibility;
 }): ReactNode {
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<InputCheckResult | null>(null);
+  // Результат хранится вместе с отпечатком данных, для которых он вычислен:
+  // вердикт показывается только если он описывает ТЕКУЩИЕ проверяемые данные.
+  const [check, setCheck] = useState<{ fingerprint: string; result: InputCheckResult } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Отпечаток проверяемых данных: меняется, только если изменились эталоны,
+  // настройки проверки или состав полей.
+  const fingerprint = useMemo(() => inputCheckFingerprint(inputs), [inputs]);
 
   // A different exercise (or a new version of it) starts from an empty draft:
   // answers never migrate from one question to another.
   useEffect(() => {
     setAnswers({});
-    setResult(null);
+    setCheck(null);
   }, [draftKey]);
 
   const handleAnswerChange = useCallback((id: string, value: string) => {
     // Any edit invalidates the previous check: the result must describe the
     // CURRENT input, never a stale one.
-    setResult(null);
+    setCheck(null);
     setAnswers((prev) => ({ ...prev, [id]: value }));
   }, []);
 
   const handleReset = useCallback(() => {
     setAnswers({});
-    setResult(null);
+    setCheck(null);
   }, []);
 
   const handleCheck = useCallback(() => {
     if (readOnly) return;
-    setResult(checkInputAnswers(inputs, answers));
-  }, [answers, inputs, readOnly]);
+    setCheck({ fingerprint, result: checkInputAnswers(inputs, answers) });
+  }, [answers, inputs, readOnly, fingerprint]);
 
   const availability = useMemo(() => getInputCheckAvailability(inputs), [inputs]);
   const allFilled = useMemo(
@@ -400,20 +458,25 @@ function LocalAnswerDraft({
     () => Object.values(answers).some((value) => !isBlankAnswer(value)),
     [answers],
   );
+  // Проверка, вычисленная для ДРУГИХ данных (эталоны/настройки/состав полей
+  // изменились), не показывается: иначе карточка показывала бы вердикт,
+  // не соответствующий тому, что сейчас на экране. Сравнение выполняется
+  // при рендере, поэтому промежуточного кадра со старым вердиктом не бывает.
+  const activeResult = check && check.fingerprint === fingerprint ? check.result : null;
   const details = useMemo<LocalCheckDetail[]>(
     () => inputs.map((definition, index) => ({
       id: definition.id,
       label: `Поле ${index + 1}`,
-      status: result?.inputStatuses[definition.id] ?? 'NOT_EVALUATED',
+      status: activeResult?.inputStatuses[definition.id] ?? 'NOT_EVALUATED',
     })),
-    [inputs, result],
+    [inputs, activeResult],
   );
   // `NOT_EVALUATED` is not a user-facing check outcome: it only appears when
   // every field bypasses evaluation, and the check button is hidden in that
   // case (`getInputCheckAvailability`). Keep the banner honest if it happens.
-  const checkStatus = result == null || result.status === 'NOT_EVALUATED'
+  const checkStatus = activeResult == null || activeResult.status === 'NOT_EVALUATED'
     ? null
-    : result.status;
+    : activeResult.status;
 
   const unavailableMessage = availability.available
     ? null
@@ -517,11 +580,14 @@ function LocalAnswerDraft({
       {!readOnly && !availability.available && (
         <LocalCheckFeedback status={null} unavailableMessage={unavailableMessage} />
       )}
-      {availability.available && (result != null || !readOnly) && (
+      {availability.available && (activeResult != null || !readOnly) && (
         <LocalCheckFeedback
           status={checkStatus}
           details={details}
-          explanation={checkStatus != null ? explanation : null}
+          // Уровень 2: авторское объяснение раскрывается только по политике
+          // (ученику — после завершения всего задания). Вердикт (уровень 1)
+          // показывается сразу после проверки.
+          explanation={checkStatus != null && feedback.showExplanation ? explanation : null}
           hint={readOnly ? null : hint}
         />
       )}
@@ -644,7 +710,23 @@ function InteractiveImageSection({ block, exerciseId, points }: { block: Questio
  * Renders question text with KaTeX support for inline/display math.
  * No answer correctness flags are rendered (data-leak prevention).
  */
-export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock }): ReactNode {
+export interface QuestionReferenceCardProps {
+  block: QuestionReferenceBlock;
+  /**
+   * Подтверждённое завершение ВСЕГО задания (не отдельного вопроса).
+   *
+   * Раскрытие авторской обратной связи (эталонный ответ, объяснение) ученику
+   * разрешено только после такого подтверждения. Проверка отдельного вопроса
+   * завершением задания не является, поэтому по умолчанию состояние —
+   * «не завершено» (fail-closed).
+   */
+  assignmentCompleted?: boolean;
+}
+
+export function QuestionReferenceCard({
+  block,
+  assignmentCompleted = false,
+}: QuestionReferenceCardProps): ReactNode {
   const theme = useTheme();
   const { data: question, isLoading, error } = useQuestion(block.data.questionId);
   const [sentenceAnswer, setSentenceAnswer] = useState<{ tokenIds: string[] }>({ tokenIds: [] });
@@ -713,6 +795,27 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
     setSentenceAnswer({ tokenIds: [] });
     setSentenceResult(null);
   }, [sentenceDraftKey]);
+
+  /**
+   * Канонические токены изменились (id/состав/порядок), а идентификатор
+   * версии остался прежним: собранный ответ (id токенов) и прежний вердикт
+   * больше не соответствуют структуре — сбрасываем их.
+   *
+   * Сброс выполняется В РЕНДЕРЕ (React применяет правку состояния до
+   * коммита), поэтому промежуточного кадра со старым вердиктом или с
+   * «урезанным» ответом не возникает. `presentationOrder` в отпечаток не
+   * входит: он влияет только на порядок показа банка слов.
+   */
+  const sentenceFingerprint = useMemo(
+    () => sentenceTokensFingerprint(sentenceTokensEarly),
+    [sentenceTokensEarly],
+  );
+  const [sentenceFingerprintState, setSentenceFingerprintState] = useState(sentenceFingerprint);
+  if (sentenceFingerprintState !== sentenceFingerprint) {
+    setSentenceFingerprintState(sentenceFingerprint);
+    setSentenceAnswer({ tokenIds: [] });
+    setSentenceResult(null);
+  }
 
   /** Any change invalidates the previous check (the result must stay current). */
   const handleSentenceAnswerChange = useCallback((next: { tokenIds: string[] }) => {
@@ -826,6 +929,21 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
     isSentenceBuilder && questionText.trim() === canonicalText.trim() ? 'Соберите предложение' : displayTitle;
   const isInteractivePdf = questionType === 'INTERACTIVE_PDF' && question.exerciseId != null;
   const isInteractiveImage = questionType === 'INTERACTIVE_IMAGE' && question.exerciseId != null;
+
+  /**
+   * Политика раскрытия обратной связи (единый источник — `answerFeedback.ts`).
+   *
+   * Внутри редактора урока карточку видит автор: он создатель вопроса и свою
+   * авторскую обратную связь (эталонный ответ, объяснение) видит всегда.
+   * Вне редактора (ученическая поверхность) действует политика уровня 2:
+   * авторская обратная связь — только после подтверждённого завершения всего
+   * задания и никогда в режиме `CREATOR_ONLY`.
+   */
+  const feedbackVisibility = resolveFeedbackVisibility({
+    audience: isInsideLessonEditor ? 'AUTHOR' : 'STUDENT',
+    answerFeedbackMode: version?.answerFeedbackMode ?? 'IMMEDIATE',
+    assignmentCompleted,
+  });
 
   // Interactive PDF — with pinned overlay support
   if (isInteractivePdf) {
@@ -1002,7 +1120,11 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
             {!editorReadOnly && (
               <LocalCheckFeedback
                 status={sentenceResult}
-                explanation={sentenceResult != null ? version?.explanation : null}
+                // Уровень 2: объяснение раскрывается только по политике
+                // (ученику — после завершения всего задания).
+                explanation={sentenceResult != null && feedbackVisibility.showExplanation
+                  ? version?.explanation
+                  : null}
               />
             )}
           </>
@@ -1063,6 +1185,7 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
           readOnly={editorReadOnly}
           draftKey={`${block.data.questionId}:${version?.id ?? ''}`}
           explanation={version?.explanation ?? null}
+          feedback={feedbackVisibility}
         />
       </QuestionCardShell>
     );

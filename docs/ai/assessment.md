@@ -64,7 +64,10 @@ The server validators are the ONLY source of truth for correctness:
   `normalizeYo == true`, `equalsIgnoreCase` unless `caseSensitive`;
   multiple reference answers are allowed;
 - `NumberAnswerValidator` — `BigDecimal` grammar and `compareTo`
-  (`02`, `2.0`, `+4`, `1e3`, `-0` are equivalent);
+  (`02`, `2.0`, `+4`, `1e3`, `-0` are equivalent); `BigDecimal` accepts a
+  leading or a trailing decimal point (`2.` = 2, `.2` = 0.2 — measured on
+  OpenJDK 21), and rejects a comma, letters, an empty string and an exponent
+  without digits;
 - `DecimalAnswerValidator` — one separator `,` or `.`
   (`^-?\d+([.,]\d+)?$`), then `compareTo`;
 - `SentenceBuilderAnswerEvaluator` — exact equality of the ordered
@@ -81,6 +84,34 @@ differs from the server in exactly one deliberate way: a field with no reference
 answers is reported as "check unavailable" instead of being scored incorrect,
 because the lesson preview must not produce a false negative from broken author
 data (authoring validation prevents that state).
+
+**Case-insensitive comparison (TEXT).** The mirror reproduces Java
+`String.equalsIgnoreCase`, NOT `String.prototype.toLowerCase()`: it compares
+characters by the canonical form `toLowerCase(toUpperCase(c))` over the SIMPLE
+(1:1) Unicode case map (`Character.toUpperCase/toLowerCase`), while
+`toLowerCase()` applies the FULL Unicode mapping (SpecialCasing). The difference
+is observable — Java accepts `İ`/`i`, `ı`/`I`, `ı`/`i`, `ſ`/`s`, `Σ`/`ς`; a
+`toLowerCase()` comparison rejects them. Both reject `ß`/`SS` (different
+lengths). Measured against OpenJDK 21 over 419 106 character pairs, the mirror
+matches the server everywhere except two documented families: 16 pairs for code
+points where Unicode's SpecialCasing mapping differs from the simple mapping
+(U+019B, U+0264, U+1C89, U+1C8A, U+A7CB–U+A7DC) and 94 pairs for code points
+added in Unicode 16.0 (Garay U+10D50…, Medefaidrin U+16EA0…) that the JDK's
+Unicode version does not know. No locale and no Unicode normalization
+(NFC/NFD) is involved, so the verdict never depends on the user's environment.
+
+**Two levels of feedback (source of truth: `features/question-player/lib/answerFeedback.ts`).**
+Level 1 — the correctness verdict (per-field CORRECT/INCORRECT, the aggregate and
+the points) — is shown immediately after the check: the student must understand
+right away whether the answer was right. Level 2 — the author's feedback (the
+reference answer and the explanation) — is opened only after a CONFIRMED
+completion of the whole assignment; checking one question is not a completion, and
+a missing completion state counts as "not completed" (fail-closed). The author
+(the question creator) always sees their own feedback — that is the meaning of
+`CREATOR_ONLY` ("the creator sees the answer and the result"); the student's
+level 2 is never revealed in that mode. `EvaluationMode` (per-field check mode)
+and `AnswerFeedbackMode` (version-level reveal mode) are unchanged; the policy
+works on top of them.
 
 ### Frontend
 
