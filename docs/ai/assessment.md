@@ -39,6 +39,42 @@
 4. **Специальные:** INTERACTIVE_PDF — контент в `pdf_exercise_documents`/`pdf_exercise_fields`, не использует ни `options`, ни `correctAnswer`, ни `contentJson`.
 5. **Зарезервированные:** MATCHING, ORDERING — публикация запрещена.
 
+#### SENTENCE_BUILDER: canonical answer vs presentation order
+
+`SentenceBuilderContent` has two independent concerns:
+
+- `tokens: [{id, text}]` — **canonical answer**. The array order is the
+  correct sentence; `SentenceBuilderAnswerEvaluator` compares the ordered
+  `tokenId` sequence and never reads `presentationOrder`.
+- `presentationOrder?: string[]` — optional token ids in the order shown to the
+  student. It must be an exact permutation of the token ids when present
+  (`SentenceBuilderContentValidator`); absent/empty/invalid is treated as "not
+  authored".
+
+Authoring semantics (`SentenceBuilderEditor`):
+
+- «Разбить на слова» sets `tokens` from the source sentence and starts the
+  presentation order with a **shuffled** (non-identity for 2+ tokens) order;
+  the canonical order is never derived from the displayed list.
+- Drag and «Перемешать» mutate only `presentationOrder`; `tokens` (ids, texts,
+  order) are untouched.
+- A legacy question with no stored order is displayed in canonical order; an
+  explicit order is created only when the author drags, shuffles or re-splits.
+  Saving such a question without those actions omits the field, preserving the
+  historical random presentation.
+
+Delivery semantics (`SentenceBuilderQuestionService`):
+
+- valid `presentationOrder` → student receives tokens in that fixed order;
+- absent/invalid → the legacy per-request random shuffle
+  (`SentenceTokenShuffler.shuffleDifferentFromCanonical`);
+- one token → returned as-is (no shuffle exception).
+
+Storage: `content_json` is JSONB, so the optional field needs **no SQL
+migration**. The field is additive and backward compatible; old rows without it
+deserialize to `null`.
+
+
 ### API
 
 **QuizController** (`/api/v1/quizzes`): Currently only GET (list). Full CRUD not yet wired.

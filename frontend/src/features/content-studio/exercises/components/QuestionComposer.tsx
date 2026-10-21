@@ -68,7 +68,7 @@ import { PointsField, parsePointsInput, POINTS_FIELD_ERROR } from './PointsField
 import type { SentenceToken } from '../../questions/types/Question';
 import { ExplanationVisualEditor } from '../../../task-editor/components/ExplanationVisualEditor';
 import { MathExampleExplanations } from './MathExampleExplanations';
-import { validateSentenceTokens } from '@/features/question-editor/lib/sentenceBuilderUtils';
+import { validateSentenceTokens, isValidPresentationOrder, orderTokens } from '@/features/question-editor/lib/sentenceBuilderUtils';
 import { SentenceBuilderPlayer } from '@/features/question-player/ui/SentenceBuilderPlayer';
 import { contentExerciseEditRoute } from '@/app/router/routes';
 
@@ -172,6 +172,8 @@ interface ComposerState {
   correctAnswersByPlaceholder: Record<string, string[]>;
   placeholderSettings: Record<string, PlaceholderSettings>;
   sentenceTokens: SentenceToken[];
+  /** Authored display order; `null` = legacy random presentation. */
+  sentencePresentationOrder: string[] | null;
   points: number;
   /**
    * Текст поля «Количество баллов». Хранится отдельно от `points`, потому что
@@ -339,6 +341,7 @@ function createEmptyState(): ComposerState {
     correctAnswersByPlaceholder: {},
     placeholderSettings: {},
     sentenceTokens: [],
+    sentencePresentationOrder: null,
     points: 1,
     pointsText: '1',
     difficultyLevel: 3,
@@ -352,6 +355,8 @@ function parseQuestionToState(q: QuestionResponse): ComposerState {
 
   // SENTENCE_BUILDER is exclusive – must not use contentBlocks / correctAnswer / placeholders
   if (v.questionType === 'SENTENCE_BUILDER') {
+    const sentenceTokens = v.sentenceBuilderContent?.tokens ?? [];
+    const presentationOrder = v.sentenceBuilderContent?.presentationOrder;
     return {
       questionType: 'SENTENCE_BUILDER',
       contentBlocks: [],
@@ -360,7 +365,12 @@ function parseQuestionToState(q: QuestionResponse): ComposerState {
       correctAnswer: '',
       correctAnswersByPlaceholder: {},
       placeholderSettings: {},
-      sentenceTokens: v.sentenceBuilderContent?.tokens ?? [],
+      sentenceTokens,
+      // Invalid/legacy values stay `null`: the display falls back to canonical
+      // order and saving does not invent a presentation order.
+      sentencePresentationOrder: isValidPresentationOrder(sentenceTokens, presentationOrder)
+        ? [...presentationOrder]
+        : null,
       points: v.points ?? 1,
       pointsText: String(v.points ?? 1),
       difficultyLevel: v.difficultyLevel ?? 3,
@@ -406,6 +416,7 @@ function parseQuestionToState(q: QuestionResponse): ComposerState {
     correctAnswersByPlaceholder,
     placeholderSettings,
     sentenceTokens: v.sentenceBuilderContent?.tokens ?? [],
+    sentencePresentationOrder: null,
     points: v.points ?? 1,
     pointsText: String(v.points ?? 1),
     difficultyLevel: v.difficultyLevel ?? 3,
@@ -438,10 +449,14 @@ const pulseAnimation = keyframes`
 `;
 
 /* ── SENTENCE_BUILDER preview (student view, reuses SentenceBuilderPlayer) ── */
-const SentenceBuilderPreview: React.FC<{ tokens: SentenceToken[] }> = ({ tokens }) => {
+const SentenceBuilderPreview: React.FC<{
+  /** Canonical tokens — the checked answer and the condition text. */
+  tokens: SentenceToken[];
+  /** Same tokens in the authored presentation order. */
+  presentationTokens: SentenceToken[];
+}> = ({ tokens, presentationTokens }) => {
   const [answer, setAnswer] = useState<{ tokenIds: string[] }>({ tokenIds: [] });
   const [result, setResult] = useState<'correct' | 'incorrect' | null>(null);
-  const [shuffleKey, setShuffleKey] = useState(0);
 
   const canonicalIds = useMemo(() => tokens.map((t) => t.id), [tokens]);
   const canonicalText = useMemo(() => tokens.map((t) => t.text).join(' '), [tokens]);
@@ -449,7 +464,7 @@ const SentenceBuilderPreview: React.FC<{ tokens: SentenceToken[] }> = ({ tokens 
   useEffect(() => {
     setAnswer({ tokenIds: [] });
     setResult(null);
-  }, [tokens, shuffleKey]);
+  }, [tokens]);
 
   const handleCheck = useCallback(() => {
     const isCorrect = JSON.stringify(answer.tokenIds) === JSON.stringify(canonicalIds);
@@ -459,7 +474,6 @@ const SentenceBuilderPreview: React.FC<{ tokens: SentenceToken[] }> = ({ tokens 
   const handleReset = useCallback(() => {
     setAnswer({ tokenIds: [] });
     setResult(null);
-    setShuffleKey((k) => k + 1);
   }, []);
 
   const handleAnswerChange = useCallback((next: { tokenIds: string[] }) => {
@@ -487,7 +501,12 @@ const SentenceBuilderPreview: React.FC<{ tokens: SentenceToken[] }> = ({ tokens 
         <Typography variant="caption" sx={{ color: S.textMuted, display: 'block', mt: 0.25 }}>Собрать предложение · 1 балл</Typography>
       </Box>
 
-      <SentenceBuilderPlayer key={shuffleKey} tokens={tokens} value={answer} onChange={handleAnswerChange} shuffleKey={shuffleKey} />
+      <SentenceBuilderPlayer
+        tokens={presentationTokens}
+        value={answer}
+        onChange={handleAnswerChange}
+        shuffle={false}
+      />
 
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button
@@ -500,13 +519,6 @@ const SentenceBuilderPreview: React.FC<{ tokens: SentenceToken[] }> = ({ tokens 
         </Button>
         <Button variant="outlined" onClick={handleReset} sx={{ color: S.textSecondary, borderColor: S.border, textTransform: 'none', '&:hover': { borderColor: S.textMuted, bgcolor: S.hover } }}>
           Попробовать снова
-        </Button>
-        <Button
-          variant="text"
-          onClick={() => setShuffleKey((k) => k + 1)}
-          sx={{ color: S.textMuted, textTransform: 'none', '&:hover': { color: S.textPrimary, bgcolor: S.hover } }}
-        >
-          Перемешать
         </Button>
       </Box>
 
@@ -1732,7 +1744,9 @@ const AnswerPanel: React.FC<AnswerPanelProps> = ({
         </Box>
 
         <Typography variant="caption" sx={{ color: S.textMuted, fontSize: '0.75rem' }}>
-          Порядок слов, заданный при вводе предложения слева, является эталонным для автопроверки.
+          Эталон для автопроверки задаётся исходным предложением после «Разбить на слова» и не
+          меняется перетаскиванием. Порядок предъявления ученику настраивается отдельно в списке
+          слов слева.
         </Typography>
       </Box>
     );
@@ -2217,6 +2231,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
           questionType: 'NUMBER',
           contentBlocks: [...prev.contentBlocks.filter((b) => b.type !== 'answer_placeholder'), newBlock],
           sentenceTokens: [],
+          sentencePresentationOrder: null,
         };
       }
       return { ...prev, contentBlocks: [...prev.contentBlocks, newBlock] };
@@ -2910,6 +2925,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                         questionType: nextType,
                         contentBlocks: blocks,
                         sentenceTokens: [],
+                        sentencePresentationOrder: null,
                       };
                     });
                   }}
@@ -2958,11 +2974,19 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                   {state.questionType === 'SENTENCE_BUILDER' ? (
                     previewMode ? (
-                      <SentenceBuilderPreview tokens={state.sentenceTokens} />
+                      <SentenceBuilderPreview
+                        tokens={state.sentenceTokens}
+                        presentationTokens={orderTokens(state.sentenceTokens, state.sentencePresentationOrder)}
+                      />
                     ) : (
                       <SentenceBuilderEditor
                         tokens={state.sentenceTokens}
-                        onChange={toks => setState(p => ({ ...p, sentenceTokens: toks }))}
+                        presentationOrder={state.sentencePresentationOrder}
+                        onChange={({ tokens: nextTokens, presentationOrder }) => setState(p => ({
+                          ...p,
+                          sentenceTokens: nextTokens,
+                          sentencePresentationOrder: presentationOrder,
+                        }))}
                       />
                     )
                   ) : state.questionType === 'FILL_GAPS' ? (

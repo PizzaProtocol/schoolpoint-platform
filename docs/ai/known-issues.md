@@ -270,6 +270,39 @@ special case, but it must be a deliberate decision, not a drive-by change in a p
 **Where to look:** `serializeExplanation` in `questionPayload.ts`; guard the change with the
 `FILL_GAPS` composer tests.
 
+## ISSUE-025 — Exercise Export Fails With HTTP 500 on a `SENTENCE_BUILDER` Question (Open — pre-existing, content decision)
+
+**Status:** Open — pre-existing (present at `HEAD`, not introduced by the export-path fix of ISSUE-024); **not fixed here** because the answer is a content decision.
+
+**Area:** Backend / education → exercise export; frontend / content studio → exercise editor
+
+**Symptoms:** «Экспорт PDF» in the Exercise Editor produces no file for an exercise that contains a «Соберите предложение» (`SENTENCE_BUILDER`) question. The backend log shows `IllegalStateException: Unsupported question type for export: SENTENCE_BUILDER` at `ExerciseExportService.mapQuestion` → HTTP 500.
+
+**Finding (FACT):** `ExerciseExportService.mapQuestion` supports `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_TEXT`, `NUMBER`, `EXPRESSION`, `INPUT`, `FILL_IN_BLANKS`, `FILL_GAPS`, `MATCHING`, `ORDERING`; every other type hits `default -> throw new IllegalStateException(...)`. `SENTENCE_BUILDER` was never in that list (`HEAD` has 0 occurrences of the type) — it is a long-standing limitation, not a regression.
+
+**Why not fixed here:** printing a sentence-builder question inside an *exercise* needs its own representation (word bank + answer line — the mechanism the lesson path already uses via `ExportContentMapper.mapQuestionBody`) and a decision about what the student sees. That is export **content** work, which the current phase explicitly excludes («не переделывать оформление PDF и содержимое заданий без необходимости», «не начинать следующую фазу QUESTION_REFERENCE»).
+
+**User-visible impact after ISSUE-024:** the failure is no longer silent — the user gets «Не удалось создать PDF: не удалось получить данные документа. Попробуйте ещё раз позже» instead of nothing at all.
+
+**Where to look:** `ExerciseExportService.mapQuestion` (the `default` branch) and `ExportContentMapper.mapQuestionBody` (the sentence-builder representation already used by the lesson export).
+
+## ISSUE-027 — SENTENCE_BUILDER Drag Changed the Correct Answer (Resolved)
+
+**Status:** Resolved (2026-10-20) — additive JSON contract, no SQL migration.
+
+**Area:** Frontend / Content Studio question composer + `SentenceBuilderEditor`; backend / assessment student delivery.
+
+**Symptoms:** In the «Соберите предложение» editor, dragging a word in the list also changed «Правильный ответ». The canonical answer was the editor list order, so the displayed word order and the checked answer were the same array.
+
+**Finding (FACT):** `SentenceBuilderEditor` rendered `Reorder.Group values={tokens} onReorder={onChange}` and the composer wrote the drag result into `state.sentenceTokens`. The right-hand «Правильный ответ» panel read the same `sentenceTokens`, and `questionPayload.ts` serialized that array as `sentenceBuilderContent.tokens`. `SentenceBuilderAnswerEvaluator` compares the ordered `tokenId` sequence, so any drag silently redefined correctness. The backend had only `tokens`; the student endpoint always shuffled per request.
+
+**Fix:** `SentenceBuilderContent` gained the optional `presentationOrder: string[]` (token ids). `tokens` remains the canonical answer and is never touched by drag/shuffle. The editor splits the two arrays, «Перемешать» and drag mutate only `presentationOrder`, and «Разбить на слова» starts with a shuffled non-identity order for 2+ tokens. A valid stored order is delivered as-is; absent/invalid keeps the legacy random shuffle, so old questions open and behave as before. Legacy questions save without the field unless the author explicitly drags/shuffles/re-splits. No SQL migration: `content_json` is JSONB and the field is additive.
+
+**Verification:** backend `SentencePresentationOrderTest`, `SentenceBuilderContentValidatorTest`, `SentenceBuilderContentJsonTest`, `SentenceBuilderQuestionServiceTest` (19 tests) green; frontend editor/utils/player/payload/composer/lesson-card tests green (166 tests across 7 files), including canonical-vs-presentation and legacy omission. Browser-verified in real Chromium against the live stack (vite :3000 + backend :8080 + Postgres): legacy question opens in canonical order with the «порядок показа ещё не зафиксирован» hint; «Перемешать» ×4 and a manual mouse drag change only the presentation order and never the canonical; the save payload carries `tokens` (source order) plus `presentationOrder` (a permutation of the token ids) and both land in `content_json` independently; reopen restores them separately; re-splitting with `I get up at seven o'clock.` replaces the canonical (apostrophe kept inside one token) while shuffle leaves it alone; saving a legacy question without touching the order sends no `presentationOrder` at all; the lesson card check reports «Пока неверно» for a wrong order and «Верно!» for the canonical.
+
+**Where to look:** `SentenceBuilderEditor.tsx`, `sentenceBuilderUtils.ts`, `QuestionComposer.tsx`, `questionPayload.ts`, `SentenceBuilderPlayer.tsx`, `QuestionReferenceBlock.tsx`, `SentenceBuilderContent.java`, `SentencePresentationOrder.java`, `SentenceBuilderContentValidator.java`, `SentenceBuilderQuestionService.java`.
+
+
 ## Historical Issues (from agent.md)
 
 - Draft lessons data leak (agent.md 9.1) — Needs verification if fully resolved

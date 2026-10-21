@@ -1283,6 +1283,71 @@ describe('QuestionComposer', () => {
   });
 });
 
+describe('QuestionComposer SENTENCE_BUILDER ordering', () => {
+  const sentenceTokens = [
+    { id: 's1', text: 'Альфа' },
+    { id: 's2', text: 'Бета' },
+    { id: 's3', text: 'Гамма' },
+  ];
+
+  const sentenceVersion = (presentationOrder?: string[]) => ({
+    id: 'v-sb',
+    title: 'Соберите предложение',
+    questionType: 'SENTENCE_BUILDER',
+    questionText: 'Альфа Бета Гамма',
+    explanation: '',
+    points: 1,
+    difficultyLevel: 3,
+    status: 'DRAFT',
+    version: 1,
+    options: [],
+    content: null,
+    sentenceBuilderContent: {
+      tokens: sentenceTokens,
+      ...(presentationOrder ? { presentationOrder } : {}),
+    },
+  });
+
+  async function openAndSave(questionId: string) {
+    mockUpdateQuestion.mockResolvedValue(undefined);
+    renderInRouter(<QuestionComposer open exerciseId={42} questionId={questionId} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(mockUpdateQuestion).toHaveBeenCalledTimes(1));
+    return mockUpdateQuestion.mock.calls[0][0];
+  }
+
+  it('restores the stored presentation order and saves it without rewriting tokens', async () => {
+    mockGetQuestion.mockReturnValue({
+      id: 'q-sb',
+      currentVersion: sentenceVersion(['s3', 's1', 's2']),
+    });
+
+    const payload = await openAndSave('q-sb');
+
+    expect(payload.data.sentenceBuilderContent).toEqual({
+      tokens: sentenceTokens,
+      presentationOrder: ['s3', 's1', 's2'],
+    });
+    // The canonical sentence (and therefore the header) is not reordered.
+    expect(payload.data.questionText).toBe('Альфа Бета Гамма');
+  });
+
+  it('keeps a legacy question legacy on save (no invented presentation order)', async () => {
+    mockGetQuestion.mockReturnValue({
+      id: 'q-legacy',
+      currentVersion: sentenceVersion(),
+    });
+
+    const payload = await openAndSave('q-legacy');
+
+    expect(payload.data.sentenceBuilderContent).toEqual({ tokens: sentenceTokens });
+    expect('presentationOrder' in payload.data.sentenceBuilderContent).toBe(false);
+  });
+});
+
 describe('QuestionComposer — поле количества баллов', () => {
   const POINTS_LABEL = 'Количество баллов, которое можно получить';
   const POINTS_ERROR = 'Укажите количество баллов — целое число больше нуля';

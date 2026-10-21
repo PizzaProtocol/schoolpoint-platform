@@ -1,10 +1,12 @@
 package ru.ildar.schoolpoint.assessment.application.validation;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import ru.ildar.schoolpoint.assessment.application.dto.sentence.SentenceBuilderContent;
 import ru.ildar.schoolpoint.assessment.application.dto.sentence.SentenceToken;
+import ru.ildar.schoolpoint.assessment.application.service.SentencePresentationOrder;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
 @Component
@@ -35,6 +37,12 @@ public class SentenceBuilderContentValidator {
             if (!ids.add(token.id())) {
                 throw new BusinessException("Duplicate token id: " + token.id());
             }
+        }
+        List<String> presentationOrder = content.presentationOrder();
+        if (presentationOrder != null && !presentationOrder.isEmpty()
+                && !SentencePresentationOrder.isValid(content.tokens(), presentationOrder)) {
+            throw new BusinessException(
+                    "SENTENCE_BUILDER presentationOrder must contain every token id exactly once");
         }
     }
 

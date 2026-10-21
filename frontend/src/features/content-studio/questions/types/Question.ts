@@ -158,6 +158,7 @@ export interface SentenceToken {
 }
 
 export interface SentenceBuilderContent {
+  /** Canonical answer: the array order is the correct sentence. */
   tokens: SentenceToken[];
   /**
    * Token ids in the order shown to the student. Optional for legacy questions:

@@ -458,3 +458,43 @@ on open (rejected — single server check at upload, epub.js parses once).
 `model/pdfPanelStore.ts`, `hooks/useLessonEditorStateSync.ts`,
 `components/PdfPanelDock.tsx`, `package.json` (`epubjs@0.3.93`,
 `jszip@3.10.2`)
+
+## ADR-018 — SENTENCE_BUILDER Canonical Answer and Presentation Order Are Separate
+
+**Status:** Accepted (2026-10-20)
+
+**Context:** The authoring list was both the word bank and the canonical answer.
+Dragging a word changed the checked answer; there was no way to persist a
+deliberate student-facing word order. The student endpoint shuffled on every
+request, so an authored order had nowhere to live.
+
+**Decision:**
+- `SentenceBuilderContent.tokens` stays the canonical answer; its order is what
+  `SentenceBuilderAnswerEvaluator` checks.
+- Add optional `SentenceBuilderContent.presentationOrder: string[]` (token ids)
+  as a display-only permutation. It never participates in correctness.
+- The authoring editor splits the two: drag, «Перемешать» and re-split write
+  only `presentationOrder`; the canonical tokens/ids/texts stay unchanged.
+  A fresh split starts with a shuffled non-identity order for 2+ tokens.
+- Student delivery uses a valid `presentationOrder` as a fixed order. Legacy
+  questions (field absent) and invalid stored values keep the historical random
+  `SentenceTokenShuffler`; one token is returned as-is.
+- Saving a legacy question without touching its order omits the field, so a
+  mere edit does not silently switch it from random to fixed presentation.
+- Backend validation requires an exact permutation when the field is present;
+  the read path re-validates defensively before applying it.
+
+**Consequences:**
+- No SQL migration: `content_json` is JSONB and old rows deserialize with
+  `presentationOrder = null`.
+- Additive API/DTO change; old clients that omit the field keep working.
+- The canonical answer cannot be changed by a UI gesture; changing the source
+  sentence («Разбить на слова») is the only authoring path that replaces it.
+- PDF export is out of scope and still orders tokens by id / ignores the
+  presentation order.
+
+**Source:** `SentenceBuilderEditor.tsx`, `sentenceBuilderUtils.ts`,
+`QuestionComposer.tsx`, `questionPayload.ts`, `SentenceBuilderPlayer.tsx`,
+`QuestionReferenceBlock.tsx`, `SentenceBuilderContent.java`,
+`SentencePresentationOrder.java`, `SentenceBuilderContentValidator.java`,
+`SentenceBuilderQuestionService.java`, `docs/ai/assessment.md`.
