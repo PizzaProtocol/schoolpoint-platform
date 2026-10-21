@@ -1,3 +1,96 @@
+# Session: Фаза 5 — обязательный минимум отправки ответов (исправления)
+
+## Контекст
+
+Аудит Фазы 5 (`docs/ai/question-reference-answer-check-audit.md`, отчёт 21.10.2026)
+зафиксировал два критических дефекта и один недочёт в странице вопроса ученика
+(`features/student`). Исправлен обязательный минимум: инициализация ответов,
+обработка ошибок отправки, guard маршрута, регрессионные тесты. Фронтенд-only:
+API, DTO, БД и Zustand-архитектура не менялись.
+
+## Что исправлено (FACT)
+
+1. **Инициализация ответов.** `answers` содержал только те поля, в которые
+   ученик что-то ввёл → payload не содержал незаполненных id → сервер отвечал
+   HTTP 400 (`InputQuestionAnswerService.evaluateAnswers` требует точного
+   совпадения множеств id; подтверждено интеграционными тестами
+   `InputQuestionIntegrationTest.answerWithMissingId_fails`).
+   Теперь на каждый id поля опубликованной версии создаётся пустой ответ,
+   а payload строится из списка полей этой версии.
+2. **Ошибка отправки больше не проглатывается.** `catch { submitMutation.reset(); }`
+   заменён на уведомление через общий нотификатор (`NotifierProvider`).
+   Результат проверки при ошибке не показывается, введённые ответы сохраняются,
+   состояние отправки завершается, повторная попытка возможна. Внутренний текст
+   ошибки API ученику не показывается.
+3. **Защита от дубля запроса.** `submitInFlightRef` (паттерн `saveInFlightRef`
+   из `QuestionComposer`): флаг `isPending` меняется только после старта
+   запроса, поэтому быстрый двойной клик слал бы два запроса.
+4. **Версия вопроса.** Ответ привязан к `questionVersionId`: смена вопроса или
+   версии начинает новый пустой черновик, обычный повторный рендер введённое
+   не затирает.
+5. **Guard маршрута.** `/student/questions/:questionId` защищён
+   `PermissionCode.QUESTION_ANSWER` (а не `QUIZ_VIEW`): API требует именно
+   этого права (`QuestionAnswerController`), и `QUIZ_VIEW` относится к списку
+   тестов. `PermissionGuard` различает три состояния: сессия ещё не
+   подтверждена (`isLoading` — редиректа нет, проверка отложена), права нет
+   (редирект на `/access-denied`), права есть. Редирект на текущий маршрут
+   подавлен — циклический редирект невозможен.
+
+## Файлы
+
+- `frontend/src/features/student/pages/StudentQuestionPage.tsx`
+- `frontend/src/features/workspaces/StudentRoutes.tsx`
+- `frontend/src/shared/rbac/components/PermissionGuard.tsx`
+- `frontend/src/shared/rbac/hooks/usePermissions.ts` (добавлен `isLoading`)
+- тесты: `features/student/pages/__tests__/StudentQuestionPage.test.tsx` (10),
+  `features/workspaces/__tests__/StudentRoutes.test.tsx` (3),
+  `shared/rbac/components/__tests__/PermissionGuard.test.tsx` (6)
+- документация: `docs/ai/assessment.md`
+
+## Проверка (RUN)
+
+- Frontend: `features/student` + `shared/rbac` + `features/workspaces/__tests__` —
+  5 файлов / 38 тестов зелёные; `features/lesson-editor/blocks/question-reference` —
+  13 файлов / 207 тестов зелёные; `features/question-player` — 2 файла / 72 теста
+  зелёные; `src/app` — 5 файлов / 4 теста зелёные.
+- `npm run typecheck` — 23 ошибки, все предсуществующие и в посторонних модулях
+  (`lesson-editor/model`, `task-editor`); ни одной в затронутых путях.
+- `eslint` по затронутым файлам — чисто.
+- Полный прогон фронтенда: 4 упавших файла, все — в `features/content-studio`
+  и вне зоны правок. Сверка с базовой версией (правки убраны через
+  `git stash`): результат ИДЕНТИЧЕН — 3 файла / 5 тестов падают и без правок
+  (`LessonReadinessBadge`, `MathCalculatedVsCorrectAnswer`, `QuestionComposer`,
+  `ExerciseEditorPage`).
+- Известная нестабильность под нагрузкой: `ContentStudioRoutes.test.tsx` и
+  `InteractiveImageCard.design.test.tsx` — файлы проходят полностью при
+  одиночном запуске, падают по таймауту в общем параллельном прогоне.
+- Браузерная проверка не выполнялась.
+
+## Остаточное
+
+- ISSUE-020 (`QUESTION_ANSWER`/`QUESTION_VIEW` не выдаются ролям при миграции)
+  закрыт миграцией **V196** (21.10.2026): добавлены гранты `QUESTION_VIEW` → `TEACHER`, `CONTENT_MANAGER`
+  и `QUESTION_ANSWER` → `STUDENT`. Миграция создана как V182, но версия 182 уже была
+  занята (`V182__add_font_size_and_text_color_to_pdf_exercise_fields.sql`) — Flyway
+  падал с «Found more than one migration with version 182», контекст Spring не
+  загружался; 21.10.2026 миграция переименована в V196 без изменения SQL.
+  Назначения подтверждены на мигрированной БД (по одной строке на грант).
+  **Чистая БД не проверена:** цепочка миграций ломается на V125 из-за
+  `permissions_id_seq` (предсуществующая, отдельная проблема — воспроизводится и
+  на чистом `HEAD`). Интеграционные тесты по-прежнему выдают право поштучно
+  (`assignPermission`), грант роли они не проверяют.
+- Выполнено (было вне обязательного минимума):
+  - Кнопка «Сбросить ответы» на странице ученика (`StudentQuestionPage.tsx`);
+    доступна и при показанном результате — очищает ответы и результат, поля
+    снова редактируются (тесты: сброс очищает поля и результат; кнопка
+    недоступна при пустых ответах).
+  - `evaluationMode` во фронтовом DTO полей (`StudentInputDefinition`).
+  - Применение `features/question-player/lib/answerFeedback.ts` на странице
+    ученика (двухуровневая обратная связь: вердикт всегда, эталон/объяснение —
+    только после завершения задания и не в режиме `CREATOR_ONLY`).
+  - Неиспользуемый параметр `options.enabled` в `useStudentQuestion` оставлен
+    (может пригодиться для будущих сценариев, контракт не меняется).
+
 # Session: Аудит проверки ответов в QUESTION_REFERENCE (ФАЗА 5 — отчёт)
 
 ## Итог
@@ -3946,3 +4039,115 @@ PNG, поэтому PDF с логотипом весит ~460 КБ (без ло�
 «Скачивание начато» — максимум, что может заявить веб-страница. Если файл
 блокирует политика браузера, расширение или настройка профиля, это видно
 только в индикаторе самого браузера; на это и указывает текст сообщения.
+
+# Session: Фаза 5 — завершение и стабилизация (Phase 5 Completion & Hardening)
+
+## Контекст
+
+Аудит Фазы 5 (`docs/ai/question-reference-answer-check-audit.md`) и отчёт
+обязательного минимума (`SESSION.md` — первая запись) зафиксировали:
+- минимальные исправления `StudentQuestionPage` (инициализация, ошибки, guard);
+- локальная проверка в `QUESTION_REFERENCE` (WIP, 50 тестов) уже в рабочем дереве;
+- ISSUE-020: RBAC пермишны не выданы ролям.
+
+Задача — довести Фазу 5 до полного готового состояния: закоммитить WIP
+`QUESTION_REFERENCE`, закрыть ISSUE-020 миграцией, реализовать оставшиеся
+пункты (сброс, `evaluationMode`, двухуровневая обратная связь), зафиксировать
+решения Q2/Q3 аудита.
+
+## Решения (Q2, Q3 из аудита)
+
+- **Q2** (`CREATOR_ONLY`/`AFTER_COMPLETION` в авторском предпросмотре): автор
+  получает уровень 2 сразу после проверки. Политика `answerFeedback.ts`
+  возвращает `showReferenceAnswer: true, showExplanation: true` для `audience:
+  'AUTHOR'`, но **в локальном предпросмотре отображается только объяснение** —
+  эталонный ответ не выводится (правило аудита Ф5: «Эталонный ответ **никогда**
+  не отображается»; `LocalCheckFeedback` рисует только вердикт, статусы полей и
+  объяснение). Ученик не получает уровень 2 без подтверждённого завершения
+  всего задания и не в режиме `CREATOR_ONLY`. Зафиксировано в `assessment.md`.
+- **Q3** (какую версию проверяет предпросмотр): `currentVersion` (черновик).
+  Соответствует задаче «проверить до публикации». Зафиксировано в
+  `assessment.md`.
+
+## Что реализовано (FACT)
+
+### Frontend — StudentQuestionPage
+1. **Кнопка «Сбросить ответы»** — очищает введённые ответы и результат,
+   доступна когда есть хоть одно значение; остаётся доступной и при показанном
+   результате (тогда сброс снимает результат и снова открывает отправку).
+2. **`evaluationMode` в DTO** — `StudentInputDefinition` теперь содержит
+   `evaluationMode: 'IMMEDIATE' | 'DEFERRED' | 'NO_EVALUATION'` (приходит
+   с бэкенда).
+3. **Двухуровневая обратная связь** — применяется `answerFeedback.ts`:
+   - Уровень 1 (вердикт) показывается сразу после отправки.
+   - Уровень 2 (объяснение) — только если `feedbackVisibility.showExplanation`
+     (для ученика: `assignmentCompleted === true` и не `CREATOR_ONLY`).
+   - На странице ученика нет сигнала завершения задания → уровень 2 скрыт.
+4. Параметр `options.enabled` в `useStudentQuestion` оставлен (контракт
+   не меняется, может пригодиться).
+
+### Frontend — QUESTION_REFERENCE (WIP → коммит)
+- `answerCheck.ts` (зеркало серверных валидаторов) — без изменений,
+  30 тестов.
+- `LocalCheckFeedback.tsx` — UI результата, 20 тестов.
+- `QuestionReferenceAnswerCheck.test.tsx` — 31 тест (FILL_GAPS, SB,
+  невалидация данных, CREATOR_ONLY, автор/ученик).
+- `LocalAnswerDraft` в `QuestionReferenceBlock.tsx` — полный локальный
+  сценарий: ввод, сброс, проверка, вердикт, объяснение по политике,
+  независимые размещения, read-only.
+- `InlineInputQuestionRenderer` использует `StudentInputDefinition[]`
+  (с `evaluationMode`).
+- Авторский режим: `feedbackVisibility.audience = 'AUTHOR'` → уровень 2
+  разрешён сразу после проверки; **отображается объяснение**, эталонный ответ
+  не выводится (Ф5). Ученический режим (SPA) отсутствует — защита от утечки
+  эталонов обеспечивается отсутствием `QUESTION_VIEW` у STUDENT
+  (ISSUE-020).
+
+### Backend — RBAC миграция (V196)
+Создана идемпотентная Flyway миграция (сначала создана как V182; версия 182
+уже была занята `V182__add_font_size_and_text_color_to_pdf_exercise_fields.sql`
+→ Flyway падал с «Found more than one migration with version 182» и контекст
+Spring не загружался; 21.10.2026 переименована в V196, SQL не менялся):
+- `QUESTION_VIEW` → `TEACHER`, `CONTENT_MANAGER` (для карточки в уроке).
+- `QUESTION_ANSWER` → `STUDENT` (для страницы ученика).
+- `QUESTION_ANSWER` **не** выдаётся `TEACHER` (нет сценария — учитель
+  использует `QUESTION_VIEW` для авторского эндпоинта).
+
+### Тесты
+Целевые frontend-тесты зелёные:
+- `StudentQuestionPage` — 12/12 (10 + 2 новых теста сброса).
+- `StudentQuestionResult` — 2/2.
+- `InlineInputQuestionRenderer` — 17/17.
+- `QuestionReferenceAnswerCheck` — 31/31.
+- `StudentRoutes` + `PermissionGuard` — 9/9.
+
+### Документация
+- `docs/ai/assessment.md` — зафиксированы решения Q2, Q3, правило паритета
+  зеркала (`answerCheck.ts` обновляется вместе с серверными валидаторами);
+  уточнено, что в локальном предпросмотре автор видит объяснение, а не
+  эталонный ответ (Ф5).
+- `docs/ai/known-issues.md` — ISSUE-020 закрыт (миграция V196); убраны
+  неподтверждённые утверждения о чистой БД и об интеграционных тестах.
+- `docs/ai/SESSION.md` — обновлён статус Фазы 5, добавлена эта запись.
+
+## Проверка (RUN)
+- TypeScript: ошибок в затронутых путях нет (остальные 23 — предсуществующие
+  в `lesson-editor/model`, `task-editor`).
+- ESLint: чисто.
+- Целевые тесты: все проходят (71/71 в целевом наборе).
+- Backend: `InputQuestionIntegrationTest` — контекст Spring загружается,
+  Flyway применяет V196; 10 из 13 тестов зелёные. Оставшиеся 3 падают на
+  устаревшем JSON-пути `$.inputResults.input_1` (DTO отдаёт `inputStatuses`
+  с enum-значениями с 12.09.2026, `47e65eaf`) — предсуществующее расхождение
+  теста и DTO, не связано с миграцией.
+
+## Остаточные ограничения
+- Браузерная проверка не выполнялась (нет поднятого бэкенда).
+- Чистая БД не проходит цепочку миграций: падение на V125
+  (`permissions_pkey`, id 1499) из-за того, что V122 вставляет permission с
+  явным id, не двигая `permissions_id_seq`. Проблема предсуществующая
+  (воспроизводится на чистом `HEAD`) и к Фазе 5 не относится — отдельная
+  задача. Поэтому «проверка на чистой БД» для V196 не выполнялась.
+- `options.enabled` в `useStudentQuestion` оставлен неиспользуемым.
+- Ученический рендерер урока в SPA отсутствует — карточка недоступна
+  ученику в SPA, PDF-экспорт работает через отдельный путь.

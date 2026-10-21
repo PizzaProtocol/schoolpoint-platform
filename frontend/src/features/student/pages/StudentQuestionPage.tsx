@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -12,39 +12,123 @@ import {
 import {
   ArrowBack as ArrowBackIcon,
   Send as SendIcon,
+  RestartAlt as ResetIcon,
 } from '@mui/icons-material';
+import { useNotifier } from '../../../app/providers/NotifierProvider';
 import { useStudentQuestion } from '../hooks/useStudentQuestion';
 import { useSubmitAnswer } from '../hooks/useSubmitAnswer';
 import { InlineInputQuestionRenderer } from '../components/InlineInputQuestionRenderer';
 import { StudentQuestionResult } from '../components/StudentQuestionResult';
-import type { StudentAnswerResult } from '../types/StudentQuestion';
+import { resolveFeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
+import type {
+  StudentAnswerResult,
+  StudentInputDefinition,
+} from '../types/StudentQuestion';
+import type { FeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
+
+/**
+ * One empty answer per field of the published question version.
+ *
+ * The API contract requires the submitted map to contain EXACTLY the ids of
+ * the question fields: `InputQuestionAnswerService.evaluateAnswers` compares
+ * the submitted key set with the field id set and rejects a missing or an
+ * extra id with HTTP 400. An untouched field is therefore an empty string,
+ * never a missing key.
+ */
+function createEmptyAnswers(inputs: StudentInputDefinition[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const input of inputs) {
+    values[input.id] = '';
+  }
+  return values;
+}
 
 export const StudentQuestionPage: React.FC = () => {
   const { questionId } = useParams<{ questionId: string }>();
   const navigate = useNavigate();
+  const { notifyError } = useNotifier();
 
   const { data: question, isLoading, error } = useStudentQuestion(questionId);
   const submitMutation = useSubmitAnswer();
 
-  const [answers, setAnswers] = React.useState<Record<string, string>>({});
-  const [result, setResult] = React.useState<StudentAnswerResult | null>(null);
+  // Answers live in the page state only — the lesson document, the editor
+  // store and the authored question are never touched by the student flow.
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answersVersionId, setAnswersVersionId] = useState<string | null>(null);
+
+  // The server verdict of the submitted attempt. It stays null while the
+  // attempt is pending and after a failed one — a failed attempt never
+  // produces a result.
+  const [result, setResult] = useState<StudentAnswerResult | null>(null);
+
+  // Ids of the fields of the version that is currently on screen. They are
+  // the authoritative list for the submitted payload.
+  const inputIds = useMemo(
+    () => (question?.inputs ?? []).map((input) => input.id),
+    [question?.inputs],
+  );
+
+  // The published version identifies the field structure. When the question
+  // or its version changes, the answers of the previous question are dropped:
+  // they belong to an incompatible structure. A plain re-render keeps the
+  // same version, so the typed answers are never overwritten.
+  const questionVersionId = question?.questionVersionId ?? null;
+  if (answersVersionId !== questionVersionId) {
+    setAnswersVersionId(questionVersionId);
+    setAnswers(createEmptyAnswers(question?.inputs ?? []));
+  }
+
+  // Guards a repeated click: the pending flag of the mutation only changes
+  // after the request has been started, so a fast double click would send
+  // two requests.
+  const submitInFlightRef = useRef(false);
+
+  // Feedback visibility policy (two levels): verdict is always shown immediately,
+  // reference answer/explanation only after confirmed assignment completion.
+  // On the student page there is no assignment completion signal — fail-closed.
+  const feedbackVisibility: FeedbackVisibility = useMemo(
+    () => resolveFeedbackVisibility({
+      audience: 'STUDENT',
+      answerFeedbackMode: question?.answerFeedbackMode ?? 'IMMEDIATE',
+      assignmentCompleted: false,
+    }),
+    [question?.answerFeedbackMode],
+  );
 
   const handleAnswerChange = useCallback((id: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [id]: value }));
   }, []);
 
+  const handleReset = useCallback(() => {
+    setAnswers(createEmptyAnswers(question?.inputs ?? []));
+    setResult(null);
+  }, [question?.inputs]);
+
   const handleSubmit = useCallback(async () => {
-    if (!question) return;
+    if (!question || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     try {
+      // The payload is built from the fields of the current version, so it
+      // always contains exactly the expected ids.
+      const payload: Record<string, string> = {};
+      for (const id of inputIds) {
+        payload[id] = answers[id] ?? '';
+      }
       const response = await submitMutation.mutateAsync({
         questionVersionId: question.questionVersionId,
-        answers,
+        answers: payload,
       });
       setResult(response);
     } catch {
-      submitMutation.reset();
+      // The attempt failed: no result is shown, the entered answers stay in
+      // the form and the student can try again. The reason is reported
+      // through the shared notifier — the API message may contain internal
+      // details that must not be shown to the student.
+      notifyError('Не удалось отправить ответ. Проверьте соединение и попробуйте ещё раз.');
+    } finally {
+      submitInFlightRef.current = false;
     }
-  }, [question, answers, submitMutation]);
+  }, [answers, inputIds, notifyError, question, submitMutation]);
 
   const handleBack = useCallback(() => {
     navigate('/student');
@@ -72,6 +156,8 @@ export const StudentQuestionPage: React.FC = () => {
   }
 
   if (!question) return null;
+
+  const hasAnyValue = Object.values(answers).some((value) => value !== '');
 
   return (
     <Box sx={{ width: '100%', px: { xs: 2, md: 3 } }}>
@@ -106,19 +192,38 @@ export const StudentQuestionPage: React.FC = () => {
           disabled={result !== null}
         />
 
-        {result && <StudentQuestionResult result={result} />}
-
-        {!result && (
-          <Button
-            variant="contained"
-            startIcon={<SendIcon />}
-            onClick={handleSubmit}
-            disabled={submitMutation.isPending}
-            sx={{ mt: 3 }}
-          >
-            {submitMutation.isPending ? 'Отправка...' : 'Ответить'}
-          </Button>
+        {result && (
+          <StudentQuestionResult
+            result={result}
+            feedbackVisibility={feedbackVisibility}
+            explanation={question.explanation ?? null}
+          />
         )}
+
+        <Box sx={{ mt: 3, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+          {!result && (
+            <Button
+              variant="contained"
+              startIcon={<SendIcon />}
+              onClick={handleSubmit}
+              disabled={submitMutation.isPending}
+            >
+              {submitMutation.isPending ? 'Отправка...' : 'Ответить'}
+            </Button>
+          )}
+          {/* The reset action stays available with a shown result: it clears the
+              answers AND the result, so the fields become editable again and the
+              student can answer once more (same contract as the QUESTION_REFERENCE
+              card — audit Ф7). */}
+          <Button
+            variant="outlined"
+            startIcon={<ResetIcon />}
+            onClick={handleReset}
+            disabled={!hasAnyValue || submitMutation.isPending}
+          >
+            Сбросить ответы
+          </Button>
+        </Box>
       </Paper>
     </Box>
   );

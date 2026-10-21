@@ -145,9 +145,35 @@ completion of the whole assignment; checking one question is not a completion, a
 a missing completion state counts as "not completed" (fail-closed). The author
 (the question creator) always sees their own feedback — that is the meaning of
 `CREATOR_ONLY` ("the creator sees the answer and the result"); the student's
-level 2 is never revealed in that mode. `EvaluationMode` (per-field check mode)
+level 2 is never revealed in that mode. In the **local preview** of the
+`QUESTION_REFERENCE` card the author's level 2 is rendered as the *explanation
+only* — the reference answer is never displayed there (audit Ф5).
+`EvaluationMode` (per-field check mode)
 and `AnswerFeedbackMode` (version-level reveal mode) are unchanged; the policy
 works on top of them.
+
+**Q2/Q3 decisions (Phase 5 Completion, 2026-10-21).**
+- **Q2 — `CREATOR_ONLY`/`AFTER_COMPLETION` in author preview:** the author
+  (audience `AUTHOR`) sees Level 2 immediately after the check, regardless of
+  `answerFeedbackMode`. `resolveFeedbackVisibility({ audience: 'AUTHOR', ... })`
+  returns `showReferenceAnswer: true, showExplanation: true`. In the
+  `QUESTION_REFERENCE` card the **rendered** Level 2 is the *explanation* — the
+  reference answer is not displayed (audit Ф5: «Эталонный ответ **никогда** не
+  отображается»; `LocalCheckFeedback` renders only the verdict, the per-field
+  statuses and the explanation). The student (audience `STUDENT`) only sees
+  Level 2 after a confirmed completion of the whole assignment and never in
+  `CREATOR_ONLY` mode.
+- **Q3 — Preview version:** the author preview in `QUESTION_REFERENCE` checks
+  `currentVersion` (draft) — `question.currentVersion ?? question.publishedVersion`.
+  This enables checking a question before publishing. The student flow uses
+  `PUBLISHED` version only (enforced by server).
+
+**Mirror parity rule (enforced).** `features/question-player/lib/answerCheck.ts`
+is the exact mirror of server validators (`TextAnswerValidator`,
+`NumberAnswerValidator`, `DecimalAnswerValidator`,
+`SentenceBuilderAnswerEvaluator`). Any change to a server validator MUST update
+the mirror and its tests in the same change. This is verified by paired tests:
+`NumberAnswerValidatorTest` ↔ `answerCheck.test.ts` (BigDecimal grammar).
 
 **Version selection: student vs author.** The student works with the PUBLISHED
 version of a question, the author edits and previews the DRAFT one.
@@ -158,6 +184,33 @@ published version, TEACHER → the current (draft) version. The draft is NOT
 substituted for the student — if a question has no published version, it is
 unavailable to the student ("Вопрос недоступен" in the lesson export, omitted
 from the exercise export) instead of silently showing an unpublished draft.
+
+**Answer payload (student page).** `POST /api/v1/questions/{questionVersionId}/answer`
+requires the `answers` map to contain EXACTLY the ids of the fields of the
+answered version: `InputQuestionAnswerService.evaluateAnswers` compares the
+submitted key set with the field id set and rejects a missing or an extra id
+with HTTP 400. The client therefore initializes one empty answer per field of
+the published version (`features/student/pages/StudentQuestionPage.tsx`) — an
+untouched field is an empty string, never a missing key — and builds the
+payload from the field ids of that version. The answers belong to one version:
+a change of the question or of its version starts a new empty draft, a plain
+re-render never overwrites what the student typed.
+
+**Answer failure (student page).** A rejected attempt produces NO result: the
+verdict stays empty, the entered answers are preserved and the student can
+send the attempt again. The reason is reported through the shared notifier
+(`NotifierProvider`) with a fixed user-facing message — the API error text may
+contain internal details (expected/submitted field ids) and is never shown. A
+repeated click while the request is in flight does not send a second request.
+
+**Access to the student question page.** The route `/student/questions/:questionId`
+is guarded by `QUESTION_ANSWER` — the same authority the API requires
+(`QuestionAnswerController`). `QUIZ_VIEW` covers the quiz list and must not be
+used for the answer flow. `PermissionGuard` distinguishes three states:
+the session is not resolved yet (`isLoading` — no redirect, the check is
+deferred), the right is missing (redirect to `/access-denied`), and the right
+is present. A redirect to the current route is suppressed, so a guard can never
+navigate in a loop.
 
 ### Frontend
 
