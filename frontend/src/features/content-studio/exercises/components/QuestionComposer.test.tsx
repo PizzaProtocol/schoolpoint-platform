@@ -871,6 +871,67 @@ describe('QuestionComposer', () => {
     });
   });
 
+  describe('FILL_GAPS — восстановление исходного текста пропуска', () => {
+    // jsdom не реализует Range.getBoundingClientRect — редактор вызывает его,
+    // чтобы поставить плавающую кнопку «Сделать пропуск». Заглушка нужна
+    // только окружению тестов; в браузере метод есть.
+    beforeEach(() => {
+      Range.prototype.getBoundingClientRect = () => ({
+        top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, x: 0, y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    });
+
+    // Регрессия: пропуск хранит ИСХОДНЫЙ текст закрытого слова (sourceText).
+    // Если автор изменит правильный ответ, удаление пропуска должно вернуть
+    // исходный текст предложения, а не изменённый ответ.
+    it('восстанавливает исходный текст пропуска, а не изменённый правильный ответ', async () => {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(fillGapsQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q3" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+
+      const canvas = screen.getByTestId('fill-gaps-inline-editor');
+      const firstTextBlock = canvas.querySelector('span[data-block-id]') as HTMLElement;
+      const textNode = firstTextBlock.firstChild as Text;
+      const gapWord = 'России';
+      const wordStart = (firstTextBlock.textContent ?? '').indexOf(gapWord);
+      const range = document.createRange();
+      range.setStart(textNode, wordStart);
+      range.setEnd(textNode, wordStart + gapWord.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      fireEvent.mouseUp(canvas);
+
+      await waitFor(() => {
+        expect(screen.getAllByText('Сделать пропуск').length).toBeGreaterThan(0);
+      });
+      await user.click(screen.getAllByText('Сделать пропуск')[0]);
+
+      // Пропуск создан из слова «России»: пропусков стало три.
+      await waitFor(() => {
+        expect(screen.getAllByLabelText('Удалить пропуск')).toHaveLength(3);
+      });
+
+      // Автор меняет правильный ответ на синоним — исходный текст при этом не меняется.
+      const answerInput = screen.getByDisplayValue(gapWord);
+      await user.clear(answerInput);
+      await user.type(answerInput, 'Столица');
+
+      // Удаление пропуска возвращает ИСХОДНЫЙ текст, а не изменённый ответ.
+      await user.click(screen.getAllByLabelText('Удалить пропуск')[0]);
+
+      await waitFor(() => {
+        expect(canvas.textContent).toContain('В столице России — ');
+      });
+      expect(canvas.textContent).not.toContain('Столица');
+    });
+  });
+
   describe('FILL_GAPS — Make Gap button', () => {
     it('does not show Make Gap button when no text is selected', async () => {
       mockGetQuestion.mockReturnValue(fillGapsQuestion);
