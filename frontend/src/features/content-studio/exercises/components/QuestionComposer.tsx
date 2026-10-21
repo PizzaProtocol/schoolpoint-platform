@@ -64,6 +64,7 @@ import { DIRECT_ANSWER_TYPES, isDirectAnswerType, buildQuestionPayloadFields } f
 import { makeGap } from './makeGap';
 import { FillGapsInlineEditor, type FillGapsInlineEditorHandle } from './FillGapsInlineEditor';
 import { SentenceBuilderEditor } from './SentenceBuilderEditor';
+import { PointsField, parsePointsInput, POINTS_FIELD_ERROR } from './PointsField';
 import type { SentenceToken } from '../../questions/types/Question';
 import { ExplanationVisualEditor } from '../../../task-editor/components/ExplanationVisualEditor';
 import { MathExampleExplanations } from './MathExampleExplanations';
@@ -81,6 +82,9 @@ const isContentPlaceholderType = (type: QuestionType): boolean => PLACEHOLDER_AN
 const COMPOSER_QUESTION_TYPES: readonly QuestionType[] = [
   'NUMBER', 'SHORT_TEXT', 'SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'INPUT', 'EXPRESSION', 'FILL_GAPS', 'SENTENCE_BUILDER',
 ];
+
+/** Максимальная глубина истории пропусков (снимков для Undo/Redo). */
+const MAX_HISTORY = 50;
 
 /* Источник истины вставки — поле `symbol` (внутреннее представление latex, менять нельзя).
    Поле `label` — доступное название операции (tooltip + aria-label, UI-only).
@@ -169,8 +173,154 @@ interface ComposerState {
   placeholderSettings: Record<string, PlaceholderSettings>;
   sentenceTokens: SentenceToken[];
   points: number;
+  /**
+   * Текст поля «Количество баллов». Хранится отдельно от `points`, потому что
+   * `points` — это уже разобранное число, а в поле автор может оставить пустое
+   * или промежуточное значение («0», «abc»), не откатывая поле назад.
+   */
+  pointsText: string;
   difficultyLevel: number;
   answerFeedbackMode: AnswerFeedbackMode;
+}
+
+/* ── Gap helpers ── */
+
+/**
+ * Ближайшее к `near` вхождение `needle` в `haystack`.
+ *
+ * `indexOf` находит ПЕРВОЕ вхождение, а в предложении «кот видит кота» первое
+ * вхождение «кота» — это «кот»: пропуск встал бы не на то слово. Поэтому
+ * перебираются все вхождения и выбирается ближайшее к позиции курсора/
+ * выделения.
+ */
+function findClosestIndex(haystack: string, needle: string, near: number): number {
+  if (!needle) return -1;
+  let best = -1;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let idx = haystack.indexOf(needle);
+  while (idx !== -1) {
+    const distance = Math.abs(idx - near);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = idx;
+    }
+    idx = haystack.indexOf(needle, idx + 1);
+  }
+  return best;
+}
+
+interface NativeSelectionAnchor {
+  blockId: string;
+  /** Смещение выделения внутри текста блока. */
+  offset: number;
+}
+
+/**
+ * Текущее выделение браузера внутри холста: id текстового блока и смещение в
+ * его тексте. Используется только как последний fallback при создании пропуска,
+ * когда сохранённый диапазон выделения недоступен.
+ */
+function resolveNativeSelectionAnchor(): NativeSelectionAnchor | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  let node: Node | null = range.startContainer;
+  let blockEl: HTMLElement | null = null;
+  while (node) {
+    if (node instanceof HTMLElement && node.dataset.blockId) {
+      blockEl = node;
+      break;
+    }
+    node = node.parentNode;
+  }
+  if (!blockEl?.dataset.blockId) return null;
+  const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT, null);
+  let offset = 0;
+  let textNode = walker.nextNode();
+  while (textNode) {
+    if (textNode === range.startContainer) {
+      return { blockId: blockEl.dataset.blockId, offset: offset + range.startOffset };
+    }
+    offset += textNode.textContent?.length ?? 0;
+    textNode = walker.nextNode();
+  }
+  return { blockId: blockEl.dataset.blockId, offset };
+}
+
+/**
+ * Активный элемент — стандартное поле ввода, в котором сочетание отмены
+ * принадлежит браузеру (`input`, `textarea`, `contentEditable`).
+ */
+function isNativeTextEditingTarget(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return true;
+  return el.isContentEditable;
+}
+
+interface GapTarget {
+  block: TextContentBlock;
+  start: number;
+  end: number;
+}
+
+/**
+ * Участок текста, который будет закрыт пропуском.
+ *
+ * Приоритет источников:
+ *  1) сохранённый диапазон выделения — он хранит ТОЧНЫЕ смещения внутри блока,
+ *     поэтому используется как есть, пока совпадает с текущим выделением;
+ *  2) текущее выделение браузера — если автор изменил выделение после
+ *     сохранения диапазона, доверяем тому, что выбрано СЕЙЧАС;
+ *  3) ближайшее к позиции выделения вхождение текста. Поиск по ПЕРВОМУ
+ *     вхождению (`indexOf`) ставил пропуск не на то слово: в предложении
+ *     «кот видит кота» первое вхождение «кота» — это «кот».
+ */
+function resolveGapTarget(
+  blocks: ContentBlock[],
+  savedRange: TextSelection | null,
+  selText: string,
+): GapTarget | null {
+  const savedBlock = savedRange
+    ? blocks.find((b): b is TextContentBlock => b.id === savedRange.blockId && b.type === 'text')
+    : undefined;
+
+  if (savedBlock && savedRange) {
+    const savedSlice = savedBlock.value.slice(savedRange.start, savedRange.end).trim();
+    if (!selText || savedSlice === selText) {
+      return { block: savedBlock, start: savedRange.start, end: savedRange.end };
+    }
+    // Выделение изменилось после сохранения диапазона.
+    const anchor = resolveNativeSelectionAnchor();
+    const idx = anchor && anchor.blockId === savedBlock.id
+      ? findClosestIndex(savedBlock.value, selText, anchor.offset)
+      : findClosestIndex(savedBlock.value, selText, savedRange.start);
+    if (idx !== -1) {
+      return { block: savedBlock, start: idx, end: idx + selText.length };
+    }
+  }
+
+  if (!selText) return null;
+
+  // Текущее выделение браузера: блок и позиция из DOM.
+  const anchor = resolveNativeSelectionAnchor();
+  if (anchor) {
+    const block = blocks.find((b): b is TextContentBlock => b.id === anchor.blockId && b.type === 'text');
+    if (block) {
+      const idx = findClosestIndex(block.value, selText, anchor.offset);
+      if (idx !== -1) {
+        return { block, start: idx, end: idx + selText.length };
+      }
+    }
+  }
+
+  // Крайний fallback: первый текстовый блок, содержащий выделенный текст.
+  const block = blocks.find((b): b is TextContentBlock => b.type === 'text' && b.value.includes(selText));
+  if (block) {
+    const idx = block.value.indexOf(selText);
+    return { block, start: idx, end: idx + selText.length };
+  }
+
+  return null;
 }
 
 interface GapHistorySnapshot {
@@ -190,6 +340,7 @@ function createEmptyState(): ComposerState {
     placeholderSettings: {},
     sentenceTokens: [],
     points: 1,
+    pointsText: '1',
     difficultyLevel: 3,
     answerFeedbackMode: 'IMMEDIATE',
   };
@@ -211,6 +362,7 @@ function parseQuestionToState(q: QuestionResponse): ComposerState {
       placeholderSettings: {},
       sentenceTokens: v.sentenceBuilderContent?.tokens ?? [],
       points: v.points ?? 1,
+      pointsText: String(v.points ?? 1),
       difficultyLevel: v.difficultyLevel ?? 3,
       answerFeedbackMode: v.answerFeedbackMode ?? 'IMMEDIATE',
     };
@@ -255,6 +407,7 @@ function parseQuestionToState(q: QuestionResponse): ComposerState {
     placeholderSettings,
     sentenceTokens: v.sentenceBuilderContent?.tokens ?? [],
     points: v.points ?? 1,
+    pointsText: String(v.points ?? 1),
     difficultyLevel: v.difficultyLevel ?? 3,
     answerFeedbackMode: v.answerFeedbackMode ?? 'IMMEDIATE',
   };
@@ -625,6 +778,14 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
   /* Позиция каретки в LaTeX-поле — только для контекстной подсказки дроби (UX-only). */
   const [mathCursor, setMathCursor] = useState<number | null>(null);
 
+  /* ── Inline autocomplete для ручного ввода (typed `\prefix` → подсказки) ──
+     Состояние объявлено ДО первого использования: сброс при смене блока
+     (useEffect ниже) вызывает сеттеры, и React Compiler требует, чтобы они
+     уже были объявлены — иначе сеттеры не распознаются как стабильные
+     dispatch-функции useState и ломают ручную мемоизацию. */
+  const [suggestion, setSuggestion] = useState<MathSuggestion | null>(null);
+  const [suggestionAnchor, setSuggestionAnchor] = useState<HTMLElement | null>(null);
+
   useEffect(() => {
     if (block.type === 'math') {
       setMathInput(block.latex);
@@ -686,9 +847,6 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
     };
   }, [block.id, block.type, mathAnalysis, mathStep.anchored, onMathAnalysisChange]);
 
-  /* ── Inline autocomplete для ручного ввода (typed `\prefix` → подсказки) ── */
-  const [suggestion, setSuggestion] = useState<MathSuggestion | null>(null);
-  const [suggestionAnchor, setSuggestionAnchor] = useState<HTMLElement | null>(null);
   // Одноразовое подавление: сразу после программной вставки (коммит подсказки
   // или кнопка тулбара) каретка стоит после вставленной команды — select-событие
   // от неё не должно мгновенно переоткрывать попап для этой же команды.
@@ -1762,6 +1920,77 @@ function validateComposerState(state: ComposerState): string | null {
   return null;
 }
 
+interface BlockRemovalResult {
+  contentBlocks: ContentBlock[];
+  correctAnswersByPlaceholder: Record<string, string[]>;
+  placeholderSettings: Record<string, PlaceholderSettings>;
+}
+
+/**
+ * Удаление блока с холста — ЧИСТАЯ функция (без побочных эффектов и без
+ * мутации состояния).
+ *
+ * Иммутабельность: возвращаются НОВЫЕ объекты блоков. Соседние текстовые
+ * блоки прежнего состояния не меняются (`value = …` по объекту из прошлого
+ * состояния нарушало правило React «не мутируй state» и ломало Strict Mode).
+ *
+ * Пробелы и пунктуация: удалённый пропуск восстанавливает ИСХОДНЫЙ текст
+ * (`sourceText` блока), а не «правильный ответ» — ответ автор может изменить
+ * (синоним, несколько вариантов), и тогда предложение после удаления пропуска
+ * искажалось, а при удалённом ответе слово пропадало из текста совсем.
+ * Граничные пробелы соседних блоков сохраняются как есть: предложение после
+ * удаления пропуска читается ровно так же, как до его создания.
+ *
+ * Для вопросов, загруженных с сервера, исходный текст неизвестен (бэкенд его
+ * не хранит) — тогда используется первый вариант ответа.
+ */
+function removeBlockFromState(state: ComposerState, id: string): BlockRemovalResult | null {
+  const blocks = state.contentBlocks;
+  const idx = blocks.findIndex((b) => b.id === id);
+  if (idx === -1) return null;
+
+  const removed = blocks[idx];
+  const restoredText = removed.type === 'answer_placeholder'
+    ? (removed.sourceText ?? state.correctAnswersByPlaceholder[id]?.[0] ?? '')
+    : '';
+
+  const prevBlock = idx > 0 ? blocks[idx - 1] : null;
+  const nextBlock = idx < blocks.length - 1 ? blocks[idx + 1] : null;
+
+  let contentBlocks: ContentBlock[];
+  if (prevBlock?.type === 'text' && nextBlock?.type === 'text') {
+    // Пропуск в середине: два текстовых блока склеиваются в один.
+    contentBlocks = [
+      ...blocks.slice(0, idx - 1),
+      { ...prevBlock, value: prevBlock.value + restoredText + nextBlock.value },
+      ...blocks.slice(idx + 2),
+    ];
+  } else if (prevBlock?.type === 'text') {
+    // Пропуск в конце: восстановленный текст дописывается к предыдущему блоку.
+    contentBlocks = [
+      ...blocks.slice(0, idx - 1),
+      { ...prevBlock, value: prevBlock.value + restoredText },
+      ...blocks.slice(idx + 1),
+    ];
+  } else if (nextBlock?.type === 'text') {
+    // Пропуск в начале: восстановленный текст приписывается к следующему блоку.
+    contentBlocks = [
+      ...blocks.slice(0, idx),
+      { ...nextBlock, value: restoredText + nextBlock.value },
+      ...blocks.slice(idx + 2),
+    ];
+  } else {
+    contentBlocks = [...blocks.slice(0, idx), ...blocks.slice(idx + 1)];
+  }
+
+  const correctAnswersByPlaceholder = { ...state.correctAnswersByPlaceholder };
+  delete correctAnswersByPlaceholder[id];
+  const placeholderSettings = { ...state.placeholderSettings };
+  delete placeholderSettings[id];
+
+  return { contentBlocks, correctAnswersByPlaceholder, placeholderSettings };
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    Question Composer (Main Component)
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -1791,6 +2020,12 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   const [previewMode, setPreviewMode] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [focusedPlaceholderId, setFocusedPlaceholderId] = useState<string | null>(null);
+  /**
+   * Подсказка «сначала выберите целевое поле» для кнопки «Использовать как
+   * ответ»: при нескольких полях и отсутствии фокуса запись в первое попавшееся
+   * поле перезаписала бы чужой ответ.
+   */
+  const [answerTargetNotice, setAnswerTargetNotice] = useState<string | null>(null);
   const [focusedMathBlockId, setFocusedMathBlockId] = useState<string | null>(null);
   const [highlightedGapId, setHighlightedGapId] = useState<string | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1803,6 +2038,8 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   const prevBlockCountRef = useRef(state.contentBlocks.length);
   const fillGapsEditorRef = useRef<FillGapsInlineEditorHandle>(null);
   const gapCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  /** Флаг «сохранение уже выполняется» — защита от повторного запроса. */
+  const saveInFlightRef = useRef(false);
 
   /* Lifted math evaluations (display-only): each math BlockEditor reports its
      hook-owned `{ analysis, anchored }`; the right column renders the final
@@ -1888,9 +2125,14 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
 
     const newHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
     newHistory.push(cloned);
-    if (newHistory.length > 50) newHistory.shift();
-    historyRef.current = newHistory;
-    historyIndexRef.current = newHistory.length - 1;
+    // Обрезка истории до MAX_HISTORY: индекс пересчитывается ПОСЛЕ обрезки и
+    // всегда указывает на последний (самый свежий) снимок, поэтому Undo/Redo
+    // не расходятся с содержимым истории после вытеснения старых снимков.
+    const trimmed = newHistory.length > MAX_HISTORY
+      ? newHistory.slice(newHistory.length - MAX_HISTORY)
+      : newHistory;
+    historyRef.current = trimmed;
+    historyIndexRef.current = trimmed.length - 1;
     syncUndoRedoButtons();
   }, [syncUndoRedoButtons, state.contentBlocks, state.correctAnswersByPlaceholder, state.placeholderSettings]);
 
@@ -1907,10 +2149,11 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   }, [state.contentBlocks]);
 
   useEffect(() => {
-    if (!open) { setSubmitError(null); setTextSelection(null); savedTextSelectionRef.current = null; setMathToolbarExpanded(false); return; }
+    if (!open) { setSubmitError(null); setTextSelection(null); savedTextSelectionRef.current = null; setMathToolbarExpanded(false); setAnswerTargetNotice(null); return; }
     setSubmitError(null);
     setTextSelection(null);
     savedTextSelectionRef.current = null;
+    setAnswerTargetNotice(null);
     let initialState: ComposerState;
     if (isEditMode && existingQuestion) {
       initialState = parseQuestionToState(existingQuestion);
@@ -2006,48 +2249,17 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
       delete next[id];
       return next;
     });
-    setState((prev) => {
-      const idx = prev.contentBlocks.findIndex((b) => b.id === id);
-      if (idx === -1) return prev;
 
-      const restoredWord = prev.correctAnswersByPlaceholder[id]?.[0] || '';
-      const remainingAnswers = { ...prev.correctAnswersByPlaceholder };
-      delete remainingAnswers[id];
-      const remainingSettings = { ...prev.placeholderSettings };
-      delete remainingSettings[id];
+    // Новое состояние вычисляется ДО вызова setState: updater остаётся
+    // чистой функцией (React вызывает её дважды в Strict Mode), а запись
+    // истории выполняется в основном потоке, без setTimeout и без
+    // побочных эффектов внутри updater'а.
+    const next = removeBlockFromState(state, id);
+    if (!next) return;
 
-      const newBlocks = [...prev.contentBlocks];
-      const prevBlock = idx > 0 ? newBlocks[idx - 1] : null;
-      const nextBlock = idx < newBlocks.length - 1 ? newBlocks[idx + 1] : null;
-
-      let finalBlocks: ContentBlock[];
-      if (prevBlock?.type === 'text' && nextBlock?.type === 'text') {
-        prevBlock.value = prevBlock.value + restoredWord + nextBlock.value;
-        newBlocks.splice(idx, 2);
-        finalBlocks = newBlocks;
-      } else if (prevBlock?.type === 'text') {
-        prevBlock.value += restoredWord;
-        newBlocks.splice(idx, 1);
-        finalBlocks = newBlocks;
-      } else if (nextBlock?.type === 'text') {
-        nextBlock.value = restoredWord + nextBlock.value;
-        newBlocks.splice(idx, 1);
-        finalBlocks = newBlocks;
-      } else {
-        newBlocks.splice(idx, 1);
-        finalBlocks = newBlocks;
-      }
-
-      const nextState = {
-        contentBlocks: finalBlocks,
-        correctAnswersByPlaceholder: remainingAnswers,
-        placeholderSettings: remainingSettings,
-      };
-      setTimeout(() => recordHistorySnapshot(nextState), 0);
-
-      return { ...prev, ...nextState };
-    });
-  }, [recordHistorySnapshot]);
+    setState((prev) => ({ ...prev, ...next }));
+    recordHistorySnapshot(next);
+  }, [state, recordHistorySnapshot]);
 
   const moveBlock = useCallback((fromId: string, toIndex: number) => {
     setState((prev) => {
@@ -2061,76 +2273,43 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   }, []);
 
   const handleMakeGap = useCallback(() => {
-    let effectiveSelection = textSelection
+    if (state.questionType !== 'FILL_GAPS') return;
+
+    // Сохранённый диапазон выделения — основной источник истины: он содержит
+    // точные смещения внутри блока (их ведёт FillGapsInlineEditor).
+    const savedRange = textSelection
       ?? savedTextSelectionRef.current
       ?? fillGapsEditorRef.current?.getSavedRange()
       ?? null;
 
-    if (!effectiveSelection && state.questionType === 'FILL_GAPS') {
-      const nativeSel = window.getSelection();
-      const nativeText = nativeSel?.toString().trim() || '';
-      if (nativeText && nativeSel && nativeSel.rangeCount > 0) {
-        const range = nativeSel.getRangeAt(0);
-        const container = range.startContainer;
-        const blockEl = container instanceof HTMLElement
-          ? container.closest('[data-block-id]')
-          : container.parentElement?.closest('[data-block-id]');
-        if (blockEl instanceof HTMLElement && blockEl.dataset.blockId) {
-          const blockId = blockEl.dataset.blockId;
-          const block = state.contentBlocks.find((b): b is TextContentBlock => b.id === blockId && b.type === 'text');
-          if (block) {
-            const idx = block.value.indexOf(nativeText);
-            if (idx !== -1) {
-              effectiveSelection = { blockId, start: idx, end: idx + nativeText.length };
-            }
-          }
-        }
-      }
-    }
-
-    if (!effectiveSelection) return;
-    if (state.questionType !== 'FILL_GAPS') return;
-
+    // Текст текущего выделения: если автор поменял выделение после сохранения
+    // диапазона, именно он определяет, что будет закрыто пропуском.
     const selText = (window.getSelection()?.toString() || '').trim();
 
-    let targetBlock = state.contentBlocks.find((b): b is TextContentBlock => b.id === effectiveSelection.blockId && b.type === 'text');
-    let blockId = effectiveSelection.blockId;
-    let start = effectiveSelection.start;
-    let end = effectiveSelection.end;
+    // Нечего закрывать пропуском.
+    if (!savedRange && !selText) return;
 
-    if (!targetBlock && selText) {
-      targetBlock = state.contentBlocks.find((b): b is TextContentBlock => b.type === 'text' && b.value.includes(selText));
-      if (targetBlock && targetBlock.type === 'text') {
-        blockId = targetBlock.id;
-        start = targetBlock.value.indexOf(selText);
-        end = start + selText.length;
-      }
-    }
-
-    if (targetBlock && targetBlock.type === 'text' && selText) {
-      const actualWord = targetBlock.value.slice(start, end).trim();
-      if (actualWord !== selText) {
-        const idx = targetBlock.value.indexOf(selText);
-        if (idx !== -1) {
-          start = idx;
-          end = idx + selText.length;
-        }
-      }
-    }
-
-    if (!targetBlock || targetBlock.type !== 'text') {
+    const target = resolveGapTarget(state.contentBlocks, savedRange, selText);
+    if (!target) {
       if (import.meta.env.DEV) {
-        console.error('[MakeGap] Target text block not found for selection:', effectiveSelection, 'text:', selText);
+        console.error('[MakeGap] Target text block not found for selection:', savedRange, 'text:', selText);
       }
       return;
     }
 
-    const rawSlice = targetBlock.value.slice(start, end);
+    const blockId = target.block.id;
+    let start = target.start;
+    let end = target.end;
+
+    const rawSlice = target.block.value.slice(start, end);
     const cleanAnswer = rawSlice.trim();
     if (!cleanAnswer) return;
 
     if (rawSlice !== cleanAnswer) {
-      const cleanIdx = targetBlock.value.indexOf(cleanAnswer, start);
+      // Выделение захватило пробелы по краям: сузить диапазон до самого слова,
+      // чтобы пробелы остались в соседних текстовых блоках (и предложение
+      // восстановилось при удалении пропуска).
+      const cleanIdx = findClosestIndex(target.block.value, cleanAnswer, start);
       if (cleanIdx !== -1) {
         start = cleanIdx;
         end = cleanIdx + cleanAnswer.length;
@@ -2247,6 +2426,11 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     requestAnimationFrame(tryScroll);
   }, [focusedPlaceholderId, showCorrectAnswers]);
 
+  /* Выбор целевого поля снимает требование «сначала выберите поле». */
+  useEffect(() => {
+    setAnswerTargetNotice(null);
+  }, [focusedPlaceholderId]);
+
   /* ── Visual highlight with auto-clear ── */
   useEffect(() => {
     if (highlightTimerRef.current) {
@@ -2276,7 +2460,21 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     const handleKeyDownCapture = (e: KeyboardEvent) => {
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
       const modKey = isMac ? e.metaKey : e.ctrlKey;
-      if (modKey && e.key.toLowerCase() === 'z') {
+      if (!modKey) return;
+
+      // Внутри обычного поля ввода (input/textarea/contentEditable) сочетание
+      // принадлежит браузеру: перехват ломал бы штатную отмену правки текста
+      // (Ctrl+Z / Cmd+Z) во всех полях диалога.
+      //
+      // Исключение — холст FILL_GAPS (`FillGapsInlineEditor`): это
+      // contentEditable, но нативный отменный в нём заблокирован самим
+      // редактором, а отмену ведёт композитор (Undo/Redo по истории пропусков).
+      const active = document.activeElement;
+      const isComposerCanvas = active instanceof HTMLElement
+        && active.closest('[data-composer-root]') != null;
+      if (!isComposerCanvas && isNativeTextEditingTarget(active)) return;
+
+      if (e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.stopPropagation();
         if (e.shiftKey) {
@@ -2284,11 +2482,11 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
         } else {
           handleUndo();
         }
-      } else if (!isMac && modKey && e.key.toLowerCase() === 'y') {
+      } else if (!isMac && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         e.stopPropagation();
         handleRedo();
-      } else if (modKey && e.shiftKey && e.key.toLowerCase() === 'g') {
+      } else if (e.shiftKey && e.key.toLowerCase() === 'g') {
         e.preventDefault();
         handleMakeGap();
       }
@@ -2346,8 +2544,10 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
      `correctAnswer` from `calculatedResult`, so re-evaluation (expression
      edit, reload) can never overwrite an existing answer.
      NUMBER/SHORT_TEXT fill `correctAnswer`; placeholder types
-     (INPUT/EXPRESSION/...) fill the focused (or first) placeholder, creating
-     one prefilled with the value when none exists yet. */
+     (INPUT/EXPRESSION/...) fill the FOCUSED placeholder, creating one
+     prefilled with the value when none exists yet. When several placeholders
+     exist and none is focused, the author must pick the target explicitly —
+     writing into an arbitrary placeholder would overwrite a foreign answer. */
   const handleUseComputedAsAnswer = useCallback((value: string) => {
     if (isDirectAnswerType(state.questionType)) {
       setState((prev) => ({ ...prev, correctAnswer: value }));
@@ -2356,7 +2556,17 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     const placeholders = state.contentBlocks.filter(
       (b): b is AnswerPlaceholderContentBlock => b.type === 'answer_placeholder',
     );
-    const target = placeholders.find((p) => p.id === focusedPlaceholderId) ?? placeholders[0];
+    const focused = placeholders.find((p) => p.id === focusedPlaceholderId) ?? null;
+
+    // Несколько полей и ни одно не выбрано: писать в «первое попавшееся»
+    // нельзя — автор потерял бы ответ, уже введённый в другое поле. Требуем
+    // явного выбора целевого поля.
+    if (placeholders.length > 1 && focused == null) {
+      setAnswerTargetNotice('Выберите поле «Ответ», в которое нужно записать вычисленный результат');
+      return;
+    }
+
+    const target = focused ?? placeholders[0];
     if (target == null) {
       const id = crypto.randomUUID();
       // Same mapping as addBlock('answer_placeholder'): only EXPRESSION
@@ -2373,12 +2583,14 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
         correctAnswersByPlaceholder: { ...prev.correctAnswersByPlaceholder, [id]: [value] },
       }));
       setFocusedPlaceholderId(id);
+      setAnswerTargetNotice(null);
       return;
     }
     setState((prev) => ({
       ...prev,
       correctAnswersByPlaceholder: { ...prev.correctAnswersByPlaceholder, [target.id]: [value] },
     }));
+    setAnswerTargetNotice(null);
   }, [state.questionType, state.contentBlocks, focusedPlaceholderId]);
 
   /* Right-column math items: only blocks that still exist on the canvas, in
@@ -2425,7 +2637,20 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
      decides only create-vs-edit; the per-type field mapping lives in one place. */
 
   const handleSave = useCallback(async () => {
+    // Защита от повторного запроса: `isSaving` отражает состояние мутации,
+    // но между кликом и обновлением состояния React Query успевает пройти
+    // целый кадр — быстрый двойной клик мог уйти двумя запросами.
+    if (saveInFlightRef.current) return;
+
     setSubmitError(null);
+
+    // Баллы проверяются отдельно от содержимого: пустое или недопустимое
+    // значение должно дать понятное объяснение, а не просто «мёртвую»
+    // кнопку сохранения.
+    if (parsePointsInput(state.pointsText) === null) {
+      setSubmitError(POINTS_FIELD_ERROR);
+      return;
+    }
 
     const validationError = validateComposerState(state);
     if (validationError) {
@@ -2443,18 +2668,22 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
       const cv = existingQuestion.currentVersion;
       if (cv.status !== 'DRAFT') { setSubmitError('Только черновик можно редактировать'); return; }
       const payload = { ...payloadFields, expectedVersion: cv.version } as UpdateQuestionRequest;
+      saveInFlightRef.current = true;
       try {
         await updateQuestion.mutateAsync({ questionId: existingQuestion.id, versionId: cv.id, data: payload });
         onClose();
       } catch (err: unknown) { setSubmitError(err instanceof Error ? err.message : 'Ошибка сохранения'); }
+      finally { saveInFlightRef.current = false; }
       return;
     }
 
     const payload = { ...payloadFields, exerciseId } as CreateQuestionRequest;
+    saveInFlightRef.current = true;
     try {
       await createQuestion.mutateAsync(payload);
       onClose();
     } catch (err: unknown) { setSubmitError(err instanceof Error ? err.message : 'Ошибка создания'); }
+    finally { saveInFlightRef.current = false; }
   }, [state, isEditMode, existingQuestion, exerciseId, questionIndex, createQuestion, updateQuestion, onClose]);
 
   const handleClose = useCallback(() => { if (!isSaving) onClose(); }, [isSaving, onClose]);
@@ -2603,28 +2832,26 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
             <Box sx={{ flex: 7, display: 'flex', flexDirection: 'column', borderRight: `1px solid ${S.border}`, minWidth: 0, minHeight: 0 }}>
               {/* Metadata Row — скрыт в preview SENTENCE_BUILDER */}
               {!(previewMode && state.questionType === 'SENTENCE_BUILDER') && (
-              <Box sx={{ p: 1, display: 'flex', gap: 1, alignItems: 'center', borderBottom: `1px solid ${S.border}`, bgcolor: S.bgSecondary }}>
-                <Typography variant="body1" sx={{ fontWeight: 600, color: S.textPrimary, px: 0.5, whiteSpace: 'nowrap' }}>
+              <Box sx={{ p: 1, display: 'flex', gap: 1, rowGap: 0.5, flexWrap: 'wrap', alignItems: 'center', borderBottom: `1px solid ${S.border}`, bgcolor: S.bgSecondary }}>
+                <Typography variant="body1" sx={{ fontWeight: 600, color: S.textPrimary, px: 0.5, whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {isEditMode && existingQuestion?.currentVersion
                     ? existingQuestion.currentVersion.title
                     : `Вопрос ${questionIndex != null ? questionIndex + 1 : ''}`}
                 </Typography>
                 <Box sx={{ flex: 1 }} />
-                <TextField
-                  type="number"
-                  value={state.points}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (val >= 1) setState((p) => ({ ...p, points: val }));
-                  }}
-                  variant="standard"
-                  size="small"
-                  inputProps={{ min: 1, style: { textAlign: 'center', fontSize: '0.8rem' } }}
-                  sx={{
-                    width: 60,
-                    '& .MuiInputBase-root': { bgcolor: S.bgPrimary, borderRadius: `${S.radius.sm}px`, px: 0.5 },
-                    '& .MuiInputBase-input': { color: S.textPrimary, fontSize: '0.8rem', py: '4px !important' },
-                  }}
+                <PointsField
+                  value={state.pointsText}
+                  onChange={(raw) => setState((p) => {
+                    const parsed = parsePointsInput(raw);
+                    // Поле хранит текст: очистка и промежуточные значения не
+                    // откатываются назад. Разобранное число обновляется только
+                    // для допустимого значения.
+                    return {
+                      ...p,
+                      pointsText: raw,
+                      points: parsed ?? p.points,
+                    };
+                  })}
                   disabled={previewMode}
                 />
                 <TextField
@@ -2858,6 +3085,16 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                   >
                     Сделать пропуск
                   </Button>
+                )}
+                {answerTargetNotice && (
+                  <Alert
+                    severity="info"
+                    data-testid="answer-target-notice"
+                    onClose={() => setAnswerTargetNotice(null)}
+                    sx={{ py: 0.25 }}
+                  >
+                    {answerTargetNotice}
+                  </Alert>
                 )}
                 <MathAnswerAssist
                   items={mathItems}

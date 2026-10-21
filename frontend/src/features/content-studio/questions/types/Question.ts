@@ -35,6 +35,19 @@ export interface AnswerPlaceholderContentBlock {
   type: 'answer_placeholder';
   id: string;
   expectedType: 'NUMBER' | 'EXPRESSION' | 'TEXT' | 'DECIMAL';
+  /**
+   * Исходный текст, закрытый пропуском (текст автора до разбиения блока).
+   *
+   * Нужен, чтобы удаление пропуска восстановило предложение ТОЧНО ТАК, как
+   * оно было написано: «правильный ответ» автор может изменить (синоним,
+   * допустимые варианты), и восстановление ответа искажало бы предложение.
+   *
+   * Поле НЕ сериализуется на бэкенд (`serializeContentBlocks` читает только
+   * `id`/`expectedType`) — контракт payload не меняется. Для вопросов,
+   * загруженных с сервера, поле отсутствует: там используется первый вариант
+   * ответа.
+   */
+  sourceText?: string;
 }
 
 export interface ImageContentBlock {

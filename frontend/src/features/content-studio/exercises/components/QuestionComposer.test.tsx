@@ -1221,3 +1221,132 @@ describe('QuestionComposer', () => {
     });
   });
 });
+
+describe('QuestionComposer — поле количества баллов', () => {
+  const POINTS_LABEL = 'Количество баллов, которое можно получить';
+  const POINTS_ERROR = 'Укажите количество баллов — целое число больше нуля';
+
+  const pointsQuestion = {
+    id: 'q-points',
+    currentVersion: {
+      id: 'v-points',
+      title: 'Вопрос с баллами',
+      questionType: 'SINGLE_CHOICE',
+      questionText: 'Сколько будет два плюс два?',
+      explanation: '',
+      points: 10,
+      difficultyLevel: 3,
+      status: 'DRAFT',
+      version: 1,
+      content: null,
+      options: [
+        { id: 'o1', text: '4', correct: true, orderNumber: 0 },
+        { id: 'o2', text: '5', correct: false, orderNumber: 1 },
+      ],
+    },
+  };
+
+  async function openComposer() {
+    const user = userEvent.setup();
+    mockGetQuestion.mockReturnValue(pointsQuestion);
+    renderInRouter(
+      <QuestionComposer open exerciseId={42} questionId="q-points" onClose={vi.fn()} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+    const input = screen.getByRole('spinbutton', { name: POINTS_LABEL });
+    return { user, input };
+  }
+
+  it('показывает подпись перед числовым полем и текущее значение', async () => {
+    const { input } = await openComposer();
+
+    expect(screen.getByText(POINTS_LABEL)).toBeInTheDocument();
+    expect(input).toHaveValue(10);
+  });
+
+  it('позволяет полностью очистить поле — значение не восстанавливается само', async () => {
+    const { user, input } = await openComposer();
+
+    await user.clear(input);
+
+    expect((input as HTMLInputElement).value).toBe('');
+    // Поле остаётся пустым после перерисовки.
+    await waitFor(() => {
+      expect((screen.getByRole('spinbutton', { name: POINTS_LABEL }) as HTMLInputElement).value).toBe('');
+    });
+  });
+
+  it('сохраняет новое значение, введённое с клавиатуры', async () => {
+    const { user, input } = await openComposer();
+    mockUpdateQuestion.mockResolvedValue(undefined);
+
+    await user.clear(input);
+    await user.type(input, '25');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(mockUpdateQuestion).toHaveBeenCalledTimes(1));
+    const payload = mockUpdateQuestion.mock.calls[0][0];
+    expect(payload.data.points).toBe(25);
+  });
+
+  it('не сохраняет вопрос с пустым полем и объясняет, что исправить', async () => {
+    const { user, input } = await openComposer();
+
+    await user.clear(input);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      // Сообщение показывается и у поля, и в нижней панели диалога.
+      expect(screen.getAllByText(POINTS_ERROR).length).toBeGreaterThan(0);
+    });
+    expect(mockUpdateQuestion).not.toHaveBeenCalled();
+    expect(mockCreateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('не сохраняет недопустимое значение (0)', async () => {
+    const { user, input } = await openComposer();
+
+    await user.clear(input);
+    await user.type(input, '0');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      // Сообщение показывается и у поля, и в нижней панели диалога.
+      expect(screen.getAllByText(POINTS_ERROR).length).toBeGreaterThan(0);
+    });
+    expect(mockUpdateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('восстанавливает сохранённое значение при повторном открытии вопроса', async () => {
+    mockGetQuestion.mockReturnValue({
+      ...pointsQuestion,
+      currentVersion: { ...pointsQuestion.currentVersion, points: 25 },
+    });
+    renderInRouter(
+      <QuestionComposer open exerciseId={42} questionId="q-points" onClose={vi.fn()} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('spinbutton', { name: POINTS_LABEL })).toHaveValue(25);
+  });
+
+  it('не затрагивает остальные настройки вопроса', async () => {
+    const { user, input } = await openComposer();
+    mockUpdateQuestion.mockResolvedValue(undefined);
+
+    await user.clear(input);
+    await user.type(input, '7');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(mockUpdateQuestion).toHaveBeenCalledTimes(1));
+    const payload = mockUpdateQuestion.mock.calls[0][0];
+    expect(payload.data.points).toBe(7);
+    expect(payload.data.difficultyLevel).toBe(3);
+    expect(payload.data.questionType).toBe('SINGLE_CHOICE');
+    expect(payload.data.questionText).toBe('Сколько будет два плюс два?');
+  });
+});
