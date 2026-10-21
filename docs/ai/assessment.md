@@ -55,6 +55,33 @@
 - QuestionBulkService — bulk operations
 - InputQuestionAnswerService — INPUT type answer checking
 
+### Answer Checking Rules (source of truth)
+
+The server validators are the ONLY source of truth for correctness:
+
+- `TextAnswerValidator` — trim (null/true → on, false → off), collapse
+  whitespace only when `normalizeWhitespace == true`, ё→е only when
+  `normalizeYo == true`, `equalsIgnoreCase` unless `caseSensitive`;
+  multiple reference answers are allowed;
+- `NumberAnswerValidator` — `BigDecimal` grammar and `compareTo`
+  (`02`, `2.0`, `+4`, `1e3`, `-0` are equivalent);
+- `DecimalAnswerValidator` — one separator `,` or `.`
+  (`^-?\d+([.,]\d+)?$`), then `compareTo`;
+- `SentenceBuilderAnswerEvaluator` — exact equality of the ordered
+  `tokenId` sequence (ids, not texts — duplicate words stay unambiguous);
+- `InputQuestionAnswerService` — `NO_EVALUATION` fields bypass the validator
+  and are `NOT_EVALUATED`; only `IMMEDIATE`/`DEFERRED` participate in the score.
+
+**Local lesson preview (mirror).** `frontend/src/features/question-player/lib/answerCheck.ts`
+repeats these rules for the `QUESTION_REFERENCE` card so a teacher can check an
+answer without any request, `question_attempt` or `lesson_document` write. It is
+a MIRROR, not a second source of truth: any change to a server validator must be
+mirrored there and in `answerCheck.test.ts` in the same change. The mirror
+differs from the server in exactly one deliberate way: a field with no reference
+answers is reported as "check unavailable" instead of being scored incorrect,
+because the lesson preview must not produce a false negative from broken author
+data (authoring validation prevents that state).
+
 ### Frontend
 
 AssessmentRouter is redirect-only (old paths → new content paths). Quiz listing integrated into homework dialog. Question management at `features/content-studio/questions/`.
