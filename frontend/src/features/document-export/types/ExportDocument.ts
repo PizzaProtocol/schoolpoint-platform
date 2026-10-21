@@ -118,6 +118,28 @@ export interface ExportFileBlock {
   title: string;
 }
 
+/**
+ * Задание из банка вопросов, встроенное в урок (блок `QUESTION_REFERENCE`).
+ *
+ * `children` несёт тело задания в каноническом формате: обычные текстовые
+ * узлы и узлы `input` — места для ввода ответа. В PDF места ввода печатаются
+ * линиями (`.answer-blank`), поэтому интерактивность HTML-полей в печать не
+ * переносится.
+ */
+export interface ExportQuestionReferenceBlock {
+  type: 'questionReference';
+  id: string;
+  /** Тип задания (`FILL_GAPS`, `SENTENCE_BUILDER`, …) — по нему печатается название. */
+  questionType?: string | null;
+  /** Осмысленное авторское название; null — печатается название по типу задания. */
+  title?: string | null;
+  /** Доступные баллы за задание. */
+  points?: number | null;
+  /** Эталонный ответ — присутствует только в версии для учителя. */
+  answer?: string | null;
+  children: ExportBlockChild[];
+}
+
 /* ── Exercise-specific blocks ───────────────────────────────────────────── */
 
 export type ExportChoiceLabel = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
@@ -204,7 +226,14 @@ export type ExportQuestion =
 
 export interface ExportExerciseDocument {
   kind: 'exercise';
-  title: string;
+  /**
+   * Заголовок документа.
+   *
+   * Необязателен: API отдаёт `title` только когда он заполнен
+   * (`@JsonInclude(NON_NULL)`), поэтому у документа без названия поле
+   * отсутствует. Рендерер и экспорт обязаны это переживать.
+   */
+  title?: string | null;
   description?: string;
   exerciseType: string;
   questions: ExportQuestion[];
@@ -221,11 +250,19 @@ export type ExportLessonBlock =
   | ExportMathBlock
   | ExportYoutubeBlock
   | ExportImageBlock
-  | ExportFileBlock;
+  | ExportFileBlock
+  | ExportQuestionReferenceBlock;
 
 export interface ExportLessonDocument {
   kind: 'lesson';
-  title: string;
+  /**
+   * Заголовок документа.
+   *
+   * Необязателен: API отдаёт `title` только когда он заполнен
+   * (`@JsonInclude(NON_NULL)`), поэтому у урока без названия поле отсутствует.
+   * Рендерер и экспорт обязаны это переживать.
+   */
+  title?: string | null;
   blocks: ExportLessonBlock[];
 }
 

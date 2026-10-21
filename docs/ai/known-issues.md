@@ -270,6 +270,72 @@ special case, but it must be a deliberate decision, not a drive-by change in a p
 **Where to look:** `serializeExplanation` in `questionPayload.ts`; guard the change with the
 `FILL_GAPS` composer tests.
 
+## ISSUE-019 — Lesson Export / Preview Fails With HTTP 500 on `QUESTION_REFERENCE` (Resolved)
+
+**Status:** Resolved (2026-10-20, phase 2B).
+
+**Area:** Backend / education → lesson export; frontend / lesson editor → preview
+
+**Symptoms:** A lesson that contains a `QUESTION_REFERENCE` block cannot be previewed or exported: the «Предпросмотр» button of the Lesson Editor and `GET /api/v1/lessons/{lessonId}/export-document` fail with HTTP 500 («Internal server error»).
+
+**Finding (FACT):** `LessonExportService.mapBlock` maps only `TEXT`, `HEADING`, `QUOTE`, `CALLOUT`, `DIVIDER`, `MATH`, `YOUTUBE`, `IMAGE`, `FILE`; `ACTIVITY_REFERENCE`, `QUESTION_REFERENCE`, `DRAWING`, `AUDIO`, `PDF`, `EPUB` throw `UnsupportedOperationException("Block type not yet supported for PDF export: …")`. The exception is not mapped by `GlobalExceptionHandler` and falls into the generic `@ExceptionHandler(Exception.class)` → HTTP 500. The Lesson Editor preview uses exactly this endpoint (`LessonEditorHeader` → `useDocumentExport.fetchLessonFromApi` → `DocumentExportController.exportLesson`).
+
+**Impact:** the published/PDF view of such a lesson contains no question card at all — the question is silently absent from the export as well.
+
+**Fix:** the block now has a print representation. `ExportLessonBlockResponse.QuestionReferenceBlock` (JSON type `questionReference`) carries the task text as canonical export children; the `INPUT` elements of the question version become `input` inline nodes, which the renderer prints as answer lines (`.answer-blank`, the same mechanism as the exercise questions). The text is resolved by the orchestrator: `DocumentExportService` collects the referenced question ids and loads them (`QuestionBankService`), then `LessonExportService` maps them — the mapper stays free of the question bank, exactly like the exercise export. The structured-content mapping is shared with the exercise export (`ExportContentMapper`) instead of being duplicated. The block is now part of the STUDENT allow-list (it was silently dropped before), an unavailable question is exported as «Вопрос недоступен» instead of breaking the export, and the local answers typed in the editor never reach the export (they live in the card's component state).
+
+**Follow-up (2026-10-20, phase «2B — задания урока»): the sentence-builder task was exported as its bare answer.** A `SENTENCE_BUILDER` question has no `content` (its data lives in `sentenceBuilderContent`), so the export fell back to `mapPlainText(version.questionText())` — and for this type `questionText` IS the canonical sentence («I get up at seven o'clock.»). Result in the student PDF: the task «Соберите предложение» was missing (no title, no instruction, no words) and its answer appeared as a stray line at the end of the previous task. Fixed: the sentence-builder body is the word bank (tokens ordered by id — the source order is the answer, and the order must stay reproducible between exports), the canonical sentence is returned only as the teacher-only `answer` field (a task published without words gets an empty body — the answer never lands in the body), and every task now prints its name (by type). The points of a task are not printed. Verified end-to-end on the real lesson «Первый урок по PS»: the student PDF shows «Заполнить пропуски» and «Соберите предложение» with the words and no stray answer line; the teacher PDF additionally shows the correct answers.
+
+**Verification:** `LessonExportServiceTest` (20 tests, incl. the sentence-builder regressions that fail before the fix) and `ExerciseExportServiceTest` (12) green; frontend `htmlRenderer` and `usePdfExport` tests green; a live run against the running renderer-service produced a PDF with both tasks, the answer lines and the word bank (visually confirmed).
+
+**Where to look:** `LessonExportService.mapQuestionReferenceBlock`, `ExportContentMapper.mapQuestionBody` / `meaningfulTitle`, `DocumentExportService.resolveReferencedQuestions`, `ExportLessonBlockResponse.QuestionReferenceBlock`, `document-export/renderer/htmlRenderer.ts` (the `questionReference` case), `document-export/styles/documentExport.css.ts`.
+
+## ISSUE-023 — PDF Export Fails With `ERR_CONNECTION_REFUSED` When the Renderer Service Is Not Running (Open — environment)
+
+**Status:** Open — environment/operations, not a code defect; the user-facing feedback is implemented.
+
+**Area:** Frontend / document export → renderer-service; operations
+
+**Symptoms:** «Экспорт PDF → Все вопросы → Для учеников» produces no file; the browser console shows `POST http://localhost:3001/render/pdf — net::ERR_CONNECTION_REFUSED` and `TypeError: Failed to fetch` in `usePdfExport.ts`. The user previously saw no message at all — only the console output.
+
+**Finding (FACT):** the renderer service exists (`renderer-service/`, Express + Playwright, `PORT=3001` per `renderer-service/.env`) but is **not part of the local run configuration**: `backend/docker-compose.yml` contains only Postgres, and the frontend `frontend/.env` has no `VITE_RENDERER_SERVICE_URL`, so the frontend uses its documented default `http://localhost:3001` (the correct address — the defect is the missing process, not the URL). Verified in the environment: nothing was listening on :3001; after `cd renderer-service && npm start` the health check `GET /health` returned `{"status":"ok","service":"renderer-service"}` and a real PDF was produced.
+
+**Impact:** PDF export is unavailable until the service is started; the browser path is direct (`fetch` from the browser), so the backend cannot proxy it.
+
+**Fix (code):** `usePdfExport` now reports the failure through the shared notifier with a short, actionable message («Не удалось создать PDF. Попробуйте ещё раз позже»), never exposes the transport error, the status or the service address, does not claim success, and no longer leaves an unhandled rejection from the `void` export callbacks.
+
+**Root cause of the CORS error (confirmed by measurement):** the running service executed a **stale build** — `renderer-service/dist/index.js` (11 Sept) reads the singular `CORS_ORIGIN` and answers with a single hardcoded origin, while the current source (12 Sept) implements the list-based `CORS_ORIGINS` echo. `dist/` is gitignored, so the source change never reached the running process and the configured allow-list was ignored: every response carried a fixed `Access-Control-Allow-Origin` that did not match the requesting origin. Measured on the stale build: preflight from `:5173` → `Access-Control-Allow-Origin: http://localhost:5173`; preflight from the equally configured `:3000` → **the same `:5173`** → the browser rejects it with "the value of 'Access-Control-Allow-Origin' has a value … that is not equal to the supplied origin".
+
+**Fix:** the CORS configuration was extracted into a testable module (`renderer-service/src/corsConfig.ts`): the origin of an allowed request is echoed, a foreign origin gets no permissive header, `CORS_ORIGIN` (legacy singular) is honoured as a fallback, and the effective allow-list is logged at startup. The Express app was extracted into `createApp()` (`renderer-service/src/app.ts`) so the preflight contract is covered by tests. `npm start` now runs `scripts/ensure-build.mjs` first: a source newer than `dist/` triggers a rebuild, and a failed build aborts the start — a stale artifact can no longer be used silently. The stale artifact was rebuilt and the service restarted.
+
+**Where to look:** `docs/PDF_EXPORT_AND_PREVIEW.md` → «CORS: разрешённые origin» и «Ловушка устаревшей сборки» — the allow-list, the echo rule, the legacy variable, the freshness guard and the startup log.
+
+## ISSUE-024 — PDF Export Produced No File: Backend HTTP 500, Silenced Document Fetch, Crash on a Titleless Lesson (Resolved)
+
+**Status:** Resolved (2026-10-20).
+
+**Area:** Backend / education → lesson export; frontend / document export → `useDocumentExport`, `usePdfExport`, `htmlRenderer`
+
+**Symptoms:** «Экспорт PDF» in the Lesson Editor produced **no file at all**. Depending on the lesson and the export variant, the user saw either nothing whatsoever (no file, no message) or a generic «Не удалось создать PDF…» with no file. A direct `POST /render/pdf` returned 200 and a valid PDF, so the renderer looked healthy.
+
+**Finding 1 (FACT) — the export-document endpoint returned HTTP 500 for the «С ответами» variant.** `LessonExportService.mapBlock` threw `UnsupportedOperationException("Block type not yet supported for PDF export: …")` for `ACTIVITY_REFERENCE`, `DRAWING`, `AUDIO`, `PDF`, `EPUB`. The audience filter (`isBlockAllowedForAudience`) dropped those types only for `STUDENT`; for `TEACHER` every block reached `mapBlock`, so one non-printable section made the whole export fail. Backend log: `UnsupportedOperationException … at LessonExportService.mapBlock(LessonExportService.java:140)` → `GlobalExceptionHandler` → HTTP 500.
+
+**Finding 2 (FACT) — the frontend swallowed the failure of the document step completely.** `useDocumentExport.fetchLessonForExport` / `fetchExerciseForExport` caught the error, stored it in a state field that no consumer renders, and returned `null`; every consumer then did `if (doc) { … }`. A failed document fetch therefore produced neither a file nor a message — the export simply ended. Reproduced in a real browser: `GET /export-document → 500` → **no download, no snackbar** (the only visible trace was the console).
+
+**Finding 3 (FACT) — `renderToHtml` crashed before the request to the renderer when the document had no title.** The backend's `ExportDocumentResponse.LessonDocument` is serialized with `@JsonInclude(NON_NULL)`, so a lesson without a title is returned **without** the `title` key, while the frontend model declared `title: string`. `escapeHtml(doc.title)` then called `undefined.replace(…)`. Browser console: `TypeError: Cannot read properties of undefined (reading 'replace') at escapeHtml → renderLessonDocument → renderToHtml`. The export aborted before `POST /render/pdf` was even sent.
+
+**Finding 4 (FACT) — the renderer response was accepted blindly.** A 200 response with an empty body (or a foreign format) was turned into a Blob and downloaded as `<name>.pdf` — the user received a broken file and the export was treated as successful.
+
+**Fix:**
+- `LessonExportService.mapBlock` no longer throws for the known non-printable block types — the block is skipped (`null`), and `toExportDocument` omits it. The export of such a lesson now works for both audiences; the non-printable blocks are not in the document. An **unknown** block type still fails loudly (`IllegalStateException`) — that is a programming error, not a content limitation.
+- `useDocumentExport` reports a failed document fetch through the shared notifier: «Не удалось создать PDF: не удалось получить данные документа. Попробуйте ещё раз позже». The technical reason stays in the console (`reportAsyncFailure`).
+- `renderToHtml` survives a document without a title (`documentTitle(doc)` → «Без названия»); the model now declares `title?: string | null`, matching the API contract. The same crash also broke «Предпросмотр».
+- `usePdfExport` validates the answer before the download (non-empty body + `%PDF-` signature + PDF content type) and treats anything else as a failure. The object URL is released **after** the download was started (a synchronous `revokeObjectURL` could cancel it), and the success confirmation («PDF сформирован, файл скачивается») is shown only after the download was actually triggered. The request now carries the real bearer token (`authStorageService.getAccessToken()`; the old code read a non-existent `access_token` key and sent `Bearer `).
+
+**Verification:** backend `LessonExportServiceTest` (21 tests) green, including a new regression test for a lesson with an `AUDIO` block. Frontend `document-export` suite 260 tests green (16 new: response validation, download-trigger failure, deferred object-URL release, success confirmation, silenced document fetch, titleless document). Real-browser verification in Chromium against the running stack: lesson «Первый урок по PS» (2 tasks) — both variants download a valid PDF (463 KB student / 471 KB teacher) with the logo, both tasks, no points and the `SENTENCE_BUILDER` answer line; lesson with `AUDIO`/`PDF` blocks — both variants now download (before the fix: «С ответами» → HTTP 500 → no file, no message); injected failures (document fetch 500/404, renderer 500, renderer unreachable, 200 with an empty or a JSON body) — every one of them now produces a clear Russian message and **no** file.
+
+**Where to look:** `LessonExportService.mapBlock` / `isBlockAllowedForAudience`, `useDocumentExport.fetchLessonForExport` / `fetchExerciseForExport`, `htmlRenderer.documentTitle` / `escapeHtml`, `usePdfExport.isPdfPayload` / the download block, `ExportDocument.ts` (`title?`).
+
 ## ISSUE-025 — Exercise Export Fails With HTTP 500 on a `SENTENCE_BUILDER` Question (Open — pre-existing, content decision)
 
 **Status:** Open — pre-existing (present at `HEAD`, not introduced by the export-path fix of ISSUE-024); **not fixed here** because the answer is a content decision.
@@ -285,6 +351,32 @@ special case, but it must be a deliberate decision, not a drive-by change in a p
 **User-visible impact after ISSUE-024:** the failure is no longer silent — the user gets «Не удалось создать PDF: не удалось получить данные документа. Попробуйте ещё раз позже» instead of nothing at all.
 
 **Where to look:** `ExerciseExportService.mapQuestion` (the `default` branch) and `ExportContentMapper.mapQuestionBody` (the sentence-builder representation already used by the lesson export).
+
+## ISSUE-026 — PDF Export Claimed «Файл скачивается» Without Any Way to Confirm the Download (Resolved — honest notification)
+
+**Status:** Resolved (2026-10-20) — frontend only. The reported symptom could **not** be reproduced; the fix removes the unverifiable claim and a timer-based object-URL revoke, which were the only real defects found on the download path.
+
+**Area:** Frontend / document export → `usePdfExport` (lesson, task and exercise export share the hook)
+
+**Reported symptom:** after «Экспорт PDF» the user saw the success snackbar «PDF сформирован, файл скачивается», but no file appeared in the browser's downloads.
+
+**Investigation (FACT):** the whole chain was traced in the running stack — document fetch → `POST :3001/render/pdf` → PDF validation → `URL.createObjectURL` → `<a download>` → `link.click()` → object-URL release → snackbar. In native Google Chrome 155 (CDP, fresh profile, real download directory), Playwright Chromium and WebKit, and headless Chromium the same lesson («Первый урок по PS») downloaded valid PDFs: student 463005 B, «С ответами» 470960 B, `%PDF-` header, three exports in a row. Chrome's own `Page.downloadWillBegin` / `downloadProgress` events reached `completed`. Delays of 7 s (expired user activation), a backgrounded tab, and immediate/1 s/never `revokeObjectURL` all still downloaded. The renderer answer was HTTP 200 `application/pdf`. No managed Chrome policy, CSP or service worker interfered; the user's Chrome profile is TCC-protected, so its download settings/extensions could not be inspected, and no SchoolPoint `.pdf`/`.crdownload` from the reported attempt exists on disk.
+
+**Finding 1 (FACT) — the confirmation was not verifiable.** A web page gets no event when a download is accepted or saved; `link.click()` proves only that the command was dispatched. The snackbar asserted that the file was already downloading, which is exactly the claim that was false for the user.
+
+**Finding 2 (FACT) — the object URL was revoked 1 s after the click.** A timer cannot know when the browser finished reading the blob (save dialog, extension check, deferred start); the same timer would also have released the URL too late in other cases. It was removed and the URL now lives until the next export or `pagehide`.
+
+**Fix:**
+- After a valid click the notifier shows the **informational** message «Скачивание PDF начато. Если файл не появился, разрешите скачивание в браузере и повторите экспорт» (`notify(..., 'info')`) — no claim that the file was saved.
+- The download command is validated before the click: the URL must be a `blob:` address and `download` must be non-empty; otherwise the export fails with the normal error message and no click.
+- The object URL is no longer revoked on a timer: the previous URL is revoked at the start of the next export, the current one on `pagehide`, and immediately if `link.click()` throws (no download was started).
+- The link element is removed in `finally`; a click failure still produces the error message and no success notification.
+
+**Verification:** `src/features/document-export` — 10 files / 263 tests green (new: info-only message, no revoke within 60 s, revoke on next export, revoke on `pagehide`, invalid link, revoke on click failure); `LessonEditorHeader.test.tsx` 8/8. Native Chrome re-run after the change: student/teacher/second export all saved valid PDFs with the new snackbar text; artificial renderer failure in the same browser → error snackbar, zero files, zero download events. `tsc`/ESLint on the touched files: ESLint clean; `tsc` reports only the pre-existing `MathCalculatedVsCorrectAnswer.test.tsx` syntax errors (tracked, unmodified file).
+
+**Limitation:** «download started» is the strongest statement a web page can make. If a browser policy, extension or profile setting blocks the download, only the browser's own indicator will show it — hence the hint in the message.
+
+**Where to look:** `frontend/src/features/document-export/hooks/usePdfExport.ts` (`EXPORT_STARTED_MESSAGE`, `objectUrlRef`, `releaseObjectUrl`, link validation), `usePdfExport.test.ts` (delivery describe), `docs/PDF_EXPORT_AND_PREVIEW.md` → «Обработка ошибок экспорта».
 
 ## ISSUE-027 — SENTENCE_BUILDER Drag Changed the Correct Answer (Resolved)
 

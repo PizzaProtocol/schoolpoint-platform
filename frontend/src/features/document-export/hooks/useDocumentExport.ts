@@ -8,6 +8,10 @@
  *
  * The backend API approach is preferred for production use as it
  * enforces server-side authorization and audience filtering.
+ *
+ * The export-path loaders (`fetchLessonForExport` / `fetchExerciseForExport`)
+ * report a failure to the user: without that report the caller sees only
+ * `null` and the export ends silently — no file and no explanation.
  */
 
 import { useState, useCallback } from 'react';
@@ -18,6 +22,8 @@ import type { Exercise } from '../../content-studio/exercises/types/Exercise';
 import type { QuestionResponse } from '../../content-studio/questions/types/Question';
 import type { LessonBlock } from '../../lesson-editor/model/types';
 import { documentExportApi } from '../api/documentExportApi';
+import { useOptionalNotifier } from '@/app/providers/NotifierProvider';
+import { reportAsyncFailure } from '@/shared/lib/browser/thirdPartyExtensionErrors';
 
 interface UseDocumentExportOptions {
   kind: 'exercise' | 'lesson';
@@ -42,6 +48,15 @@ interface UseDocumentExportResult {
   fetchExerciseForExport: (exerciseId: number, audience: ExportAudience, questionIds?: string[]) => Promise<ExportDocument | null>;
 }
 
+/**
+ * Данные документа для экспорта получить не удалось — действие можно повторить.
+ *
+ * Пользователю показывается только эта строка: причина (HTTP-статус, стек,
+ * адрес эндпоинта) остаётся в консоли.
+ */
+const EXPORT_DOCUMENT_MESSAGE =
+  'Не удалось создать PDF: не удалось получить данные документа. Попробуйте ещё раз позже';
+
 export function useDocumentExport(
   options: UseDocumentExportOptions,
 ): UseDocumentExportResult {
@@ -49,6 +64,9 @@ export function useDocumentExport(
   const [document, setDocument] = useState<ExportDocument | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Нотификатор опционален: хук используется и вне оболочки приложения
+  // (изолированные тесты, предпросмотр) — там сообщение остаётся в `error`.
+  const notifier = useOptionalNotifier();
 
   const generateFromExercise = useCallback(
     (exercise: Exercise, questions: QuestionResponse[]) => {
@@ -125,12 +143,16 @@ export function useDocumentExport(
         return doc;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch lesson document');
+        // Без этого отчёта экспорт закончился бы молча: вызывающий код видит
+        // только `null` — ни файла, ни объяснения.
+        reportAsyncFailure('Document export', err);
+        notifier?.notifyError(EXPORT_DOCUMENT_MESSAGE);
         return null;
       } finally {
         setIsGenerating(false);
       }
     },
-    [],
+    [notifier],
   );
 
   const fetchExerciseForExport = useCallback(
@@ -142,12 +164,14 @@ export function useDocumentExport(
         return doc;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch exercise document');
+        reportAsyncFailure('Document export', err);
+        notifier?.notifyError(EXPORT_DOCUMENT_MESSAGE);
         return null;
       } finally {
         setIsGenerating(false);
       }
     },
-    [],
+    [notifier],
   );
 
   return {

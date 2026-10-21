@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.education.application.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,9 @@ import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -107,7 +110,53 @@ public class DocumentExportService {
             return new ExportDocumentResponse.LessonDocument(lesson.getTitle(), List.of());
         }
 
-        return lessonExportService.toExportDocument(lesson.getTitle(), document.getContent(), audience);
+        Map<UUID, QuestionResponse> referencedQuestions =
+                resolveReferencedQuestions(document.getContent());
+
+        return lessonExportService.toExportDocument(
+                lesson.getTitle(), document.getContent(), audience, referencedQuestions);
+    }
+
+    /**
+     * Resolves the questions referenced by the {@code QUESTION_REFERENCE} blocks
+     * of the lesson.
+     * <p>
+     * The block stores only the reference ({@code data.questionId}), so the task
+     * text has to come from the question bank. Only the referenced ids are
+     * loaded — one query per distinct question. A missing question never breaks
+     * the export: the block is exported as «Вопрос недоступен».
+     */
+    private Map<UUID, QuestionResponse> resolveReferencedQuestions(JsonNode content) {
+        Map<UUID, QuestionResponse> resolved = new LinkedHashMap<>();
+        if (content == null || !content.has("blocks") || !content.get("blocks").isArray()) {
+            return resolved;
+        }
+
+        for (JsonNode block : content.get("blocks")) {
+            if (!"QUESTION_REFERENCE".equals(block.path("type").asText(""))) {
+                continue;
+            }
+            String rawId = block.path("data").path("questionId").asText("");
+            if (rawId.isBlank()) {
+                continue;
+            }
+            UUID questionId;
+            try {
+                questionId = UUID.fromString(rawId);
+            } catch (IllegalArgumentException invalid) {
+                log.warn("Lesson export: block references a malformed question id {}", rawId);
+                continue;
+            }
+            if (resolved.containsKey(questionId)) {
+                continue;
+            }
+            try {
+                resolved.put(questionId, questionBankService.getQuestion(questionId));
+            } catch (NotFoundException missing) {
+                log.warn("Lesson export: referenced question {} does not exist", questionId);
+            }
+        }
+        return resolved;
     }
 
     private Exercise findExerciseWithVisibility(Long exerciseId, Long currentUserId) {

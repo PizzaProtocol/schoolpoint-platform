@@ -18,6 +18,52 @@ describe('htmlRenderer', () => {
     expect(html).toContain('Тест по истории');
   });
 
+  describe('документ без названия', () => {
+    // API отдаёт `title` только когда он заполнен (@JsonInclude(NON_NULL)),
+    // поэтому у урока без названия поле отсутствует. Раньше такое значение
+    // доходило до escapeHtml как undefined и обрывало экспорт ДО запроса
+    // к renderer-service — файл не скачивался вообще.
+    it('урок без title рендерится и не бросает исключение', () => {
+      const doc: ExportLessonDocument = {
+        kind: 'lesson',
+        blocks: [
+          {
+            type: 'text',
+            id: 'b1',
+            children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Привет' }] }],
+          },
+        ],
+      };
+
+      const html = renderToHtml(doc);
+
+      expect(html).toContain('<!DOCTYPE html>');
+      expect(html).toContain('Привет');
+      expect(html).toContain('<title>Без названия</title>');
+    });
+
+    it('упражнение без title рендерится и не бросает исключение', () => {
+      const doc: ExportExerciseDocument = {
+        kind: 'exercise',
+        exerciseType: 'QUIZ',
+        questions: [],
+      };
+
+      const html = renderToHtml(doc);
+
+      expect(html).toContain('<!DOCTYPE html>');
+      expect(html).toContain('<title>Без названия</title>');
+    });
+
+    it('пустая строка в title не ломает рендеринг', () => {
+      const doc: ExportLessonDocument = { kind: 'lesson', title: '   ', blocks: [] };
+
+      const html = renderToHtml(doc);
+
+      expect(html).toContain('<title>Без названия</title>');
+    });
+  });
+
   it('renders exercise with choice question', () => {
     const doc: ExportExerciseDocument = {
       kind: 'exercise',
@@ -559,6 +605,263 @@ describe('htmlRenderer', () => {
     const html = renderToHtml(doc);
 
     expect(html).toContain('Изображение недоступно');
+  });
+
+  /* ── QUESTION_REFERENCE — печатное представление задания ─────────────── */
+
+  it('renders a QUESTION_REFERENCE block with print answer lines', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          children: [
+            {
+              type: 'paragraph',
+              children: [
+                { type: 'text', text: '2 + 2 = ' },
+                { type: 'input', inputId: 'p1', expectedType: 'NUMBER' },
+                { type: 'text', text: ', а ' },
+                { type: 'input', inputId: 'p2', expectedType: 'TEXT' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    // Текст задания печатается, места для ввода — линиями (не полями ввода).
+    expect(html).toContain('2 + 2 = ');
+    expect(html).toContain('answer-blank');
+    expect(html).toContain('data-placeholder="p1"');
+    expect(html).toContain('data-placeholder="p2"');
+    // Интерактивность HTML-полей в печать не переносится.
+    expect(html).not.toContain('<input');
+  });
+
+  it('renders a QUESTION_REFERENCE block without interactive fields', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'FILL_GAPS',
+          children: [
+            {
+              type: 'paragraph',
+              children: [{ type: 'text', text: 'Вопрос недоступен' }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    expect(html).toContain('Вопрос недоступен');
+    expect(html).not.toContain('<input');
+  });
+
+  it('prints the task name and instruction of a sentence-builder task', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Первый урок по PS',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'SENTENCE_BUILDER',
+          points: 10,
+          children: [
+            {
+              type: 'paragraph',
+              // Апостроф в тексте экранируется при выводе.
+              children: [{ type: 'text', text: "I · get · up · at · seven · o'clock." }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    // Название задания печатается по его типу (как в карточке редактора).
+    expect(html).toContain('Соберите предложение');
+    // Инструкция не обещает интерактивности (в PDF нельзя нажать на слово).
+    expect(html).toContain('Составьте предложение из слов:');
+    // Набор слов, из которых составляется предложение.
+    expect(html).toContain("I · get · up · at · seven · o&#39;clock.");
+    expect(html).not.toContain('<input');
+  });
+
+  it('does not print the points of a task', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'FILL_GAPS',
+          points: 10,
+          children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Emma usually ' }] }],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    expect(html).not.toContain('10 баллов');
+    expect(html).not.toContain('балл');
+    // Название задания при этом остаётся.
+    expect(html).toContain('Заполнить пропуски');
+  });
+
+  it('prints the SchoolPoint brand at the top of the document', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Первый урок по PS',
+      blocks: [{ type: 'text', id: 'b1', children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Текст' }] }] }],
+    };
+
+    const html = renderToHtml(doc);
+
+    // Фирменная идентификация: название и логотип (встроен как data URI —
+    // документ самодостаточен и не тянет внешние ресурсы).
+    expect(html).toContain('document-brand');
+    expect(html).toContain('SchoolPoint');
+    expect(html).toMatch(/<img class="document-brand-logo" src="data:image\/png;base64,/);
+    // Логотип не повторяется на каждой странице — он один на документ.
+    expect(html.match(/<img class="document-brand-logo"/g)?.length).toBe(1);
+    // Название урока остаётся главным заголовком.
+    expect(html).toContain('<h1 class="document-title">Первый урок по PS</h1>');
+    // Бренд идёт до заголовка документа.
+    expect(html.indexOf('<header class="document-brand">'))
+      .toBeLessThan(html.indexOf('<h1 class="document-title">'));
+  });
+
+  it('prints a writing line for the answer of a sentence-builder task', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'SENTENCE_BUILDER',
+          children: [{ type: 'paragraph', children: [{ type: 'text', text: 'I · get · up' }] }],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    // Строка для письменного ответа — печатная линия, а не поле ввода.
+    expect(html).toContain('<div class="question-reference-answer-line"></div>');
+    expect(html).not.toContain('<input');
+    // Линия идёт ПОСЛЕ набора слов, а не внутри него.
+    expect(html.indexOf('<div class="question-reference-answer-line">'))
+      .toBeGreaterThan(html.indexOf('I · get · up'));
+  });
+
+  it('does not print a writing line for a task with answer blanks', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'FILL_GAPS',
+          children: [
+            {
+              type: 'paragraph',
+              children: [
+                { type: 'text', text: 'Emma usually ' },
+                { type: 'input', inputId: 'p1', expectedType: 'TEXT' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    expect(html).not.toContain('<div class="question-reference-answer-line">');
+    // Линии для пропусков (механизм .answer-blank) сохраняются.
+    expect(html).toContain('answer-blank');
+  });
+
+  it('prints a task as a plain document block without a card frame', () => {
+    const doc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'FILL_GAPS',
+          children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Emma usually ' }] }],
+        },
+      ],
+    };
+
+    const html = renderToHtml(doc);
+
+    // Никакой декоративной карточки: ни рамки, ни скругления, ни заливки.
+    expect(html).not.toMatch(/question-reference-block[^}]*border-radius/);
+    expect(html).not.toMatch(/question-reference-block\s*\{[^}]*border:\s*1px/);
+    expect(html).not.toMatch(/question-reference-block\s*\{[^}]*background/);
+    // Иерархия сохранена: заголовок, баллы, условие, содержимое.
+    expect(html).toContain('question-reference-header');
+    expect(html).toContain('question-reference-title');
+    expect(html).toContain('question-reference-body');
+  });
+
+  it('prints the reference answer of a task only in the teacher version', () => {
+    const studentDoc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'SENTENCE_BUILDER',
+          answer: null,
+          children: [{ type: 'paragraph', children: [{ type: 'text', text: 'I · get · up' }] }],
+        },
+      ],
+    };
+    const teacherDoc: ExportLessonDocument = {
+      kind: 'lesson',
+      title: 'Урок',
+      blocks: [
+        {
+          type: 'questionReference',
+          id: 'qr-1',
+          questionType: 'SENTENCE_BUILDER',
+          answer: "I get up at seven o'clock.",
+          children: [{ type: 'paragraph', children: [{ type: 'text', text: 'I · get · up' }] }],
+        },
+      ],
+    };
+
+    const studentHtml = renderToHtml(studentDoc);
+    const teacherHtml = renderToHtml(teacherDoc);
+
+    // В ученической версии эталонного ответа нет.
+    expect(studentHtml).not.toContain('<div class="correct-answer">');
+    expect(studentHtml).not.toContain("I get up at seven o&#39;clock.");
+    // Учительская версия содержит ответ (как правильные ответы к пропускам).
+    expect(teacherHtml).toContain('<div class="correct-answer">');
+    expect(teacherHtml).toContain("I get up at seven o&#39;clock.");
   });
 
   /* ── Inline mark validation ─────────────────────────────────────────── */

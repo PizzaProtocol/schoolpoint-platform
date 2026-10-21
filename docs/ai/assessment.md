@@ -149,6 +149,16 @@ level 2 is never revealed in that mode. `EvaluationMode` (per-field check mode)
 and `AnswerFeedbackMode` (version-level reveal mode) are unchanged; the policy
 works on top of them.
 
+**Version selection: student vs author.** The student works with the PUBLISHED
+version of a question, the author edits and previews the DRAFT one.
+`GET /api/v1/questions/{id}/student` already serves the published version only.
+The lesson/exercise export (`DocumentExportService` → `LessonExportService` /
+`ExerciseExportService`) resolves the question per audience: STUDENT → the
+published version, TEACHER → the current (draft) version. The draft is NOT
+substituted for the student — if a question has no published version, it is
+unavailable to the student ("Вопрос недоступен" in the lesson export, omitted
+from the exercise export) instead of silently showing an unpublished draft.
+
 ### Frontend
 
 AssessmentRouter is redirect-only (old paths → new content paths). Quiz listing integrated into homework dialog. Question management at `features/content-studio/questions/`.
