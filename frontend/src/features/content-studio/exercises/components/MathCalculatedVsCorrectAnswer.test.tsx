@@ -326,7 +326,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.queryByTestId('math-steps')).toBeNull();
   });
 
-  it('manual correctAnswer edit keeps working and is not overwritten by re-calculation', async () => {}, 10000);
+  it('manual correctAnswer edit keeps working and is not overwritten by re-calculation', async () => {
     const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10 / 10 ='));
     renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
@@ -374,7 +374,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       { timeout: 5000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
-  });
+  }, 10000);
 
   it('invalid expression after = and division by zero offer no answer button and set nothing', async () => {
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10/5 + ='));
