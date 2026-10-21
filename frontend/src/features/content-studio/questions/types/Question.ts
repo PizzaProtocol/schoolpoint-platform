@@ -2,6 +2,16 @@ export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 
 
 export type InputType = 'TEXT' | 'NUMBER' | 'DECIMAL';
 
+/**
+ * Per-input evaluation mode (mirrors the backend `EvaluationMode`).
+ *
+ * The authoring UI never writes this field, so new questions always carry
+ * `undefined` (backend default: IMMEDIATE). Legacy/hand-edited versions can
+ * still contain it, and the local lesson preview must respect it instead of
+ * guessing: `NO_EVALUATION` inputs are "not evaluated", not "incorrect".
+ */
+export type EvaluationMode = 'IMMEDIATE' | 'DEFERRED' | 'NO_EVALUATION';
+
 export type QuestionStatus = 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
 
 export type AnswerFeedbackMode = 'CREATOR_ONLY' | 'IMMEDIATE' | 'AFTER_COMPLETION';
@@ -95,6 +105,8 @@ export interface InputDefinition {
   trimWhitespace?: boolean | null;
   normalizeWhitespace?: boolean | null;
   normalizeYo?: boolean | null;
+  /** Optional in the authored payload; `undefined` means IMMEDIATE (backend default). */
+  evaluationMode?: EvaluationMode | null;
 }
 
 export interface InputQuestionContent {
@@ -134,6 +146,12 @@ export interface SentenceToken {
 
 export interface SentenceBuilderContent {
   tokens: SentenceToken[];
+  /**
+   * Token ids in the order shown to the student. Optional for legacy questions:
+   * missing/invalid means the backend keeps the historical random shuffle.
+   * This field never changes the canonical answer.
+   */
+  presentationOrder?: string[] | null;
 }
 
 export interface SentenceBuilderAnswer {

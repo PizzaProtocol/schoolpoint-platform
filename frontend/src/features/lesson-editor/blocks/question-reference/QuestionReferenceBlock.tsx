@@ -1,14 +1,31 @@
-import { useState, useContext, useEffect } from 'react';
+import { useState, useContext, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Box, Chip, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
+import { Box, Button, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { HelpOutline as QuestionIcon, Delete as DeleteIcon } from '@mui/icons-material';
+import {
+  HelpOutline as QuestionIcon,
+  Delete as DeleteIcon,
+  ArrowUpward as MoveTopIcon,
+  RestartAlt as ResetIcon,
+} from '@mui/icons-material';
 import { LessonEditorContext } from '../../components/LessonEditorContext';
 import { useEditorStore } from '../../model/editorStore';
-import { useDeleteActivity } from '../../../content-studio/activities/hooks/useActivities';
+import { commitMoveToTop } from '../pdf/pdfMoveToTop';
+import { useBlockMeasurement, useCanvasBlockPresence } from '../../components/BlockMeasurementContext';
+import { useCanvasPaneWidth, useCanvasVisiblePane } from '../../components/CanvasVisiblePaneContext';
 import type { QuestionReferenceBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { useQuestion } from '../../../content-studio/questions/hooks/useQuestions';
+import type {
+  InputContentElement,
+  InputDefinition,
+  QuestionType,
+  QuestionVersionResponse,
+} from '../../../content-studio/questions/types/Question';
+import {
+  questionDisplayParts,
+  questionDisplayText,
+} from '../../../content-studio/questions/types/questionDisplay';
 import { QUESTION_TYPE_LABELS } from '../../../content-studio/activities/constants/activityLabels';
 import { parseExplanation } from '../../../task-editor/components/parseExplanation';
 import { InteractivePdfCard } from './InteractivePdfCard';
@@ -16,6 +33,21 @@ import { InteractiveImageCard } from './InteractiveImageCard';
 import { usePdfCardStateOptional } from '../../components/PdfCardStateContext';
 import { usePdfOverlay } from '../../components/InteractivePdfOverlayContext';
 import { SentenceBuilderPlayer } from '@/features/question-player/ui/SentenceBuilderPlayer';
+import {
+  isValidPresentationOrder,
+  orderTokens,
+} from '@/features/question-editor/lib/sentenceBuilderUtils';
+import {
+  checkInputAnswers,
+  getInputCheckAvailability,
+  hasBlankInputAnswer,
+  isBlankAnswer,
+  isSentenceBuilderAnswerCorrect,
+} from '@/features/question-player/lib/answerCheck';
+import type { InputCheckResult } from '@/features/question-player/lib/answerCheck';
+import { InlineInputQuestionRenderer } from '../../../student/components/InlineInputQuestionRenderer';
+import { LocalCheckFeedback } from './LocalCheckFeedback';
+import type { LocalCheckDetail } from './LocalCheckFeedback';
 
 /**
  * Render question text with inline KaTeX support.
@@ -43,6 +75,490 @@ function QuestionText({ text }: { text: string }): ReactNode {
         );
       })}
     </>
+  );
+}
+
+/**
+ * Read-only blank for one answer slot. Mirrors the export/print contract
+ * (`.answer-blank`): an inline underline with no id and no input semantics.
+ * The placeholder id stays in the answer model — it is never display content.
+ */
+function QuestionBlank(): ReactNode {
+  return (
+    <Box
+      component="span"
+      aria-label="Пропуск"
+      sx={{
+        display: 'inline-block',
+        minWidth: 64,
+        height: '0.95em',
+        mx: 0.4,
+        verticalAlign: 'baseline',
+        borderBottom: '1.5px solid',
+        // Matches the transparent card's light body text.
+        borderColor: 'rgba(243,244,246,0.45)',
+      }}
+    />
+  );
+}
+
+/**
+ * Readable inline question body.
+ *
+ * The structured `content` document is the SSOT for placeholder types; its
+ * TEXT/MATH/INPUT sequence is rebuilt by `questionDisplayParts`, so the
+ * internal `[placeholderId]` projection stored in `questionText` is never
+ * painted. Non-structured types and legacy rows without `content` keep the
+ * previous `questionText` rendering (including KaTeX).
+ */
+function QuestionDisplay({
+  version,
+}: {
+  version: QuestionVersionResponse | null | undefined;
+}): ReactNode {
+  const parts = useMemo(() => questionDisplayParts(version), [version]);
+
+  if (parts.length === 0) {
+    return <QuestionText text="Без текста" />;
+  }
+
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (part.kind === 'blank') return <QuestionBlank key={i} />;
+        if (part.kind === 'math') return <QuestionText key={i} text={`$${part.latex}$`} />;
+        return <QuestionText key={i} text={part.text} />;
+      })}
+    </>
+  );
+}
+
+const questionBodySx = {
+  fontSize: '16px',
+  lineHeight: '26px',
+  color: '#F3F4F6',
+  wordBreak: 'break-word',
+  '& .katex': {
+    fontSize: '1em',
+  },
+  '& .katex-display': {
+    my: 0.5,
+  },
+};
+
+/** Human-readable card title; never use the auto-generated “Вопрос N” label. */
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function questionCardTitle(
+  title: string | undefined,
+  type: QuestionType | undefined,
+  questionText?: string,
+): string {
+  const normalized = title?.trim();
+  const normalizedText = questionText?.trim();
+  if (
+    normalized &&
+    !UUID_RE.test(normalized) &&
+    !normalized.startsWith('Вопрос') &&
+    normalized !== normalizedText
+  ) {
+    return normalized;
+  }
+  return type ? QUESTION_TYPE_LABELS[type] ?? 'Вопрос' : 'Вопрос';
+}
+
+/**
+ * Maximum width of the TEXT question card on the canvas.
+ *
+ * The card uses the Canvas working area, but NOT the whole of it: a task text
+ * stretched over a 1200+ px column produces very long lines and hurts
+ * readability. 860 px keeps the measure comfortable (≈ 90–110 characters per
+ * line) while the card still uses most of a normal working area.
+ *
+ * The width is a MAXIMUM, not a fixed value: on a narrower working area the
+ * card shrinks to what is available (minus its own insets), so it never
+ * overflows the canvas.
+ */
+const QUESTION_CARD_MAX_WIDTH = 860;
+
+/**
+ * Shared transparent card shell for text question types, matching the
+ * SENTENCE_BUILDER reference card on the canvas. Specialized interactive
+ * PDF/image cards keep their own layout.
+ *
+ * `availableWidth` is the Canvas WORKING-AREA width in flow units (the pane
+ * CSS px ÷ the live zoom, `useCanvasPaneWidth`). When it is known the card
+ * fills the working area up to `QUESTION_CARD_MAX_WIDTH` — the long task text
+ * and the inline answer fields then use a comfortable measure instead of
+ * wrapping inside a narrow column. The width comes from the PANE, never from
+ * the browser window (`100vw` would ignore the sidebar, the lesson header and
+ * the pinned dock), and it is expressed in flow units, so the card keeps its
+ * size at every zoom and never leaves the canvas. Outside the canvas
+ * (preview, exported document) `availableWidth` is `null` and the card keeps
+ * its fixed width.
+ */
+function QuestionCardShell({
+  blockId,
+  title,
+  points,
+  isSelected,
+  isInsideLessonEditor,
+  canMoveToTop,
+  onMoveToTop,
+  metadata,
+  availableWidth,
+  children,
+}: {
+  blockId: string;
+  title: string;
+  points?: number | null;
+  isSelected: boolean;
+  isInsideLessonEditor: boolean;
+  canMoveToTop: boolean;
+  onMoveToTop: () => void;
+  metadata?: ReactNode;
+  /** Canvas working-area width in flow units, or `null` outside the canvas. */
+  availableWidth?: number | null;
+  children: ReactNode;
+}): ReactNode {
+  // The working area, capped to the comfortable measure; on a narrow pane the
+  // card shrinks to the available width (its own padding/border are inside it).
+  const cardWidth =
+    availableWidth != null ? Math.min(QUESTION_CARD_MAX_WIDTH, availableWidth) : null;
+  return (
+    <Box
+      data-testid="question-card"
+      onClick={() => {
+        if (isInsideLessonEditor) useEditorStore.getState().selectBlock(blockId);
+      }}
+      tabIndex={isInsideLessonEditor ? 0 : -1}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        // The 260 px floor is dropped on a narrow pane, so the card can never
+        // overflow the working area horizontally.
+        minWidth: cardWidth != null ? Math.min(260, cardWidth) : 260,
+        width: cardWidth != null ? cardWidth : 'min(640px, 92vw)',
+        maxWidth: 'none',
+        boxSizing: 'border-box',
+        p: '24px',
+        borderRadius: '12px',
+        border: '1px solid',
+        borderColor: isSelected ? 'primary.main' : 'rgba(255,255,255,0.14)',
+        boxShadow: isSelected ? '0 0 0 2px rgba(25,118,210,0.2)' : undefined,
+        bgcolor: 'transparent',
+        outline: 'none',
+        cursor: isInsideLessonEditor ? 'pointer' : 'default',
+        transition: 'border-color 120ms ease, box-shadow 120ms ease',
+        '&:focus-visible': { borderColor: 'primary.main' },
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flex: 1, minWidth: 0 }}>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 24,
+              height: 24,
+              color: '#9CA3AF',
+              flexShrink: 0,
+            }}
+          >
+            <QuestionIcon sx={{ fontSize: 20 }} />
+          </Box>
+          <Typography
+            component="div"
+            sx={{
+              fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+              fontWeight: 600,
+              fontSize: '20px',
+              lineHeight: '28px',
+              color: '#F3F4F6',
+              flex: 1,
+              minWidth: 0,
+              wordBreak: 'break-word',
+            }}
+          >
+            {title}
+          </Typography>
+          {points != null && points > 0 && (
+            <Typography
+              sx={{
+                fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                fontWeight: 500,
+                fontSize: '14px',
+                lineHeight: '20px',
+                color: '#9CA3AF',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
+              {points} баллов
+            </Typography>
+          )}
+        </Box>
+        {isInsideLessonEditor && (
+          <Tooltip title="Переместить наверх">
+            <IconButton
+              size="small"
+              className="nodrag nopan"
+              aria-label="Переместить наверх"
+              disabled={!canMoveToTop}
+              onPointerDownCapture={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onMoveToTop();
+              }}
+              sx={{
+                color: '#9CA3AF',
+                flexShrink: 0,
+                '&:hover': { color: '#F3F4F6', bgcolor: 'rgba(255,255,255,0.06)' },
+              }}
+            >
+              <MoveTopIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Box>
+      <Box sx={{ mt: '16px', width: '100%' }}>{children}</Box>
+      {metadata && <Box sx={{ mt: '14px' }}>{metadata}</Box>}
+    </Box>
+  );
+}
+
+/**
+ * Local answer DRAFT for the INPUT/FILL_GAPS body — a teacher-side preview.
+ *
+ * NOTHING leaves the browser:
+ * - no `POST /api/v1/questions/{questionVersionId}/answer`;
+ * - no `question_attempt` row is created;
+ * - the authored question, the published version and the lesson document are
+ *   never touched.
+ *
+ * The values live in the component state of THIS placement only, so two
+ * placements of the same exercise never share an answer. The field structure
+ * comes from the question version the card already displays (`content_json`
+ * of the current version), which the author endpoint returns under
+ * `QUESTION_VIEW` — the `QUESTION_ANSWER`-protected student endpoint is not
+ * involved and is not required.
+ *
+ * `readOnly` is the editor's own flag: in a read-only lesson the values stay
+ * visible but the fields cannot be edited and the local actions disappear.
+ */
+function LocalAnswerDraft({
+  content,
+  inputs,
+  readOnly,
+  draftKey,
+  explanation,
+}: {
+  content: InputContentElement[];
+  inputs: InputDefinition[];
+  readOnly: boolean;
+  /** Identity of the source question version — a change starts a new draft. */
+  draftKey: string;
+  /** Authored explanation, shown only after a completed local check. */
+  explanation?: string | null;
+}): ReactNode {
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<InputCheckResult | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // A different exercise (or a new version of it) starts from an empty draft:
+  // answers never migrate from one question to another.
+  useEffect(() => {
+    setAnswers({});
+    setResult(null);
+  }, [draftKey]);
+
+  const handleAnswerChange = useCallback((id: string, value: string) => {
+    // Any edit invalidates the previous check: the result must describe the
+    // CURRENT input, never a stale one.
+    setResult(null);
+    setAnswers((prev) => ({ ...prev, [id]: value }));
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setAnswers({});
+    setResult(null);
+  }, []);
+
+  const handleCheck = useCallback(() => {
+    if (readOnly) return;
+    setResult(checkInputAnswers(inputs, answers));
+  }, [answers, inputs, readOnly]);
+
+  const availability = useMemo(() => getInputCheckAvailability(inputs), [inputs]);
+  const allFilled = useMemo(
+    () => !hasBlankInputAnswer(inputs, answers),
+    [answers, inputs],
+  );
+  const hasAnyValue = useMemo(
+    () => Object.values(answers).some((value) => !isBlankAnswer(value)),
+    [answers],
+  );
+  const details = useMemo<LocalCheckDetail[]>(
+    () => inputs.map((definition, index) => ({
+      id: definition.id,
+      label: `Поле ${index + 1}`,
+      status: result?.inputStatuses[definition.id] ?? 'NOT_EVALUATED',
+    })),
+    [inputs, result],
+  );
+  // `NOT_EVALUATED` is not a user-facing check outcome: it only appears when
+  // every field bypasses evaluation, and the check button is hidden in that
+  // case (`getInputCheckAvailability`). Keep the banner honest if it happens.
+  const checkStatus = result == null || result.status === 'NOT_EVALUATED'
+    ? null
+    : result.status;
+
+  const unavailableMessage = availability.available
+    ? null
+    : availability.reason === 'MISSING_CORRECT_ANSWERS'
+      ? 'Для этого задания не задан правильный ответ, проверка недоступна.'
+      : availability.reason === 'UNSUPPORTED_INPUT_TYPE'
+        ? 'Проверка этого типа задания пока недоступна.'
+        : 'Для этого задания проверка недоступна.';
+
+  const hint = allFilled
+    ? null
+    : hasAnyValue
+      ? 'Заполните все поля, чтобы проверить ответ.'
+      : 'Введите ответ и нажмите „Проверить“.';
+
+  const hasValue = useMemo(
+    () => Object.values(answers).some((value) => value !== ''),
+    [answers],
+  );
+
+  // Enter moves to the next field of THIS card. It never submits anything —
+  // there is no server call in this component at all.
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Enter' || readOnly) return;
+      const target = event.target as HTMLElement | null;
+      const currentId = target?.getAttribute?.('data-input-id');
+      if (!currentId) return;
+      const fields = containerRef.current?.querySelectorAll<HTMLInputElement>(
+        'input[data-input-id]',
+      );
+      if (!fields || fields.length === 0) return;
+      const list = Array.from(fields);
+      const index = list.findIndex(
+        (field) => field.getAttribute('data-input-id') === currentId,
+      );
+      const next = index >= 0 ? list[index + 1] : undefined;
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+    },
+    [readOnly],
+  );
+
+  return (
+    <Box
+      ref={containerRef}
+      className="nodrag nopan"
+      onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onKeyDown={handleKeyDown}
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
+    >
+      <InlineInputQuestionRenderer
+        content={content}
+        inputs={inputs}
+        answers={answers}
+        onAnswerChange={handleAnswerChange}
+        disabled={readOnly}
+        inputAppearance="inline"
+        inputClassName="nodrag nopan"
+        textSx={{ fontSize: '16px', lineHeight: 2.15, color: '#F3F4F6' }}
+      />
+      <Box
+        sx={{
+          mt: 1.5,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.5,
+          flexWrap: 'wrap',
+        }}
+      >
+        {!readOnly && availability.available && (
+          <Button
+            size="small"
+            variant="contained"
+            onClick={handleCheck}
+            disabled={!allFilled}
+            sx={{ textTransform: 'none' }}
+          >
+            Проверить
+          </Button>
+        )}
+        {!readOnly && (
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<ResetIcon />}
+            onClick={handleReset}
+            disabled={!hasValue}
+            sx={{ textTransform: 'none' }}
+          >
+            Сбросить ответы
+          </Button>
+        )}
+        <Typography sx={{ fontSize: '12px', lineHeight: '16px', color: '#9CA3AF' }}>
+          Локальный предпросмотр: ответы не отправляются и нигде не сохраняются.
+        </Typography>
+      </Box>
+
+      {!readOnly && !availability.available && (
+        <LocalCheckFeedback status={null} unavailableMessage={unavailableMessage} />
+      )}
+      {availability.available && (result != null || !readOnly) && (
+        <LocalCheckFeedback
+          status={checkStatus}
+          details={details}
+          explanation={checkStatus != null ? explanation : null}
+          hint={readOnly ? null : hint}
+        />
+      )}
+    </Box>
+  );
+}
+
+/** Do not repeat the type label when it is already the card title. */
+function questionMetadataType(
+  type: QuestionType | undefined,
+  title: string,
+): QuestionType | undefined {
+  if (!type) return undefined;
+  return title === (QUESTION_TYPE_LABELS[type] ?? type) ? undefined : type;
+}
+
+function QuestionCardMetadata({
+  type,
+  optionsCount,
+}: {
+  type?: QuestionType;
+  optionsCount: number;
+}): ReactNode {
+  if (!type && optionsCount === 0) return null;
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
+      {type && (
+        <Typography sx={{ fontSize: '13px', lineHeight: '18px', color: '#9CA3AF' }}>
+          {QUESTION_TYPE_LABELS[type] ?? type}
+        </Typography>
+      )}
+      {optionsCount > 0 && (
+        <Typography sx={{ fontSize: '13px', lineHeight: '18px', color: '#9CA3AF' }}>
+          · {optionsCount} вариантов
+        </Typography>
+      )}
+    </Box>
   );
 }
 
@@ -132,12 +648,44 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
   const theme = useTheme();
   const { data: question, isLoading, error } = useQuestion(block.data.questionId);
   const [sentenceAnswer, setSentenceAnswer] = useState<{ tokenIds: string[] }>({ tokenIds: [] });
+  const [sentenceResult, setSentenceResult] = useState<'CORRECT' | 'INCORRECT' | null>(null);
   // ── Hooks must be unconditional (Rules of Hooks) ──
   const lessonEditorCtx = useContext(LessonEditorContext);
   const lessonId = lessonEditorCtx?.lessonId ?? null;
-  const deleteActivity = useDeleteActivity(lessonId ?? -1);
   const isSelected = useEditorStore((s) => s.selectedBlockIds.includes(block.id));
+  const storeReadOnly = useEditorStore((s) => s.readOnly);
   const isInsideLessonEditor = lessonEditorCtx != null;
+  /**
+   * The editor's own read-only flag (`editorReadOnly` in LessonEditorPage:
+   * archived lesson || no LESSON_EDIT || no lesson id).
+   *
+   * The context value is computed during render, while the store flag is set
+   * in an effect and therefore lags by one render — the context wins inside
+   * the editor. Outside the editor (no provider) the store flag is the only
+   * available source.
+   */
+  const editorReadOnly = lessonEditorCtx ? lessonEditorCtx.readOnly : storeReadOnly;
+  // Live rendered card size (canvas surface) so «Переместить наверх» uses the
+  // actual geometry rather than the per-type floor — `undefined` in preview.
+  const measureBlock = useBlockMeasurement();
+  // Blocks that paint in another plane (the pinned band, the panel's
+  // expanded PDF) occupy no canvas space — they must not push the moved
+  // card down.
+  const isCanvasBlock = useCanvasBlockPresence();
+  // Live visible pane for the canvas branch. The pinned branch ignores it:
+  // that card lives in a flex `order` container, not in React Flow flow space.
+  const visiblePane = useCanvasVisiblePane();
+  // The Canvas WORKING-AREA width in flow units — the text card fills it (the
+  // long task text and the inline answer fields then use the whole width).
+  // `null` outside the canvas surface (preview / published document): the card
+  // keeps its fixed width there.
+  const availableWidth = useCanvasPaneWidth();
+  // The same card renders in two places: the canvas node (geometry command) and
+  // the pinned flex band for SENTENCE_BUILDER (`order = position.y`, no canvas
+  // node). The pinned band needs the "above the top row" branch; on the canvas
+  // the command goes to the VISIBLE pane's padded top-left corner instead.
+  // `undefined` outside the editor (preview).
+  const isPinnedOverlayCard = usePdfCardStateOptional(block.id)?.pinned ?? false;
 
   // Derive display title early for delete confirmation (stable even while loading)
   const versionEarly = question?.currentVersion ?? question?.publishedVersion;
@@ -148,18 +696,60 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
   const questionTextEarly = versionEarly?.questionText ?? 'Без текста';
   const displayTitleEarly = isSentenceBuilderEarly
     ? (versionEarly?.title && !versionEarly.title.startsWith('Вопрос') ? versionEarly.title : 'Соберите предложение')
-    : questionTextEarly;
+    : (questionDisplayText(versionEarly) || 'Без текста');
   const finalDisplayTitleEarly =
     isSentenceBuilderEarly && questionTextEarly.trim() === canonicalTextEarly.trim()
       ? 'Соберите предложение'
       : displayTitleEarly;
 
+  /**
+   * The sentence answer belongs to THIS placement and THIS question version.
+   * A placement pointing to another exercise (or a new version) starts with an
+   * empty answer and no result — the token ids of the previous version are
+   * meaningless for the new one.
+   */
+  const sentenceDraftKey = `${block.data.questionId}:${versionEarly?.id ?? ''}`;
+  useEffect(() => {
+    setSentenceAnswer({ tokenIds: [] });
+    setSentenceResult(null);
+  }, [sentenceDraftKey]);
+
+  /** Any change invalidates the previous check (the result must stay current). */
+  const handleSentenceAnswerChange = useCallback((next: { tokenIds: string[] }) => {
+    setSentenceAnswer(next);
+    setSentenceResult(null);
+  }, []);
+
+  /**
+   * Удаление РАЗМЕЩЕНИЯ вопроса из урока — только канвас-блок
+   * (`deleteBlock`). Исходная Activity / Exercise / Question остаются
+   * в библиотеке: `activityId`/`questionId` — ссылки, не владение.
+   * Явное удаление Activity — отдельная операция (LessonActivitiesWorkspace).
+   */
   const handleDelete = () => {
     if (!window.confirm(`Удалить задание "${finalDisplayTitleEarly}"?`)) return;
-    if (lessonId != null && block.data.activityId) {
-      deleteActivity.mutate(block.data.activityId);
-    }
     useEditorStore.getState().deleteBlock(block.id);
+  };
+
+  // «Переместить наверх» for this block only (QUESTION_REFERENCE of the
+  // exercise). Uses the shared canonical commit (setBlockPositions +
+  // saveBlockLayout) — never presentation pin, never another block id. On the
+  // canvas it goes to the VISIBLE working area's padded top-left corner; in
+  // the pinned flex band it goes above the current top row (see
+  // `MoveToTopOptions.pinned`). `visible` is ignored by the pinned branch.
+  // Only the true hard blockers: missing lesson identity or document
+  // readOnly. Do not over-gate — a disabled button looked dead in the UI.
+  // The STORE flag gates this action: «Переместить наверх» is a document
+  // mutation (`setBlockPositions`) and the store refuses it while read-only.
+  const canMoveToTop = lessonId != null && !storeReadOnly;
+  const handleMoveToTop = () => {
+    if (lessonId == null) return;
+    if (useEditorStore.getState().readOnly) return;
+    commitMoveToTop(block.id, lessonId, measureBlock, {
+      pinned: isPinnedOverlayCard,
+      visible: visiblePane?.(),
+      isCanvasBlock,
+    });
   };
 
   useEffect(() => {
@@ -220,12 +810,17 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
   const points = version?.points;
   const optionsCount = (version?.options ?? []).length;
   const sentenceTokens = version?.sentenceBuilderContent?.tokens ?? [];
+  const storedPresentationOrder = version?.sentenceBuilderContent?.presentationOrder;
+  const hasAuthoredPresentationOrder = isValidPresentationOrder(sentenceTokens, storedPresentationOrder);
+  const sentencePresentationTokens = hasAuthoredPresentationOrder
+    ? orderTokens(sentenceTokens, storedPresentationOrder)
+    : sentenceTokens;
   const isSentenceBuilder = questionType === 'SENTENCE_BUILDER';
   const canonicalText = sentenceTokens.map((t) => t.text).join(' ');
   // Для SENTENCE_BUILDER не показываем каноническое предложение-ответ как заголовок
   const displayTitle = isSentenceBuilder
     ? (version?.title && !version.title.startsWith('Вопрос') ? version.title : 'Соберите предложение')
-    : questionText;
+    : (questionDisplayText(version) || 'Без текста');
   // Дополнительная защита: если questionText совпадает с каноном — принудительно нейтральная инструкция
   const finalDisplayTitle =
     isSentenceBuilder && questionText.trim() === canonicalText.trim() ? 'Соберите предложение' : displayTitle;
@@ -247,6 +842,7 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
 
     return (
       <Box
+        data-testid="question-card-sentence-builder"
         onClick={() => {
           if (isInsideLessonEditor) useEditorStore.getState().selectBlock(block.id);
         }}
@@ -300,6 +896,29 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
           )}
           </Box>
           {isInsideLessonEditor && (
+            <Tooltip title="Переместить наверх">
+              <IconButton
+                size="small"
+                className="nodrag nopan"
+                aria-label="Переместить наверх"
+                disabled={!canMoveToTop}
+                onPointerDownCapture={(event) => event.stopPropagation()}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleMoveToTop();
+                }}
+                sx={{
+                  color: '#9CA3AF',
+                  flexShrink: 0,
+                  '&:hover': { color: '#F3F4F6', bgcolor: 'rgba(255,255,255,0.06)' },
+                }}
+              >
+                <MoveTopIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+          {isInsideLessonEditor && (
             <Tooltip title="Удалить задание">
               <IconButton
                 size="small"
@@ -334,122 +953,143 @@ export function QuestionReferenceCard({ block }: { block: QuestionReferenceBlock
         </Typography>
         {/* 24px between instruction and word block */}
         {sentenceTokens.length > 0 && (
-          <Box sx={{ width: '100%', mt: '24px' }}>
-            <SentenceBuilderPlayer tokens={sentenceTokens} value={sentenceAnswer} onChange={setSentenceAnswer} />
-          </Box>
+          <>
+            <Box sx={{ width: '100%', mt: '24px' }}>
+              <SentenceBuilderPlayer
+                tokens={sentencePresentationTokens}
+                value={sentenceAnswer}
+                onChange={handleSentenceAnswerChange}
+                disabled={editorReadOnly}
+                shuffle={!hasAuthoredPresentationOrder}
+              />
+            </Box>
+            <Box
+              className="nodrag nopan"
+              onPointerDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
+              sx={{
+                mt: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1.5,
+                flexWrap: 'wrap',
+              }}
+            >
+              {!editorReadOnly && (
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={() => {
+                    setSentenceResult(
+                      isSentenceBuilderAnswerCorrect(sentenceTokens, sentenceAnswer.tokenIds)
+                        ? 'CORRECT'
+                        : 'INCORRECT',
+                    );
+                  }}
+                  disabled={sentenceAnswer.tokenIds.length !== sentenceTokens.length}
+                  sx={{ textTransform: 'none' }}
+                >
+                  Проверить
+                </Button>
+              )}
+              {!editorReadOnly && sentenceAnswer.tokenIds.length > 0
+                && sentenceAnswer.tokenIds.length < sentenceTokens.length && (
+                  <Typography sx={{ fontSize: '12px', lineHeight: '16px', color: '#9CA3AF' }}>
+                    Соберите предложение полностью, чтобы проверить ответ.
+                  </Typography>
+                )}
+            </Box>
+            {!editorReadOnly && (
+              <LocalCheckFeedback
+                status={sentenceResult}
+                explanation={sentenceResult != null ? version?.explanation : null}
+              />
+            )}
+          </>
+        )}
+        {sentenceTokens.length === 0 && (
+          <LocalCheckFeedback
+            status={null}
+            unavailableMessage="Для этого задания проверка недоступна."
+          />
         )}
       </Box>
     );
   }
 
-  // Default card for other question types
-  const cardSx = {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    minWidth: 260,
-    maxWidth: 420,
-    borderRadius: 1,
-    border: '1px solid',
-    borderColor: theme.palette.divider,
-    bgcolor: theme.palette.background.paper,
-    overflow: 'hidden',
-    transition: 'border-color 120ms ease',
-    '&:hover': {
-      borderColor: alpha(theme.palette.primary.main, 0.4),
-    },
-  } as const;
+  // ── Card chrome shared by the interactive and the read-only body ──
+  const cardTitle = questionCardTitle(
+    version?.title,
+    questionType,
+    questionDisplayText(version),
+  );
+  const metadataType = questionMetadataType(questionType, cardTitle);
+  const metadata =
+    metadataType || optionsCount > 0 ? (
+      <QuestionCardMetadata type={metadataType} optionsCount={optionsCount} />
+    ) : undefined;
 
-  return (
-    <Box sx={cardSx}>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 1.5,
-          px: 2,
-          py: 1.5,
-        }}
+  // ── INPUT/FILL_GAPS — LOCAL answer draft, no server round-trip ──
+  //
+  // The field structure is the structured `content` of the version the card
+  // displays. The author endpoint (`QUESTION_VIEW`) already returns it, so
+  // the `QUESTION_ANSWER`-protected student endpoint is NOT involved: no
+  // answer is submitted and no `question_attempt` is created.
+  const structuredContent = version?.content ?? null;
+  // `content_json` is raw JSONB: a malformed/legacy row may carry a null
+  // list. The same defensive read as `deserializeContentBlocks`.
+  const contentElements = structuredContent?.content ?? [];
+  const inputDefinitions = structuredContent?.inputs ?? [];
+  const hasLocalInputFields = contentElements.some(
+    (element) => element.type === 'INPUT' && Boolean(element.id),
+  );
+
+  if (hasLocalInputFields && structuredContent) {
+    return (
+      <QuestionCardShell
+        blockId={block.id}
+        title={cardTitle}
+        points={points}
+        isSelected={isSelected}
+        isInsideLessonEditor={isInsideLessonEditor}
+        canMoveToTop={canMoveToTop}
+        onMoveToTop={handleMoveToTop}
+        metadata={metadata}
+        availableWidth={availableWidth}
       >
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 36,
-            height: 36,
-            borderRadius: 1,
-            bgcolor: alpha(theme.palette.primary.main, 0.12),
-            color: theme.palette.primary.main,
-            flexShrink: 0,
-          }}
-        >
-          <QuestionIcon fontSize="small" />
-        </Box>
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography
-            variant="subtitle1"
-            sx={{
-              fontWeight: 600,
-              color: theme.palette.text.primary,
-              lineHeight: 1.4,
-              display: '-webkit-box',
-              WebkitLineClamp: 3,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              wordBreak: 'break-word',
-              '& .katex': {
-                fontSize: '1em',
-              },
-              '& .katex-display': {
-                my: 0.5,
-              },
-            }}
-          >
-            <QuestionText text={questionText} />
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
-            {questionType != null && (
-              <Chip
-                label={QUESTION_TYPE_LABELS[questionType] ?? questionType}
-                size="small"
-                sx={{
-                  height: 20,
-                  fontSize: '0.7rem',
-                  bgcolor: alpha(theme.palette.text.primary, 0.06),
-                  color: theme.palette.text.secondary,
-                }}
-              />
-            )}
-            {points != null && points > 0 && (
-              <Chip
-                label={`${points} баллов`}
-                size="small"
-                variant="outlined"
-                sx={{
-                  height: 20,
-                  fontSize: '0.7rem',
-                  borderColor: alpha(theme.palette.text.primary, 0.12),
-                  color: theme.palette.text.secondary,
-                }}
-              />
-            )}
-            {optionsCount > 0 && (
-              <Chip
-                label={`${optionsCount} вариантов`}
-                size="small"
-                variant="outlined"
-                sx={{
-                  height: 20,
-                  fontSize: '0.7rem',
-                  borderColor: alpha(theme.palette.text.primary, 0.12),
-                  color: theme.palette.text.secondary,
-                }}
-              />
-            )}
-          </Box>
-        </Box>
-      </Box>
-    </Box>
+        <LocalAnswerDraft
+          content={contentElements}
+          inputs={inputDefinitions}
+          readOnly={editorReadOnly}
+          draftKey={`${block.data.questionId}:${version?.id ?? ''}`}
+          explanation={version?.explanation ?? null}
+        />
+      </QuestionCardShell>
+    );
+  }
+
+  // Default read-only card for other text question types
+  return (
+    <QuestionCardShell
+      blockId={block.id}
+      title={cardTitle}
+      points={points}
+      isSelected={isSelected}
+      isInsideLessonEditor={isInsideLessonEditor}
+      canMoveToTop={canMoveToTop}
+      onMoveToTop={handleMoveToTop}
+      metadata={metadata}
+      availableWidth={availableWidth}
+    >
+      <Typography component="div" sx={questionBodySx}>
+        <QuestionDisplay version={version} />
+      </Typography>
+      {questionType === 'INPUT' || questionType === 'FILL_GAPS' ? (
+        <Typography sx={{ mt: 1.5, fontSize: '13px', lineHeight: '18px', color: '#9CA3AF' }}>
+          Поля ввода недоступны: у версии вопроса нет структурированного содержимого.
+        </Typography>
+      ) : null}
+    </QuestionCardShell>
   );
 }
 

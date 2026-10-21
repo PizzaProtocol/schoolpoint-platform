@@ -18,7 +18,8 @@ export interface StudentInputQuestionResponse {
 }
 
 export interface StudentContentElement {
-  type: 'TEXT' | 'INPUT';
+  /** MATH is returned by the backend for structured INPUT/FILL_GAPS content. */
+  type: 'TEXT' | 'INPUT' | 'MATH';
   value?: string;
   id?: string;
 }
