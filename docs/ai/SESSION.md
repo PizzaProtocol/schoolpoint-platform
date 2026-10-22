@@ -1,3 +1,170 @@
+# Session: Фаза 8 — аудит доступа ученика к ARCHIVED упражнению (исследование, Gate 1)
+
+## Контекст
+
+Research-only аудит ограничения L6 из фазы 7: может ли ученик читать вопросы и
+отправлять ответы, когда родительский `Exercise` в статусе `ARCHIVED`. Изменений
+production-кода не предусмотрено.
+
+## Результат (USER DECISION, 2026-10-22)
+
+- **Дефект подтверждён (FACT, severity MEDIUM, не утечка):** submit-пути вопросов
+  не проверяют `ExerciseStatus` — `QuestionAuthorizationService.assertCanSubmit`
+  (:72-75, единственные вызовы — `InputQuestionAnswerService:165`,
+  `SentenceBuilderQuestionService:101`) проверяет только существование/school-скоуп
+  через `resolveExercise`. Ответ сохраняется в `question_attempt` для ARCHIVED и
+  даже DRAFT exercise. Точка сохранения: `InputQuestionAnswerService:216`,
+  `SentenceBuilderQuestionService:114`.
+- **Прецедент:** `PdfExerciseAnswerService.submitAnswers:90` уже отвечает
+  409 `EXERCISE_NOT_PUBLISHED` при `status != PUBLISHED`; чтение PDF — visible-only
+  (`requireExerciseVisible:345`). Т.е. чтение архивного — норма, новая отправка —
+  нет (см. также javadoc `ActivityCommandService.createExerciseReference`:
+  «архивация не влияет на render уже встроенного контента»).
+- **Одобрено (вариант «минимальный фикс»):** серверная проверка ARCHIVED только в
+  `assertCanSubmit` (покрывает оба submit-пути из одной точки), чтение не трогать,
+  без новых permission/миграций/DTO. Код 409 — выбрать при реализации
+  (`EXCRE_EXERCISE_ARCHIVED` vs единообразный `EXERCISE_NOT_PUBLISHED`).
+- **Одобрено (fail-closed, без компенсации):** незавершённая работа в
+  архивированном упражнении остаётся незавершённой, уровень 2 закрыт;
+  `StudentAssignmentCompletionService` не меняется (Option C сохраняется).
+
+## Ключевые факты
+
+1. Read path: `GET /api/v1/questions/{id}/student` + `/sentence-builder/student` —
+   статуса exercise нет нигде (в DTO статуса тоже нет) → 200 для ARCHIVED.
+2. Публикация версии вопроса (`QuestionVersionService.publishVersion:46`) не
+   проверяет статус exercise → состояние «вопрос PUBLISHED внутри ARCHIVED
+   exercise» достижимо (N1).
+3. Legacy-модуль `question` (таблицы `questions`/`student_question_attempts`) не
+   связан с `Exercise` — обхода school-scoped цепочки нет; PDF-путь защищён;
+   teacher `GET .../attempts` — только чтение.
+4. Тестов на ARCHIVED-exercise в student-путях нет (пробел N3); TOCTOU между
+   resolveExercise и save остаётся (N2, у exercise есть `version` для optimistic
+   lock).
+5. Frontend: `StudentQuestionPage` generic-ошибки, фильтрации нет и не может
+   быть контролем доступа.
+
+## Файлы
+
+- Изменены только документы: `docs/ai/assessment.md` (раздел
+  «L6 audit» в блоке Assignment domain model), `docs/ai/SESSION.md` (эта запись).
+- Код, тесты, API, БД — **без изменений**; фикс выполняется отдельной фазой.
+
+---
+
+# Session: Фаза 7 — доменная модель назначения и жизненный цикл завершения (исследование, Gate 1)
+
+## Контекст
+
+Исследовательская фаза без изменений кода, миграций и API. Цель — определить
+доменную модель назначения работы ученику и соотнести её с механизмом завершения
+фазы 6. Уровень работы: Level 3 (архитектурное решение, Approval Gate).
+
+## Результат (USER DECISION, 2026-10-22)
+
+- **Одобрен вариант C**: завершение назначенной работы остаётся вычисляемым
+  свойством `Exercise` (источник истины — `StudentAssignmentCompletionService`,
+  семантика фазы 6 не меняется). Модель назначения (вариант B) отложена до
+  конкретного триггера T1/T2/T3 (назначение классу/ученику; срок/закрытие,
+  влияющее на раскрытие; состав из типов без `question_attempt`).
+- **Мёртвые элементы оставлены как есть** (user decision): `AssignmentStatus`,
+  `AssignmentTarget` (0 использований), `quiz_attempt.quiz_assignment_id`
+  (nullable, без FK/таблицы, всегда `null`), `QuizCompletedEvent` (не
+  публикуется). НЕ использовать как основу без отдельного approved-дизайна.
+
+## Ключевые факты (подтверждено кодом/миграциями)
+
+1. `QuizAssignment` как сущность/таблица не существует — только «висячая»
+   колонка в `V7__create_assessment.sql:116`; `quiz_attempt` пишется
+   исключительно onboarding `QuizService` (`quizAssignmentId = null`).
+2. Три разрозненные модели попыток: `question_attempt` (assessment, фаза 6),
+   `quiz_attempt` (onboarding), `student_question_attempts` (legacy V11,
+   геймификация).
+3. `Homework`/`HomeworkItem` (V143) — авторская композиция на Lesson;
+   `HomeworkItem.exercise_id` FK → **`activity`**, а не библиотечный `exercise`;
+   связи с учеником нет ни у Homework, ни у Exercise; `student_profiles.class_id`
+   существует, но нигде не читается для назначения.
+4. У студента нет списка назначенной работы (`StudentRoutes.tsx` — заглушки
+   lessons/tests; только маршрут `questions/:questionId` по прямой ссылке).
+5. Ограничения текущего вычисляемого завершения L1–L7 и триггеры T1–T3
+   зафиксированы в `docs/ai/assessment.md` (раздел «Assignment domain model»).
+
+## Файлы
+
+- Изменены только документы: `docs/ai/assessment.md` (раздел
+  «Assignment domain model (Phase 7 decision)»), `docs/ai/SESSION.md` (эта запись).
+- Код, миграции, API, тесты, поведение фазы 6 — **без изменений**.
+
+---
+
+# Session: Фаза 6 — завершение назначенной работы и раскрытие обратной связи
+
+## Контекст
+
+Фаза 6 связывает подтверждённое завершение назначенной работы с существующим
+двухуровневым механизмом `answerFeedback`: уровень 2 (авторское объяснение)
+открывается ученику только после подтверждённого завершения всей работы и
+никогда — в режиме `CREATOR_ONLY`. Новых статусов/моделей/миграций нет.
+
+## Что сделано (FACT)
+
+1. **Источник истины завершения.** Новый
+   `assessment/application/service/StudentAssignmentCompletionService`:
+   контейнер работы — `Exercise`, которому принадлежит вопрос; элементы —
+   опубликованные неудалённые вопросы упражнения
+   (`AssessmentQuestionRepository.findWorkQuestionIdsByExerciseId`); элемент
+   выполнен, когда у ученика есть `question_attempt` по нему (независимо от
+   корректности); работа завершена, когда выполнены все элементы
+   (`QuestionAttemptRepository.findAttemptedQuestionIdsByStudentAndExercise`).
+   Fail-closed: пустая работа / неизвестные id → `false`.
+2. **Серверное раскрытие.** `AnswerFeedbackModePolicy.applyPolicy(...,
+   assignmentCompleted)`: `AFTER_COMPLETION` раскрывает вердикт только после
+   подтверждённого завершения; `CREATOR_ONLY` — никогда. Уровень 2 для ученика —
+   только авторский `explanation`; референсный ответ (`correctAnswers`) ученику
+   не отправляется вовсе (`QUESTION_VIEW` не выдаётся STUDENT, V196).
+3. **DTO.** `StudentInputQuestionResponse` и `InputAnswerResult` получили поля
+   `assignmentCompleted` (boolean) и `explanation` (null, пока уровень 2 не
+   раскрыт). `GET .../student` и `POST .../answer` вычисляют состояние на сервере.
+4. **Фронтенд.** `StudentQuestionPage` передаёт `assignmentCompleted` в
+   `resolveFeedbackVisibility` (fail-closed при отсутствии поля), при смене
+   вопроса/версии сбрасывается результат (`setResult(null)` — ранее вердикт
+   «прилипал» к следующему вопросу).
+5. **Тесты.** Бэкенд: `AssignmentCompletionIntegrationTest` (10),
+   `StudentAssignmentCompletionServiceTest` (8), `AnswerFeedbackModePolicyTest` (9).
+   Фронтенд: +8 тестов в `StudentQuestionPage.test.tsx` (закрытый уровень 2 до
+   завершения, fail-closed, раскрытие после завершения, перезагрузка,
+   CREATOR_ONLY ×2, изоляция состояния между вопросами, сброс вердикта).
+
+## Валидация
+
+- Юнит: `AnswerFeedbackModePolicyTest` 9/9, `StudentAssignmentCompletionServiceTest` 8/8.
+- Интеграция (schoolpoint_phase6): `AssignmentCompletionIntegrationTest` 10/10.
+- Фронтенд: vitest `features/student`, `features/question-player`,
+  `features/lesson-editor/blocks/question-reference` — 304/304 (19 файлов).
+  ESLint по изменённым файлам — 0 ошибок; `typecheck` — ошибки только в
+  чужом WIP (lesson-editor/task-editor), не в файлах фазы 6.
+- `InputQuestionIntegrationTest` (3), `FillGapsStudentIntegrationTest` (8),
+  `EvaluationModeIntegrationTest` (9) падают идентично на HEAD-базовой линии
+  (worktree `sp-head-baseline`, те же 19–20 падений) — ПРЕСУЩЕСТВУЮЩИЕ
+  (устаревшие пути `$.inputResults.*`/`$.inputs[0].effectiveEvaluationMode`,
+  дрейф V196, ограничение `correct NOT NULL`), фазой не вызваны, не тронуты.
+
+## Файлы
+
+- Бэкенд: `StudentAssignmentCompletionService` (новый),
+  `InputQuestionAnswerService`, `AnswerFeedbackModePolicy`,
+  `InputAnswerResult`, `StudentInputQuestionResponse`,
+  `AssessmentQuestionRepository`, `QuestionAttemptRepository`,
+  тесты: `AssignmentCompletionIntegrationTest` (новый),
+  `StudentAssignmentCompletionServiceTest` (новый),
+  `AnswerFeedbackModePolicyTest`.
+- Фронтенд: `StudentQuestionPage.tsx`, `StudentQuestionPage.test.tsx`,
+  `StudentQuestionResult.tsx`, `StudentQuestionResult.test.tsx` (новый),
+  `useStudentQuestion.ts`, `StudentQuestion.ts`, `QuestionReferenceBlock.tsx`.
+- Документация: `docs/ai/assessment.md`.
+
+---
+
 # Session: Фаза 5 — обязательный минимум отправки ответов (исправления)
 
 ## Контекст
