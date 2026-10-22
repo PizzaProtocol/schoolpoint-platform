@@ -61,6 +61,16 @@ export const StudentQuestionPage: React.FC = () => {
   // produces a result.
   const [result, setResult] = useState<StudentAnswerResult | null>(null);
 
+  // Server-confirmed state of the whole assigned work. The question response
+  // carries it, and every answer result refreshes it — the answer that finishes
+  // the work brings the confirmed state, so the second feedback level opens
+  // without an extra request. The client never infers completion on its own.
+  const [assignmentCompleted, setAssignmentCompleted] = useState(false);
+
+  // The author's explanation as disclosed by the server (null while the second
+  // feedback level is closed).
+  const [disclosedExplanation, setDisclosedExplanation] = useState<string | null>(null);
+
   // Ids of the fields of the version that is currently on screen. They are
   // the authoritative list for the submitted payload.
   const inputIds = useMemo(
@@ -76,6 +86,14 @@ export const StudentQuestionPage: React.FC = () => {
   if (answersVersionId !== questionVersionId) {
     setAnswersVersionId(questionVersionId);
     setAnswers(createEmptyAnswers(question?.inputs ?? []));
+    // The completion state and the disclosed explanation belong to the work of
+    // the question that is on screen — a different question means a different
+    // assignment.
+    setAssignmentCompleted(question?.assignmentCompleted ?? false);
+    setDisclosedExplanation(question?.explanation ?? null);
+    // The verdict of the previous question describes a different assignment:
+    // it is never shown under the question that is now on screen.
+    setResult(null);
   }
 
   // Guards a repeated click: the pending flag of the mutation only changes
@@ -84,15 +102,16 @@ export const StudentQuestionPage: React.FC = () => {
   const submitInFlightRef = useRef(false);
 
   // Feedback visibility policy (two levels): verdict is always shown immediately,
-  // reference answer/explanation only after confirmed assignment completion.
-  // On the student page there is no assignment completion signal — fail-closed.
+  // the author's feedback (explanation) only after the confirmed completion of the
+  // whole assigned work. The completion state comes from the server — the client
+  // never treats a single answered question as a completion.
   const feedbackVisibility: FeedbackVisibility = useMemo(
     () => resolveFeedbackVisibility({
       audience: 'STUDENT',
       answerFeedbackMode: question?.answerFeedbackMode ?? 'IMMEDIATE',
-      assignmentCompleted: false,
+      assignmentCompleted,
     }),
-    [question?.answerFeedbackMode],
+    [assignmentCompleted, question?.answerFeedbackMode],
   );
 
   const handleAnswerChange = useCallback((id: string, value: string) => {
@@ -119,6 +138,10 @@ export const StudentQuestionPage: React.FC = () => {
         answers: payload,
       });
       setResult(response);
+      // The server confirms the state of the whole assigned work after this
+      // attempt — including the attempt that completes it.
+      setAssignmentCompleted(response.assignmentCompleted ?? false);
+      setDisclosedExplanation(response.explanation ?? null);
     } catch {
       // The attempt failed: no result is shown, the entered answers stay in
       // the form and the student can try again. The reason is reported
@@ -196,7 +219,7 @@ export const StudentQuestionPage: React.FC = () => {
           <StudentQuestionResult
             result={result}
             feedbackVisibility={feedbackVisibility}
-            explanation={question.explanation ?? null}
+            explanation={disclosedExplanation}
           />
         )}
 

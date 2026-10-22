@@ -6,6 +6,7 @@ export type QuestionEvaluationStatus = 'EVALUATED' | 'PENDING' | 'NOT_EVALUATED'
 export interface StudentInputDefinition {
   id: string;
   inputType: InputType;
+  evaluationMode: 'IMMEDIATE' | 'DEFERRED' | 'NO_EVALUATION';
 }
 
 export interface StudentInputQuestionResponse {
@@ -15,6 +16,13 @@ export interface StudentInputQuestionResponse {
   inputs: StudentInputDefinition[];
   points: number;
   answerFeedbackMode: AnswerFeedbackMode;
+  /**
+   * Server-confirmed completion of the whole assigned work.
+   * Optional: a server that does not send it is treated as "not completed"
+   * (fail-closed) — the client never infers completion on its own.
+   */
+  assignmentCompleted?: boolean;
+  explanation?: string | null;
 }
 
 export interface StudentContentElement {
@@ -36,4 +44,12 @@ export interface StudentAnswerResult {
   correct: boolean | null;
   earnedPoints: number | null;
   maxPoints: number;
+  /**
+   * Server-confirmed completion of the whole assigned work after this attempt.
+   * The answer that finishes the work carries the confirmed state, so the
+   * second feedback level opens without an extra request.
+   */
+  assignmentCompleted?: boolean;
+  /** Author's explanation — disclosed by the server only when the policy allows. */
+  explanation?: string | null;
 }

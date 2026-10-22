@@ -346,4 +346,192 @@ describe('StudentQuestionPage — отправка и проверка отве�
 
     await waitFor(() => expect(resetButton).toBeEnabled());
   });
+
+  it('результат предыдущего вопроса не показывается под другим вопросом', async () => {
+    const user = userEvent.setup();
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '4');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+    expect(await screen.findByText('Ответ верный')).toBeInTheDocument();
+
+    // Другой вопрос — другая работа: её вердикт ещё не получен.
+    await user.click(screen.getByRole('button', { name: 'switch-question' }));
+
+    await waitFor(() => expect(field(container, 'gap_1')).toBeInTheDocument());
+    expect(screen.queryByText('Ответ верный')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ответить' })).toBeInTheDocument();
+  });
+});
+
+const EXPLANATION = '10 + 2 = 12';
+
+/** The question response of a work the server has already confirmed as completed. */
+const COMPLETED_QUESTION = {
+  ...INPUT_QUESTION,
+  assignmentCompleted: true,
+  explanation: EXPLANATION,
+};
+
+/** The question response of a work that is not completed yet. */
+const UNCOMPLETED_QUESTION = {
+  ...INPUT_QUESTION,
+  assignmentCompleted: false,
+};
+
+/** The answer result of the attempt that finishes the whole work. */
+const COMPLETING_RESULT = {
+  ...EVALUATED_RESULT,
+  assignmentCompleted: true,
+  explanation: EXPLANATION,
+};
+
+describe('StudentQuestionPage — раскрытие второго уровня обратной связи', () => {
+  beforeEach(() => {
+    getStudentQuestion.mockReset();
+    submitAnswer.mockReset();
+    getStudentQuestion.mockImplementation((questionId: string) =>
+      Promise.resolve(questionId === 'q-2' ? FILL_GAPS_QUESTION : INPUT_QUESTION),
+    );
+    submitAnswer.mockResolvedValue(EVALUATED_RESULT);
+  });
+
+  it('до завершения работы второй уровень закрыт: вердикт есть, объяснения нет', async () => {
+    const user = userEvent.setup();
+    getStudentQuestion.mockResolvedValue(UNCOMPLETED_QUESTION);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '4');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+
+    // Уровень 1 (вердикт) доступен сразу.
+    expect(await screen.findByText('Ответ верный')).toBeInTheDocument();
+    // Уровень 2 скрыт.
+    expect(screen.queryByText('Объяснение')).toBeNull();
+    expect(screen.queryByText(EXPLANATION)).toBeNull();
+  });
+
+  it('объяснение из ответа сервера скрыто, пока работа не подтверждена как завершённая', async () => {
+    const user = userEvent.setup();
+    // Объяснение пришло в ответе, но завершение не подтверждено — клиент
+    // не раскрывает уровень 2 (fail-closed).
+    submitAnswer.mockResolvedValue({ ...EVALUATED_RESULT, explanation: EXPLANATION });
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '4');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+
+    expect(await screen.findByText('Ответ верный')).toBeInTheDocument();
+    expect(screen.queryByText('Объяснение')).toBeNull();
+    expect(screen.queryByText(EXPLANATION)).toBeNull();
+  });
+
+  it('ответ, завершающий работу, раскрывает второй уровень сразу — без перезагрузки', async () => {
+    const user = userEvent.setup();
+    getStudentQuestion.mockResolvedValue(UNCOMPLETED_QUESTION);
+    submitAnswer.mockResolvedValue(COMPLETING_RESULT);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '2');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+
+    expect(await screen.findByText('Ответ верный')).toBeInTheDocument();
+    expect(screen.getByText('Объяснение')).toBeInTheDocument();
+    expect(screen.getByText(EXPLANATION)).toBeInTheDocument();
+  });
+
+  it('после перезагрузки страницы завершённая работа открывает второй уровень по данным сервера', async () => {
+    const user = userEvent.setup();
+    // Свежая загрузка страницы — состояние берётся из ответа сервера.
+    getStudentQuestion.mockResolvedValue(COMPLETED_QUESTION);
+    submitAnswer.mockResolvedValue(COMPLETING_RESULT);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '2');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+
+    expect(await screen.findByText('Ответ верный')).toBeInTheDocument();
+    expect(screen.getByText(EXPLANATION)).toBeInTheDocument();
+  });
+
+  it('CREATOR_ONLY: авторская обратная связь не показывается даже после завершения', async () => {
+    const user = userEvent.setup();
+    getStudentQuestion.mockResolvedValue({
+      ...INPUT_QUESTION,
+      answerFeedbackMode: 'CREATOR_ONLY' as const,
+      assignmentCompleted: true,
+    });
+    // Сервер маскирует вердикт и не раскрывает объяснение в режиме CREATOR_ONLY.
+    submitAnswer.mockResolvedValue({
+      ...EVALUATED_RESULT,
+      evaluationStatus: 'PENDING' as const,
+      inputStatuses: { input_1: 'HIDDEN' as const },
+      correct: null,
+      earnedPoints: null,
+      assignmentCompleted: true,
+    });
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '2');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+
+    // Уровень 1 замаскирован сервером, уровень 2 не раскрыт.
+    expect(await screen.findByText('Ответ отправлен')).toBeInTheDocument();
+    expect(screen.queryByText('Ответ верный')).toBeNull();
+    expect(screen.queryByText('Объяснение')).toBeNull();
+    expect(screen.queryByText(EXPLANATION)).toBeNull();
+  });
+
+  it('CREATOR_ONLY: объяснение не показывается, даже если попало в ответ клиенту', async () => {
+    const user = userEvent.setup();
+    getStudentQuestion.mockResolvedValue({
+      ...INPUT_QUESTION,
+      answerFeedbackMode: 'CREATOR_ONLY' as const,
+    });
+    // Защита глубины: клиентская политика не раскрывает уровень 2 в CREATOR_ONLY
+    // даже при наличии данных в ответе.
+    submitAnswer.mockResolvedValue(COMPLETING_RESULT);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '2');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+
+    await screen.findByText('Ответ верный');
+    expect(screen.queryByText('Объяснение')).toBeNull();
+    expect(screen.queryByText(EXPLANATION)).toBeNull();
+  });
+
+  it('состояние завершения одного вопроса не открывает уровень 2 у другого вопроса', async () => {
+    const user = userEvent.setup();
+    getStudentQuestion.mockResolvedValue(COMPLETED_QUESTION);
+    submitAnswer.mockResolvedValue(COMPLETING_RESULT);
+    const { container } = renderPage();
+
+    await waitFor(() => expect(field(container, 'input_1')).toBeInTheDocument());
+    await user.type(field(container, 'input_1'), '2');
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+    expect(await screen.findByText(EXPLANATION)).toBeInTheDocument();
+
+    // Переход к другому вопросу: его работа не завершена, состояние первого
+    // вопроса не переносится.
+    getStudentQuestion.mockResolvedValue({ ...FILL_GAPS_QUESTION, assignmentCompleted: false });
+    submitAnswer.mockResolvedValue(EVALUATED_RESULT);
+    await user.click(screen.getByRole('button', { name: 'switch-question' }));
+
+    await waitFor(() => expect(field(container, 'gap_1')).toBeInTheDocument());
+    expect(screen.queryByText(EXPLANATION)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Ответить' }));
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(2));
+    await screen.findByText('Ответ верный');
+    expect(screen.queryByText('Объяснение')).toBeNull();
+    expect(screen.queryByText(EXPLANATION)).toBeNull();
+  });
 });

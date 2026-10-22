@@ -20,20 +20,20 @@ const multiGapContent: StudentContentElement[] = [
 ];
 
 const textInputs: StudentInputDefinition[] = [
-  { id: 'gap-1', inputType: 'TEXT' },
+  { id: 'gap-1', inputType: 'TEXT', evaluationMode: 'IMMEDIATE' },
 ];
 
 const multiInputs: StudentInputDefinition[] = [
-  { id: 'gap-1', inputType: 'TEXT' },
-  { id: 'gap-2', inputType: 'NUMBER' },
+  { id: 'gap-1', inputType: 'TEXT', evaluationMode: 'IMMEDIATE' },
+  { id: 'gap-2', inputType: 'NUMBER', evaluationMode: 'IMMEDIATE' },
 ];
 
 const numberInputs: StudentInputDefinition[] = [
-  { id: 'gap-1', inputType: 'NUMBER' },
+  { id: 'gap-1', inputType: 'NUMBER', evaluationMode: 'IMMEDIATE' },
 ];
 
 const decimalInputs: StudentInputDefinition[] = [
-  { id: 'gap-1', inputType: 'DECIMAL' },
+  { id: 'gap-1', inputType: 'DECIMAL', evaluationMode: 'IMMEDIATE' },
 ];
 
 const numberContent: StudentContentElement[] = [
