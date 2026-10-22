@@ -138,9 +138,19 @@ Three states, never mixed:
 - **During drag:** frames go overlay → node; on drag-stop the commit goes
   through the canonical `setBlockPositions()` path (same path used by the
   «Переместить наверх» command, `blocks/pdf/pdfMoveToTop.ts` — pure
-  resolver: `targetY = min(others.y) − PLACEMENT_STEP`, X preserved, `null`
-  when already topmost). The caller then merges the result into the layout
-  overlay (entry merged, never replaced by a bare position).
+  resolver: the card goes to the padded top-left corner of the CURRENT visible
+  React Flow pane (`visiblePaneRect` → `visiblePaneInterior`,
+  `INSERTION_PADDING` = 16) and the first FREE row scanning down; every
+  overlapping rect pushes the candidate below its bottom edge plus `STACK_GAP`
+  (16), clamped to the pane's last valid row, so existing blocks never overlap
+  and are never moved. The pane DOM excludes the sidebar/header/toolbar and the
+  px → flow conversion inverts pan/zoom, so flow `x = 0` is not the visible
+  left edge. Without live pane geometry (preview/unit surfaces) the legacy
+  content-origin fallback is preserved. Real size precedence: live measured
+  card size → overlay size → per-type floor; height is used to clear a lower
+  block inside the candidate's span. An already-reached target returns `null`,
+  so repeated presses are a no-op). The caller then merges the result into the
+  layout overlay (entry merged, never replaced by a bare position).
 - **What is saved:** `block.position` via the document PUT.
   **What is NOT saved:** overlay x/y at rest, ReactFlow viewport, PDF
   internal zoom/page (§10).
@@ -331,9 +341,47 @@ Three concepts, three storages — do not conflate:
   `nodrag nopan`. The asset-less shell is fully `nodrag` (the dropzone IS
   the control). Breaking this contract freezes PDF gestures into node
   drags or makes buttons drag the canvas.
-- «Переместить наверх» (`pdfMoveToTop.ts` + `PdfBlockEditor.moveToTop`):
-  canonical `setBlockPositions()` + overlay merge, X preserved, sizes and
-  runtime untouched, read-only guarded.
+- «Переместить наверх» (`pdfMoveToTop.ts` → shared `commitMoveToTop`):
+  canonical `setBlockPositions()` + overlay merge, sizes and runtime
+  untouched, read-only guarded. The command places the card at the padded
+  top-left corner of the CURRENT visible React Flow pane (`visiblePaneRect` →
+  `visiblePaneInterior`, `INSERTION_PADDING` = 16), then the first free row
+  scanning down. The pane already excludes the sidebar/header/toolbar and the
+  transform inverts pan/zoom, so neither the card's previous `x` nor flow
+  `x = 0` (a document coordinate that can be off-screen/under the sidebar)
+  determines the result. Collisions are cleared by pushing the candidate below
+  the bottom edge of every overlapped rect plus `STACK_GAP`; when that row
+  would leave the working area, a free slot inside the pane is searched first
+  and only then the row below the content is used (the no-overlap invariant
+  wins over the "inside the pane" preference — the canvas is pannable). Only
+  the selected block moves. Without live pane geometry the legacy
+  content-origin fallback remains. The resolver reads the live measured card
+  size first, so a tall card cannot overlap a lower block that sits inside its
+  span; a neighbour whose painted size is UNKNOWN is never shrunk to its
+  per-type floor (the question card paints far taller than its 640 × 400
+  floor) — it is extended to the tallest measured card of its type and down to
+  the bottom of the known content (`conservativeCollisionRects`). A card that
+  paints in another plane (the pinned band, the panel's expanded PDF) occupies
+  no canvas space and is excluded via `options.isCanvasBlock`. A pinned
+  SENTENCE_BUILDER (flex `order = position.y`, no canvas node) uses the
+  pinned-specific branch: above the current top row, `x` preserved, so the
+  command never moves it DOWN the pinned order. Shared by the canvas cards that
+  expose the button (`PDF`, `QUESTION_REFERENCE`, `ACTIVITY_REFERENCE`,
+  `EPUB`); the interactive-PDF/Image pin is presentation-only and is NOT routed
+  here (see §10a).
+
+### 10a. Two PDF scenarios — do not mix the models
+
+| | Standalone Lesson PDF | Interactive PDF inside an exercise |
+|---|---|---|
+| Canvas block | `type: 'PDF'` (`PdfBlockData`: `assetId`, fields, annotations) | `type: 'QUESTION_REFERENCE'` (`activityId` + `questionId` only) |
+| PDF bytes / fields | Lesson media asset + `PdfBlockData` | Exercise (`question.exerciseId` + `pdf_exercise_documents`); never in `lesson_document` |
+| Renderer | `PdfNode` → `PdfBlockEditor` → `LessonPdfHost` | `QuestionReferenceNode` (anchor only) + `InteractivePdfOverlayLayer` → `InteractivePdfCard` |
+| Pin / move-top | «Переместить наверх» (`ArrowUpward`) → `commitMoveToTop` — writes canonical `block.position` + `saveBlockLayout` | Pin (`PushPin` «Закрепить PDF сверху») → `PdfCardStateContext.togglePinned` — presentation only: card between overlay anchor and the pinned area; enables the full editor workspace; never writes `block.position` / `blockLayout` |
+| Wrong coupling | — | Wiring this pin to `commitMoveToTop` would move the *exercise question card* as if it were a PDF block (or an invisible 2×2 pinned placeholder) — the wrong object |
+
+Interactive Image uses the same presentation pin (`togglePinned`) and is
+unrelated to `commitMoveToTop`.
 
 ### 11. Panel (`pdfPanelStore` + `PdfPanelDock` + `LessonEditor`)
 
@@ -648,7 +696,7 @@ Explicit rules (all verified in code):
 | Lesson commands | `…/blocks/pdf/pdfBlockCommands.ts` | Single `deletePdfBlock` / `commitPdfBlockAsset` for node + panel |
 | Lesson validation | `…/blocks/pdf/pdfValidation.ts` | Extension + size client check |
 | Lesson pick flow | `…/blocks/pdf/pdfPickRequest.ts` | Sync native picker + per-block outcome handoff |
-| Lesson move-top | `…/blocks/pdf/pdfMoveToTop.ts` | Pure topmost-position resolver |
+| Lesson move-top | `…/blocks/pdf/pdfMoveToTop.ts` | Pure visible-pane move-to-top resolver (content-origin fallback) |
 | Lesson portal | `…/blocks/pdf/pdfPortalTransplant.ts` | `useStablePortalBox` — stable container + DOM transplant |
 | Canvas node | `…/components/PdfNode.tsx` | ReactFlow node, permanent editor host, resize, hidden-while-expanded |
 | Panel dock | `…/components/PdfPanelDock.tsx` | Presentation-only dock: header, menus, states, portal target |

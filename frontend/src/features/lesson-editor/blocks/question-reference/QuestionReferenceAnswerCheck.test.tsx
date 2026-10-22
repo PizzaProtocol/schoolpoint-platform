@@ -109,13 +109,13 @@ function sentenceVersion(overrides: Record<string, unknown> = {}) {
   });
 }
 
-function questionResponse(version: unknown) {
+function questionResponse(version: unknown, publishedVersion: unknown = null) {
   return {
     id: 'q-1',
     createdBy: 1,
     exerciseId: 7,
     currentVersion: version,
-    publishedVersion: null,
+    publishedVersion,
     snapshotId: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
@@ -404,6 +404,101 @@ describe('FILL_GAPS local check', () => {
     expect(screen.queryByRole('button', { name: 'Проверить' })).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('never reveals the reference answer — not in text, not in attributes, not in a hint', () => {
+    // A reference that the author does NOT type: if it ever appeared, it could
+    // only come from the feedback UI (audit Ф5 / Б5).
+    state.question = {
+      data: questionResponse(baseVersion({
+        content: {
+          content: [
+            { type: 'TEXT', value: 'Ответ: ' },
+            { type: 'INPUT', id: 'p1' },
+            { type: 'TEXT', value: ' и ещё: ' },
+            { type: 'INPUT', id: 'p2' },
+          ],
+          inputs: [
+            { id: 'p1', inputType: 'TEXT', correctAnswers: ['ТАЙНЫЙ-ЭТАЛОН'], caseSensitive: false },
+            { id: 'p2', inputType: 'TEXT', correctAnswers: ['верный'], caseSensitive: false },
+          ],
+        },
+      })),
+      isLoading: false,
+      error: null,
+    };
+    const { container } = renderCard();
+
+    fireEvent.change(fieldInput('p1'), { target: { value: 'неверно' } });
+    fireEvent.change(fieldInput('p2'), { target: { value: 'верный' } });
+    fireEvent.click(checkButton());
+
+    // The verdict and the per-field status are shown…
+    expect(screen.getByRole('status')).toHaveTextContent('Пока неверно');
+    expect(screen.getByText('Поле 1: неверно')).toBeInTheDocument();
+    // …but the reference answer itself never reaches the DOM.
+    expect(screen.queryByText('ТАЙНЫЙ-ЭТАЛОН')).toBeNull();
+    expect(container.innerHTML).not.toContain('ТАЙНЫЙ-ЭТАЛОН');
+    expect(container.innerHTML).not.toContain('title="ТАЙНЫЙ-ЭТАЛОН"');
+    expect(container.innerHTML).not.toContain('placeholder="ТАЙНЫЙ-ЭТАЛОН"');
+  });
+});
+
+/**
+ * Версия вопроса в авторском предпросмотре (решение Q3 аудита).
+ *
+ * Проверяется ЧЕРНОВИК (`currentVersion`) — опубликованная версия не должна
+ * подменяться молча, иначе автор проверял бы не то задание, которое сохранил.
+ */
+describe('local check — версия вопроса в авторском предпросмотре', () => {
+  /** Опубликованная версия с ДРУГИМИ полями и ДРУГИМ эталоном. */
+  function publishedVersion() {
+    return baseVersion({
+      id: 'qv-published',
+      title: 'Опубликованная версия',
+      content: {
+        content: [{ type: 'TEXT', value: 'Опубликовано: ' }, { type: 'INPUT', id: 'pub1' }],
+        inputs: [{ id: 'pub1', inputType: 'TEXT', correctAnswers: ['опубликованный'], caseSensitive: false }],
+      },
+    });
+  }
+
+  it('checks the draft (currentVersion), not the published version', () => {
+    state.question = {
+      data: questionResponse(baseVersion(), publishedVersion()),
+      isLoading: false,
+      error: null,
+    };
+    const { container } = renderCard();
+
+    // Поля черновика доступны, поля опубликованной версии — нет.
+    expect(fieldInput('p1')).toBeInTheDocument();
+    expect(fieldInput('p2')).toBeInTheDocument();
+    expect(screen.queryByTestId('input-pub1')).toBeNull();
+    expect(screen.queryByText('Опубликовано: ')).toBeNull();
+
+    // Эталон черновика ('4'/'y') определяет вердикт — опубликованный
+    // эталон ('опубликованный') не используется.
+    fillCorrectAnswer();
+    fireEvent.click(checkButton());
+
+    expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+    expect(container.innerHTML).not.toContain('опубликованный');
+  });
+
+  it('degrades safely when neither a draft nor a published version is available', () => {
+    state.question = {
+      data: questionResponse(null, null),
+      isLoading: false,
+      error: null,
+    };
+    const { container } = renderCard();
+
+    // Карточка остаётся читаемой и НЕ показывает ложный вердикт.
+    expect(screen.getByText('Без текста')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Проверить' })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(container.querySelectorAll('input')).toHaveLength(0);
+  });
 });
 
 describe('local check — invalidation when the checked data changes (D-B)', () => {
@@ -614,6 +709,27 @@ describe('local check — обратная связь: вердикт сразу
     expect(screen.getByRole('status')).toHaveTextContent('Верно!');
     expect(screen.getByText('Сложите числа.')).toBeInTheDocument();
   });
+
+  it.each(['CREATOR_ONLY', 'AFTER_COMPLETION'] as const)(
+    'CREATOR_ONLY/AFTER_COMPLETION не блокируют авторскую проверку (%s)',
+    (mode) => {
+      // Политика маскирования относится к ученику; автор (аудитория AUTHOR)
+      // видит вердикт и свою обратную связь при любом режиме — проверка в
+      // предпросмотре не должна «отключаться» для заданий с этими режимами.
+      publishExplained({ answerFeedbackMode: mode });
+      renderCard();
+
+      // Кнопка проверки НЕ скрыта политикой (в отличие от readOnly/unavailable).
+      expect(checkButton()).toBeInTheDocument();
+      fillCorrectAnswer();
+      expect(checkButton()).toBeEnabled();
+      fireEvent.click(checkButton());
+
+      expect(screen.getByRole('status')).toHaveTextContent('Верно!');
+      expect(screen.getByText('Объяснение')).toBeInTheDocument();
+      expect(screen.getByText('Сложите числа.')).toBeInTheDocument();
+    },
+  );
 });
 
 describe('SENTENCE_BUILDER local check', () => {

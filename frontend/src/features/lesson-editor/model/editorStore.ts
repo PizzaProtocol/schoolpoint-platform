@@ -17,7 +17,7 @@ import { createBlock } from '../registry/blockRegistry';
 import { ensureBlocksRegistered } from '../registry/index';
 import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition, isLocalOnlyBlock } from './adapters';
 import { usePdfPanelStore } from './pdfPanelStore';
-import { shiftBlocksBelow } from './blockLayout';
+import { DEFAULT_BLOCK_POSITION, PLACEMENT_STEP, shiftBlocksBelow } from './blockLayout';
 import { inlineNodesHaveContent } from './textAst';
 import type { DrawingBlockContent } from './drawing';
 import { splitStrokesByEraser } from './drawing';
@@ -42,9 +42,9 @@ const historyManager = new HistoryManager<EditorDocument>(emptyDocument(), { deb
   *   - `revision` increments only on real user mutations (autosave trigger);
   *     `setDocument`/`reset`/selection/focus/`markDirty` never bump it.
   *   - `setDocument` (without `force`) never drops local-only blocks
-  *     (asset-less IMAGE/AUDIO/PDF shells the backend cannot persist yet —
-  *     see `isLocalOnlyBlock`): shells absent from the incoming server
-  *     snapshot are re-attached, and the document stays dirty while they
+  *     (asset-less IMAGE/FILE/AUDIO/PDF/EPUB shells the backend cannot
+  *     persist yet — see `isLocalOnlyBlock`): shells absent from the incoming
+  *     server snapshot are re-attached, and the document stays dirty while they
   *     exist. Only an explicit `force` apply (user chose the server version)
   *     replaces them. `reset` always replaces (lesson context is gone).
  *   - `markDirty()`/`markClean()` are pure UI-state flags and NEVER trigger
@@ -186,6 +186,11 @@ interface EditorActions {
    * via the pinned card).
    */
   setAudioPinned: (id: string, pinned: boolean) => void;
+  toggleBlockPin: (id: string, originSize?: { width?: number; height?: number }) => void;
+  /**
+   * Стрелка свёртки: только `collapsed`. Не меняет pin и координаты.
+   */
+  toggleBlockCollapsed: (id: string) => void;
   deleteBlock: (id: string) => void;
   duplicateBlock: (id: string) => void;
   /**
@@ -421,8 +426,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       if (sameShape && options?.force !== true) {
         return;
       }
-      // Local-only shells (asset-less IMAGE/AUDIO/PDF — the backend can
-      // neither store nor return them) survive a passive server-snapshot
+      // Local-only shells (asset-less IMAGE/FILE/AUDIO/PDF/EPUB — the backend
+      // can neither store nor return them) survive a passive server-snapshot
       // apply: re-attach the ones the incoming document does not contain.
       // A server echo / refetch / late hydration must never delete a shell
       // whose upload is still in flight — otherwise the upload commit lands
@@ -643,6 +648,91 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         // selection so keyboard Delete cannot remove it invisibly.
         selectedBlockId: state.selectedBlockId === id ? null : state.selectedBlockId,
         selectedBlockIds: state.selectedBlockIds.filter((selectedId) => selectedId !== id),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+    toggleBlockPin: (id, originSize) => {
+      const state = get();
+      if (state.readOnly) return;
+      const index = state.document.blocks.findIndex((b) => b.id === id);
+      if (index < 0) return;
+
+      const blocks = [...state.document.blocks];
+      const removed = blocks[index];
+      const currentlyPinned = removed.isPinned === true;
+      const next: typeof removed = { ...removed };
+
+      if (!currentlyPinned) {
+        // Pin: remember origin position + size (caller supplies layout size).
+        next.isPinned = true;
+        next.pinnedFromIndex = index;
+        const w = originSize?.width ?? removed.pinnedFromPosition?.width;
+        const h = originSize?.height ?? removed.pinnedFromPosition?.height;
+        next.pinnedFromPosition = {
+          x: removed.position.x,
+          y: removed.position.y,
+          ...(w !== undefined && Number.isFinite(w) && w > 0 ? { width: w } : {}),
+          ...(h !== undefined && Number.isFinite(h) && h > 0 ? { height: h } : {}),
+        };
+        blocks.splice(index, 1);
+        blocks.unshift(next);
+        const others = blocks.filter((b) => b.id !== id).map((b) => b.position);
+        let minY = Number.POSITIVE_INFINITY;
+        for (const pos of others) {
+          if (Number.isFinite(pos.y) && pos.y < minY) minY = pos.y;
+        }
+        const targetY = Number.isFinite(minY) ? minY - PLACEMENT_STEP : DEFAULT_BLOCK_POSITION.y;
+        if (next.position.y !== targetY) {
+          next.position = { x: next.position.x, y: targetY };
+        }
+        blocks[0] = next;
+      } else {
+        // Unpin: restore origin position/index, drop pin flags entirely.
+        const restorePos = removed.pinnedFromPosition;
+        const restoreIndexRaw = typeof removed.pinnedFromIndex === 'number' ? removed.pinnedFromIndex : 0;
+        const clean: typeof removed = { ...next };
+        delete clean.isPinned;
+        delete clean.pinnedFromIndex;
+        delete clean.pinnedFromPosition;
+        if (restorePos != null && Number.isFinite(restorePos.x) && Number.isFinite(restorePos.y)) {
+          clean.position = { x: restorePos.x, y: restorePos.y };
+        }
+        // Size restore is applied by the caller via saveBlockLayout (width/height
+        // live in the layout overlay, not on the document block).
+        blocks.splice(index, 1);
+        const at = Math.max(0, Math.min(restoreIndexRaw, blocks.length));
+        blocks.splice(at, 0, clean);
+      }
+
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+    toggleBlockCollapsed: (id) => {
+      const state = get();
+      if (state.readOnly) return;
+      const index = state.document.blocks.findIndex((b) => b.id === id);
+      if (index < 0) return;
+      const block = state.document.blocks[index];
+      const currentlyCollapsed = block.collapsed === true;
+      const blocks = [...state.document.blocks];
+      if (currentlyCollapsed) {
+        const { collapsed: _drop, ...rest } = block;
+        blocks[index] = rest;
+      } else {
+        blocks[index] = { ...block, collapsed: true };
+      }
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument, { debounce: true }),
         isDirty: true,
         revision: state.revision + 1,
       });

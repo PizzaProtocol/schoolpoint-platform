@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Box, Typography, useTheme } from '@mui/material';
 import {
@@ -44,6 +44,10 @@ import { PencilSurface } from './PencilSurface';
 import { EraserSurface } from './EraserSurface';
 import { focusBlockEditor } from './focusBlockEditor';
 import { useLessonEditorContext } from './LessonEditorContext';
+import { BlockMeasurementProvider } from './BlockMeasurementContext';
+import type { CanvasMeasurement } from './BlockMeasurementContext';
+import { CanvasVisiblePaneProvider } from './CanvasVisiblePaneContext';
+import type { CanvasVisiblePaneValue } from './CanvasVisiblePaneContext';
 import { useEditorBlocks, useEditorFocusedBlockId, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
 import { useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, useEraserSize, usePencilColor, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
 import type { LessonBlock } from '../model/types';
@@ -60,22 +64,26 @@ import {
   INSERTION_PADDING,
   alignBlocksVertically,
   audioFlowWidth,
+  computeAppendedBlockPlacement,
   computeNewBlockPlacement,
   computeVerticalStackCorrections,
   createSettlePoll,
   defaultBlockSizeForType,
   documentBlocksToRects,
+  footprintForNewBlock,
   loadBlockLayouts,
+  paintedCardFlowSize,
   removeBlockLayout,
   resolveContentHeightShift,
   saveBlockLayout,
+  visiblePaneRect,
 } from '../model/blockLayout';
 import { consumeTextSelectionConversion } from '../model/textSelectionSnapshot';import { clearMathInsertionAll, setMathDragging, setMathInsertionPreview, useMathInsertionStore } from '../model/mathInsertion';
 import { usePdfPanelStore } from '../model/pdfPanelStore';
 import { useViewportPersistence } from '../hooks/useViewportPersistence';
 import { MAX_ZOOM, MIN_ZOOM } from '../model/viewportPersistence';
 import { PdfOverlayProvider } from './InteractivePdfOverlayContext';
-import { PdfCardStateProvider } from './PdfCardStateContext';
+import { PdfCardStateProvider, usePdfCardStateLookup } from './PdfCardStateContext';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
 import { InlineBlankSidebar } from './InlineBlankSidebar';
 
@@ -252,7 +260,13 @@ export function deriveStableNodes(
   const prevById = new Map(prev.map((node) => [node.id, node]));
   const selected = new Set(selectedIds);
   const next: Node[] = [];
-  const projected = documentBlocksToCanvasNodes(blocks, layouts, onConversionComplete);
+  const projected = documentBlocksToCanvasNodes(
+    blocks,
+    layouts,
+    onConversionComplete,
+    undefined,
+    audioFlowWidthValue,
+  );
   for (const node of projected) {
     // While a MATH node is being edited (LaTeX editor), node drag is disabled
     // so that text handling inside the editor never drags the node. A focused
@@ -298,10 +312,8 @@ export function deriveStableNodes(
     // outline) behind the small card. An entry WITH a width keeps it: that
     // width came from an intentional manual resize and must not be
     // destroyed (projected by documentBlocksToCanvasNodes above).
-    // Other block types are untouched. `audioFlowWidthValue` stays in the
-    // signature (placement geometry in documentBlocksToRects still reserves
-    // the full-pane footprint for collision) but no longer sizes the node.
-    void audioFlowWidthValue;
+    // Other block types are untouched. `audioFlowWidthValue` is used by
+    // documentBlocksToCanvasNodes for PINNED PDF full-pane width only.
     const nodeWithAudioWidth = nodeWithDrag;
     const nodeWithSelection = selected.has(node.id) ? { ...nodeWithAudioWidth, selected: true } : nodeWithAudioWidth;
     const existing = prevById.get(node.id);
@@ -410,6 +422,9 @@ function CanvasContent(): ReactNode {
     });
   }, []);
   const { lessonId } = useLessonEditorContext();
+  // Pin state per block id — a pinned card paints in the editor-level pinned
+  // band, not in the canvas flow space (see `isCanvasBlock`).
+  const getCardState = usePdfCardStateLookup();
 
   const blocks = useEditorBlocks();
   const focusedBlockId = useEditorFocusedBlockId();
@@ -434,6 +449,46 @@ function CanvasContent(): ReactNode {
   useEffect(() => {
     layoutsRef.current = layouts;
   }, [layouts]);
+  /**
+   * Last known rendered footprint per block (flow units) — the geometry cache
+   * that survives React Flow's measurement drop (see `measureBlock`).
+   */
+  const measuredSizesRef = useRef(new Map<string, BlockSize>());
+
+  /**
+   * Keep the geometry cache in sync with React Flow's measurements.
+   *
+   * React Flow keeps the measured size in its INTERNAL node store and DROPS
+   * it whenever the projection rebuilds a node object (`adoptUserNodes`
+   * copies `measured` from the USER node, and our nodes never carry one); the
+   * ResizeObserver restores it only after the next paint. A geometry command
+   * that runs inside that window — the ADD flow (a picker click) and
+   * «Переместить наверх» (a button click) — would read "no size" and fall
+   * back to the small per-type floor, which is smaller than the painted card:
+   * a new question card would then be placed ON TOP of the block above it.
+   *
+   * The cache therefore mirrors every measurement React Flow publishes, so
+   * the geometry always describes the card the user sees. The nodeLookup
+   * identity changes only when the nodes change (not on pan/zoom), so the
+   * subscription is cheap.
+   */
+  const nodeLookup = useStore(useCallback((s: ReactFlowState) => s.nodeLookup, []));
+  useEffect(() => {
+    for (const [id, node] of nodeLookup) {
+      const width = node.measured?.width;
+      const height = node.measured?.height;
+      if (
+        typeof width === 'number' &&
+        Number.isFinite(width) &&
+        width > 0 &&
+        typeof height === 'number' &&
+        Number.isFinite(height) &&
+        height > 0
+      ) {
+        measuredSizesRef.current.set(id, { width, height });
+      }
+    }
+  }, [nodeLookup]);
 
   // Drawings (Pencil tool) ARE document blocks: their strokes live in
   // `document.blocks`, so the canvas gets them through the ordinary
@@ -689,30 +744,114 @@ function CanvasContent(): ReactNode {
   const paneWidthPx = useStore(useCallback((s: ReactFlowState) => s.width ?? 0, []));
   const paneZoom = useStore(useCallback((s: ReactFlowState) => s.transform?.[2] ?? 0, []));
   const derivedAudioWidth = audioFlowWidth(paneWidthPx, paneZoom, AUDIO_NODE_MIN_WIDTH);
+  // Pane height, same single-purpose subscription as the width: a resize only
+  // re-derives the visible rectangle used when placing a NEW block.
+  const paneHeightPx = useStore(useCallback((s: ReactFlowState) => s.height ?? 0, []));
 
   /**
-   * Live-measured canvas footprints for placement (render truth), in FLOW
-   * coordinates.
+   * The visible React Flow pane in flow coordinates — the working area a new
+   * block must fit into. Read on demand (never a render-time closure): the
+   * viewport transform is only meaningful at the moment of the Add gesture,
+   * and the pane px are the live store values. `null` (no geometry yet)
+   * leaves the caller on its previous base.
+   */
+  const visiblePane = useCallback(
+    () => visiblePaneRect(reactFlow.getViewport(), paneWidthPx, paneHeightPx),
+    [reactFlow, paneWidthPx, paneHeightPx],
+  );
+
+  /**
+   * The working-area width in FLOW units (pane CSS px ÷ live zoom).
    *
-   * Measurement lives ONLY on React Flow's internal nodeLookup entries (see
-   * the fit gate below): `getInternalNode(id)?.measured` is the DOM
-   * `offsetWidth`/`offsetHeight` — layout pixels in the untransformed flow
-   * space, already flow units. An ancestor `scale(zoom)` never changes
-   * layout, so no division by zoom is applied here (dividing shrinks every
-   * footprint at zoom != 1 and the cascade stops inside the true rects —
-   * e.g. a PDF born on top of the AUDIO bar). Vendored proof
-   * (`@xyflow/system`): `getDimensions = offsetWidth/offsetHeight` used raw,
-   * while only `getBoundingClientRect` deltas are divided by zoom
-   * (`getHandleBounds`); `getNodeDimensions` interchanges
-    * `measured`/`node.width` freely. Blocks without a usable measured entry
-    * (hidden expanded PDF, unmounted nodes) fall back to the overlay/type
-    * floors inside `documentBlocksToRects`. Pinned AUDIO is skipped there
-    * before any size matters — it has no canvas node and reserves no rect.
-    */
-  const measuredSizesFor = (blocks: readonly { id: string }[]): Map<string, BlockSize> => {
-    const map = new Map<string, BlockSize>();
-    for (const block of blocks) {
-      const measured = reactFlow.getInternalNode(block.id)?.measured;
+   * REACTIVE (it changes with the zoom and with a window resize) so a card
+   * that fills the working area can use it as a CSS width: its on-screen size
+   * stays the pane's pixel width at every zoom, and it never leaves the
+   * canvas. `null` while the pane size is not known yet.
+   */
+  const paneWidth =
+    paneWidthPx > 0 && paneZoom > 0 ? paneWidthPx / paneZoom : null;
+
+  /** Stable context value — a new object would re-render every card. */
+  const canvasVisiblePane = useMemo<CanvasVisiblePaneValue>(
+    () => ({ lookup: visiblePane, paneWidth }),
+    [visiblePane, paneWidth],
+  );
+
+  /**
+   * Live-measured footprint of one canvas block (render truth) in FLOW
+   * coordinates — shared by placement (`measuredSizesFor`) and the move-to-top
+   * resolver. Returns `undefined` when no usable measurement exists, so callers
+   * fall back to the overlay size / per-type floor.
+   *
+   * Two measurement planes by rendering contract:
+   * - Regular canvas blocks: the footprint lives ONLY on React Flow's internal
+   *   nodeLookup entries (see the fit gate below):
+   *   `getInternalNode(id)?.measured` is the DOM `offsetWidth`/`offsetHeight`
+   *   — layout pixels in the untransformed flow space, already flow units. An
+   *   ancestor `scale(zoom)` never changes layout, so no division by zoom is
+   *   applied here (dividing shrinks every footprint at zoom != 1 and the
+   *   cascade stops inside the true rects — e.g. a PDF born on top of the
+   *   AUDIO bar). Vendored proof (`@xyflow/system`): `getDimensions =
+   *   offsetWidth/offsetHeight` used raw, while only `getBoundingClientRect`
+   *   deltas are divided by zoom (`getHandleBounds`); `getNodeDimensions`
+   *   interchanges `measured`/`node.width` freely.
+   * - Overlay-rendered interactive cards (INTERACTIVE_PDF / INTERACTIVE_IMAGE
+   *   QUESTION_REFERENCE): the React Flow node is a transparent anchor; the
+   *   painted card lives in the overlay plane OUTSIDE the transformed
+   *   viewport (screen px), measured there ÷ live zoom (see below).
+   *
+   * Blocks without a usable measured entry (hidden expanded PDF, unmounted
+   * nodes, anchor without a painted card) return `undefined` and fall back to
+   * the overlay/type floors inside `documentBlocksToRects` / conservative
+   * geometry contracts. Pinned AUDIO is skipped there before any size
+   * matters — it has no canvas node and reserves no rect.
+   *
+   * LAST KNOWN SIZE: React Flow keeps the measured size in its INTERNAL node
+   * store and DROPS it whenever the projection rebuilds a node object
+   * (`adoptUserNodes` copies `measured` from the USER node, and our nodes
+   * never carry one); the ResizeObserver restores it only after the next
+   * paint. A geometry command that runs inside that window (a click handler)
+   * would read "no size" and the scan would fall back to the per-type floor —
+   * 640 × 400 for a question card, while the painted card (the full question
+   * text plus the inline answer fields) is much taller. The moved card would
+   * then be planned INTO its neighbour: the reported overlap. The cache keeps
+   * the last REAL size, so the geometry always describes the card the user
+   * sees; the live measurement still wins whenever it is available.
+   */
+  const measureBlock = useCallback(
+    (blockId: string): BlockSize | undefined => {
+      // Overlay-rendered interactive cards (INTERACTIVE_PDF / INTERACTIVE_IMAGE
+      // QUESTION_REFERENCE): the React Flow node is a transparent ANCHOR whose
+      // measured size (~260×32, or 2×2 pinned) describes only the marker — the
+      // painted card lives in the canvas overlay plane OUTSIDE the transformed
+      // viewport, so its flow-space footprint is the painted DOM size / live
+      // zoom. Trusting the anchor instead of the painted card made «Переместить
+      // наверх» plan collisions against a ~20× smaller rect than the card the
+      // user sees, and the moved (or neighbouring) painted card landed on top
+      // of a canvas block. Same in the pinned case: the 2×2 hidden anchor must
+      // never read as a canvas footprint either. When no painted card exists
+      // (not mounted / failed load) the size is UNKNOWN — `undefined` keeps the
+      // documented conservative contracts (move-to-top safe-below for the
+      // QUESTION_REFERENCE mover; floors for neighbours) instead of a ghost.
+      const anchorEl = document.querySelector(
+        `[data-interactive-pdf-anchor="${blockId}"], [data-interactive-image-anchor="${blockId}"]`,
+      );
+      if (anchorEl != null) {
+        const paintedEl = (overlayEl ?? document).querySelector(
+          `[data-interactive-card-id="${blockId}"]`,
+        );
+        if (!(paintedEl instanceof HTMLElement)) return undefined;
+        const paintedRect = paintedEl.getBoundingClientRect();
+        const painted = paintedCardFlowSize(
+          paintedRect.width,
+          paintedRect.height,
+          reactFlow.getViewport().zoom,
+        );
+        if (painted != null) measuredSizesRef.current.set(blockId, painted);
+        return painted;
+      }
+
+      const measured = reactFlow.getInternalNode(blockId)?.measured;
       const width = measured?.width;
       const height = measured?.height;
       if (
@@ -723,9 +862,54 @@ function CanvasContent(): ReactNode {
         !Number.isFinite(height) ||
         height <= 0
       ) {
-        continue;
+        // React Flow dropped the measurement (the node object was rebuilt and
+        // the ResizeObserver has not re-measured it yet): serve the last known
+        // REAL size instead of the per-type floor, which is smaller than the
+        // painted card and would plan the moved card into its neighbour.
+        return measuredSizesRef.current.get(blockId);
       }
-      map.set(block.id, { width, height });
+      const size: BlockSize = { width, height };
+      measuredSizesRef.current.set(blockId, size);
+      return size;
+    },
+    [reactFlow, overlayEl],
+  );
+
+  /**
+   * FALSE when a block paints NO card in the canvas flow space.
+   *
+   * - The panel's expanded PDF/EPUB: its canvas node is `display: none` and
+   *   the running viewer lives in the panel — the block occupies nothing in
+   *   the working area.
+   * - A card pinned in the editor-level pinned band (an interactive PDF/Image
+   *   card or a SENTENCE_BUILDER): the band is a flex SIBLING of the canvas,
+   *   so the document position the block keeps describes nothing in the flow
+   *   space. Such a block must not push the moved card down.
+   *
+   * Shared by the Add flow and «Переместить наверх»: both reserve the same
+   * obstacles.
+   */
+  const isCanvasBlock = useCallback(
+    (blockId: string): boolean => {
+      if (lockBlockId != null && blockId === lockBlockId) return false;
+      if (getCardState?.(blockId).pinned === true) return false;
+      return true;
+    },
+    [lockBlockId, getCardState],
+  );
+
+  /** Stable context value — a new object would re-render every card. */
+  const canvasMeasurement = useMemo<CanvasMeasurement>(
+    () => ({ measure: measureBlock, isCanvasBlock }),
+    [measureBlock, isCanvasBlock],
+  );
+
+  /** Placement snapshot for many blocks, built from `measureBlock`. */
+  const measuredSizesFor = (blocks: readonly { id: string }[]): Map<string, BlockSize> => {
+    const map = new Map<string, BlockSize>();
+    for (const block of blocks) {
+      const size = measureBlock(block.id);
+      if (size != null) map.set(block.id, size);
     }
     return map;
   };
@@ -892,7 +1076,7 @@ function CanvasContent(): ReactNode {
       nonDraggable,
       handleConversionComplete,
       dragGestureActiveRef.current,
-      null,
+      derivedAudioWidth,
       lockBlockId,
     );
 
@@ -971,6 +1155,7 @@ function CanvasContent(): ReactNode {
     dragGestureActive,
     lockBlockId,
     storeApi,
+    derivedAudioWidth,
   ]);
 
   /**
@@ -1013,6 +1198,9 @@ function CanvasContent(): ReactNode {
     stackTransitionRef.current = { lessonId, expanded: expandedBlockId, collapsed: panelCollapsed };
     if (prev == null || prev.lessonId !== lessonId) {
       contentHeightRef.current.clear();
+      // The geometry cache holds the last measured size per block id — the
+      // ids belong to the previous lesson, so they must not leak into it.
+      measuredSizesRef.current.clear();
       return; // mount / lesson switch: never restack
     }
     if (prev.expanded === expandedBlockId && prev.collapsed === panelCollapsed) return;
@@ -2139,19 +2327,26 @@ function CanvasContent(): ReactNode {
           // focusBlockEditor here: auto-editing would unmount the idle frame,
           // steal the selection and break keyboard (Delete/Backspace/Escape)
           // handling on the selected node.
-          // Placement is the SSOT rule (`computeNewBlockPlacement` from the
-          // viewport center = the visible top-left corner for AUDIO), so the
-          // first block lands at the viewport center and the next cascades by
-          // PLACEMENT_STEP. A new TEXT block is a real block: the canonical
-          // initial size is stored in the layout overlay (like a user resize)
-          // and projected on the node, and the position is committed to the
-          // canonical document (the adapter renders resting nodes from
-          // block.position only).
+          // Placement is the SSOT rule (`computeNewBlockPlacement`): the first
+          // candidate is the slot that fits the canonical initial size inside
+          // the VISIBLE pane (centre + clamp), so a new TEXT card is born
+          // wholly inside the working area instead of half-past its right edge;
+          // the next block cascades by PLACEMENT_STEP from that slot. A new
+          // TEXT block is a real block: the canonical initial size is stored in
+          // the layout overlay (like a user resize) and projected on the node,
+          // and the position is committed to the canonical document (the
+          // adapter renders resting nodes from block.position only).
           const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
             liveAudioWidth: derivedAudioWidth,
             measuredSizes: measuredSizesFor(prevBlocks),
           });
-          const spot = computeNewBlockPlacement('TEXT', viewportCenter, existingRects);
+          const spot = computeNewBlockPlacement(
+            'TEXT',
+            viewportCenter,
+            existingRects,
+            { width: TEXT_NODE_INITIAL_WIDTH, height: TEXT_NODE_INITIAL_HEIGHT },
+            visiblePane(),
+          );
           const textEntry = {
             x: spot.x,
             y: spot.y,
@@ -2233,7 +2428,7 @@ function CanvasContent(): ReactNode {
         focusBlockEditor(id);
       }
     },
-    [lessonId, reactFlow, derivedAudioWidth],
+    [lessonId, reactFlow, derivedAudioWidth, visiblePane],
   );
 
   /**
@@ -2259,23 +2454,47 @@ function CanvasContent(): ReactNode {
   const handleQuestionSelected = useCallback(
     (activityId: number, questionId: string) => {
       const store = useEditorStore.getState();
-      const rect = containerRef.current?.getBoundingClientRect();
-      const viewportCenter = rect
-        ? reactFlow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
-        : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
 
       // QUESTION_REFERENCE is created directly — createDefault intentionally
       // throws because the block cannot exist without valid IDs. The picker
       // modal guarantees both activityId and questionId are present.
-      // Placement uses the same document-geometry contract as the Add flow
-      // (canonical positions, pinned AUDIO excluded, + overlay sizes), so a
-      // picked question never lands on top of an existing block.
+      //
+      // Placement contract: APPEND BELOW the existing canvas content in the
+      // chain column (`computeAppendedBlockPlacement`), inside the VISIBLE
+      // pane. The old viewport-centre/fitted-slot rule centred the card
+      // horizontally, which put it in the right part of the canvas instead of
+      // under the content. Geometry still comes from canonical document
+      // positions (pinned AUDIO excluded) + overlay/live sizes, so no existing
+      // block is moved.
+      //
+      // The footprint starts at the type's widest card
+      // (`defaultBlockSizeForType` → the `min(640px, 92vw)` question card)
+      // because the picker hands over IDs only and the question variant is
+      // unknown here. It grows per axis to the largest already-measured card
+      // of the same type: a content-driven SENTENCE_BUILDER can paint taller
+      // than the 400 floor, and planning from the floor would dock the new
+      // card on top of it or let it leave the pane.
       const block = createQuestionReferenceBlock(activityId, questionId);
-      const existingRects = documentBlocksToRects(store.document.blocks, layoutsRef.current, {
+      const measuredSizes = measuredSizesFor(store.document.blocks);
+      // Only the blocks that really paint in the CANVAS plane are obstacles:
+      // a card pinned in the editor-level pinned band and the panel's expanded
+      // PDF keep a document position that describes nothing in the working
+      // area — counting them would push the new card down for no reason.
+      const canvasBlocks = store.document.blocks.filter((existing) => isCanvasBlock(existing.id));
+      const existingRects = documentBlocksToRects(canvasBlocks, layoutsRef.current, {
         liveAudioWidth: derivedAudioWidth,
-        measuredSizes: measuredSizesFor(store.document.blocks),
+        measuredSizes,
       });
-      const position = computeNewBlockPlacement('QUESTION_REFERENCE', viewportCenter, existingRects);
+      const sameTypeMeasured = canvasBlocks
+        .filter((existing) => existing.type === block.type)
+        .map((existing) => measuredSizes.get(existing.id))
+        .filter((size): size is BlockSize => size != null);
+      const position = computeAppendedBlockPlacement(
+        existingRects,
+        footprintForNewBlock(block.type, sameTypeMeasured),
+        visiblePane(),
+        'down',
+      );
       block.position = { x: position.x, y: position.y };
 
       store.insertExistingBlock(block);
@@ -2289,152 +2508,154 @@ function CanvasContent(): ReactNode {
       setQuestionPickerOpen(false);
       setCanvasTool('select');
     },
-    [reactFlow, lessonId, derivedAudioWidth],
+    [lessonId, derivedAudioWidth, visiblePane],
   );
 
   return (
-    <Box ref={containerRef} tabIndex={-1} sx={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', outline: 'none', display: 'flex', flexDirection: 'column' }}>
-      <PdfCardStateProvider lessonId={lessonId}>
+    <CanvasVisiblePaneProvider value={canvasVisiblePane}>
+      <BlockMeasurementProvider value={canvasMeasurement}>
+        <Box ref={containerRef} tabIndex={-1} sx={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', outline: 'none', display: 'flex', flexDirection: 'column' }}>
         <PdfOverlayProvider inlineOverlayEl={inlineOverlayEl} pinnedOverlayEl={pinnedOverlayEl}>
-          {/* Dedicated pinned PDF area — layout flow outside ReactFlow, participates in flex column */}
-          <Box
-            ref={pinnedAreaRef}
-            data-testid="interactive-pdf-pinned-area"
-            sx={{
-              position: 'relative',
-              width: '100%',
-              flexShrink: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 0,
-              minHeight: 0,
-            }}
-          />
-          {/* Canvas area — flex 1, ReactFlow fills remaining space after pinned area */}
-          <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <ReactFlow
-              nodes={nodes}
-              edges={EMPTY_EDGES}
-              nodeTypes={nodeTypes}
-              colorMode={dark ? 'dark' : 'light'}
-              nodesConnectable={false}
-              onNodesChange={handleNodesChange}
-              onNodeDragStart={handleNodeDragStart}
-              onNodeDrag={handleNodeDrag}
-              onNodeDragStop={handleNodeDragStop}
-              onPaneClick={handlePaneClick}
-              onSelectionChange={handleSelectionChange}
-              onMoveEnd={onMoveEnd}
-              panOnDrag={tool === 'hand' || temporaryPan}
-              // Edge auto-pan during node drag: the viewport follows the cursor
-              // when a dragged block approaches the canvas edge, so a block
-              // taken above the visible area stays under the pointer and can be
-              // dragged back down within the same gesture. Pinned explicitly
-              // (matches the React Flow default) so the retrieval contract does
-              // not depend on an inherited implicit default. No coordinate,
-              // persistence or viewport-model changes: negative Y stays allowed.
-              autoPanOnNodeDrag
-              selectionOnDrag={canSelect}
-              selectionKeyCode="Shift"
-              multiSelectionKeyCode="Shift"
-              elementsSelectable={canSelect}
-              selectNodesOnDrag={false}
-              deleteKeyCode={null}
-              zoomOnDoubleClick={false}
-              minZoom={MIN_ZOOM}
-              maxZoom={MAX_ZOOM}
-              proOptions={PRO_OPTIONS}
-            >
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={24}
-                size={1.5}
-                color={theme.palette.divider}
-                bgColor={theme.palette.background.default}
-              />
-              <PencilSurface onStrokeCommitted={handleStrokeCommitted} />
-              <EraserSurface />
-              <AlignmentGuidesLayer
-                verticalGuide={activeGuides.vertical}
-                horizontalGuide={activeGuides.horizontal}
-              />
-            </ReactFlow>
-
-            {/* Floating overlay for UNPINNED cards only — absolute inside canvas area, does not cover pinned area */}
+            {/* Dedicated pinned PDF area — layout flow outside ReactFlow, participates in flex column */}
             <Box
-              ref={overlayRef}
-              data-testid="interactive-pdf-overlay"
+              ref={pinnedAreaRef}
+              data-testid="interactive-pdf-pinned-area"
               sx={{
-                position: 'absolute',
-                inset: 0,
-                zIndex: 7,
-                pointerEvents: 'none',
-                overflow: 'hidden',
+                position: 'relative',
+                width: '100%',
+                flexShrink: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 0,
+                minHeight: 0,
               }}
-            >
-              <InteractivePdfOverlayLayer pinnedAreaEl={pinnedAreaEl} overlayEl={overlayEl} />
-            </Box>
-
-            <CanvasControls
-              onZoomIn={() => void zoomTo(stepZoom(getViewport().zoom, 1, MIN_ZOOM, MAX_ZOOM))}
-              onZoomOut={() => void zoomTo(stepZoom(getViewport().zoom, -1, MIN_ZOOM, MAX_ZOOM))}
-              onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
-              isCollapsed={isNavCollapsed}
-              onToggleCollapse={handleToggleNavCollapse}
-              zoomIndicator={<CanvasZoomInput minZoom={MIN_ZOOM} maxZoom={MAX_ZOOM} />}
             />
+            {/* Canvas area — flex 1, ReactFlow fills remaining space after pinned area */}
+            <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <ReactFlow
+                nodes={nodes}
+                edges={EMPTY_EDGES}
+                nodeTypes={nodeTypes}
+                colorMode={dark ? 'dark' : 'light'}
+                nodesConnectable={false}
+                onNodesChange={handleNodesChange}
+                onNodeDragStart={handleNodeDragStart}
+                onNodeDrag={handleNodeDrag}
+                onNodeDragStop={handleNodeDragStop}
+                onPaneClick={handlePaneClick}
+                onSelectionChange={handleSelectionChange}
+                onMoveEnd={onMoveEnd}
+                panOnDrag={tool === 'hand' || temporaryPan}
+                // Edge auto-pan during node drag: the viewport follows the cursor
+                // when a dragged block approaches the canvas edge, so a block
+                // taken above the visible area stays under the pointer and can be
+                // dragged back down within the same gesture. Pinned explicitly
+                // (matches the React Flow default) so the retrieval contract does
+                // not depend on an inherited implicit default. No coordinate,
+                // persistence or viewport-model changes: negative Y stays allowed.
+                autoPanOnNodeDrag
+                selectionOnDrag={canSelect}
+                selectionKeyCode="Shift"
+                multiSelectionKeyCode="Shift"
+                elementsSelectable={canSelect}
+                selectNodesOnDrag={false}
+                deleteKeyCode={null}
+                zoomOnDoubleClick={false}
+                minZoom={MIN_ZOOM}
+                maxZoom={MAX_ZOOM}
+                proOptions={PRO_OPTIONS}
+              >
+                <Background
+                  variant={BackgroundVariant.Dots}
+                  gap={24}
+                  size={1.5}
+                  color={theme.palette.divider}
+                  bgColor={theme.palette.background.default}
+                />
+                <PencilSurface onStrokeCommitted={handleStrokeCommitted} />
+                <EraserSurface />
+                <AlignmentGuidesLayer
+                  verticalGuide={activeGuides.vertical}
+                  horizontalGuide={activeGuides.horizontal}
+                />
+              </ReactFlow>
 
-            {blocks.length === 0 && (
+              {/* Floating overlay for UNPINNED cards only — absolute inside canvas area, does not cover pinned area */}
               <Box
+                ref={overlayRef}
+                data-testid="interactive-pdf-overlay"
                 sx={{
                   position: 'absolute',
-                  top: '50%',
-                  left: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  textAlign: 'center',
+                  inset: 0,
+                  zIndex: 7,
                   pointerEvents: 'none',
-                  zIndex: 5,
+                  overflow: 'hidden',
                 }}
               >
-                <Typography variant="subtitle1" sx={{ fontWeight: 500, color: 'text.secondary' }}>
-                  Начните создавать урок
-                </Typography>
-                <Typography variant="body2" sx={{ color: 'text.disabled', mt: 0.5 }}>
-                  Добавьте текст, изображение, формулу или другой блок
-                </Typography>
+                <InteractivePdfOverlayLayer pinnedAreaEl={pinnedAreaEl} overlayEl={overlayEl} />
               </Box>
-            )}
-          </Box>
 
-          <EditorToolbar
-            editorContext="LESSON"
-            activeTool={tool}
-            onToolChange={(nextTool) => setCanvasTool(nextTool as 'select' | 'hand' | 'pencil' | 'eraser')}
-            onAddBlock={handleCreateBlock}
-            pencilColor={pencilColor}
-            onPencilColorChange={(color) => {
-              const store = useCanvasToolStore.getState();
-              store.setPencilColor(color as Parameters<typeof store.setPencilColor>[0]);
-            }}
-            eraserSize={eraserSize}
-            onEraserSizeChange={(size) => {
-              const store = useCanvasToolStore.getState();
-              store.setEraserSize(size as Parameters<typeof store.setEraserSize>[0]);
-            }}
-            openAddMenu={openAddMenu}
-            onAddMenuOpened={() => setOpenAddMenu(false)}
-          />
+              <CanvasControls
+                onZoomIn={() => void zoomTo(stepZoom(getViewport().zoom, 1, MIN_ZOOM, MAX_ZOOM))}
+                onZoomOut={() => void zoomTo(stepZoom(getViewport().zoom, -1, MIN_ZOOM, MAX_ZOOM))}
+                onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
+                isCollapsed={isNavCollapsed}
+                onToggleCollapse={handleToggleNavCollapse}
+                zoomIndicator={<CanvasZoomInput minZoom={MIN_ZOOM} maxZoom={MAX_ZOOM} />}
+              />
 
-          <QuestionPickerModal
-            open={questionPickerOpen}
-            lessonId={lessonId}
-            onClose={() => setQuestionPickerOpen(false)}
-            onSelect={handleQuestionSelected}
-          />
-          <InlineBlankSidebar />
-        </PdfOverlayProvider>
-      </PdfCardStateProvider>
-    </Box>
+              {blocks.length === 0 && (
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    top: '50%',
+                    left: '50%',
+                    transform: 'translate(-50%, -50%)',
+                    textAlign: 'center',
+                    pointerEvents: 'none',
+                    zIndex: 5,
+                  }}
+                >
+                  <Typography variant="subtitle1" sx={{ fontWeight: 500, color: 'text.secondary' }}>
+                    Начните создавать урок
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: 'text.disabled', mt: 0.5 }}>
+                    Добавьте текст, изображение, формулу или другой блок
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+
+            <EditorToolbar
+              editorContext="LESSON"
+              activeTool={tool}
+              onToolChange={(nextTool) => setCanvasTool(nextTool as 'select' | 'hand' | 'pencil' | 'eraser')}
+              onAddBlock={handleCreateBlock}
+              pencilColor={pencilColor}
+              onPencilColorChange={(color) => {
+                const store = useCanvasToolStore.getState();
+                store.setPencilColor(color as Parameters<typeof store.setPencilColor>[0]);
+              }}
+              eraserSize={eraserSize}
+              onEraserSizeChange={(size) => {
+                const store = useCanvasToolStore.getState();
+                store.setEraserSize(size as Parameters<typeof store.setEraserSize>[0]);
+              }}
+              openAddMenu={openAddMenu}
+              onAddMenuOpened={() => setOpenAddMenu(false)}
+            />
+
+            <QuestionPickerModal
+              open={questionPickerOpen}
+              lessonId={lessonId}
+              onClose={() => setQuestionPickerOpen(false)}
+              onSelect={handleQuestionSelected}
+            />
+            <InlineBlankSidebar />
+          </PdfOverlayProvider>
+        </Box>
+      </BlockMeasurementProvider>
+      </CanvasVisiblePaneProvider>
   );
 }
 
@@ -2442,11 +2663,19 @@ function CanvasContent(): ReactNode {
  * ReactFlowProvider wraps the whole surface so the add-block toolbar and the
  * viewport share one React Flow instance (viewport center in flow
  * coordinates for new blocks).
+ *
+ * The `PdfCardStateProvider` sits ABOVE the canvas content on purpose: the
+ * geometry layer must know whether a card is PINNED (a pinned card lives in
+ * the editor-level pinned band, not in the canvas flow space) to keep it from
+ * becoming a phantom obstacle for the Add flow and «Переместить наверх».
  */
 export function CanvasViewport(): ReactNode {
+  const { lessonId } = useLessonEditorContext();
   return (
     <ReactFlowProvider>
-      <CanvasContent />
+      <PdfCardStateProvider lessonId={lessonId}>
+        <CanvasContent />
+      </PdfCardStateProvider>
     </ReactFlowProvider>
   );
 }

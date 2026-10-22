@@ -41,6 +41,14 @@ function PdfCardWrapper({
 
   const { pinned, collapsed, togglePinned, toggleCollapsed, position, positionMode, setPosition } = usePdfCardState(block.id);
   const deleteBlock = useEditorStore((s) => s.deleteBlock);
+  // Canonical canvas position (editorStore.document.blocks[].position). Overlay
+  // cards are NOT React Flow nodes — a pure x/y commit («Переместить наверх»)
+  // never resizes the anchor, so ResizeObserver never fires and the card would
+  // stay at the old screen rect while the invisible node moved.
+  const blockPos = useEditorStore((s) => {
+    const b = s.document.blocks.find((candidate) => candidate.id === block.id);
+    return b?.position;
+  });
   const handleDelete = useCallback(() => {
     deleteBlock(block.id);
   }, [deleteBlock, block.id]);
@@ -110,6 +118,21 @@ function PdfCardWrapper({
     if (pinned || isFree || !overlayEl) return;
     updateAnchorRect();
   }, [viewport, pinned, isFree, overlayEl, updateAnchorRect]);
+
+  // Follow canonical block.position (commitMoveToTop / setBlockPositions).
+  // rAF: React Flow applies node.position on the next paint after the store
+  // commit — measuring in the same tick would read the old DOM rect.
+  useEffect(() => {
+    if (pinned || isFree || !overlayEl) return;
+    if (blockPos == null) return;
+    let raf = 0;
+    raf = window.requestAnimationFrame(() => {
+      updateAnchorRect();
+    });
+    return () => {
+      if (raf != null) window.cancelAnimationFrame(raf);
+    };
+  }, [blockPos?.x, blockPos?.y, pinned, isFree, overlayEl, updateAnchorRect]);
 
   // Clamp helper — header must remain accessible (uses overlayEl ref, no query)
   const clampPosition = useCallback((x: number, y: number): { x: number; y: number } => {
@@ -210,6 +233,13 @@ function PdfCardWrapper({
 
   if (!interactiveKind || exerciseId == null) return null;
 
+  // Presentation pin for BOTH interactive cards. For the exercise-embedded
+  // Interactive PDF this is NOT the standalone Lesson PDF «Переместить наверх»
+  // (`commitMoveToTop`): that path moves a `PDF` canvas block's canonical
+  // position. Here the canvas object is a `QUESTION_REFERENCE` (activity +
+  // question ids) and the PDF lives in the exercise — the card is a
+  // presentation overlay (anchor ↔ pinned area). `togglePinned` only flips
+  // that placement; it never writes block.position / blockLayout.
   const cardCommonProps = {
     block,
     exerciseId: exerciseId as number,
@@ -257,6 +287,9 @@ function PdfCardWrapper({
 
   // Pinned: portal into dedicated pinned area outside ReactFlow (flex flow, not overlay)
   if (pinned) {
+    // Same flex-order contract as SentenceBuilderPinnedWrapper: pinned-area
+    // order follows canonical position.y only.
+    const pinnedOrder = Math.round(block.position?.y ?? 0);
     const pinnedContent = (
       <Box
         sx={{
@@ -266,6 +299,7 @@ function PdfCardWrapper({
           display: 'flex',
           pointerEvents: 'auto',
           height: collapsed ? 'auto' : '100%',
+          order: pinnedOrder,
         }}
       >
         <Box ref={cardRef as unknown as React.RefObject<HTMLDivElement>} sx={{ flex: 1, minHeight: 0, display: 'flex', width: '100%' }}>
@@ -308,6 +342,11 @@ function PdfCardWrapper({
 
   const unpinnedContent = (
     <Box
+      // The canvas measurement channel identifies the PAINTED card by this
+      // attribute (`CanvasViewport.measureBlock`) — the React Flow node for
+      // an interactive card is only a transparent anchor. Keep both ends in
+      // sync with the `[data-interactive-card-id="…"]` query.
+      data-interactive-card-id={block.id}
       sx={{
         position: 'absolute',
         left,
@@ -346,6 +385,12 @@ function SentenceBuilderPinnedWrapper({
   // Pinned SENTENCE_BUILDER: centered top y:24, width min(640px,92vw), drag blocked (portal outside ReactFlow)
   const cardElement = <QuestionReferenceCard block={block} />;
 
+  // Flex `order` (parent is a column flex container): «Переместить наверх»
+  // writes the canonical block.position (y drives the order) — this is the
+  // ONLY pinned-area order source. Canvas move and pinned visual order stay
+  // coupled through document.blocks[].position, never through a second list
+  // sort.
+  const pinnedOrder = Math.round(block.position?.y ?? 0);
   const pinnedContent = (
     <Box
       data-sentence-builder-pinned={block.id}
@@ -358,6 +403,7 @@ function SentenceBuilderPinnedWrapper({
         px: 1,
         boxSizing: 'border-box',
         pointerEvents: 'auto',
+        order: pinnedOrder,
       }}
     >
       <Box sx={{ width: 'min(640px, 92vw)', maxWidth: '100%' }}>{cardElement}</Box>
@@ -392,6 +438,10 @@ export function InteractivePdfOverlayLayer({
 }): ReactNode {
   const blocks = useEditorBlocks();
 
+  // Document order for the wrapper list — do NOT sort here. Sorting the
+  // shared list would also restack unpinned overlay cards (DOM order = z).
+  // Pinned-area visual order is driven separately via CSS `order` on the
+  // portal children (flex column), keyed by canonical position.y.
   const pdfBlocks = useMemo(
     () => blocks.filter((b): b is QuestionReferenceBlock => b.type === 'QUESTION_REFERENCE'),
     [blocks],

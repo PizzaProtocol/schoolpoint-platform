@@ -13,15 +13,16 @@ import {
 import type { EpubBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createEpubBlock } from '../../model/adapters';
-import { loadBlockLayouts, saveBlockLayout } from '../../model/blockLayout';
 import { useEditorStore } from '../../model/editorStore';
 import { useLessonAssetUpload } from '../../hooks/useLessonAsset';
 import { useLessonEditorContext } from '../../components/LessonEditorContext';
+import { useBlockMeasurement, useCanvasBlockPresence } from '../../components/BlockMeasurementContext';
+import { useCanvasVisiblePane } from '../../components/CanvasVisiblePaneContext';
 import { consumeEpubPick } from './epubPickRequest';
 import { LessonEpubHost } from './LessonEpubHost';
-// Pure canvas-geometry resolver (no PDF domain inside despite the path):
-// "move to top" means the same for every block kind — reuse, don't fork.
-import { resolveMoveToTopPosition } from '../pdf/pdfMoveToTop';
+// «Переместить наверх» is the same for every block kind — reuse the shared
+// canonical commit (no PDF domain inside despite the path).
+import { commitMoveToTop } from '../pdf/pdfMoveToTop';
 import { commitEpubBlockAsset, deleteEpubBlock, resolveEpubExpandToggle } from './epubBlockCommands';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
 import { tokens } from '../../../../shared/design-system/tokens';
@@ -133,6 +134,16 @@ export function EpubBlockEditor({ block, readOnly }: { block: EpubBlock; readOnl
   const fileInputRef = useRef<HTMLInputElement>(null);
   const upload = useLessonAssetUpload(lessonId);
   const [error, setError] = useState<string | null>(null);
+  // Live rendered card size (canvas surface) so «Переместить наверх» uses the
+  // actual geometry rather than the per-type floor — `undefined` in preview.
+  const measureBlock = useBlockMeasurement();
+  // Blocks that paint in another plane (the pinned band, the panel's
+  // expanded PDF) occupy no canvas space — they must not push the moved
+  // card down.
+  const isCanvasBlock = useCanvasBlockPresence();
+  // Live visible pane: the target is the working area's padded top-left corner
+  // in flow coordinates, never the sidebar/document origin.
+  const visiblePane = useCanvasVisiblePane();
 
   const cancelFreshShell = (): void => {
     useEditorStore.getState().deleteBlock(block.id);
@@ -257,34 +268,20 @@ export function EpubBlockEditor({ block, readOnly }: { block: EpubBlock; readOnl
   );
 
   /**
-   * «Переместить наверх»: делает этот EPUB верхним Canvas-блоком, меняя
-   * только его `position.y` через canonical `setBlockPositions()` (тот же
-   * путь, что и обычный drag-stop). X, размеры, assetId, порядок массива
-   * blocks и EPUB runtime не затрагиваются. Читает актуальное состояние
-   * store через `getState()` (защита от stale closure после upload).
-   * В readOnly недоступна (кнопка не рендерится + guard store).
+   * «Переместить наверх»: переносит этот EPUB в левый верхний угол ВИДИМОЙ
+   * рабочей области (с внутренним отступом), затем на первую свободную
+   * строку вниз — через canonical `setBlockPositions()` (тот же путь, что и
+   * обычный drag-stop). `visiblePane()` читает живой React Flow viewport,
+   * поэтому результат не зависит от прежней X-карточки, pan/zoom или
+   * сайдбара. Размеры, assetId, порядок массива blocks и EPUB runtime не
+   * затрагиваются; другие блоки не двигаются. Геометрия — общая
+   * (`commitMoveToTop`, без дублирования). В readOnly недоступна (кнопка не
+   * рендерится + guard store).
    */
   const moveToTop = (): void => {
-    const store = useEditorStore.getState();
-    if (store.readOnly) return;
-    const current = store.document.blocks.find((candidate) => candidate.id === block.id);
-    if (current == null) return;
-    const otherPositions = store.document.blocks
-      .filter((candidate) => candidate.id !== block.id)
-      .map((candidate) => candidate.position);
-    const target = resolveMoveToTopPosition(current.position, otherPositions);
-    if (target == null) return;
-    store.setBlockPositions([{ id: block.id, x: target.x, y: target.y }]);
-    // Зеркалим в layout overlay, сохраняя размеры (контракт drag-stop:
-    // entry мержится, а не заменяется голой позицией). При покое адаптер
-    // читает block.position, overlay x/y инертны.
-    const existing = loadBlockLayouts(lessonId).get(block.id);
-    saveBlockLayout(lessonId, block.id, {
-      x: target.x,
-      y: target.y,
-      ...(existing?.width !== undefined ? { width: existing.width } : {}),
-      ...(existing?.height !== undefined ? { height: existing.height } : {}),
-      ...(existing?.insertion !== undefined ? { insertion: existing.insertion } : {}),
+    commitMoveToTop(block.id, lessonId, measureBlock, {
+      visible: visiblePane?.(),
+      isCanvasBlock,
     });
   };
 

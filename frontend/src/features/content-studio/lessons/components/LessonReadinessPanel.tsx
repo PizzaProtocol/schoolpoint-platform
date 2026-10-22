@@ -36,12 +36,12 @@ export interface LessonReadinessPanelProps {
   readOnly?: boolean;
 }
 
-function exerciseWord(count: number): string {
+function questionWord(count: number): string {
   const abs = Math.abs(count) % 100;
   const lastDigit = abs % 10;
-  if (lastDigit === 1 && abs !== 11) return 'упражнение';
-  if (lastDigit >= 2 && lastDigit <= 4 && (abs < 10 || abs >= 20)) return 'упражнения';
-  return 'упражнений';
+  if (lastDigit === 1 && abs !== 11) return 'вопрос';
+  if (lastDigit >= 2 && lastDigit <= 4 && (abs < 10 || abs >= 20)) return 'вопроса';
+  return 'вопросов';
 }
 
 /**
@@ -51,25 +51,25 @@ function exerciseWord(count: number): string {
  */
 function systemHelperText(systemReady: boolean, required: number, actual: number): string | null {
   if (required === 0) {
-    return 'Требований к количеству упражнений нет';
+    return 'Требований к количеству вопросов нет';
   }
   if (!systemReady) {
     const remaining = required - actual;
     if (remaining > 0) {
-      return `Добавьте ещё ${remaining} ${exerciseWord(remaining)}`;
+      return `Добавьте ещё ${remaining} вопросов в редактор урока`;
     }
     return 'Требование пока не выполнено';
   }
   if (actual > required) {
-    return 'Требование выполнено — дополнительные упражнения допустимы';
+    return 'Требование выполнено — дополнительные вопросы допустимы';
   }
-  return 'Минимальное количество упражнений выполнено';
+  return 'Минимальное количество вопросов выполнено';
 }
 
 /** Display form of the backend progress (never a readiness verdict). */
 function systemProgressText(required: number, actual: number): string {
   if (required === 0) {
-    return `${actual} ${exerciseWord(actual)}`;
+    return `${actual} ${questionWord(actual)}`;
   }
   return `${actual} из ${required}`;
 }
@@ -247,6 +247,9 @@ export const LessonReadinessPanel: React.FC<LessonReadinessPanelProps> = ({
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="text.secondary">
+                            Вопросы в содержимом урока:
+            </Typography>
             <Typography
               variant="body2"
               sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
@@ -259,6 +262,7 @@ export const LessonReadinessPanel: React.FC<LessonReadinessPanelProps> = ({
               </Typography>
             )}
           </Box>
+
 
           <Divider />
 

@@ -10,7 +10,7 @@ const studentRoutes: RouteObject[] = [
   { index: true, element: <PermissionGuard behavior="redirect" permission={PermissionCode.DASHBOARD_VIEW}><StudentWorkspace /></PermissionGuard> },
   { path: 'lessons', element: <PermissionGuard behavior="redirect" permission={PermissionCode.LESSON_VIEW}><ContentPlaceholderPage title="Мои уроки" /></PermissionGuard> },
   { path: 'tests', element: <PermissionGuard behavior="redirect" permission={PermissionCode.QUIZ_VIEW}><ContentPlaceholderPage title="Тесты" /></PermissionGuard> },
-  { path: 'questions/:questionId', element: <PermissionGuard behavior="redirect" permission={PermissionCode.QUIZ_VIEW}><React.Suspense fallback={<div>Загрузка...</div>}><StudentQuestionPage /></React.Suspense></PermissionGuard> },
+  { path: 'questions/:questionId', element: <PermissionGuard behavior="redirect" permission={PermissionCode.QUESTION_ANSWER}><React.Suspense fallback={<div>Загрузка...</div>}><StudentQuestionPage /></React.Suspense></PermissionGuard> },
 ];
 
 const StudentRoutes: React.FC = () => useRoutes(studentRoutes);

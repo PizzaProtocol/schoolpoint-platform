@@ -15,7 +15,8 @@ import java.time.Instant;
  * состояние Author Readiness.
  * <p>
  * Ни {@code actual}, ни {@code systemReady} не персистятся:
- * {@code actual} считается из привязок Activity к упражнениям,
+ * {@code actual} — количество блоков {@code QUESTION_REFERENCE} в содержимом
+ * активного черновика документа урока (отсутствие черновика = 0),
  * {@code satisfied = actual >= required},
  * {@code systemReady = все обязательные критерии выполнены}
  * (в текущей версии — только {@code MIN_EXERCISES}).

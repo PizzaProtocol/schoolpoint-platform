@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
-import { Box, Chip, CircularProgress, Typography } from '@mui/material';
+import { Box, Chip, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { Quiz as QuizIcon } from '@mui/icons-material';
+import { Quiz as QuizIcon, ArrowUpward as MoveTopIcon } from '@mui/icons-material';
 import type { ActivityReferenceBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createActivityReferenceBlock } from '../../model/adapters';
 import { useLessonEditorContext } from '../../components/LessonEditorContext';
+import { commitMoveToTop } from '../pdf/pdfMoveToTop';
+import { useBlockMeasurement, useCanvasBlockPresence } from '../../components/BlockMeasurementContext';
+import { useCanvasVisiblePane } from '../../components/CanvasVisiblePaneContext';
 import { useActivity } from '../../../content-studio/activities/hooks/useActivities';
 import { ACTIVITY_TYPE_LABELS, DIFFICULTY_LABELS } from '../../../content-studio/activities/constants/activityLabels';
 
@@ -15,8 +18,27 @@ import { ACTIVITY_TYPE_LABELS, DIFFICULTY_LABELS } from '../../../content-studio
  */
 export function ActivityReferenceCard({ block }: { block: ActivityReferenceBlock }): ReactNode {
   const theme = useTheme();
-  const { lessonId } = useLessonEditorContext();
+  const { lessonId, readOnly } = useLessonEditorContext();
   const { data: activity, isLoading, error } = useActivity(lessonId, block.data.activityId);
+  // Live rendered card size (canvas surface) so the move uses the actual
+  // geometry rather than the per-type floor — `undefined` in preview.
+  const measureBlock = useBlockMeasurement();
+  // Blocks that paint in another plane (the pinned band, the panel's
+  // expanded PDF) occupy no canvas space — they must not push the moved
+  // card down.
+  const isCanvasBlock = useCanvasBlockPresence();
+  // Live visible pane: the command starts at the working area's padded
+  // top-left corner, not at a document/sidebar-relative x.
+  const visiblePane = useCanvasVisiblePane();
+
+  // «Переместить наверх» — canonical position of THIS activity block only.
+  const handleMoveToTop = (): void => {
+    if (readOnly) return;
+    commitMoveToTop(block.id, lessonId, measureBlock, {
+      visible: visiblePane?.(),
+      isCanvasBlock,
+    });
+  };
 
   if (isLoading) {
     return (
@@ -110,6 +132,29 @@ export function ActivityReferenceCard({ block }: { block: ActivityReferenceBlock
             />
           )}
         </Box>
+        {!readOnly && (
+          <Tooltip title="Переместить наверх">
+            <IconButton
+              size="small"
+              className="nodrag nopan"
+              aria-label="Переместить наверх"
+              onPointerDownCapture={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleMoveToTop();
+              }}
+              sx={{
+                color: 'text.secondary',
+                flexShrink: 0,
+                alignSelf: 'flex-start',
+                '&:hover': { color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.08) },
+              }}
+            >
+              <MoveTopIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
       </Box>
     </Box>
   );

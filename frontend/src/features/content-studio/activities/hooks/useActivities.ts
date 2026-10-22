@@ -29,7 +29,7 @@ export function useCreateActivity() {
     onSuccess: (_result, { lessonId, data }) => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
       // Backend counts only activities linked to an exercise
-      // (countExercisesByLessonId: exerciseId OR exerciseReferenceId).
+      // (readiness actual is QUESTION_REFERENCE blocks in the lesson draft document).
       // A plain activity never changes the count — no invalidation for it.
       if (data.exerciseId != null) {
         invalidateLessonReadiness(queryClient, lessonId);

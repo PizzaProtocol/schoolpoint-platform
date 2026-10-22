@@ -295,6 +295,11 @@ export function InteractivePdfFullscreenEditor({
   // Retry state — отдельный таймер от debounce, очищается только при размонтировании
   const fieldsRetryCountRef = useRef(0);
 
+  // Retry и пост-проверка перезапускают сохранение. Обращаются к триггеру
+  // через ref с последней версией колбэка: прямая рекурсия внутри useCallback
+  // — это доступ к переменной до её объявления (react-hooks/immutability).
+  const triggerFieldsSaveRef = useRef<() => void>(() => {});
+
   const triggerFieldsSave = useCallback(() => {
     const fields = fieldsRef.current;
     const indices = sourcePageIndicesRef.current;
@@ -328,7 +333,7 @@ export function InteractivePdfFullscreenEditor({
         fieldsRetryTimeoutRef.current = window.setTimeout(() => {
           fieldsRetryTimeoutRef.current = null;
           if (mountedRef.current) {
-            triggerFieldsSave();
+            triggerFieldsSaveRef.current();
           }
         }, retryDelay);
         return;
@@ -341,10 +346,16 @@ export function InteractivePdfFullscreenEditor({
       const freshFieldsKey = serializeFieldsForKey(fieldsRef.current);
       const freshIndicesKey = JSON.stringify(sourcePageIndicesRef.current);
       if (freshFieldsKey !== lastPersistedFieldsKeyRef.current || freshIndicesKey !== lastPersistedIndicesKeyRef.current) {
-        triggerFieldsSave();
+        triggerFieldsSaveRef.current();
       }
     })();
   }, [persistFields, serializeFieldsForKey]);
+
+  // Ref с последней версией триггера. Обновляется до эффекта дебаунса ниже,
+  // поэтому и retry, и пост-проверка вызывают актуальный колбэк.
+  useEffect(() => {
+    triggerFieldsSaveRef.current = triggerFieldsSave;
+  }, [triggerFieldsSave]);
 
   useEffect(() => {
     const fieldsKey = serializeFieldsForKey(state.fields);
@@ -380,6 +391,10 @@ export function InteractivePdfFullscreenEditor({
   const annotationsSaveInFlightRef = useRef(false);
   const inFlightAnnotationsKeyRef = useRef<string>('');
   const annotationsRetryCountRef = useRef(0);
+
+  // См. triggerFieldsSaveRef: retry перезапускает сохранение через ref
+  // с последней версией колбэка, без рекурсии внутри useCallback.
+  const triggerAnnotationsSaveRef = useRef<() => void>(() => {});
 
   const persistAnnotations = useCallback(async (anns: import('../model/annotationTypes').PdfAnnotation[]) => {
     try {
@@ -442,7 +457,7 @@ export function InteractivePdfFullscreenEditor({
         annotationsRetryTimeoutRef.current = window.setTimeout(() => {
           annotationsRetryTimeoutRef.current = null;
           if (mountedRef.current) {
-            triggerAnnotationsSave();
+            triggerAnnotationsSaveRef.current();
           }
         }, retryDelay);
         return;
@@ -453,10 +468,15 @@ export function InteractivePdfFullscreenEditor({
       if (!mountedRef.current) return;
       const freshKey = serializeAnnotationsForKey(annotationsRef.current);
       if (freshKey !== lastPersistedAnnotationsKeyRef.current) {
-        triggerAnnotationsSave();
+        triggerAnnotationsSaveRef.current();
       }
     })();
   }, [persistAnnotations, serializeAnnotationsForKey]);
+
+  // Ref с последней версией триггера (см. triggerFieldsSaveRef).
+  useEffect(() => {
+    triggerAnnotationsSaveRef.current = triggerAnnotationsSave;
+  }, [triggerAnnotationsSave]);
 
   useEffect(() => {
     const key = serializeAnnotationsForKey(state.annotations);
@@ -549,6 +569,12 @@ export function InteractivePdfFullscreenEditor({
   const [textBoxRequest, setTextBoxRequest] = useState<TextBoxPlacementRequest | null>(null);
   const textBoxNonceRef = useRef(0);
 
+  // Selected TEXT_BOX mirrored from the annotation layer (per-page layers
+  // report here): the toolbar shows its font size and edits apply to it.
+  // Объявлено ДО обработчиков аннотаций — handleAnnotationDelete сбрасывает
+  // выделение, а сеттер должен быть уже объявлен (react-hooks/immutability).
+  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
+
   const handleAnnotationCommit = useCallback((annotation: PdfAnnotation) => {
     dispatch({ type: 'ADD_ANNOTATION', annotation });
     if (annotation.type === 'TEXT_BOX') {
@@ -573,9 +599,6 @@ export function InteractivePdfFullscreenEditor({
     setSelectedTextBoxId((prev) => (prev === annotationId ? null : prev));
   }, []);
 
-  // Selected TEXT_BOX mirrored from the annotation layer (per-page layers
-  // report here): the toolbar shows its font size and edits apply to it.
-  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
   const handleTextBoxSelectionChange = useCallback((annotationId: string | null) => {
     setSelectedTextBoxId(annotationId);
   }, []);

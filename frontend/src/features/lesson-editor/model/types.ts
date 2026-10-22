@@ -465,6 +465,21 @@ interface BaseBlock {
   id: string;
   version: typeof BLOCK_VERSION;
   position: BlockPosition;
+  /**
+   * Булавка: блок закреплён у верхнего края канваса. Только toggle
+   * закрепления — НЕ свёртка. При unpin позиция восстанавливается из
+   * pinnedFromPosition / pinnedFromIndex.
+   */
+  isPinned?: boolean;
+  /**
+   * Свёртка/развёртка (стрелка). Независима от булавки: закреплённый блок
+   * можно свернуть без потери закрепления.
+   */
+  collapsed?: boolean;
+  /** Array index до закрепления (восстановление порядка при unpin). */
+  pinnedFromIndex?: number;
+  /** Snapshot до закрепления: позиция + (опц.) исходные размеры для unpin. */
+  pinnedFromPosition?: BlockPosition & { width?: number; height?: number };
 }
 
 export interface TextBlock extends BaseBlock {

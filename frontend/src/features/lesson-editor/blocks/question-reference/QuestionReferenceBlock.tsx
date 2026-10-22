@@ -23,6 +23,7 @@ import type {
   QuestionVersionResponse,
   SentenceToken,
 } from '../../../content-studio/questions/types/Question';
+import type { StudentInputDefinition } from '../../../student/types/StudentQuestion';
 import {
   questionDisplayParts,
   questionDisplayText,
@@ -425,6 +426,18 @@ function LocalAnswerDraft({
   // настройки проверки или состав полей.
   const fingerprint = useMemo(() => inputCheckFingerprint(inputs), [inputs]);
 
+  // Convert InputDefinition[] to StudentInputDefinition[] for the renderer.
+  // StudentInputDefinition requires evaluationMode (defaults to IMMEDIATE).
+  const studentInputDefinitions: StudentInputDefinition[] = useMemo(
+    () =>
+      inputs.map((d) => ({
+        id: d.id,
+        inputType: d.inputType,
+        evaluationMode: d.evaluationMode ?? 'IMMEDIATE',
+      })),
+    [inputs],
+  );
+
   // A different exercise (or a new version of it) starts from an empty draft:
   // answers never migrate from one question to another.
   useEffect(() => {
@@ -532,7 +545,7 @@ function LocalAnswerDraft({
     >
       <InlineInputQuestionRenderer
         content={content}
-        inputs={inputs}
+        inputs={studentInputDefinitions}
         answers={answers}
         onAnswerChange={handleAnswerChange}
         disabled={readOnly}

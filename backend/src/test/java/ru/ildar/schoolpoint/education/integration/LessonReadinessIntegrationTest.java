@@ -21,8 +21,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <ul>
  *   <li>lazy default: lesson without requirements row reads as {@code minExercises=0};</li>
  *   <li>PUT creates the row, second PUT updates it (upsert);</li>
- *   <li>{@code actual} counts non-deleted activities linked via legacy
- *       {@code exercise_id} OR snapshot {@code exercise_reference_id};</li>
+ *   <li>{@code actual} counts top-level {@code QUESTION_REFERENCE} blocks in the
+ *       active DRAFT {@code lesson_document.content} (ADR-017); no draft = 0;</li>
  *   <li>evaluation matrix: required=5 with actual 3/5;</li>
  *   <li>validation: -1 and 1001 rejected with 400;</li>
  *   <li>authorization: {@code LESSON_VIEW} for GET, {@code LESSON_EDIT} for PUT,
@@ -98,13 +98,9 @@ class LessonReadinessIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("required=5 with 3 linked activities: satisfied=false, systemReady=false")
-    void requiredFiveWithThreeExercises_notSatisfied() throws Exception {
-        insertExerciseActivity(lessonId, 1, insertExercise(userId), null, false);
-        insertSnapshotActivity(lessonId, 2, userId);
-        insertExerciseActivity(lessonId, 3, insertExercise(userId), null, false);
-        insertPlainActivity(lessonId, 4, false);
-        insertExerciseActivity(lessonId, 5, insertExercise(userId), null, true);
+    @DisplayName("required=5 with 3 QUESTION_REFERENCE blocks: satisfied=false, systemReady=false")
+    void requiredFiveWithThreeQuestionReferences_notSatisfied() throws Exception {
+        insertDraftDocument(lessonId, 3, userId);
 
         mockMvc.perform(put("/api/v1/topics/{topicId}/lessons/{id}/readiness", topicId, lessonId)
                         .header("Authorization", bearer(adminToken))
@@ -119,12 +115,9 @@ class LessonReadinessIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("required=5 with 5 linked activities: satisfied=true, systemReady=true")
-    void requiredFiveWithFiveExercises_satisfied() throws Exception {
-        for (int i = 1; i <= 4; i++) {
-            insertExerciseActivity(lessonId, i, insertExercise(userId), null, false);
-        }
-        insertSnapshotActivity(lessonId, 5, userId);
+    @DisplayName("required=5 with 5 QUESTION_REFERENCE blocks: satisfied=true, systemReady=true")
+    void requiredFiveWithFiveQuestionReferences_satisfied() throws Exception {
+        insertDraftDocument(lessonId, 5, userId);
 
         mockMvc.perform(put("/api/v1/topics/{topicId}/lessons/{id}/readiness", topicId, lessonId)
                         .header("Authorization", bearer(adminToken))
@@ -138,6 +131,52 @@ class LessonReadinessIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.progress.exercises.actual").value(5))
                 .andExpect(jsonPath("$.progress.exercises.satisfied").value(true))
                 .andExpect(jsonPath("$.systemReady").value(true));
+    }
+
+    @Test
+    @DisplayName("repeated placement of the same question counts per block")
+    void repeatedQuestionReferences_countPerBlock() throws Exception {
+        // 3 блока: два ссылаются на один и тот же questionId + один битый (вопрос удалён)
+        insertDraftDocumentWithRepeatedAndBrokenRefs(lessonId, userId);
+
+        mockMvc.perform(get("/api/v1/topics/{topicId}/lessons/{id}/readiness", topicId, lessonId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.exercises.actual").value(3));
+    }
+
+    @Test
+    @DisplayName("empty editor: actual=0 regardless of bound exercise activities (legacy lesson 734)")
+    void emptyEditor_ignoresBoundExerciseActivities() throws Exception {
+        // Урок 734: пустой редактор, required=3, в активностях есть упражнение с вопросами.
+        // actual=0, systemReady=false — Activity не влияют на readiness.
+        insertExerciseActivity(lessonId, 1, insertExercise(userId), null, false);
+        insertSnapshotActivity(lessonId, 2, userId);
+        insertPlainActivity(lessonId, 3, false);
+
+        mockMvc.perform(put("/api/v1/topics/{topicId}/lessons/{id}/readiness", topicId, lessonId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType("application/json")
+                        .content("{\"minExercises\": 3}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.requirements.minExercises").value(3))
+                .andExpect(jsonPath("$.progress.exercises.required").value(3))
+                .andExpect(jsonPath("$.progress.exercises.actual").value(0))
+                .andExpect(jsonPath("$.progress.exercises.satisfied").value(false))
+                .andExpect(jsonPath("$.systemReady").value(false));
+    }
+
+    @Test
+    @DisplayName("repeated document load/parse keeps the same actual")
+    void repeatedDocumentLoad_parseStable() throws Exception {
+        insertDraftDocument(lessonId, 3, userId);
+
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(get("/api/v1/topics/{topicId}/lessons/{id}/readiness", topicId, lessonId)
+                            .header("Authorization", bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.progress.exercises.actual").value(3));
+        }
     }
 
     @Test
@@ -484,6 +523,47 @@ class LessonReadinessIntegrationTest extends BaseIntegrationTest {
         em.createNativeQuery("UPDATE activity SET exercise_reference_id = :refId WHERE id = :activityId")
                 .setParameter("refId", referenceId).setParameter("activityId", activityId)
                 .executeUpdate();
+    }
+
+    /**
+     * Активный черновик урока: N блоков {@code QUESTION_REFERENCE} верхнего уровня
+     * + посторонние блоки/вложенные упоминания типа, которые не должны считаться.
+     */
+    private void insertDraftDocument(Long lessonId, int questionRefCount, Long userId) {
+        StringBuilder blocks = new StringBuilder();
+        blocks.append("{\"type\":\"TEXT\",\"data\":{\"children\":[{\"type\":\"text\",\"text\":\"hi\"}]}}");
+        for (int i = 0; i < questionRefCount; i++) {
+            blocks.append(",{\"type\":\"QUESTION_REFERENCE\",\"data\":{\"activityId\":1,\"questionId\":\"q")
+                    .append(i).append("\"}}");
+        }
+        // вложенное упоминание типа — не должно попадать в actual
+        blocks.append(",{\"type\":\"CALLOUT\",\"data\":{\"type\":\"QUESTION_REFERENCE\"}}");
+        String content = "{\"schemaVersion\":1,\"blocks\":[" + blocks + "]}";
+        insertLessonDocument(lessonId, content, "DRAFT", userId);
+    }
+
+    private void insertDraftDocumentWithRepeatedAndBrokenRefs(Long lessonId, Long userId) {
+        String content = "{\"schemaVersion\":1,\"blocks\":["
+                + "{\"type\":\"QUESTION_REFERENCE\",\"data\":{\"activityId\":1,\"questionId\":\"same\"}},"
+                + "{\"type\":\"QUESTION_REFERENCE\",\"data\":{\"activityId\":1,\"questionId\":\"same\"}},"
+                + "{\"type\":\"QUESTION_REFERENCE\",\"data\":{\"activityId\":1,\"questionId\":\"deleted-question-id\"}}"
+                + "]}";
+        insertLessonDocument(lessonId, content, "DRAFT", userId);
+    }
+
+    private void insertLessonDocument(Long lessonId, String contentJson, String status, Long userId) {
+        try {
+            var lesson = em.find(ru.ildar.schoolpoint.education.domain.model.Lesson.class, lessonId);
+            var content = objectMapper.readTree(contentJson);
+            var document = new ru.ildar.schoolpoint.education.domain.model.LessonDocument(
+                    lesson, 1, 1,
+                    ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus.valueOf(status),
+                    content, userId);
+            em.persist(document);
+            em.flush();
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot insert lesson document: " + e.getMessage(), e);
+        }
     }
 
     /**

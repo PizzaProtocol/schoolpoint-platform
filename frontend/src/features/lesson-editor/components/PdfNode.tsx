@@ -119,6 +119,11 @@ function PdfNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
       data-selected={selected || undefined}
       sx={{
         position: 'relative',
+        // Fill the React Flow node box (node.width from the layout overlay —
+        // full pane width when pinned). Without 100% the PDF card stays
+        // content-sized and looks narrow inside a wide node.
+        width: '100%',
+        boxSizing: 'border-box',
         minWidth: PDF_NODE_MIN_WIDTH,
         p: 1,
         borderRadius: 2,

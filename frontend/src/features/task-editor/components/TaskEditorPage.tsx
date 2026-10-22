@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useBlocker, useParams } from 'react-router-dom';
-import { Box, Alert, Skeleton } from '@mui/material';
+import { Box, Alert, Skeleton, Button, Typography } from '@mui/material';
 import { TaskEditorContext, type TaskEditorContextValue } from './TaskEditorContext';
 import { TaskEditorHeader } from './TaskEditorHeader';
 import { TaskEditor } from './TaskEditor';
-import { ExplanationSidebar } from './ExplanationSidebar';
+import { ActivityQuestionsPanel, UnsupportedQuestionDetail } from './ActivityQuestionsPanel';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { useTaskEditorDocument, useTaskEditorStore } from '../model/editorStore';
 import { deserializeContentToDocument } from '../model/contentAdapter';
-import { useTaskDocument } from '../hooks/useTaskDocument';
+import { useTaskDocument, canHydrateInTaskEditor, resolveHydrationQuestion } from '../hooks/useTaskDocument';
 import { useTaskEditorAutosave } from '../hooks/useTaskEditorAutosave';
 import { useActivity } from '../../content-studio/activities/hooks/useActivities';
 import { useTranslation } from '../../../shared/i18n/useTranslation';
@@ -31,7 +31,19 @@ export function TaskEditorPage(): ReactNode {
 
   const { data: activity, isLoading: activityLoading } = useActivity(lessonId ?? -1, activityId ?? -1);
   const exerciseId = activity?.exerciseId ?? null;
-  const { data: questions, isLoading: questionsLoading } = useTaskDocument(exerciseId ?? -1);
+  const { data: questions, isLoading: questionsLoading, isError: questionsError } = useTaskDocument(exerciseId ?? -1);
+  // TaskEditor can only hydrate questions that carry canvas content (or
+  // SENTENCE_BUILDER tokens). INTERACTIVE_PDF/IMAGE, MATCHING, ORDERING have
+  // no `content` — treating them as "empty exercise" was the bug: the canvas
+  // showed «В упражнении пока нет вопросов» / «Добавить вопрос» for an
+  // activity that already had questions.
+  const allQuestions = questions ?? [];
+  const editableQuestions = allQuestions.filter(canHydrateInTaskEditor);
+  // All questions of the exercise, in source order — never only questions[0].
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
+  const selectedQuestion =
+    allQuestions.find((q) => q.id === selectedQuestionId) ?? null;
+  const selectedIsEditable = selectedQuestion != null && canHydrateInTaskEditor(selectedQuestion);
   const { t } = useTranslation();
 
   const setDocument = useTaskEditorStore((s) => s.setDocument);
@@ -69,9 +81,22 @@ export function TaskEditorPage(): ReactNode {
       return;
     }
 
-    // Always work with the first question. Multiple questions are a data
-    // integrity issue that should not block the editor.
-    const question = questions[0];
+    // Explicit selection only: opening the activity shows the list and a
+    // neutral prompt. Auto-hydrating questions[0]/editableQuestions[0] was
+    // the unwanted auto-open of the first question.
+    const question = resolveHydrationQuestion(allQuestions, selectedQuestionId);
+    if (selectedQuestionId == null) {
+      if (!isDirty && taskDocument.questionId != null) {
+        resetDocument(activityTitle);
+        lastHydratedQuestionId.current = null;
+      }
+      return;
+    }
+    if (question == null) {
+      // Selection stale (deleted elsewhere) — fall back to list-only state.
+      setSelectedQuestionId(null);
+      return;
+    }
     const version = question.currentVersion;
     if (!version) {
       if (!isDirty) {
@@ -171,7 +196,7 @@ export function TaskEditorPage(): ReactNode {
     // its own state update: for an activity without questions/content the
     // reset branch ran again on every pass (isDirty stays false after reset)
     // and React bailed out with "Maximum update depth exceeded".
-  }, [isLoading, activity, questions, setDocument, resetDocument, isDirty, taskDocument.questionId, taskDocument.explanation]);
+  }, [isLoading, activity, questions, allQuestions, editableQuestions, selectedQuestionId, setDocument, resetDocument, isDirty, taskDocument.questionId, taskDocument.explanation]);
 
   // ── Navigation guard: block SPA navigation while there are unsaved
   //    changes. The browser close/reload case is covered by beforeunload
@@ -274,6 +299,14 @@ export function TaskEditorPage(): ReactNode {
     return <Alert severity="error">Активность не найдена</Alert>;
   }
 
+  const handleBackToList = () => {
+    // Unsaved edits: let the existing blocker/dialog path own the decision.
+    if (hasUnsavedChanges) {
+      void flush();
+    }
+    setSelectedQuestionId(null);
+  };
+
   if (contextValue == null) return null;
 
   return (
@@ -285,8 +318,71 @@ export function TaskEditorPage(): ReactNode {
           activity={activity}
         />
         <Box sx={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-          <TaskEditor />
-          {!previewMode && <ExplanationSidebar />}
+          {/* Full exercise question list — always all questions, source order. */}
+          <Box
+            sx={{
+              width: 320,
+              flexShrink: 0,
+              overflow: 'auto',
+              borderRight: '1px solid',
+              borderColor: 'divider',
+            }}
+          >
+            <ActivityQuestionsPanel
+              questions={allQuestions}
+              isError={questionsError}
+              exerciseId={exerciseId}
+              selectedQuestionId={selectedQuestionId ?? taskDocument.questionId}
+              onSelectQuestion={(questionId) => {
+                setSelectedQuestionId(questionId);
+              }}
+            />
+          </Box>
+          <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            {selectedQuestion != null && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  px: 2,
+                  py: 1,
+                  borderBottom: '1px solid',
+                  borderColor: 'divider',
+                  flexShrink: 0,
+                }}
+              >
+                <Button size="small" onClick={handleBackToList}>
+                  Назад к списку
+                </Button>
+              </Box>
+            )}
+            <Box sx={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+              {selectedQuestion == null ? (
+                // No selection ≠ empty exercise.
+                // Truly empty exercise keeps TaskEditor empty state («Добавить вопрос»).
+                allQuestions.length === 0 ? (
+                  <>
+                    <TaskEditor />
+                  </>
+                ) : (
+                  <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3 }}>
+                    <Typography variant="body1" color="text.secondary">
+                      Выберите вопрос из списка, чтобы просмотреть задание
+                    </Typography>
+                  </Box>
+                )
+              ) : selectedIsEditable ? (
+                <>
+                  <TaskEditor />
+                </>
+              ) : (
+                <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+                  <UnsupportedQuestionDetail question={selectedQuestion} />
+                </Box>
+              )}
+            </Box>
+          </Box>
         </Box>
         <UnsavedChangesDialog
           open={blocker.state === 'blocked'}

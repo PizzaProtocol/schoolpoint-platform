@@ -177,6 +177,8 @@ export function documentBlocksToCanvasNodes(
   layouts: ReadonlyMap<string, BlockLayout>,
   onConversionComplete?: (result: ConversionResult) => void,
   livePositions: ReadonlySet<string> = new Set(),
+  /** Full-pane width in flow units for pinned PDF (audioFlowWidth contract). */
+  pinnedPdfWidth: number | null = null,
 ): Node<CanvasNodeData>[] {
   // Pinned AUDIO blocks live in the editor-level `PinnedAudioArea` (outside
   // the ReactFlow viewport transform) and are EXCLUDED from the canvas node
@@ -254,6 +256,10 @@ export function documentBlocksToCanvasNodes(
                 }
               : { kind: canvasKind, blockId: block.id },
       draggable: true,
+      // Stability key includes className (deriveStableNodes): a pin toggle
+      // that does not change x/y must still replace the node object so the
+      // editor surface re-renders the pinned style from the new block.
+      ...(block.isPinned === true ? { className: 'block-is-pinned' } : {}),
     };
     // An inserted MATH must stay grabbable even when its owning TEXT block is
     // selected (selection elevates the TEXT to z 1000 — see above).
@@ -262,6 +268,19 @@ export function documentBlocksToCanvasNodes(
     // bounds); the layout overlay never forces a size on ink.
     if (canvasKind !== 'drawing' && layout?.width !== undefined) node.width = layout.width;
     if (canvasKind !== 'drawing' && layout?.height !== undefined) node.height = layout.height;
+    // Pinned PDF is FULL-PANE width from live ReactFlow metrics. This must
+    // win over layout.width: saveBlockLayout only writes localStorage and
+    // never updates CanvasViewport `layouts` state, so the overlay entry is
+    // stale until the next drag — the pin would stay content-sized forever.
+    if (
+      canvasKind === 'pdf' &&
+      block.isPinned === true &&
+      pinnedPdfWidth != null &&
+      Number.isFinite(pinnedPdfWidth) &&
+      pinnedPdfWidth > 0
+    ) {
+      node.width = pinnedPdfWidth;
+    }
     if (canvasKind === 'drawing') {
       const drawing = block as DrawingBlock;
       const bounds = drawingBounds(drawing.data.strokes);

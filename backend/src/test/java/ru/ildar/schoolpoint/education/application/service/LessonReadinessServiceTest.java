@@ -7,19 +7,23 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.education.application.dto.LessonReadinessResponse;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonReadinessRequirement;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.LessonDocumentRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonAuthorReadinessRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonReadinessRepository;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,7 +36,7 @@ class LessonReadinessServiceTest {
     @Mock
     private EducationLessonAuthorReadinessRepository authorReadinessRepository;
     @Mock
-    private EducationActivityRepository activityRepository;
+    private LessonDocumentRepository lessonDocumentRepository;
 
     private LessonReadinessService service;
 
@@ -44,17 +48,38 @@ class LessonReadinessServiceTest {
     @BeforeEach
     void setUp() {
         service = new LessonReadinessService(
-                readinessRepository, authorReadinessRepository, activityRepository);
+                readinessRepository, authorReadinessRepository, lessonDocumentRepository);
         lesson = mock(Lesson.class);
         lenient().when(lesson.getId()).thenReturn(LESSON_ID);
     }
 
+
+    private static ru.ildar.schoolpoint.education.domain.model.LessonDocument draftWithQuestionReferences(int count) {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ArrayNode blocks = mapper.createArrayNode();
+        for (int i = 0; i < count; i++) {
+            com.fasterxml.jackson.databind.node.ObjectNode block = mapper.createObjectNode();
+            block.put("type", "QUESTION_REFERENCE");
+            blocks.add(block);
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode content = mapper.createObjectNode();
+        content.put("schemaVersion", 1);
+        content.set("blocks", blocks);
+        ru.ildar.schoolpoint.education.domain.model.LessonDocument doc =
+                org.mockito.Mockito.mock(ru.ildar.schoolpoint.education.domain.model.LessonDocument.class);
+        org.mockito.Mockito.lenient().when(doc.getContent()).thenReturn(content);
+        return doc;
+    }
+
     @Test
+
     @DisplayName("lesson without requirements row reads as minExercises=0, satisfied")
     void missingRowMeansZeroRequirement() {
         when(readinessRepository.findByLessonIdAndIsDeletedFalse(LESSON_ID))
                 .thenReturn(Optional.empty());
-        when(activityRepository.countExercisesByLessonId(LESSON_ID)).thenReturn(0L);
+        when(lessonDocumentRepository.findByLessonIdAndStatusAndIsDeletedFalse(
+                LESSON_ID, ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus.DRAFT))
+                .thenReturn(java.util.Optional.empty());
 
         LessonReadinessResponse response = service.getReadiness(lesson);
 
@@ -72,7 +97,10 @@ class LessonReadinessServiceTest {
                 new LessonReadinessRequirement(lesson, 5, USER_ID);
         when(readinessRepository.findByLessonIdAndIsDeletedFalse(LESSON_ID))
                 .thenReturn(Optional.of(requirement));
-        when(activityRepository.countExercisesByLessonId(LESSON_ID)).thenReturn(3L);
+        var doc3 = draftWithQuestionReferences(3);
+        when(lessonDocumentRepository.findByLessonIdAndStatusAndIsDeletedFalse(
+                LESSON_ID, ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus.DRAFT))
+                .thenReturn(java.util.Optional.of(doc3));
 
         LessonReadinessResponse response = service.getReadiness(lesson);
 
@@ -95,7 +123,9 @@ class LessonReadinessServiceTest {
                     stored.set(saved);
                     return saved;
                 });
-        when(activityRepository.countExercisesByLessonId(LESSON_ID)).thenReturn(0L);
+        when(lessonDocumentRepository.findByLessonIdAndStatusAndIsDeletedFalse(
+                LESSON_ID, ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus.DRAFT))
+                .thenReturn(java.util.Optional.empty());
 
         LessonReadinessResponse response = service.updateRequirements(lesson, 5, USER_ID);
 
@@ -114,7 +144,10 @@ class LessonReadinessServiceTest {
                 .thenReturn(Optional.of(requirement));
         when(readinessRepository.save(any(LessonReadinessRequirement.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        when(activityRepository.countExercisesByLessonId(LESSON_ID)).thenReturn(5L);
+        var doc5 = draftWithQuestionReferences(5);
+        when(lessonDocumentRepository.findByLessonIdAndStatusAndIsDeletedFalse(
+                LESSON_ID, ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus.DRAFT))
+                .thenReturn(java.util.Optional.of(doc5));
 
         LessonReadinessResponse response = service.updateRequirements(lesson, 3, USER_ID);
 
@@ -122,5 +155,35 @@ class LessonReadinessServiceTest {
         assertThat(response.getRequirements().getMinExercises()).isEqualTo(3);
         assertThat(response.getProgress().getExercises().isSatisfied()).isTrue();
         assertThat(response.isSystemReady()).isTrue();
+    }
+
+    @Test
+    @DisplayName("first PUT on archived lesson is rejected without creating the row")
+    void firstPutOnArchivedLessonRejected() {
+        doThrow(new BusinessException("Cannot modify archived lesson"))
+                .when(lesson).ensureEditable();
+
+        assertThatThrownBy(() -> service.updateRequirements(lesson, 5, USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("archived");
+
+        verify(readinessRepository, never()).save(any(LessonReadinessRequirement.class));
+    }
+
+    @Test
+    @DisplayName("PUT on archived lesson cannot change the existing requirements row")
+    void putOnArchivedLessonWithExistingRowRejected() {
+        LessonReadinessRequirement requirement =
+                new LessonReadinessRequirement(lesson, 5, USER_ID);
+        ReflectionTestUtils.setField(requirement, "id", 42L);
+        doThrow(new BusinessException("Cannot modify archived lesson"))
+                .when(lesson).ensureEditable();
+
+        assertThatThrownBy(() -> service.updateRequirements(lesson, 3, USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("archived");
+
+        assertThat(requirement.getMinExercises()).isEqualTo(5);
+        verify(readinessRepository, never()).save(any(LessonReadinessRequirement.class));
     }
 }
