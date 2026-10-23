@@ -71,8 +71,8 @@ vi.mock('@xyflow/react', () => ({
       transform: [rfState.viewport.x, rfState.viewport.y, rfState.viewport.zoom],
     }),
   ReactFlow: (props: {
-    nodes: { id: string; type: string; data?: unknown }[];
-    nodeTypes?: Record<string, (props: unknown) => ReactNode>;
+    nodes: { id: string; type: string; data?: unknown; position?: { x: number; y: number } }[];
+    nodeTypes?: Record<string, (props: { id: string; type: string; data?: unknown; position?: { x: number; y: number } }) => ReactNode>;
     children?: ReactNode;
   }) => {
     rfState.nodes = props.nodes as typeof rfState.nodes;
@@ -81,7 +81,7 @@ vi.mock('@xyflow/react', () => ({
       <div data-testid="rf">
         {props.nodes.map((node) => {
           const NodeComponent = rfState.nodeTypes[node.type];
-          return NodeComponent ? <NodeComponent key={node.id} {...node} data={node.data} /> : null;
+          return NodeComponent ? <NodeComponent key={node.id} {...node} /> : null;
         })}
         {props.children}
       </div>
@@ -404,7 +404,6 @@ describe('initial placement — a new question card never covers the block above
     const sentenceBuilderId = insertSentenceBuilder();
     addQuestionCard();
 
-    const newBlockId = blockIdOfLastBlock();
     const position = lastBlockPosition();
     const size = defaultBlockSizeForType('QUESTION_REFERENCE');
 
