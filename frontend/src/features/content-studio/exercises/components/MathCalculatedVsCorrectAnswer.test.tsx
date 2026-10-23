@@ -250,7 +250,9 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       await user.click(opener);
     }
     const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
+    await user.click(reanchoredInput);
+    await user.clear(reanchoredInput);
+    await user.type(reanchoredInput, '10 / 2 =');
     await waitFor(
       () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
