@@ -22,7 +22,7 @@ import type {
 import '@xyflow/react/dist/style.css';
 import { EditorToolbar } from '../../../shared/editor/toolbar';
 import type { AddBlockTool } from '../../../shared/editor/toolbar';
-import { CanvasControls } from '../../../shared/editor/canvas';
+import { CanvasControls, CanvasZoomInput } from '../../../shared/editor/canvas';
 import { addBlockToolToLessonType } from './addBlockToolAdapter';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
 import { requestAudioPick } from '../blocks/audio/audioPickRequest';
@@ -1965,6 +1965,7 @@ function CanvasContent(): ReactNode {
               onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
               isCollapsed={isNavCollapsed}
               onToggleCollapse={handleToggleNavCollapse}
+              zoomIndicator={<CanvasZoomInput />}
             />
 
             {blocks.length === 0 && (
