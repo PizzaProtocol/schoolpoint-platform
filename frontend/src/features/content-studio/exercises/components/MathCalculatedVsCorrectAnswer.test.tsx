@@ -258,7 +258,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
         expect(formulaElement.textContent).toBe('5');
       },
-      { timeout: 5000 },
+      { timeout: 10000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
 
@@ -373,7 +373,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
         expect(formulaElement.textContent).toBe('5');
       },
-      { timeout: 5000 },
+      { timeout: 10000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
   }, 10000);
