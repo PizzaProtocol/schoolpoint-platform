@@ -87,7 +87,7 @@ describe('ActivityQuestionsPanel', () => {
     renderPanel([], null);
     expect(screen.getByText('К этой активности не привязано упражнение.')).toBeInTheDocument();
 
-    renderPanel(undefined, 7, true);
+    renderPanel([], 7, true);
     expect(screen.getByText('Не удалось загрузить вопросы упражнения.')).toBeInTheDocument();
   });
 });

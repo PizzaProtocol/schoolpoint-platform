@@ -942,7 +942,6 @@ describe('commitMoveToTop — the moved card never overlaps the previous card', 
     commitMoveToTop('qr-mover', 734, (id) => sizes[id]);
 
     const pos = blockPosition('qr-mover')!;
-    const moved: MoveToTopRect = { x: pos.x, y: pos.y, width: 640, height: 640 };
     const painted: MoveToTopRect[] = [
       { x: 0, y: 16, width: 640, height: 700 },
       { x: 0, y: 200, width: 320, height: 120 },

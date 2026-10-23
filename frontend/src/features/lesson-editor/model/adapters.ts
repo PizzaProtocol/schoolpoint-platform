@@ -16,9 +16,11 @@ import type {
   BlockChildNode,
   BlockPosition,
   CalloutBlock,
+  CalculatorBlock,
   DividerBlock,
   DrawingBlock,
   EditorDocument,
+  ExcalidrawBlock,
   EpubBlock,
   EpubBlockData,
   FileBlock,
@@ -608,16 +610,10 @@ function latexForPayload(latex: string): string {
 
 function blockForPayload(block: LessonBlock): LessonBlock | null {
   // Pin/collapse flags are written ONLY when active. Unpin/un-collapse must
-  // strip them completely (including via `...block`) so the wire never keeps
-  // a stale isPinned after unpin — that would make the second pin click look
-  // like an unbreakable pin (willPin stays false / payload re-persists true).
-  const { isPinned: _ip, collapsed: _col, pinnedFromIndex: _fi, pinnedFromPosition: _fp, ...blockRest } =
-    block as LessonBlock & {
-      isPinned?: boolean;
-      collapsed?: boolean;
-      pinnedFromIndex?: number;
-      pinnedFromPosition?: { x: number; y: number };
-    };
+  // strip them completely so the wire never keeps a stale isPinned after
+  // unpin — that would make the second pin click look like an unbreakable
+  // pin (willPin stays false / payload re-persists true).
+  const { isPinned: _ip, collapsed: _col, pinnedFromIndex: _fi, pinnedFromPosition: _fp } = block;
   const pinFlags: Record<string, unknown> = {};
   if (block.isPinned === true) {
     pinFlags.isPinned = true;
@@ -635,23 +631,47 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
     case 'TEXT': {
       const data: TextBlock['data'] = { children: block.data.children };
       if (block.data.blanks && Object.keys(block.data.blanks).length > 0) data.blanks = block.data.blanks;
-      return { ...blockRest, ...pinFlags, data };
+      const result: TextBlock = {
+        id: block.id,
+        type: 'TEXT',
+        version: block.version,
+        position: block.position,
+        data,
+      };
+      return { ...result, ...pinFlags };
     }
-    case 'HEADING':
-      return { ...blockRest, ...pinFlags, data: { level: block.data.level, children: headingChildrenForPayload(block.data.children) } };
-    case 'QUOTE':
-      return { ...blockRest, ...pinFlags, data: { children: block.data.children } };
-    case 'CALLOUT':
-      return { ...blockRest, ...pinFlags, data: { variant: block.data.variant, children: block.data.children } };
-    case 'DIVIDER':
-      return { ...blockRest, ...pinFlags, data: {} };
-    case 'MATH':
-      return { ...blockRest, ...pinFlags, data: { latex: latexForPayload(block.data.latex) } };
+    case 'HEADING': {
+      const result: HeadingBlock = {
+        id: block.id,
+        type: 'HEADING',
+        version: block.version,
+        position: block.position,
+        data: { level: block.data.level, children: headingChildrenForPayload(block.data.children) },
+      };
+      return { ...result, ...pinFlags };
+    }
+    case 'QUOTE': {
+      const result: QuoteBlock = { id: block.id, type: 'QUOTE', version: block.version, position: block.position, data: { children: block.data.children } };
+      return { ...result, ...pinFlags };
+    }
+    case 'CALLOUT': {
+      const result: CalloutBlock = { id: block.id, type: 'CALLOUT', version: block.version, position: block.position, data: { variant: block.data.variant, children: block.data.children } };
+      return { ...result, ...pinFlags };
+    }
+    case 'DIVIDER': {
+      const result: DividerBlock = { id: block.id, type: 'DIVIDER', version: block.version, position: block.position, data: {} };
+      return { ...result, ...pinFlags };
+    }
+    case 'MATH': {
+      const result: MathBlock = { id: block.id, type: 'MATH', version: block.version, position: block.position, data: { latex: latexForPayload(block.data.latex) } };
+      return { ...result, ...pinFlags };
+    }
     case 'YOUTUBE': {
       const data: YoutubeBlock['data'] = { url: block.data.url };
       if (block.data.videoId) data.videoId = block.data.videoId;
       if (block.data.startAt != null) data.startAt = clampInt(block.data.startAt, 0, 86_400);
-      return { ...blockRest, ...pinFlags, data };
+      const result: YoutubeBlock = { id: block.id, type: 'YOUTUBE', version: block.version, position: block.position, data };
+      return { ...result, ...pinFlags };
     }
     case 'IMAGE': {
       // An IMAGE without an asset (fresh block while the picker/upload is
@@ -669,7 +689,8 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (block.data.caption != null) data.caption = block.data.caption;
       const width = clampInt(block.data.width, 1, 4000);
       if (width != null) data.width = width;
-      return { ...blockRest, ...pinFlags, data };
+      const result: ImageBlock = { id: block.id, type: 'IMAGE', version: block.version, position: block.position, data };
+      return { ...result, ...pinFlags };
     }
     case 'FILE': {
       // Same shell-omission rule as IMAGE/AUDIO/PDF/EPUB: a fresh FILE block
@@ -681,7 +702,8 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       // blocks (sanitizeBlock: !isUuid → null), so the save path must be
       // symmetric: the shell stays in the editor, the wire never sees it.
       if (!isUuid(block.data.assetId)) return null;
-      return { ...blockRest, ...pinFlags, data: { assetId: block.data.assetId, title: block.data.title } };
+      const result: FileBlock = { id: block.id, type: 'FILE', version: block.version, position: block.position, data: { assetId: block.data.assetId, title: block.data.title } };
+      return { ...result, ...pinFlags };
     }
     case 'AUDIO': {
       // Same reasoning as IMAGE: an AUDIO shell without an asset (fresh block,
@@ -694,7 +716,8 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       // `pinned: true` is written only when set: unpinned/missing stays
       // byte-identical to pre-pinning documents (and to old backends).
       if (block.data.pinned === true) data.pinned = true;
-      return { ...blockRest, ...pinFlags, data };
+      const result: AudioBlock = { id: block.id, type: 'AUDIO', version: block.version, position: block.position, data };
+      return { ...result, ...pinFlags };
     }
     case 'PDF': {
       // Same shell-omission rule as IMAGE/AUDIO: a fresh PDF block without a
@@ -705,7 +728,8 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (!isUuid(block.data.assetId)) return null;
       const sanitized = sanitizePdfBlockData(block.data);
       if (sanitized == null) return null;
-      return { ...blockRest, ...pinFlags, data: sanitized };
+      const result: PdfBlock = { id: block.id, type: 'PDF', version: block.version, position: block.position, data: sanitized };
+      return { ...result, ...pinFlags };
     }
     case 'EPUB': {
       // Same shell-omission rule as PDF: a fresh EPUB block without a
@@ -716,19 +740,27 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (!isUuid(block.data.assetId)) return null;
       const sanitized = sanitizeEpubBlockData(block.data);
       if (sanitized == null) return null;
-      return { ...blockRest, ...pinFlags, data: sanitized };
+      const result: EpubBlock = { id: block.id, type: 'EPUB', version: block.version, position: block.position, data: sanitized };
+      return { ...result, ...pinFlags };
     }
-    case 'DRAWING':
-      return { ...blockRest, ...pinFlags, data: { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: [...stroke.points] })) } };
-    case 'ACTIVITY_REFERENCE':
-      return { ...blockRest, ...pinFlags, data: { activityId: block.data.activityId } };
-    case 'QUESTION_REFERENCE':
-      return { ...blockRest, ...pinFlags, data: { activityId: block.data.activityId, questionId: block.data.questionId } };
+    case 'DRAWING': {
+      const result: DrawingBlock = { id: block.id, type: 'DRAWING', version: block.version, position: block.position, data: { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: [...stroke.points] })) } };
+      return { ...result, ...pinFlags };
+    }
+    case 'ACTIVITY_REFERENCE': {
+      const result: ActivityReferenceBlock = { id: block.id, type: 'ACTIVITY_REFERENCE', version: block.version, position: block.position, data: { activityId: block.data.activityId } };
+      return { ...result, ...pinFlags };
+    }
+    case 'QUESTION_REFERENCE': {
+      const result: QuestionReferenceBlock = { id: block.id, type: 'QUESTION_REFERENCE', version: block.version, position: block.position, data: { activityId: block.data.activityId, questionId: block.data.questionId } };
+      return { ...result, ...pinFlags };
+    }
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Unreachable in practice (createBlock refuses these types); kept for
       // switch exhaustiveness over the closed LessonBlock union.
-      return { ...blockRest, ...pinFlags, data: {} };
+      const result: ExcalidrawBlock | CalculatorBlock = { id: block.id, type: block.type, version: block.version, position: block.position, data: {} };
+      return { ...result, ...pinFlags };
   }
 }
 

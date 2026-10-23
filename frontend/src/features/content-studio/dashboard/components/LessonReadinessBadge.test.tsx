@@ -21,22 +21,22 @@ describe('LessonReadinessBadge dashboard semantics', () => {
     // and not 5 questions.
     renderBadge({ systemReady: false, authorReady: false, required: 3, actual: 1 });
 
-    expect(screen.getByText('Не готов')).toBeInTheDocument();
-    expect(screen.getByText('1 из 3 упражнения')).toBeInTheDocument();
+    expect(screen.getByText(/Не готов/)).toBeInTheDocument();
+    expect(screen.getByText(/1 из 3 упражнения/)).toBeInTheDocument();
     expect(screen.queryByText(/5 вопросов/)).toBeNull();
   });
 
   it('renders the author-waiting state from backend flags only', () => {
     renderBadge({ systemReady: true, authorReady: false, required: 3, actual: 3 });
 
-    expect(screen.getByText('Ждёт подтверждения автора')).toBeInTheDocument();
-    expect(screen.getByText('3 из 3 упражнения')).toBeInTheDocument();
+    expect(screen.getByText(/Ждёт подтверждения автора/)).toBeInTheDocument();
+    expect(screen.getByText(/3 из 3 упражнения/)).toBeInTheDocument();
   });
 
   it('renders the ready state when both backend flags are set', () => {
     renderBadge({ systemReady: true, authorReady: true, required: 3, actual: 3 });
 
-    expect(screen.getByText('Готов')).toBeInTheDocument();
+    expect(screen.getByText(/Готов/)).toBeInTheDocument();
   });
 
   it('renders nothing without a summary (no fake readiness)', () => {

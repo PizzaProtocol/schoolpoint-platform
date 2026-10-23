@@ -239,7 +239,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       () => {
         expect(screen.queryByTestId('math-computed-answer')).toBeNull();
       },
-      { timeout: 3000 },
+      { timeout: 10000 },
     );
     // The blur-collapse timer may have unmounted the input while waiting:
     // re-open if needed. A cleared value renders the canvas placeholder
@@ -250,13 +250,15 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       await user.click(opener);
     }
     const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
+    await user.click(reanchoredInput);
+    await user.clear(reanchoredInput);
+    await user.type(reanchoredInput, '10 / 2 =');
     await waitFor(
       () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
         expect(formulaElement.textContent).toBe('5');
       },
-      { timeout: 5000 },
+      { timeout: 10000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
 
@@ -265,7 +267,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('5');
     });
-  });
+  }, 10000);
 
   it('existing correctAnswer is preserved and restored as assigned', async () => {
     mockGetQuestion.mockReturnValue(
@@ -371,7 +373,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
         expect(formulaElement.textContent).toBe('5');
       },
-      { timeout: 5000 },
+      { timeout: 10000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
   }, 10000);

@@ -6,7 +6,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { ActivityQuestionsPanel, UnsupportedQuestionDetail } from '../components/ActivityQuestionsPanel';
 import { canHydrateInTaskEditor } from '../hooks/useTaskDocument';

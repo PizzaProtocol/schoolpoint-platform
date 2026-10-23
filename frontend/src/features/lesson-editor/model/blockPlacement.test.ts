@@ -917,7 +917,7 @@ describe('ADD placement — a new question card never covers the block above it'
       PANE,
     );
     expect(target).not.toBeNull();
-    const moved: BlockRect = { x: target!.x, y: target!.y, ...mover };
+    const moved: BlockRect = { x: target!.x, y: target!.y, width: mover.width, height: mover.height };
     expect(rectsTouch(moved, above)).toBe(false);
   });
 });
