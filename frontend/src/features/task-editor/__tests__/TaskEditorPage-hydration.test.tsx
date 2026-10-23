@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, act, waitFor } from '@testing-library/react';
+import { render, act, waitFor, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useTaskEditorStore } from '../model/editorStore';
 import type { QuestionResponse } from '../../content-studio/questions/types/Question';
@@ -17,10 +17,31 @@ vi.mock('../../content-studio/activities/hooks/useActivities', () => ({
   }),
 }));
 
-const mockUseTaskDocument = vi.fn();
-vi.mock('../hooks/useTaskDocument', () => ({
-  useTaskDocument: (...args: unknown[]) => mockUseTaskDocument(...args),
+vi.mock('../components/ActivityQuestionsPanel', () => ({
+  ActivityQuestionsPanel: ({ selectedQuestionId, onSelectQuestion }: { selectedQuestionId?: string | null; onSelectQuestion: (id: string) => void }) => {
+    return (
+      <div data-testid="questions-panel">
+        <button
+          data-testid="select-q-1"
+          onClick={() => onSelectQuestion('q-1')}
+          data-selected={selectedQuestionId === 'q-1' ? 'true' : 'false'}
+        >
+          Select q-1
+        </button>
+      </div>
+    );
+  },
+  UnsupportedQuestionDetail: () => <div data-testid="unsupported-detail">Unsupported</div>,
 }));
+
+const mockUseTaskDocument = vi.fn();
+vi.mock('../hooks/useTaskDocument', async () => {
+  const actual = await vi.importActual('../hooks/useTaskDocument');
+  return {
+    ...actual,
+    useTaskDocument: (...args: unknown[]) => mockUseTaskDocument(...args),
+  };
+});
 
 vi.mock('../hooks/useTaskEditorAutosave', () => ({
   useTaskEditorAutosave: () => ({
@@ -122,6 +143,12 @@ describe('TaskEditorPage hydration lifecycle', () => {
     it('TEST E1: local edit persists after React Query refetch with same question.id', async () => {
       renderPage();
 
+      // Explicit selection of q-1 — component requires selectedQuestionId.
+      await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
+
       await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
       });
@@ -177,6 +204,11 @@ describe('TaskEditorPage hydration lifecycle', () => {
       renderPage();
 
       await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
+
+      await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
       });
 
@@ -220,6 +252,11 @@ describe('TaskEditorPage hydration lifecycle', () => {
       renderPage();
 
       await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
+
+      await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
       });
 
@@ -243,6 +280,11 @@ describe('TaskEditorPage hydration lifecycle', () => {
 
     it('TEST E4: refetch with empty questions does NOT reset dirty document', async () => {
       renderPage();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
 
       await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
