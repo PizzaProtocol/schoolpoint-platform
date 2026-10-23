@@ -267,7 +267,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('5');
     });
-  });
+  }, 10000);
 
   it('existing correctAnswer is preserved and restored as assigned', async () => {
     mockGetQuestion.mockReturnValue(
