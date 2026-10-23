@@ -300,15 +300,11 @@ export interface PdfBlockField {
   /**
    * Authoring display typography (PDF points / CSS color), mirrored from the
    * shared `PdfExerciseField` subset. Additive optional: absent = the shared
-   * pipeline default. The lesson surface offers no field-typography editing,
-   * so these stay `undefined` for lesson-authored fields; the adapter
-   * round-trips them so a commit/mapping never silently resets typography
-   * that arrived from elsewhere.
-   *
-   * NOTE: the backend `block-pdf.json` field schema currently declares
-   * `additionalProperties: false` without these keys — persisting a field
-   * with non-`undefined` typography requires an additive backend schema
-   * change (out of scope). Values stay `undefined` in all lesson flows.
+   * pipeline default. Persisted since the additive backend schema extension
+   * (`block-pdf.json` field `fontSize`/`textColor` + `PdfBlockValidator`
+   * checks): the lesson field-properties sidebar edits them and they survive
+   * save/reload. The adapter round-trips them so a commit/mapping never
+   * silently resets typography that arrived from elsewhere.
    */
   fontSize?: number;
   textColor?: string;
@@ -469,6 +465,21 @@ interface BaseBlock {
   id: string;
   version: typeof BLOCK_VERSION;
   position: BlockPosition;
+  /**
+   * Булавка: блок закреплён у верхнего края канваса. Только toggle
+   * закрепления — НЕ свёртка. При unpin позиция восстанавливается из
+   * pinnedFromPosition / pinnedFromIndex.
+   */
+  isPinned?: boolean;
+  /**
+   * Свёртка/развёртка (стрелка). Независима от булавки: закреплённый блок
+   * можно свернуть без потери закрепления.
+   */
+  collapsed?: boolean;
+  /** Array index до закрепления (восстановление порядка при unpin). */
+  pinnedFromIndex?: number;
+  /** Snapshot до закрепления: позиция + (опц.) исходные размеры для unpin. */
+  pinnedFromPosition?: BlockPosition & { width?: number; height?: number };
 }
 
 export interface TextBlock extends BaseBlock {

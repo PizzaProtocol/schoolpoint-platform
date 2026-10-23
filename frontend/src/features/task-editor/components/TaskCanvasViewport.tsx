@@ -493,7 +493,7 @@ function TaskCanvasContent(): ReactNode {
     return (
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', p: 3, position: 'relative', overflowY: 'auto' }}>
         <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
-          Вопрос 1
+          {doc.title || 'Вопрос'}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           Собрать предложение · 1 балл

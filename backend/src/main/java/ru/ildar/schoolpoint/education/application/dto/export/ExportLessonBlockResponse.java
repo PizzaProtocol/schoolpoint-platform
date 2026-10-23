@@ -16,7 +16,8 @@ import java.util.List;
         @JsonSubTypes.Type(value = ExportLessonBlockResponse.MathBlock.class, name = "math"),
         @JsonSubTypes.Type(value = ExportLessonBlockResponse.YoutubeBlock.class, name = "youtube"),
         @JsonSubTypes.Type(value = ExportLessonBlockResponse.ImageBlock.class, name = "image"),
-        @JsonSubTypes.Type(value = ExportLessonBlockResponse.FileBlock.class, name = "file")
+        @JsonSubTypes.Type(value = ExportLessonBlockResponse.FileBlock.class, name = "file"),
+        @JsonSubTypes.Type(value = ExportLessonBlockResponse.QuestionReferenceBlock.class, name = "questionReference")
 })
 public sealed interface ExportLessonBlockResponse {
 
@@ -119,6 +120,39 @@ public sealed interface ExportLessonBlockResponse {
     ) implements ExportLessonBlockResponse {
         public FileBlock(String id, String title) {
             this("file", id, title);
+        }
+    }
+
+    /**
+     * Печатное представление блока {@code QUESTION_REFERENCE} — задание из
+     * банка вопросов, встроенное в урок.
+     * <p>
+     * {@code children} несёт тело задания в каноническом формате: обычные
+     * текстовые узлы и узлы {@code input} (места для ввода ответа). В PDF
+     * места ввода печатаются линиями (механизм {@code .answer-blank}), поэтому
+     * интерактивность HTML-полей в печать не переносится, а локальные ответы
+     * редактора сюда не попадают.
+     * <p>
+     * {@code questionType} — тип задания ({@code FILL_GAPS},
+     * {@code SENTENCE_BUILDER}, …): по нему рендерер печатает название задания
+     * и инструкцию. {@code title} — авторское название (только если оно
+     * осмысленное, иначе рендерер использует название по типу).
+     * {@code points} — доступные баллы. {@code answer} — эталонный ответ
+     * (заполнители и «Соберите предложение»): присутствует ТОЛЬКО у аудитории
+     * TEACHER, для STUDENT всегда {@code null}.
+     */
+    record QuestionReferenceBlock(
+            String type,
+            String id,
+            String questionType,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String title,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer points,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String answer,
+            List<ExportBlockChildResponse> children
+    ) implements ExportLessonBlockResponse {
+        public QuestionReferenceBlock(String id, String questionType, String title, Integer points,
+                                      String answer, List<ExportBlockChildResponse> children) {
+            this("questionReference", id, questionType, title, points, answer, children);
         }
     }
 }

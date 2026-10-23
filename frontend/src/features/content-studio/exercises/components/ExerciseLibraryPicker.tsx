@@ -51,7 +51,12 @@ export const ExerciseLibraryPicker: React.FC<ExerciseLibraryPickerProps> = ({
     return () => clearTimeout(timer);
   }, [search]);
 
-  const { data: libraryExercises, isLoading: libraryLoading } = useExercises(
+  const {
+    data: libraryExercises,
+    isLoading: libraryLoading,
+    isError: libraryIsError,
+    refetch: refetchLibrary,
+  } = useExercises(
     { search: debouncedSearch || undefined, status: 'PUBLISHED' },
     0,
     20,
@@ -64,7 +69,10 @@ export const ExerciseLibraryPicker: React.FC<ExerciseLibraryPickerProps> = ({
     return content.filter((ex) => !existingExerciseIds.has(ex.id));
   }, [libraryExercises, existingExerciseIds]);
 
-  const isEmpty = !libraryLoading && filteredContent.length === 0;
+  const hasSearch = debouncedSearch.trim().length > 0;
+  // Empty is strictly "loaded successfully and nothing to show": a load
+  // failure must never masquerade as an empty library.
+  const isEmpty = !libraryLoading && !libraryIsError && filteredContent.length === 0;
 
   // Question step — fetch questions for the selected exercise when enabled
   const exerciseIdForQuestions = enableQuestionStep && selectedExercise ? selectedExercise.id : null;
@@ -99,6 +107,19 @@ export const ExerciseLibraryPicker: React.FC<ExerciseLibraryPickerProps> = ({
       />
       {libraryLoading ? (
         <Skeleton variant="rounded" height={200} />
+      ) : libraryIsError ? (
+        <Box sx={{ py: 2, px: 2 }}>
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={() => refetchLibrary()}>
+                Повторить
+              </Button>
+            }
+          >
+            Не удалось загрузить упражнения из библиотеки.
+          </Alert>
+        </Box>
       ) : isEmpty ? (
         <Box sx={{ py: 4, px: 2, textAlign: 'center' }}>
           <LibraryIcon sx={{ fontSize: 40, color: 'text.disabled', mb: 1 }} />
@@ -106,7 +127,9 @@ export const ExerciseLibraryPicker: React.FC<ExerciseLibraryPickerProps> = ({
             Нет доступных упражнений
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            В урок можно добавить только опубликованные упражнения из библиотеки.
+            {hasSearch
+              ? 'По вашему запросу ничего не найдено. Измените поисковый запрос.'
+              : 'В урок можно добавить только опубликованные упражнения из библиотеки.'}
           </Typography>
           <Button
             variant="outlined"

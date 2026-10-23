@@ -51,6 +51,7 @@ import type {
   SentenceToken,
 } from '../../questions/types/Question';
 import { isChoiceType, serializeChoiceOptions, serializeContentBlocks } from '../../questions/types/Question';
+import { normalizePresentationOrder } from '@/features/question-editor/lib/sentenceBuilderUtils';
 
 /**
  * Payload fields shared by create and update. `exerciseId` (create) and
@@ -69,6 +70,11 @@ export interface QuestionPayloadSource {
   correctAnswersByPlaceholder: Record<string, string[]>;
   placeholderSettings: Record<string, PlaceholderSettings>;
   sentenceTokens: SentenceToken[];
+  /**
+   * Authored presentation order (token ids). `null`/absent keeps the legacy
+   * random student shuffle; it is never used as the canonical answer.
+   */
+  sentencePresentationOrder?: string[] | null;
   points: number;
   difficultyLevel: number;
   answerFeedbackMode: AnswerFeedbackMode;
@@ -162,10 +168,18 @@ export function buildQuestionPayloadFields(
   if (state.questionType === 'SENTENCE_BUILDER') {
     // SSOT is sentenceBuilderContent.tokens; questionText stays a derived
     // string for backward compatibility and headers.
+    const presentationOrder = state.sentencePresentationOrder;
     return {
       ...base,
       questionText: state.sentenceTokens.map((t) => t.text).join(' ') || questionText || autoTitle,
-      sentenceBuilderContent: { tokens: state.sentenceTokens },
+      sentenceBuilderContent: {
+        tokens: state.sentenceTokens,
+        // Omit the field when no explicit order was authored: legacy questions
+        // must keep their random presentation instead of silently freezing it.
+        ...(presentationOrder != null
+          ? { presentationOrder: normalizePresentationOrder(state.sentenceTokens, presentationOrder) }
+          : {}),
+      },
       options: [],
     };
   }

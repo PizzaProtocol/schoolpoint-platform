@@ -29,7 +29,7 @@ export function useCreateActivity() {
     onSuccess: (_result, { lessonId, data }) => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
       // Backend counts only activities linked to an exercise
-      // (countExercisesByLessonId: exerciseId OR exerciseReferenceId).
+      // (readiness actual is QUESTION_REFERENCE blocks in the lesson draft document).
       // A plain activity never changes the count — no invalidation for it.
       if (data.exerciseId != null) {
         invalidateLessonReadiness(queryClient, lessonId);
@@ -45,6 +45,9 @@ export function useUpdateActivity(lessonId: number) {
       activitiesApi.update(lessonId, id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
+      // PUT full-replace always applies exerciseId (required by the contract);
+      // the linkage changes server-side on every update — refresh readiness.
+      invalidateLessonReadiness(queryClient, lessonId);
     },
   });
 }
@@ -54,8 +57,13 @@ export function usePatchActivity(lessonId: number) {
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: ActivityPatchRequest }) =>
       activitiesApi.patch(lessonId, id, data),
-    onSuccess: () => {
+    onSuccess: (_result, { data }) => {
       queryClient.invalidateQueries({ queryKey: activityKeys.list(lessonId) });
+      // Backend PATCH presence semantics: exerciseId present (including null)
+      // applies/detaches the linkage and changes the readiness count.
+      if ('exerciseId' in data) {
+        invalidateLessonReadiness(queryClient, lessonId);
+      }
     },
   });
 }

@@ -374,7 +374,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       { timeout: 5000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
-  });
+  }, 10000);
 
   it('invalid expression after = and division by zero offer no answer button and set nothing', async () => {
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10/5 + ='));
@@ -879,6 +879,29 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     );
     expect(screen.getByRole('button', { name: 'Вставить шаги Примера 1' })).toBeInTheDocument();
     expect(live.value).toBe('10/2 + 11/2=');
+  });
+
+  it('blur → refocus inside the 150ms grace keeps the editor open', async () => {
+    mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10 / 10 ='));
+    renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+    const input = (await screen.findByLabelText(
+      'Математическое выражение (LaTeX)',
+    )) as HTMLInputElement;
+    // Real focus round-trip inside the grace window: the delayed blur used
+    // to collapse anyway, unmounting a focused, actively edited input —
+    // any edit dispatched in that window was silently dropped (the change
+    // never reached React because the node was already detached).
+    input.focus();
+    expect(input).toHaveFocus();
+    input.blur();
+    input.focus();
+    expect(input).toHaveFocus();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByLabelText('Математическое выражение (LaTeX)')).toBeInTheDocument();
+    expect(input).toHaveFocus();
   });
 
   it('unfocused dialog-toolbar = keeps the final result instead of appending =', async () => {

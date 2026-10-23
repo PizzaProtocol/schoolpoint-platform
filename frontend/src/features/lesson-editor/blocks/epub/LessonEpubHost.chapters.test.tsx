@@ -25,6 +25,10 @@ import type { EpubBlock } from '../../model/types';
 
 vi.mock('epubjs', () => ({ default: vi.fn() }));
 
+vi.mock('../../../../app/providers/ThemeProvider', () => ({
+  useThemeMode: () => ({ mode: 'light', preference: 'light', setPreference: () => undefined }),
+}));
+
 vi.mock('../../hooks/useLessonAsset', () => ({
   downloadAssetBufferShared: vi.fn(),
 }));
@@ -203,11 +207,21 @@ describe('LessonEpubHost — chapter navigation', () => {
     expect(rendition.display).toHaveBeenLastCalledWith('OEBPS/ch2.xhtml');
 
     await emitRelocated(rendition, 'OEBPS/ch2.xhtml');
+    // Flat order is ch1 (0), ch2 (1), ch2#s1 (2), broken (3, target null):
+    // from ch2 the next usable chapter is the nested anchor; the broken
+    // entry is skipped by chapterNeighborIndex, never displayed.
+    expect(prev).not.toBeDisabled();
     expect(next).not.toBeDisabled();
     fireEvent.click(next);
-    // Next from ch2 lands on the nested Раздел 2.1? No — order is
-    // ch1, ch2, ch2#s1, broken: from ch2 (index 1) next usable is #s1.
     expect(rendition.display).toHaveBeenLastCalledWith('OEBPS/ch2.xhtml#s1');
+
+    // Prev from ch2 steps back to the previous usable chapter (ch1).
+    fireEvent.click(prev);
+    expect(rendition.display).toHaveBeenLastCalledWith('OEBPS/ch1.xhtml');
+
+    await emitRelocated(rendition, 'OEBPS/ch1.xhtml');
+    expect(prev).toBeDisabled();
+    expect(next).not.toBeDisabled();
   });
 
   it('reports a broken entry without moving the reader', async () => {
@@ -287,8 +301,13 @@ describe('LessonEpubHost — chapter navigation', () => {
     const buttons = within(popover).getAllByRole('button');
     // NESTED_TOC flattens to 4 rows; only the broken one stays disabled.
     expect(buttons).toHaveLength(4);
-    const enabled = buttons.filter((item) => item.getAttribute('aria-disabled') !== 'true');
-    expect(enabled).toHaveLength(3);
+    expect(buttons[0]).toBeEnabled();
+    expect(buttons[1]).toBeEnabled();
+    expect(buttons[2]).toBeEnabled();
+    expect(buttons[3]).toHaveTextContent('Битая глава');
+    // TOC rows are ListItemButton → `<div role="button">` (no `disabled`
+    // attribute possible); MUI expresses disabled via aria-disabled here.
+    expect(buttons[3]).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(within(popover).getByText('Глава 1'));
     expect(rendition.display).toHaveBeenLastCalledWith('OEBPS/ch1.xhtml');
 

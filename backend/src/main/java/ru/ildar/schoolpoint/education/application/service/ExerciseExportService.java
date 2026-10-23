@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionOptionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionVersionResponse;
-import ru.ildar.schoolpoint.assessment.application.dto.input.InputContentElement;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputDefinition;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
 import ru.ildar.schoolpoint.education.application.dto.export.ExportAudience;
@@ -39,8 +38,11 @@ public class ExerciseExportService {
         for (QuestionResponse qr : questions) {
             QuestionVersionResponse version;
             if (audience == ExportAudience.STUDENT) {
-                version = qr.publishedVersion() != null ? qr.publishedVersion() : qr.currentVersion();
+                // Ученик работает с опубликованной версией: черновик не
+                // подставляется — без опубликованной версии вопрос не выводится.
+                version = qr.publishedVersion();
             } else {
+                // Автор (учитель) предварительно просматривает черновую версию.
                 version = qr.currentVersion() != null ? qr.currentVersion() : qr.publishedVersion();
             }
             if (version == null) {
@@ -210,49 +212,11 @@ public class ExerciseExportService {
     }
 
     private List<ExportBlockChildResponse> mapContentBlocks(String questionText) {
-        if (questionText == null || questionText.isBlank()) {
-            return List.of();
-        }
-        return List.of(ExportBlockChildResponse.paragraph(
-                List.of(ExportInlineNodeResponse.text(questionText))));
+        return ExportContentMapper.mapPlainText(questionText);
     }
 
     private List<ExportBlockChildResponse> mapContentBlocksFromInputContent(
             InputQuestionContent inputContent, ExportAudience audience) {
-        if (inputContent == null || inputContent.content() == null
-                || inputContent.content().isEmpty()) {
-            return List.of();
-        }
-
-        List<ExportInlineNodeResponse> nodes = new ArrayList<>();
-        for (InputContentElement el : inputContent.content()) {
-            if ("TEXT".equals(el.type()) && el.value() != null) {
-                nodes.add(ExportInlineNodeResponse.text(el.value()));
-            } else if ("MATH".equals(el.type()) && el.value() != null) {
-                nodes.add(ExportInlineNodeResponse.math(el.value()));
-            } else if ("INPUT".equals(el.type()) && el.id() != null) {
-                String expectedType = "TEXT";
-                String correctAnswer = null;
-                if (inputContent.inputs() != null) {
-                    for (InputDefinition inp : inputContent.inputs()) {
-                        if (inp.id().equals(el.id())) {
-                            expectedType = inp.inputType().name();
-                            if (audience == ExportAudience.TEACHER
-                                    && inp.correctAnswers() != null
-                                    && !inp.correctAnswers().isEmpty()) {
-                                correctAnswer = String.join(", ", inp.correctAnswers());
-                            }
-                            break;
-                        }
-                    }
-                }
-                nodes.add(ExportInlineNodeResponse.input(el.id(), expectedType, correctAnswer));
-            }
-        }
-
-        if (nodes.isEmpty()) {
-            return List.of();
-        }
-        return List.of(ExportBlockChildResponse.paragraph(nodes));
+        return ExportContentMapper.mapInputContent(inputContent, audience);
     }
 }

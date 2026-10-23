@@ -294,9 +294,53 @@ describe('other question types keep their existing payloads', () => {
         { id: 's2', text: 'спит' },
       ],
     });
+    expect(payload.sentenceBuilderContent && 'presentationOrder' in payload.sentenceBuilderContent).toBe(false);
     expect(payload.questionText).toBe('Кот спит');
     expect(payload.content).toBeUndefined();
     expect(payload.options).toEqual([]);
+  });
+
+  it('SENTENCE_BUILDER persists the authored presentation order without touching the answer', () => {
+    const payload = buildQuestionPayloadFields(
+      state({
+        questionType: 'SENTENCE_BUILDER',
+        sentenceTokens: [
+          { id: 's1', text: 'Кот' },
+          { id: 's2', text: 'спит' },
+          { id: 's3', text: 'дома' },
+        ],
+        sentencePresentationOrder: ['s3', 's1', 's2'],
+      }),
+      TITLE,
+    );
+
+    expect(payload.sentenceBuilderContent).toEqual({
+      tokens: [
+        { id: 's1', text: 'Кот' },
+        { id: 's2', text: 'спит' },
+        { id: 's3', text: 'дома' },
+      ],
+      presentationOrder: ['s3', 's1', 's2'],
+    });
+    // The header/questionText stays the canonical sentence, not the display order.
+    expect(payload.questionText).toBe('Кот спит дома');
+  });
+
+  it('SENTENCE_BUILDER normalizes a partial order before saving it', () => {
+    const payload = buildQuestionPayloadFields(
+      state({
+        questionType: 'SENTENCE_BUILDER',
+        sentenceTokens: [
+          { id: 's1', text: 'Кот' },
+          { id: 's2', text: 'спит' },
+          { id: 's3', text: 'дома' },
+        ],
+        sentencePresentationOrder: ['s3', 'unknown', 's3'],
+      }),
+      TITLE,
+    );
+
+    expect(payload.sentenceBuilderContent?.presentationOrder).toEqual(['s3', 's1', 's2']);
   });
 
   it('INTERACTIVE_PDF keeps neither content nor correctAnswer', () => {

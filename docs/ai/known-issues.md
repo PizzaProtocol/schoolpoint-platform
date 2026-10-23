@@ -270,6 +270,209 @@ special case, but it must be a deliberate decision, not a drive-by change in a p
 **Where to look:** `serializeExplanation` in `questionPayload.ts`; guard the change with the
 `FILL_GAPS` composer tests.
 
+## ISSUE-019 — Lesson Export / Preview Fails With HTTP 500 on `QUESTION_REFERENCE` (Resolved)
+
+**Status:** Resolved (2026-10-20, phase 2B).
+
+**Area:** Backend / education → lesson export; frontend / lesson editor → preview
+
+**Symptoms:** A lesson that contains a `QUESTION_REFERENCE` block cannot be previewed or exported: the «Предпросмотр» button of the Lesson Editor and `GET /api/v1/lessons/{lessonId}/export-document` fail with HTTP 500 («Internal server error»).
+
+**Finding (FACT):** `LessonExportService.mapBlock` maps only `TEXT`, `HEADING`, `QUOTE`, `CALLOUT`, `DIVIDER`, `MATH`, `YOUTUBE`, `IMAGE`, `FILE`; `ACTIVITY_REFERENCE`, `QUESTION_REFERENCE`, `DRAWING`, `AUDIO`, `PDF`, `EPUB` throw `UnsupportedOperationException("Block type not yet supported for PDF export: …")`. The exception is not mapped by `GlobalExceptionHandler` and falls into the generic `@ExceptionHandler(Exception.class)` → HTTP 500. The Lesson Editor preview uses exactly this endpoint (`LessonEditorHeader` → `useDocumentExport.fetchLessonFromApi` → `DocumentExportController.exportLesson`).
+
+**Impact:** the published/PDF view of such a lesson contains no question card at all — the question is silently absent from the export as well.
+
+**Fix:** the block now has a print representation. `ExportLessonBlockResponse.QuestionReferenceBlock` (JSON type `questionReference`) carries the task text as canonical export children; the `INPUT` elements of the question version become `input` inline nodes, which the renderer prints as answer lines (`.answer-blank`, the same mechanism as the exercise questions). The text is resolved by the orchestrator: `DocumentExportService` collects the referenced question ids and loads them (`QuestionBankService`), then `LessonExportService` maps them — the mapper stays free of the question bank, exactly like the exercise export. The structured-content mapping is shared with the exercise export (`ExportContentMapper`) instead of being duplicated. The block is now part of the STUDENT allow-list (it was silently dropped before), an unavailable question is exported as «Вопрос недоступен» instead of breaking the export, and the local answers typed in the editor never reach the export (they live in the card's component state).
+
+**Follow-up (2026-10-20, phase «2B — задания урока»): the sentence-builder task was exported as its bare answer.** A `SENTENCE_BUILDER` question has no `content` (its data lives in `sentenceBuilderContent`), so the export fell back to `mapPlainText(version.questionText())` — and for this type `questionText` IS the canonical sentence («I get up at seven o'clock.»). Result in the student PDF: the task «Соберите предложение» was missing (no title, no instruction, no words) and its answer appeared as a stray line at the end of the previous task. Fixed: the sentence-builder body is the word bank (tokens ordered by id — the source order is the answer, and the order must stay reproducible between exports), the canonical sentence is returned only as the teacher-only `answer` field (a task published without words gets an empty body — the answer never lands in the body), and every task now prints its name (by type). The points of a task are not printed. Verified end-to-end on the real lesson «Первый урок по PS»: the student PDF shows «Заполнить пропуски» and «Соберите предложение» with the words and no stray answer line; the teacher PDF additionally shows the correct answers.
+
+**Verification:** `LessonExportServiceTest` (20 tests, incl. the sentence-builder regressions that fail before the fix) and `ExerciseExportServiceTest` (12) green; frontend `htmlRenderer` and `usePdfExport` tests green; a live run against the running renderer-service produced a PDF with both tasks, the answer lines and the word bank (visually confirmed).
+
+**Where to look:** `LessonExportService.mapQuestionReferenceBlock`, `ExportContentMapper.mapQuestionBody` / `meaningfulTitle`, `DocumentExportService.resolveReferencedQuestions`, `ExportLessonBlockResponse.QuestionReferenceBlock`, `document-export/renderer/htmlRenderer.ts` (the `questionReference` case), `document-export/styles/documentExport.css.ts`.
+
+## ISSUE-023 — PDF Export Fails With `ERR_CONNECTION_REFUSED` When the Renderer Service Is Not Running (Open — environment)
+
+**Status:** Open — environment/operations, not a code defect; the user-facing feedback is implemented.
+
+**Area:** Frontend / document export → renderer-service; operations
+
+**Symptoms:** «Экспорт PDF → Все вопросы → Для учеников» produces no file; the browser console shows `POST http://localhost:3001/render/pdf — net::ERR_CONNECTION_REFUSED` and `TypeError: Failed to fetch` in `usePdfExport.ts`. The user previously saw no message at all — only the console output.
+
+**Finding (FACT):** the renderer service exists (`renderer-service/`, Express + Playwright, `PORT=3001` per `renderer-service/.env`) but is **not part of the local run configuration**: `backend/docker-compose.yml` contains only Postgres, and the frontend `frontend/.env` has no `VITE_RENDERER_SERVICE_URL`, so the frontend uses its documented default `http://localhost:3001` (the correct address — the defect is the missing process, not the URL). Verified in the environment: nothing was listening on :3001; after `cd renderer-service && npm start` the health check `GET /health` returned `{"status":"ok","service":"renderer-service"}` and a real PDF was produced.
+
+**Impact:** PDF export is unavailable until the service is started; the browser path is direct (`fetch` from the browser), so the backend cannot proxy it.
+
+**Fix (code):** `usePdfExport` now reports the failure through the shared notifier with a short, actionable message («Не удалось создать PDF. Попробуйте ещё раз позже»), never exposes the transport error, the status or the service address, does not claim success, and no longer leaves an unhandled rejection from the `void` export callbacks.
+
+**Root cause of the CORS error (confirmed by measurement):** the running service executed a **stale build** — `renderer-service/dist/index.js` (11 Sept) reads the singular `CORS_ORIGIN` and answers with a single hardcoded origin, while the current source (12 Sept) implements the list-based `CORS_ORIGINS` echo. `dist/` is gitignored, so the source change never reached the running process and the configured allow-list was ignored: every response carried a fixed `Access-Control-Allow-Origin` that did not match the requesting origin. Measured on the stale build: preflight from `:5173` → `Access-Control-Allow-Origin: http://localhost:5173`; preflight from the equally configured `:3000` → **the same `:5173`** → the browser rejects it with "the value of 'Access-Control-Allow-Origin' has a value … that is not equal to the supplied origin".
+
+**Fix:** the CORS configuration was extracted into a testable module (`renderer-service/src/corsConfig.ts`): the origin of an allowed request is echoed, a foreign origin gets no permissive header, `CORS_ORIGIN` (legacy singular) is honoured as a fallback, and the effective allow-list is logged at startup. The Express app was extracted into `createApp()` (`renderer-service/src/app.ts`) so the preflight contract is covered by tests. `npm start` now runs `scripts/ensure-build.mjs` first: a source newer than `dist/` triggers a rebuild, and a failed build aborts the start — a stale artifact can no longer be used silently. The stale artifact was rebuilt and the service restarted.
+
+**Where to look:** `docs/PDF_EXPORT_AND_PREVIEW.md` → «CORS: разрешённые origin» и «Ловушка устаревшей сборки» — the allow-list, the echo rule, the legacy variable, the freshness guard and the startup log.
+
+## ISSUE-020 — `QUESTION_REFERENCE` Card Requires `QUESTION_VIEW`, Which Is Not Seeded for Teacher/Student Roles (Resolved)
+
+**Status:** Resolved (2026-10-21) — Flyway migration `V196__grant_question_permissions_to_teacher_student.sql`. The migration was originally created as `V182`, which was already taken by `V182__add_font_size_and_text_color_to_pdf_exercise_fields.sql`; the duplicate version made Flyway fail to resolve the migration set («Found more than one migration with version 182»), so the Spring context could not start. It was renamed to `V196` on 2026-10-21 — the SQL body was not changed.
+
+**Area:** Frontend / lesson editor → question card; backend / assessment → question read
+
+**Endpoint and permission (FACT):** the card reads the question through the **author** endpoint `GET /api/v1/questions/{id}`, guarded by `@PreAuthorize(QUESTION_VIEW)` (`QuestionBankController.getQuestion`). Without that authority the card renders «Вопрос недоступен» and no fields at all.
+
+**Why it is worth recording:** no Flyway migration grants `QUESTION_VIEW` (or `QUESTION_ANSWER`) to the `TEACHER` or `STUDENT` role — `V12` grants everything to role id 1 and `V14` deletes those rows; `V149`/`V48` grant `EXERCISE_*`/`STUDENT_GRADE_*` to `TEACHER`, never `QUESTION_*`; `V95` grants `QUESTION_VIEW` to `CONTENT_MANAGER` only (as part of the whole `QUESTION_*` CRUD set, so the `CONTENT_MANAGER` grant below is an idempotent reinforcement, not a new capability). Role grants are therefore administrator-configured data, and a freshly migrated database has no `QUESTION_VIEW` for a teacher: the card would not load the question at all.
+
+**Scope note:** the card itself no longer needs `QUESTION_ANSWER` — the local answer draft takes the field structure from the author response, so only `QUESTION_VIEW` is involved. The student answer flow (`GET /api/v1/questions/{questionId}/student`, `POST /api/v1/questions/{questionVersionId}/answer`) is used by the student question page only and is granted per user in the integration tests (`userPermissionService.assignPermission(student.getId(), PermissionCode.QUESTION_ANSWER, …)`). The route `/student/questions/:questionId` is guarded by `QUESTION_ANSWER` — the same authority the API requires (21.10.2026: the guard used `QUIZ_VIEW`, which belongs to the quiz list and blocked access for a student who had only `QUESTION_ANSWER`).
+
+**Fix:** Added Flyway migration `V196__grant_question_permissions_to_teacher_student.sql` (idempotent, `ON CONFLICT (role_id, permission_id) DO NOTHING`):
+- `QUESTION_VIEW` → `TEACHER`, `CONTENT_MANAGER` (for `QUESTION_REFERENCE` card in lesson editor).
+- `QUESTION_ANSWER` → `STUDENT` (for student question page `/student/questions/:questionId`).
+- `QUESTION_ANSWER` **not** granted to `TEACHER` (no proven use case; teacher uses author endpoint with `QUESTION_VIEW`).
+
+**Verification (confirmed 2026-10-21):**
+- The migration applies cleanly and the grants land exactly as listed — one row each: `TEACHER→QUESTION_VIEW`, `CONTENT_MANAGER→QUESTION_VIEW`, `STUDENT→QUESTION_ANSWER`; `TEACHER` has no `QUESTION_ANSWER`, `STUDENT` has no `QUESTION_VIEW`, no other role is touched. Re-running the SQL inserts 0 rows (`ON CONFLICT DO NOTHING` works against the `role_permissions` primary key `(role_id, permission_id)`).
+- The Flyway duplicate-version error is gone: `flywayInitializer` is created, the context proceeds past migration, and the backend integration test `InputQuestionIntegrationTest` starts the Spring context successfully. 10 of its 13 tests pass; the remaining 3 fail on a stale JSON-path assertion (`$.inputResults.input_1`) — the DTO has returned `inputStatuses` with enum values since `47e65eaf` (12.09.2026), i.e. a pre-existing test/DTO mismatch unrelated to this issue.
+- **NOT verified — a clean database:** the whole migration chain still fails on an empty database at `V125` (`duplicate key value violates unique constraint "permissions_pkey"`, key `id=1499`). Root cause is pre-existing and unrelated to this issue: `V122` inserts a permission with an explicit `id = 1499` without advancing `permissions_id_seq`, so `V125`'s insert without an id collides. The same failure reproduces on the pristine `HEAD` migration set. Fixing it is a separate task; until then, no «verified on a clean database» claim can be made for **any** migration in this repository.
+- **NOT verified — the integration tests do not yet exercise the role grant.** They still grant the permission per user (`userPermissionService.assignPermission(student.getId(), PermissionCode.QUESTION_ANSWER, …)` in `InputQuestionIntegrationTest`, `EvaluationModeIntegrationTest`, `FillGapsStudentIntegrationTest`), which writes `user_permission_assignments` and bypasses `role_permissions` entirely. Rewiring them onto the seeded role grants is a separate task.
+
+**Where to look:** `V196__grant_question_permissions_to_teacher_student.sql`, `QuestionBankController.getQuestion`, `QuestionAnswerController`, `StudentRoutes.tsx` (guard `QUESTION_ANSWER`).
+
+## ISSUE-021 — Archived Lesson Showed «Черновик» and an Enabled «Опубликовать» in the Lesson Editor (Resolved)
+
+**Status:** Resolved (2026-10-20) — frontend only.
+
+**Area:** Frontend / lesson editor → lifecycle status
+
+**Symptoms:** an archived lesson (`LES-000141`, «Present Simple(Test)») showed «Архив» in the lesson list and in the lesson card, but «Черновик» in the Lesson Editor, with an enabled «Опубликовать» button, an editable title and autosave running. The same defect also showed a **published** lesson as «Черновик».
+
+**Root cause (FACT):** `useLessonPublishing` never read the server's `lesson.status`. `published`/`archived` were initialised to `false` and updated only by the hook's own mutation callbacks (`onSuccess`/`onError`). On a fresh load of an already-archived lesson (direct URL, reload, navigation from the list) no mutation had run, so `archived` stayed `false` → `LessonEditorPage.editorReadOnly` was `false` → the header rendered the draft badge, the publish button and an editable title. The lesson list and the lesson card read `lesson.status` correctly (`content-studio/lessons/lifecycle.ts` → `LIFECYCLE_DEFINITIONS`), which is why only the editor diverged. The hook's doc-comment claimed that lifecycle response bodies never carry `lesson.status` — true for `GET /…/document` (`LessonDocumentResponse`), but false for the lesson endpoints (`LessonResponse.status`).
+
+**Impact:** no forbidden operation was executed — the backend rejects publish/save/upload for an archived lesson (`Lesson.ensureEditable()` → HTTP 400) — but the UI offered a forbidden action, let the user edit content that could not be saved, and hid the «Восстановить» action behind a read-only overflow menu.
+
+**Fix:** `useLessonPublishing(topicId, lessonId, serverStatus)` now takes the authoritative `lesson.status` from the already existing `useLesson` query (no new request). The effective status is `override ?? serverStatus ?? null`; `null` means «unknown» and is not treated as DRAFT. A lifecycle mutation applies the server-confirmed status from its response, and a `StatusOverride` (with the pre-mutation baseline) prevents a stale cache response from overwriting a confirmed mutation result. `LessonEditorHeader` now takes `status: LessonStatus | null` instead of two booleans: «В архиве», no «Опубликовать», «Восстановить» in the menu, and the title is not editable. The overflow menu stays reachable in read-only mode, otherwise «Восстановить» would be unreachable.
+
+**Verification:** 9 + 8 + 5 new frontend tests; full `src/features/lesson-editor` suite (104 files / 1713 tests) and `src/features/content-studio/lessons` (4 files / 47 tests) green; backend contract unchanged and confirmed by `LessonLifecycleTest` (8), `LessonDocumentPublicationServiceTest` (9), `LessonDocumentCommandServiceTest` (11) — 28/28 green. Manual browser verification was not performed.
+
+## ISSUE-022 — `LessonContentLifecycleIntegrationTest` Fails With HTTP 500 on Every Document Call (Open)
+
+**Status:** Open — pre-existing, not introduced by the lifecycle-status fix; not fixed here (separate task).
+
+**Area:** Backend / education → integration tests
+
+**Symptom (FACT):** 20 of 41 tests in `backend/src/test/java/ru/ildar/schoolpoint/education/integration/LessonContentLifecycleIntegrationTest.java` fail. Every call to the document endpoint answers **HTTP 500** instead of the expected 200/400/403/404. The server log shows `NoResourceFoundException`.
+
+**Root cause:** the test helpers build stale URLs:
+
+```java
+private static String docUrl(Long lessonId) { return "/api/v1/lessons/" + lessonId + "/document"; }
+```
+
+but the controller is mapped under the topic context — `LessonDocumentController` → `@RequestMapping("/api/v1/topics/{topicId}/lessons/{lessonId}/document")`. The old URL matches no handler, so Spring raises `NoResourceFoundException`, which the global handler maps to 500 (not 404). The frontend uses the current URL (`API_ENDPOINTS.content.lessonDocument(topicId, lessonId)`), so this is a test-only defect. `uploadUrl` (`/api/v1/lessons/{id}/assets`) and the asset-download URL need the same review.
+
+**Impact:** the HTTP-level contract of the lesson document API (draft save, optimistic locking, archived-lesson rejection, media upload) is currently unverified — only unit-level coverage exists (`LessonDocumentCommandServiceTest`, `LessonDocumentPublicationServiceTest`).
+
+**Where to look:** the `docUrl` / `uploadUrl` / `downloadUrl` helpers of the test class — they need the `topicId` that the controller mapping requires.
+
+## ISSUE-024 — PDF Export Produced No File: Backend HTTP 500, Silenced Document Fetch, Crash on a Titleless Lesson (Resolved)
+
+**Status:** Resolved (2026-10-20).
+
+**Area:** Backend / education → lesson export; frontend / document export → `useDocumentExport`, `usePdfExport`, `htmlRenderer`
+
+**Symptoms:** «Экспорт PDF» in the Lesson Editor produced **no file at all**. Depending on the lesson and the export variant, the user saw either nothing whatsoever (no file, no message) or a generic «Не удалось создать PDF…» with no file. A direct `POST /render/pdf` returned 200 and a valid PDF, so the renderer looked healthy.
+
+**Finding 1 (FACT) — the export-document endpoint returned HTTP 500 for the «С ответами» variant.** `LessonExportService.mapBlock` threw `UnsupportedOperationException("Block type not yet supported for PDF export: …")` for `ACTIVITY_REFERENCE`, `DRAWING`, `AUDIO`, `PDF`, `EPUB`. The audience filter (`isBlockAllowedForAudience`) dropped those types only for `STUDENT`; for `TEACHER` every block reached `mapBlock`, so one non-printable section made the whole export fail. Backend log: `UnsupportedOperationException … at LessonExportService.mapBlock(LessonExportService.java:140)` → `GlobalExceptionHandler` → HTTP 500.
+
+**Finding 2 (FACT) — the frontend swallowed the failure of the document step completely.** `useDocumentExport.fetchLessonForExport` / `fetchExerciseForExport` caught the error, stored it in a state field that no consumer renders, and returned `null`; every consumer then did `if (doc) { … }`. A failed document fetch therefore produced neither a file nor a message — the export simply ended. Reproduced in a real browser: `GET /export-document → 500` → **no download, no snackbar** (the only visible trace was the console).
+
+**Finding 3 (FACT) — `renderToHtml` crashed before the request to the renderer when the document had no title.** The backend's `ExportDocumentResponse.LessonDocument` is serialized with `@JsonInclude(NON_NULL)`, so a lesson without a title is returned **without** the `title` key, while the frontend model declared `title: string`. `escapeHtml(doc.title)` then called `undefined.replace(…)`. Browser console: `TypeError: Cannot read properties of undefined (reading 'replace') at escapeHtml → renderLessonDocument → renderToHtml`. The export aborted before `POST /render/pdf` was even sent.
+
+**Finding 4 (FACT) — the renderer response was accepted blindly.** A 200 response with an empty body (or a foreign format) was turned into a Blob and downloaded as `<name>.pdf` — the user received a broken file and the export was treated as successful.
+
+**Fix:**
+- `LessonExportService.mapBlock` no longer throws for the known non-printable block types — the block is skipped (`null`), and `toExportDocument` omits it. The export of such a lesson now works for both audiences; the non-printable blocks are not in the document. An **unknown** block type still fails loudly (`IllegalStateException`) — that is a programming error, not a content limitation.
+- `useDocumentExport` reports a failed document fetch through the shared notifier: «Не удалось создать PDF: не удалось получить данные документа. Попробуйте ещё раз позже». The technical reason stays in the console (`reportAsyncFailure`).
+- `renderToHtml` survives a document without a title (`documentTitle(doc)` → «Без названия»); the model now declares `title?: string | null`, matching the API contract. The same crash also broke «Предпросмотр».
+- `usePdfExport` validates the answer before the download (non-empty body + `%PDF-` signature + PDF content type) and treats anything else as a failure. The object URL is released **after** the download was started (a synchronous `revokeObjectURL` could cancel it), and the success confirmation («PDF сформирован, файл скачивается») is shown only after the download was actually triggered. The request now carries the real bearer token (`authStorageService.getAccessToken()`; the old code read a non-existent `access_token` key and sent `Bearer `).
+
+**Verification:** backend `LessonExportServiceTest` (21 tests) green, including a new regression test for a lesson with an `AUDIO` block. Frontend `document-export` suite 260 tests green (16 new: response validation, download-trigger failure, deferred object-URL release, success confirmation, silenced document fetch, titleless document). Real-browser verification in Chromium against the running stack: lesson «Первый урок по PS» (2 tasks) — both variants download a valid PDF (463 KB student / 471 KB teacher) with the logo, both tasks, no points and the `SENTENCE_BUILDER` answer line; lesson with `AUDIO`/`PDF` blocks — both variants now download (before the fix: «С ответами» → HTTP 500 → no file, no message); injected failures (document fetch 500/404, renderer 500, renderer unreachable, 200 with an empty or a JSON body) — every one of them now produces a clear Russian message and **no** file.
+
+**Where to look:** `LessonExportService.mapBlock` / `isBlockAllowedForAudience`, `useDocumentExport.fetchLessonForExport` / `fetchExerciseForExport`, `htmlRenderer.documentTitle` / `escapeHtml`, `usePdfExport.isPdfPayload` / the download block, `ExportDocument.ts` (`title?`).
+
+## ISSUE-025 — Exercise Export Fails With HTTP 500 on a `SENTENCE_BUILDER` Question (Open — pre-existing, content decision)
+
+**Status:** Open — pre-existing (present at `HEAD`, not introduced by the export-path fix of ISSUE-024); **not fixed here** because the answer is a content decision.
+
+**Area:** Backend / education → exercise export; frontend / content studio → exercise editor
+
+**Symptoms:** «Экспорт PDF» in the Exercise Editor produces no file for an exercise that contains a «Соберите предложение» (`SENTENCE_BUILDER`) question. The backend log shows `IllegalStateException: Unsupported question type for export: SENTENCE_BUILDER` at `ExerciseExportService.mapQuestion` → HTTP 500.
+
+**Finding (FACT):** `ExerciseExportService.mapQuestion` supports `SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_TEXT`, `NUMBER`, `EXPRESSION`, `INPUT`, `FILL_IN_BLANKS`, `FILL_GAPS`, `MATCHING`, `ORDERING`; every other type hits `default -> throw new IllegalStateException(...)`. `SENTENCE_BUILDER` was never in that list (`HEAD` has 0 occurrences of the type) — it is a long-standing limitation, not a regression.
+
+**Why not fixed here:** printing a sentence-builder question inside an *exercise* needs its own representation (word bank + answer line — the mechanism the lesson path already uses via `ExportContentMapper.mapQuestionBody`) and a decision about what the student sees. That is export **content** work, which the current phase explicitly excludes («не переделывать оформление PDF и содержимое заданий без необходимости», «не начинать следующую фазу QUESTION_REFERENCE»).
+
+**User-visible impact after ISSUE-024:** the failure is no longer silent — the user gets «Не удалось создать PDF: не удалось получить данные документа. Попробуйте ещё раз позже» instead of nothing at all.
+
+**Where to look:** `ExerciseExportService.mapQuestion` (the `default` branch) and `ExportContentMapper.mapQuestionBody` (the sentence-builder representation already used by the lesson export).
+
+## ISSUE-026 — PDF Export Claimed «Файл скачивается» Without Any Way to Confirm the Download (Resolved — honest notification)
+
+**Status:** Resolved (2026-10-20) — frontend only. The reported symptom could **not** be reproduced; the fix removes the unverifiable claim and a timer-based object-URL revoke, which were the only real defects found on the download path.
+
+**Area:** Frontend / document export → `usePdfExport` (lesson, task and exercise export share the hook)
+
+**Reported symptom:** after «Экспорт PDF» the user saw the success snackbar «PDF сформирован, файл скачивается», but no file appeared in the browser's downloads.
+
+**Investigation (FACT):** the whole chain was traced in the running stack — document fetch → `POST :3001/render/pdf` → PDF validation → `URL.createObjectURL` → `<a download>` → `link.click()` → object-URL release → snackbar. In native Google Chrome 155 (CDP, fresh profile, real download directory), Playwright Chromium and WebKit, and headless Chromium the same lesson («Первый урок по PS») downloaded valid PDFs: student 463005 B, «С ответами» 470960 B, `%PDF-` header, three exports in a row. Chrome's own `Page.downloadWillBegin` / `downloadProgress` events reached `completed`. Delays of 7 s (expired user activation), a backgrounded tab, and immediate/1 s/never `revokeObjectURL` all still downloaded. The renderer answer was HTTP 200 `application/pdf`. No managed Chrome policy, CSP or service worker interfered; the user's Chrome profile is TCC-protected, so its download settings/extensions could not be inspected, and no SchoolPoint `.pdf`/`.crdownload` from the reported attempt exists on disk.
+
+**Finding 1 (FACT) — the confirmation was not verifiable.** A web page gets no event when a download is accepted or saved; `link.click()` proves only that the command was dispatched. The snackbar asserted that the file was already downloading, which is exactly the claim that was false for the user.
+
+**Finding 2 (FACT) — the object URL was revoked 1 s after the click.** A timer cannot know when the browser finished reading the blob (save dialog, extension check, deferred start); the same timer would also have released the URL too late in other cases. It was removed and the URL now lives until the next export or `pagehide`.
+
+**Fix:**
+- After a valid click the notifier shows the **informational** message «Скачивание PDF начато. Если файл не появился, разрешите скачивание в браузере и повторите экспорт» (`notify(..., 'info')`) — no claim that the file was saved.
+- The download command is validated before the click: the URL must be a `blob:` address and `download` must be non-empty; otherwise the export fails with the normal error message and no click.
+- The object URL is no longer revoked on a timer: the previous URL is revoked at the start of the next export, the current one on `pagehide`, and immediately if `link.click()` throws (no download was started).
+- The link element is removed in `finally`; a click failure still produces the error message and no success notification.
+
+**Verification:** `src/features/document-export` — 10 files / 263 tests green (new: info-only message, no revoke within 60 s, revoke on next export, revoke on `pagehide`, invalid link, revoke on click failure); `LessonEditorHeader.test.tsx` 8/8. Native Chrome re-run after the change: student/teacher/second export all saved valid PDFs with the new snackbar text; artificial renderer failure in the same browser → error snackbar, zero files, zero download events. `tsc`/ESLint on the touched files: ESLint clean; `tsc` reports only the pre-existing `MathCalculatedVsCorrectAnswer.test.tsx` syntax errors (tracked, unmodified file).
+
+**Limitation:** «download started» is the strongest statement a web page can make. If a browser policy, extension or profile setting blocks the download, only the browser's own indicator will show it — hence the hint in the message.
+
+**Where to look:** `frontend/src/features/document-export/hooks/usePdfExport.ts` (`EXPORT_STARTED_MESSAGE`, `objectUrlRef`, `releaseObjectUrl`, link validation), `usePdfExport.test.ts` (delivery describe), `docs/PDF_EXPORT_AND_PREVIEW.md` → «Обработка ошибок экспорта».
+
+## ISSUE-027 — SENTENCE_BUILDER Drag Changed the Correct Answer (Resolved)
+
+**Status:** Resolved (2026-10-20) — additive JSON contract, no SQL migration.
+
+**Area:** Frontend / Content Studio question composer + `SentenceBuilderEditor`; backend / assessment student delivery.
+
+**Symptoms:** In the «Соберите предложение» editor, dragging a word in the list also changed «Правильный ответ». The canonical answer was the editor list order, so the displayed word order and the checked answer were the same array.
+
+**Finding (FACT):** `SentenceBuilderEditor` rendered `Reorder.Group values={tokens} onReorder={onChange}` and the composer wrote the drag result into `state.sentenceTokens`. The right-hand «Правильный ответ» panel read the same `sentenceTokens`, and `questionPayload.ts` serialized that array as `sentenceBuilderContent.tokens`. `SentenceBuilderAnswerEvaluator` compares the ordered `tokenId` sequence, so any drag silently redefined correctness. The backend had only `tokens`; the student endpoint always shuffled per request.
+
+**Fix:** `SentenceBuilderContent` gained the optional `presentationOrder: string[]` (token ids). `tokens` remains the canonical answer and is never touched by drag/shuffle. The editor splits the two arrays, «Перемешать» and drag mutate only `presentationOrder`, and «Разбить на слова» starts with a shuffled non-identity order for 2+ tokens. A valid stored order is delivered as-is; absent/invalid keeps the legacy random shuffle, so old questions open and behave as before. Legacy questions save without the field unless the author explicitly drags/shuffles/re-splits. No SQL migration: `content_json` is JSONB and the field is additive.
+
+**Verification:** backend `SentencePresentationOrderTest`, `SentenceBuilderContentValidatorTest`, `SentenceBuilderContentJsonTest`, `SentenceBuilderQuestionServiceTest` (19 tests) green; frontend editor/utils/player/payload/composer/lesson-card tests green (166 tests across 7 files), including canonical-vs-presentation and legacy omission. Browser-verified in real Chromium against the live stack (vite :3000 + backend :8080 + Postgres): legacy question opens in canonical order with the «порядок показа ещё не зафиксирован» hint; «Перемешать» ×4 and a manual mouse drag change only the presentation order and never the canonical; the save payload carries `tokens` (source order) plus `presentationOrder` (a permutation of the token ids) and both land in `content_json` independently; reopen restores them separately; re-splitting with `I get up at seven o'clock.` replaces the canonical (apostrophe kept inside one token) while shuffle leaves it alone; saving a legacy question without touching the order sends no `presentationOrder` at all; the lesson card check reports «Пока неверно» for a wrong order and «Верно!» for the canonical.
+
+**Where to look:** `SentenceBuilderEditor.tsx`, `sentenceBuilderUtils.ts`, `QuestionComposer.tsx`, `questionPayload.ts`, `SentenceBuilderPlayer.tsx`, `QuestionReferenceBlock.tsx`, `SentenceBuilderContent.java`, `SentencePresentationOrder.java`, `SentenceBuilderContentValidator.java`, `SentenceBuilderQuestionService.java`.
+
+
+## ISSUE-028 — FILE Block: Replacing an Uploaded File Never Opened the Picker; an Asset-less Shell Broke the Whole Document Save (Resolved)
+
+**Status:** Resolved (2026-10-21) — frontend only, no API/DB contract change, no SQL migration.
+
+**Area:** Frontend / Lesson Editor — `blocks/file/FileBlock.tsx`, `model/adapters.ts`, `model/editorStore.ts`.
+
+**Symptoms:** (1) After a file was uploaded, the «Заменить» button did nothing — no file dialog appeared. (2) In a read-only lesson the editor hid «Скачать», while the published renderer (student mode) offered it — the same attachment was downloadable in one view and not in the other. (3) A FILE block whose upload never completed (failed / cancelled / still pending) made the **entire lesson document unsavable**: autosave sent `assetId: ''` and the backend answered 400.
+
+**Finding (FACT):** the file input was rendered only inside the `hasAsset === false` branch, so `fileInputRef.current` was `null` in the committed branch and `pickFile()` was a no-op. The «Скачать» button was wrapped in `!readOnly`, although the backend authorizes `GET /assets/{uuid}/download` with `LESSON_VIEW` only (`MediaAssetController.downloadByUuid`) — the same permission the lesson read endpoint requires; `readOnly` forbids modification, not reading. `blockForPayload` had no `isUuid` guard for FILE (IMAGE/AUDIO/PDF/EPUB all had one), while the load path (`sanitizeBlock`) already dropped asset-less FILE blocks — so the save path sent a payload the backend must reject (`SimpleBlockValidators.FILE` → `AssetRefValidator`: «FILE block requires an assetId»). `isLocalOnlyBlock` did not cover FILE either, so a passive server-snapshot apply (background refetch / own-save echo) deleted a block whose upload was still in flight, and the upload commit landed on an unknown id.
+
+**Fix:** one `<input type="file">` for both branches with a shared change handler; «Скачать» is a read action and stays available in read-only (editor and renderer now share one `FileCard`, so the contract cannot drift); a failed download is reported instead of being swallowed; `upload.reset()` starts every attempt clean, so a stale server error never sits next to a new client-side error or a successful upload; the FILE block joined the asset-less-shell rule (`blockForPayload` omits it, `sanitizeBlock` drops it, `isLocalOnlyBlock` preserves it across a passive apply, an explicit `force` apply still drops it). Deleting a block still does NOT delete the asset — the platform has no asset-delete endpoint, and the file may be referenced elsewhere.
+
+**Verification:** frontend `src/features/lesson-editor/blocks/file/*` + `model/fileBlock.test.ts` — 27 tests green (replace flow, readOnly contract, upload-error lifecycle on the real `useMutation`, download parity, shell/payload symmetry). `tsc` and `eslint` on the touched files are clean — the 24 remaining `tsc` errors and 5 `eslint` errors in `adapters.ts`/`editorStore.ts` are pre-existing in the working tree (an unrelated pin/collapse refactor), and the error set is byte-identical with and without these changes. Not verified in a browser.
+
+**Where to look:** `frontend/src/features/lesson-editor/blocks/file/FileBlock.tsx` (`FileCard`, `onFileChange`, `upload.reset()`), `frontend/src/features/lesson-editor/model/adapters.ts` (`blockForPayload` FILE case, `isLocalOnlyBlock`), `frontend/src/features/lesson-editor/model/editorStore.ts` (shell-preservation comment), `docs/ai/lesson-editor.md` → «FILE block».
+
+
 ## Historical Issues (from agent.md)
 
 - Draft lessons data leak (agent.md 9.1) — Needs verification if fully resolved

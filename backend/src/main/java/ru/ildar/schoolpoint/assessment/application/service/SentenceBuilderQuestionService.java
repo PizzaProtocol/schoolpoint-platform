@@ -55,7 +55,7 @@ public class SentenceBuilderQuestionService {
         }
         authorizationService.assertCanView(questionId);
         SentenceBuilderContent content = parseContent(published);
-        List<SentenceToken> shuffled = shuffler.shuffleDifferentFromCanonical(content.tokens());
+        List<SentenceToken> shuffled = resolveStudentTokens(content);
         return new StudentSentenceBuilderQuestionResponse(
                 published.getId(),
                 published.getQuestionText(),
@@ -63,6 +63,23 @@ public class SentenceBuilderQuestionService {
                 published.getPoints(),
                 published.getAnswerFeedbackMode()
         );
+    }
+
+    /**
+     * The authored presentation order wins when it is a valid permutation. Legacy
+     * questions (no field) and malformed stored data keep the historical random
+     * shuffle; a one-token payload is returned as-is instead of failing.
+     */
+    private List<SentenceToken> resolveStudentTokens(SentenceBuilderContent content) {
+        List<SentenceToken> ordered = SentencePresentationOrder.apply(
+                content.tokens(), content.presentationOrder());
+        if (ordered != null) {
+            return ordered;
+        }
+        if (content.tokens().size() < 2) {
+            return List.copyOf(content.tokens());
+        }
+        return shuffler.shuffleDifferentFromCanonical(content.tokens());
     }
 
     @Transactional

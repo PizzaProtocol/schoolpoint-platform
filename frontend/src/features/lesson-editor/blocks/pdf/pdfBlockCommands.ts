@@ -1,5 +1,6 @@
 import { useEditorStore } from '../../model/editorStore';
 import type { PdfBlock } from '../../model/types';
+import { areSourcePageIndicesEqual } from './lessonPdfAdapter';
 
 /**
  * Single-implementation PDF block commands shared by the canvas node
@@ -108,6 +109,55 @@ export function commitPdfBlockAsset(blockId: string, assetUuid: string, fileName
     sameAnnotations
   ) {
     return;
+  }
+  store.updateBlockData(blockId, next);
+}
+
+/**
+ * Commit the result of an in-viewer "Add pages" merge for the Lesson PDF
+ * block: a NEW asset carries the merged bytes and the page-structure
+ * metadata (`pageCount` + `sourcePageIndices`) is rewritten in the SAME
+ * store write. The backend validator cross-checks
+ * `sourcePageIndices[i] < pageCount`, so the three must land together.
+ * `title` is preserved (the merged buffer has no filename of its own).
+ * Same current-store-block discipline as `commitPdfBlockAsset`: the upload
+ * outlives every render, so only the CURRENT store block is written and a
+ * concurrent field/annotation commit is never clobbered.
+ *
+ * `sourcePageIndices == null` means "all pages of the asset" — the key is
+ * removed from block data (fresh-block shape), never stored as null.
+ */
+export function commitPdfBlockMergedPages(
+  blockId: string,
+  assetUuid: string,
+  pageCount: number,
+  sourcePageIndices: number[] | null,
+): void {
+  const store = useEditorStore.getState();
+  const current = store.document.blocks.find((b) => b.id === blockId);
+  if (current?.type !== 'PDF') {
+    console.error('[lesson-editor] PDF merge commit skipped: block not found', {
+      blockId,
+      assetUuid,
+      currentBlockIds: store.document.blocks.map((b) => b.id),
+      revision: store.revision,
+      dirty: store.isDirty,
+    });
+    return;
+  }
+  const prev = current.data;
+  if (
+    prev.assetId === assetUuid &&
+    (prev.pageCount ?? undefined) === pageCount &&
+    areSourcePageIndicesEqual(prev.sourcePageIndices ?? null, sourcePageIndices)
+  ) {
+    return;
+  }
+  const next: PdfBlock['data'] = { ...prev, assetId: assetUuid, pageCount };
+  if (sourcePageIndices != null) {
+    next.sourcePageIndices = [...sourcePageIndices];
+  } else {
+    delete next.sourcePageIndices;
   }
   store.updateBlockData(blockId, next);
 }

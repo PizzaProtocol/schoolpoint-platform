@@ -234,6 +234,16 @@ textarea:focus::placeholder {
   position: relative !important;
 }
 
+/* ── PDF page night mode (Phase 3): canvas raster ONLY ── */
+/* The filter applies exclusively to the pdf.js page raster. Every interactive
+   layer (text spans, field overlays, widgets, annotation SVG, highlights,
+   interaction layers) is a SIBLING of the canvas — never a descendant — so
+   this selector physically cannot reach them. Driven by the `data-pdf-night`
+   attribute on the PdfPage container; independent from the shell theme. */
+[data-pdf-night="on"] .react-pdf__Page__canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .react-pdf__Page {
   position: relative !important;
 }
@@ -268,4 +278,55 @@ textarea:focus::placeholder {
 .pdf-fill-preview-text:hover {
   border: 1px dashed rgba(0, 102, 204, 0.5) !important;
   background-color: rgba(0, 102, 204, 0.05) !important;
+}
+
+/* ── Fill-layer TEXT fields in PDF Night Mode: readable caret/selection ── */
+/* Inline styles own `color`/`caret-color`/`background`; these rules cover only
+   pseudo-elements that inline styles cannot reach. Scoped to
+   [data-pdf-night="on"] so the light theme is byte-identical. */
+[data-pdf-night="on"] input[data-fill-visual]::selection {
+  background: rgba(147, 197, 253, 0.45);
+  color: #ffffff;
+}
+[data-pdf-night="on"] input[data-fill-visual]::placeholder {
+  color: rgba(245, 245, 245, 0.55);
+}
+[data-pdf-night="on"] .pdf-fill-preview-text::selection {
+  background: rgba(147, 197, 253, 0.45);
+  color: #ffffff;
+}
+
+/* ── Field properties panel (PdfFieldProperties) in PDF Night Mode ── */
+/* Static panel colors are inline: the component swaps its light literals for
+   the `tokens.dark` palette through the explicit `nightMode` prop, and
+   renders `data-pdf-night`/`pdf-field-props` ONLY in night mode. This block
+   covers only what inline styles cannot express — native-widget color-scheme,
+   hover / focus / disabled states and caret/selection colors — so the light
+   panel (incl. Exercise) stays byte-identical. The focus ring mirrors the
+   project's MuiOutlinedInput convention (accent + soft halo). */
+[data-pdf-night="on"].pdf-field-props {
+  color-scheme: dark;
+  color: #f8fafc; /* tokens.dark.textPrimary */
+}
+[data-pdf-night="on"].pdf-field-props input:hover,
+[data-pdf-night="on"].pdf-field-props select:hover {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+}
+[data-pdf-night="on"].pdf-field-props input:focus,
+[data-pdf-night="on"].pdf-field-props select:focus {
+  border-color: var(--accent-primary, #4ade80) !important;
+  box-shadow: 0 0 0 4px var(--accent-primary-soft, rgba(74, 222, 128, 0.12));
+  outline: none;
+}
+[data-pdf-night="on"].pdf-field-props input::selection {
+  background: rgba(147, 197, 253, 0.45);
+  color: #ffffff;
+}
+[data-pdf-night="on"].pdf-field-props button:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.14) !important;
+}
+[data-pdf-night="on"].pdf-field-props input:disabled,
+[data-pdf-night="on"].pdf-field-props select:disabled,
+[data-pdf-night="on"].pdf-field-props button:disabled {
+  opacity: 0.6;
 }

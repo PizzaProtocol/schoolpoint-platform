@@ -8,6 +8,10 @@ export const STORAGE_KEYS = {
   PROFILE_PREFERENCES: 'sp.profile.preferences.v1',
   LANGUAGE_PREFERENCE: 'sp.language.preference.v1',
   ACCENT_COLOR: 'sp.ui.accent-color.v1',
+  /** PDF shell theme preference (display-only, never document state) */
+  PDF_THEME: 'sp.pdf.theme.v1',
+  /** PDF page night mode (display-only, independent from shell theme) */
+  PDF_NIGHT: 'sp.pdf.night.v1',
 
   /** Execution context (school, education system) */
   EXECUTION_CONTEXT: 'sp.execution.context.v1',

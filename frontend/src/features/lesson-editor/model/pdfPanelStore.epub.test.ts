@@ -32,6 +32,7 @@ function resetStore(): void {
     isMaximized: false,
     isCollapsed: false,
     isToolbarHidden: false,
+    epubThemeMode: 'app',
   });
 }
 

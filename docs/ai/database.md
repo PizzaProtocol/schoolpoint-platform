@@ -34,6 +34,16 @@
 
 Partial unique indexes for soft-delete on: program_grade, program_grade_subject, topic, lesson, activity, homework, education_program
 
+### Readiness counting semantics (QUESTION_REFERENCE in the active draft document)
+
+- `actual` (MIN_EXERCISES) is computed, never stored: count of top-level `QUESTION_REFERENCE` blocks in `lesson_document.content` of the lesson's active DRAFT (`QuestionReferenceCounter` over `LessonDocumentRepository.findActiveDraftsByLessonIds` / `findByLessonIdAndStatusAndIsDeletedFalse`). API field names (`minExercises`, `progress.exercises.{required, actual, satisfied}`) are unchanged (ADR-017).
+- One `QUESTION_REFERENCE` block = 1 unit. The same question placed twice gives `actual = 2` (no DISTINCT).
+- Broken references still count: presence of the block in the draft content is enough; the source question/activity is never existence-checked.
+- Only top-level `content.blocks[]` entries with `type = "QUESTION_REFERENCE"` count — nested mentions in arbitrary block data are ignored.
+- No active DRAFT → `actual = 0` (never falls back to Activity rows or the published document).
+- `required` = `lesson_readiness_requirement.min_exercises` (missing row reads as 0); `authorReady` is independent (`lesson_author_readiness`), publication status untouched.
+- Batch readiness (`LessonReadinessSummaryService`) loads draft documents for the whole `lessonIds` set in one query (plus requirements + author confirmations = ≤3 SQL queries total).
+
 One active homework per lesson (unique partial on lesson_id)
 
 One active draft per program (unique partial on copied_from_program_id)

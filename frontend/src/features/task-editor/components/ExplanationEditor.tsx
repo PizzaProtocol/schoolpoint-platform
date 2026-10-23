@@ -159,11 +159,6 @@ export const ExplanationEditor = memo(function ExplanationEditor({
                 resize: 'none',
               },
             }}
-            slotProps={{
-              input: {
-                disableUnderline: true,
-              },
-            }}
           />
         ) : (
           <Box sx={{ px: 1 }}>

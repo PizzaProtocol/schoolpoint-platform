@@ -8,7 +8,6 @@ import { Add as AddIcon, Delete as DeleteIcon, Bolt as BoltIcon, EditNote as Edi
 import { useNavigate, useParams } from 'react-router-dom';
 import { useActivities, useCreateActivity, useDeleteActivity } from '../../activities/hooks/useActivities';
 import { useCreateExercise } from '../../exercises/hooks/useExercises';
-import { useQuestionsByExercise } from '../../questions/hooks/useQuestions';
 import { mapExerciseToActivityPayload } from '../../activities/utils/activityPayloadHelper';
 import { ExerciseLibraryPicker } from '../../exercises/components/ExerciseLibraryPicker';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
@@ -171,18 +170,21 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
   const [focusedActivityId, setFocusedActivityId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<DialogTab>('library');
 
-  // Library tab state - unified ExerciseLibraryPicker with Question step
+  // Library tab state - unified ExerciseLibraryPicker with optional Question step.
+  // Attaching adds the whole Exercise as an Activity (handleAddFromLibrary
+  // ignores selectedQuestionId by design — backend ActivityCreateRequest has
+  // no question field), so question selection must never gate the Add button.
   const [selectedExercise, setSelectedExercise] = useState<Exercise | null>(null);
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
-  const { data: pickerQuestions } = useQuestionsByExercise(selectedExercise?.id ?? null);
-  const pickerQuestionCount = pickerQuestions?.length ?? 0;
-  const needsQuestionSelection = pickerQuestionCount > 0;
 
   // Create exercise tab state
   const [newTitle, setNewTitle] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newExerciseType, setNewExerciseType] = useState<ExerciseType>('TASK');
-  const [newBasePoints, setNewBasePoints] = useState<number>(10);
+  // Raw string while editing: clamping on every keystroke prevented clearing
+  // the field (empty input → 0 → snapped back to 1). Normalized on blur and
+  // at submit — the min-1 rule is applied at completion, not mid-edit.
+  const [newBasePoints, setNewBasePoints] = useState('10');
 
   const openAdd = () => {
     setActiveTab('library');
@@ -191,7 +193,7 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
     setNewTitle('');
     setNewDescription('');
     setNewExerciseType('TASK');
-    setNewBasePoints(10);
+    setNewBasePoints('10');
     setDialogOpen(true);
   };
 
@@ -204,7 +206,7 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
     setNewTitle('');
     setNewDescription('');
     setNewExerciseType('TASK');
-    setNewBasePoints(10);
+    setNewBasePoints('10');
   }, []);
 
   const handleAddFromLibrary = useCallback(async () => {
@@ -229,7 +231,8 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
         title: newTitle.trim(),
         description: newDescription || null,
         exerciseType: newExerciseType,
-        basePoints: newBasePoints,
+        // Empty/invalid input falls back to the min-1 rule at submit time.
+        basePoints: Math.max(1, Math.floor(Number(newBasePoints) || 1)),
       });
       try {
         await createActivity.mutateAsync({
@@ -415,7 +418,15 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
                   label="Базовые баллы"
                   type="number"
                   value={newBasePoints}
-                  onChange={(e) => setNewBasePoints(Math.max(1, Number(e.target.value)))}
+                  onChange={(e) => setNewBasePoints(e.target.value)}
+                  onBlur={() => {
+                    // Normalize on edit completion, not mid-edit: empty or
+                    // invalid input resolves to the existing min-1 rule.
+                    const parsed = Number(newBasePoints);
+                    setNewBasePoints(
+                      String(Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1),
+                    );
+                  }}
                   fullWidth
                   inputProps={{ min: 1 }}
                 />
@@ -429,7 +440,7 @@ export const LessonActivitiesWorkspace: React.FC<LessonActivitiesWorkspaceProps>
             <Button
               variant="contained"
               onClick={handleAddFromLibrary}
-              disabled={!selectedExercise || createActivity.isPending || (needsQuestionSelection && !selectedQuestionId)}
+              disabled={!selectedExercise || createActivity.isPending}
             >
               {createActivity.isPending ? 'Добавление...' : 'Добавить в урок'}
             </Button>

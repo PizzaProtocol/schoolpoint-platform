@@ -17,6 +17,7 @@ import {
   findFreeBlockPlacement,
   isSameBlockLayout,
   loadBlockLayouts,
+  paintedCardFlowSize,
   placeBelowRect,
   removeBlockLayout,
   resolveContentHeightShift,
@@ -738,5 +739,46 @@ describe('blockLayout — collapsed PDF anchor height', () => {
     expect(blockToRect({ x: 0, y: 200 }, 'PDF', undefined, { collapsed: false }).height).toBe(200);
     expect(blockToRect({ x: 0, y: 200 }, 'PDF').height).toBe(200);
     expect(blockToRect({ x: 0, y: 0 }, 'TEXT', undefined, { collapsed: true }).height).toBe(120);
+  });
+});
+
+describe('paintedCardFlowSize (overlay card screen px → flow units)', () => {
+  it('is the identity at zoom 100%', () => {
+    expect(paintedCardFlowSize(640, 700, 1)).toEqual({ width: 640, height: 700 });
+  });
+
+  it('grows the flow footprint as the canvas zooms out (80%)', () => {
+    // The painted overlay card keeps its SCREEN size while the document
+    // shrinks visually — in flow coordinates it covers MORE space.
+    expect(paintedCardFlowSize(640, 700, 0.8)).toEqual({ width: 800, height: 875 });
+  });
+
+  it('shrinks the flow footprint as the canvas zooms in (150%)', () => {
+    expect(paintedCardFlowSize(640, 700, 1.5)).toEqual({
+      width: 640 / 1.5,
+      height: 700 / 1.5,
+    });
+  });
+
+  it('keeps fractional screen px as fractional flow units', () => {
+    const size = paintedCardFlowSize(637.55, 703.25, 0.9)!;
+    expect(size.width).toBeCloseTo(708.39, 2);
+    expect(size.height).toBeCloseTo(781.39, 2);
+  });
+
+  it('returns undefined for unusable pixel sizes (0, negative, non-finite)', () => {
+    expect(paintedCardFlowSize(0, 700, 1)).toBeUndefined();
+    expect(paintedCardFlowSize(640, 0, 1)).toBeUndefined();
+    expect(paintedCardFlowSize(-1, 700, 1)).toBeUndefined();
+    expect(paintedCardFlowSize(Number.NaN, 700, 1)).toBeUndefined();
+    expect(paintedCardFlowSize(640, Number.POSITIVE_INFINITY, 1)).toBeUndefined();
+    expect(paintedCardFlowSize(null, 700, 1)).toBeUndefined();
+    expect(paintedCardFlowSize(640, undefined, 1)).toBeUndefined();
+  });
+
+  it('returns undefined for unusable zoom (0, negative, non-finite)', () => {
+    expect(paintedCardFlowSize(640, 700, 0)).toBeUndefined();
+    expect(paintedCardFlowSize(640, 700, -0.5)).toBeUndefined();
+    expect(paintedCardFlowSize(640, 700, Number.NaN)).toBeUndefined();
   });
 });

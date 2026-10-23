@@ -54,6 +54,11 @@ interface PdfViewerProps {
   onPlacementCancel?: () => void;
   /** Fired whenever the selected TEXT_BOX changes on any page. */
   onTextBoxSelectionChange?: (annotationId: string | null) => void;
+  /**
+   * Page-content night mode (Phase 3, canvas-only). Optional for backward
+   * compatibility; forwarded to every `PdfPage`.
+   */
+  nightMode?: boolean;
 }
 
 export function PdfViewer({
@@ -93,10 +98,16 @@ export function PdfViewer({
   placementRequest = null,
   onPlacementCancel,
   onTextBoxSelectionChange,
+  nightMode = false,
 }: PdfViewerProps): React.JSX.Element {
   const effectiveSourcePageIndices =
     sourcePageIndices ?? Array.from({ length: pdf.numPages }, (_, i) => i);
   const currentSourcePageIndex = effectiveSourcePageIndices[currentPageIndex];
+  // Value-stable key of the page composition: length alone misses replaces /
+  // reorders with the same count, and the raw array identity is unstable (the
+  // fallback branch allocates a new array every render). String equality makes
+  // the observer effect re-run exactly when the composition actually changes.
+  const pageIndicesKey = effectiveSourcePageIndices.join(',');
 
   const textPages = textLayer?.pages ?? [];
   // Declared before the selection hook: the viewer root scopes text
@@ -237,19 +248,12 @@ export function PdfViewer({
     return () => {
       observer.disconnect();
     };
-  }, [isViewMode, onPageChange, currentPageIndex, effectiveSourcePageIndices.length]);
-
-  // Re-observe when pages change
-  useEffect(() => {
-    if (!isViewMode) return;
-    const container = containerRef.current;
-    if (!container) return;
-    // Small delay to ensure refs are set
-    const id = window.setTimeout(() => {
-      // Force re-attach observer if needed - handled by previous effect deps
-    }, 100);
-    return () => window.clearTimeout(id);
-  }, [effectiveSourcePageIndices, isViewMode]);
+    // NOTE: keyed on pageIndicesKey (composition), not .length: a delete+add
+    // pair or a reorder keeps the length but swaps DOM nodes, and the observer
+    // must re-subscribe to the new elements. Callback refs populate
+    // pageRefs.current during commit, so they are already set when this
+    // passive effect (re-)observes — no delayed re-attach stub is needed.
+  }, [isViewMode, onPageChange, currentPageIndex, pageIndicesKey]);
 
   // Jump to the page containing the active search result (source page index → relative index).
   useEffect(() => {
@@ -357,6 +361,7 @@ export function PdfViewer({
               placementRequest={placementRequest}
               onPlacementCancel={onPlacementCancel}
               onTextBoxSelectionChange={onTextBoxSelectionChange}
+              nightMode={nightMode}
             />
           </div>
         );

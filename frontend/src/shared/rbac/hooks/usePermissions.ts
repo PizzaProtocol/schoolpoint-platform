@@ -17,6 +17,7 @@ const SYSTEM_ADMIN_RESULT = {
   hasAnyPermission: (): boolean => true,
   hasAllPermissions: (): boolean => true,
   isAuthorized: (): boolean => true,
+  isLoading: false,
 } as const;
 
 /**
@@ -35,7 +36,7 @@ const SYSTEM_ADMIN_RESULT = {
  * frontend short-circuit — this is a UX-only convenience.
  */
 export const usePermissions = () => {
-  const { user, isSystemAdmin } = useAuth();
+  const { user, isSystemAdmin, isLoading } = useAuth();
   const userPermissions = user?.permissions ?? EMPTY_PERMISSIONS;
 
   return useMemo(() => {
@@ -55,6 +56,12 @@ export const usePermissions = () => {
         required: PermissionCode | readonly PermissionCode[],
         mode?: AuthorizationMode,
       ): boolean => isAuthorizedFn(userPermissions, required, mode),
+      /**
+       * The session is still being restored — the permission list is not
+       * known yet, so no authorization verdict is possible. Consumers must
+       * not treat this as "no permission".
+       */
+      isLoading,
     };
-  }, [isSystemAdmin, userPermissions]);
+  }, [isSystemAdmin, userPermissions, isLoading]);
 };

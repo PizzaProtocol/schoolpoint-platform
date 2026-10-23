@@ -10,7 +10,7 @@ import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.education.application.dto.LessonReadinessResponse;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonAuthorReadiness;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.LessonDocumentRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonAuthorReadinessRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonReadinessRepository;
 
@@ -41,7 +41,7 @@ class LessonAuthorReadinessServiceTest {
     @Mock
     private EducationLessonAuthorReadinessRepository authorReadinessRepository;
     @Mock
-    private EducationActivityRepository activityRepository;
+    private LessonDocumentRepository lessonDocumentRepository;
 
     private LessonReadinessService service;
 
@@ -53,10 +53,12 @@ class LessonAuthorReadinessServiceTest {
     @BeforeEach
     void setUp() {
         service = new LessonReadinessService(
-                readinessRepository, authorReadinessRepository, activityRepository);
+                readinessRepository, authorReadinessRepository, lessonDocumentRepository);
         lesson = mock(Lesson.class);
         lenient().when(lesson.getId()).thenReturn(LESSON_ID);
-        lenient().when(activityRepository.countExercisesByLessonId(LESSON_ID)).thenReturn(0L);
+        lenient().when(lessonDocumentRepository.findByLessonIdAndStatusAndIsDeletedFalse(
+                LESSON_ID, ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus.DRAFT))
+                .thenReturn(java.util.Optional.empty());
     }
 
     @Test

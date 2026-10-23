@@ -38,6 +38,31 @@
             "x": { "type": "number" },
             "y": { "type": "number" }
           }
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Булавка: блок закреплён у верхнего края канваса. Независима от collapsed."
+        },
+        "collapsed": {
+          "type": "boolean",
+          "description": "Свёртка блока (стрелка). Независима от булавки."
+        },
+        "pinnedFromIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Array index до закрепления; восстанавливается при unpin."
+        },
+        "pinnedFromPosition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "width": { "type": "number", "exclusiveMinimum": 0 },
+            "height": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "description": "Snapshot до закрепления (позиция и опц. размеры); восстанавливается при unpin."
         }
       }
     }

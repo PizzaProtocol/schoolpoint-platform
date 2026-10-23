@@ -46,7 +46,9 @@
           "name": { "type": "string", "minLength": 1, "maxLength": 128 },
           "required": { "type": "boolean" },
           "readOnly": { "type": "boolean" },
-          "value": { "type": ["string", "boolean"], "maxLength": 2000 }
+          "value": { "type": ["string", "boolean"], "maxLength": 2000 },
+          "fontSize": { "type": "number", "exclusiveMinimum": 0, "maximum": 200 },
+          "textColor": { "type": "string", "minLength": 1, "maxLength": 64 }
         }
       }
     },

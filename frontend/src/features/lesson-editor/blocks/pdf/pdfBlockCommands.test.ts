@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { deletePdfBlock, resolvePdfExpandToggle } from './pdfBlockCommands';
+import { commitPdfBlockMergedPages, deletePdfBlock, resolvePdfExpandToggle } from './pdfBlockCommands';
 import { useEditorStore } from '../../model/editorStore';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
 
@@ -76,5 +76,61 @@ describe('deletePdfBlock panel hygiene', () => {
 
     useEditorStore.getState().deleteBlock(text);
     expect(usePdfPanelStore.getState().expandedBlockId).toBe(pdf);
+  });
+});
+
+describe('commitPdfBlockMergedPages', () => {
+  function insertCommittedPdf(sourcePageIndices?: number[], pageCount?: number): string {
+    const id = useEditorStore.getState().insertBlockAt('PDF', 0)!;
+    const store = useEditorStore.getState();
+    const block = store.document.blocks.find((b) => b.id === id);
+    if (block?.type !== 'PDF') throw new Error('expected PDF block');
+    store.updateBlockData(id, {
+      ...block.data,
+      assetId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      ...(pageCount != null ? { pageCount } : {}),
+      ...(sourcePageIndices != null ? { sourcePageIndices } : {}),
+    });
+    return id;
+  }
+
+  it('commits assetId + pageCount + sourcePageIndices in one write', () => {
+    const id = insertCommittedPdf([0, 2], 3);
+    const before = useEditorStore.getState().revision;
+
+    commitPdfBlockMergedPages(id, 'new-asset-uuid-0000-1111-222233334444', 5, [0, 2, 3, 4]);
+
+    const block = useEditorStore.getState().document.blocks.find((b) => b.id === id);
+    if (block?.type !== 'PDF') throw new Error('expected PDF block');
+    expect(block.data.assetId).toBe('new-asset-uuid-0000-1111-222233334444');
+    expect(block.data.pageCount).toBe(5);
+    expect(block.data.sourcePageIndices).toEqual([0, 2, 3, 4]);
+    expect(useEditorStore.getState().revision).toBeGreaterThan(before);
+  });
+
+  it('null subset: the sourcePageIndices key is removed, not stored as null', () => {
+    const id = insertCommittedPdf([0, 1, 2], 3);
+
+    commitPdfBlockMergedPages(id, 'new-asset-uuid-0000-1111-222233334444', 5, null);
+
+    const block = useEditorStore.getState().document.blocks.find((b) => b.id === id);
+    if (block?.type !== 'PDF') throw new Error('expected PDF block');
+    expect(block.data.sourcePageIndices).toBeUndefined();
+    expect(block.data.pageCount).toBe(5);
+  });
+
+  it('identical commit is a no-op (no revision bump)', () => {
+    const id = insertCommittedPdf([0, 2], 5);
+    const before = useEditorStore.getState().revision;
+
+    commitPdfBlockMergedPages(id, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 5, [0, 2]);
+
+    expect(useEditorStore.getState().revision).toBe(before);
+  });
+
+  it('missing block is a safe no-op (upload outlives the block)', () => {
+    expect(() =>
+      commitPdfBlockMergedPages('missing-id', 'new-asset-uuid-0000-1111-222233334444', 5, null),
+    ).not.toThrow();
   });
 });

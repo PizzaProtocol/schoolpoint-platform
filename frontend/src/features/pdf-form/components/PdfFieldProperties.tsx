@@ -1,7 +1,8 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { PdfExerciseField, PdfExerciseFieldType } from '../model/types';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 import { getPdfFieldTypeLabel } from '../model/pdfFieldDisplay';
+import { tokens } from '../../../shared/design-system/tokens';
 
 interface PdfFieldPropertiesProps {
   field: PdfExerciseField;
@@ -13,6 +14,22 @@ interface PdfFieldPropertiesProps {
   onDelete: () => void;
   /** Switch TEXT ⇄ CHECKBOX ⇄ TRUE_FALSE (DESIGN). Optional: surfaces without type editing omit it. */
   onTypeChange?: (type: PdfExerciseFieldType) => void;
+  /**
+   * Restricts the type choices (and the checkbox-mode radio) to a subset.
+   * Absent/undefined = all three types (Exercise default, byte-identical UI).
+   * Lesson passes `['TEXT', 'CHECKBOX']` because TRUE_FALSE is not part of
+   * the lesson content model (`block-pdf.json` enum).
+   */
+  allowedTypes?: readonly PdfExerciseFieldType[];
+  /**
+   * Panel appearance follows PDF Night Mode, passed EXPLICITLY by the surface
+   * (`PdfEditorCore` forwards its existing `usePdfNightMode().enabled` — no
+   * second night-state source lives here). Absent/false = the original light
+   * panel byte-for-byte, so every current caller (incl. the Exercise
+   * fullscreen editor) is unchanged. Pure presentation: field data, callbacks
+   * and editing behavior are untouched.
+   */
+  nightMode?: boolean;
 }
 
 const FIELD_TYPE_OPTIONS: PdfExerciseFieldType[] = ['TEXT', 'CHECKBOX', 'TRUE_FALSE'];
@@ -35,25 +52,76 @@ export function PdfFieldProperties({
   onTextColorChange,
   onDelete,
   onTypeChange,
+  allowedTypes,
+  nightMode = false,
 }: PdfFieldPropertiesProps): React.JSX.Element {
   const [name, setName] = useState(field.name);
-  const [fontSize, setFontSize] = useState(field.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [fontSizeInput, setFontSizeInput] = useState(
+    String(field.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT),
+  );
   const [textColor, setTextColor] = useState(field.textColor ?? '#000000');
+  const typeOptions: readonly PdfExerciseFieldType[] = allowedTypes ?? FIELD_TYPE_OPTIONS;
+  /**
+   * Legacy/historic field type (e.g. TRUE_FALSE authored in Exercise) that
+   * the current surface does not offer. Rendered as a disabled locked
+   * option — never merged into `typeOptions`, never re-selectable.
+   */
+  const isCurrentTypeAllowed = typeOptions.includes(field.type);
+
+  /**
+   * Both callers (`PdfEditorCore`, `InteractivePdfFullscreenEditor`) reuse
+   * this panel without `key={field.id}` remount, so local state is reset
+   * strictly on `field.id` change — never on property edits — to avoid
+   * leaking one field's draft into the next while preserving in-progress
+   * user input for the current field.
+   */
+  const fieldId = field.id;
+  useEffect(() => {
+    setName(field.name);
+    setIsEditingName(false);
+    setFontSizeInput(String(field.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT));
+    setTextColor(field.textColor ?? '#000000');
+    // Intentionally synced by identity only: property changes must not
+    // discard the user's uncommitted input (see comment above).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldId]);
 
   const handleNameBlur = useCallback(() => {
+    setIsEditingName(false);
     if (name !== field.name) {
       onRename(name);
     }
   }, [name, field.name, onRename]);
 
-  const handleFontSizeChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = Number(e.target.value);
-      const clamped = Math.max(8, Math.min(48, Math.round(raw || DEFAULT_PDF_FIELD_FONT_SIZE_PT)));
-      setFontSize(clamped);
+  /**
+   * Deferred font-size commit (8–48 pt): typing only edits the local
+   * string, so the value can be freely cleared/retyped. Invalid or empty
+   * input resyncs from `field.fontSize` without notifying the editor.
+   */
+  const commitFontSizeInput = useCallback(() => {
+    const trimmed = fontSizeInput.trim();
+    const parsed = trimmed === '' ? NaN : Number(trimmed);
+    const current = field.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT;
+    if (!Number.isFinite(parsed)) {
+      setFontSizeInput(String(current));
+      return;
+    }
+    const clamped = Math.max(8, Math.min(48, Math.round(parsed)));
+    setFontSizeInput(String(clamped));
+    if (clamped !== current) {
       onFontSizeChange(clamped);
+    }
+  }, [fontSizeInput, field.fontSize, onFontSizeChange]);
+
+  const handleFontSizeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') {
+        commitFontSizeInput();
+        e.currentTarget.blur();
+      }
     },
-    [onFontSizeChange]
+    [commitFontSizeInput]
   );
 
   const handleTextColorChange = useCallback(
@@ -67,12 +135,14 @@ export function PdfFieldProperties({
 
   return (
     <div
+      className={nightMode ? 'pdf-field-props' : undefined}
+      data-pdf-night={nightMode ? 'on' : undefined}
       style={{
         width: 220,
-        borderLeft: '1px solid #e0e0e0',
+        borderLeft: `1px solid ${nightMode ? tokens.dark.border : '#e0e0e0'}`,
         padding: 12,
         fontSize: 12,
-        background: '#fafafa',
+        background: nightMode ? tokens.dark.bgSecondary : '#fafafa',
         overflowY: 'auto',
       }}
     >
@@ -83,15 +153,22 @@ export function PdfFieldProperties({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          data-name-editing={isEditingName ? 'true' : undefined}
+          onFocus={() => setIsEditingName(true)}
+          onChange={(e) => {
+            setIsEditingName(true);
+            setName(e.target.value);
+          }}
           onBlur={handleNameBlur}
           style={{
             width: '100%',
             padding: '4px 6px',
-            border: '1px solid #ccc',
+            border: nightMode ? '1px solid rgba(255, 255, 255, 0.22)' : '1px solid #ccc',
             borderRadius: 3,
             fontSize: 12,
             boxSizing: 'border-box',
+            background: nightMode ? tokens.dark.bgElevated : undefined,
+            color: nightMode ? tokens.dark.textPrimary : undefined,
           }}
         />
       </div>
@@ -99,33 +176,46 @@ export function PdfFieldProperties({
       <div style={{ marginBottom: 8 }}>
         <label style={{ display: 'block', marginBottom: 2, fontWeight: 600 }}>Тип</label>
         {onTypeChange ? (
-          <select
-            value={field.type}
-            onChange={(e) => onTypeChange(e.target.value as PdfExerciseFieldType)}
-            aria-label="Тип поля"
-            style={{
-              width: '100%',
-              padding: '4px 6px',
-              border: '1px solid #ccc',
-              borderRadius: 3,
-              fontSize: 12,
-              boxSizing: 'border-box',
-              background: '#fff',
-            }}
-          >
-            {FIELD_TYPE_OPTIONS.map((t) => (
-              <option key={t} value={t}>{getPdfFieldTypeLabel(t)}</option>
-            ))}
-          </select>
+          <>
+            <select
+              value={field.type}
+              onChange={(e) => onTypeChange(e.target.value as PdfExerciseFieldType)}
+              aria-label="Тип поля"
+              style={{
+                width: '100%',
+                padding: '4px 6px',
+                border: nightMode ? '1px solid rgba(255, 255, 255, 0.22)' : '1px solid #ccc',
+                borderRadius: 3,
+                fontSize: 12,
+                boxSizing: 'border-box',
+                background: nightMode ? tokens.dark.bgElevated : '#fff',
+                color: nightMode ? tokens.dark.textPrimary : undefined,
+              }}
+            >
+              {typeOptions.map((t) => (
+                <option key={t} value={t}>{getPdfFieldTypeLabel(t)}</option>
+              ))}
+              {!isCurrentTypeAllowed && (
+                <option value={field.type} disabled>
+                  {`${getPdfFieldTypeLabel(field.type)} (недоступно)`}
+                </option>
+              )}
+            </select>
+            {!isCurrentTypeAllowed && (
+              <div style={{ color: nightMode ? tokens.dark.textSecondary : '#666', fontSize: 11, marginTop: 2 }}>
+                Этот тип недоступен в уроке — выберите «Текст» или «Флажок».
+              </div>
+            )}
+          </>
         ) : (
-          <div style={{ color: '#666' }}>{getPdfFieldTypeLabel(field.type)}</div>
+          <div style={{ color: nightMode ? tokens.dark.textSecondary : '#666' }}>{getPdfFieldTypeLabel(field.type)}</div>
         )}
       </div>
 
       {(field.importedFromAcroForm || field.detectionSource != null) && (
         <div style={{ marginBottom: 8 }}>
           <label style={{ display: 'block', marginBottom: 2, fontWeight: 600 }}>Источник</label>
-          <div style={{ color: '#666' }}>
+          <div style={{ color: nightMode ? tokens.dark.textSecondary : '#666' }}>
             {field.importedFromAcroForm
               ? 'Импортировано'
               : `Детектор: ${field.detectionSource}`}
@@ -133,7 +223,7 @@ export function PdfFieldProperties({
         </div>
       )}
 
-      {(field.type === 'CHECKBOX' || field.type === 'TRUE_FALSE') && onTypeChange && (
+      {(field.type === 'CHECKBOX' || field.type === 'TRUE_FALSE') && onTypeChange && typeOptions.includes('TRUE_FALSE') && (
         <div style={{ marginBottom: 8 }} role="radiogroup" aria-label="Режим работы чекбокса">
           <span style={{ display: 'block', marginBottom: 4, fontWeight: 600 }}>Режим работы чекбокса</span>
           {CHECKBOX_MODE_OPTIONS.map((opt) => (
@@ -151,7 +241,7 @@ export function PdfFieldProperties({
               />
               <span>
                 <span style={{ display: 'block' }}>{opt.label}</span>
-                <span style={{ display: 'block', color: '#666', fontSize: 11 }}>{opt.hint}</span>
+                <span style={{ display: 'block', color: nightMode ? tokens.dark.textSecondary : '#666', fontSize: 11 }}>{opt.hint}</span>
               </span>
             </label>
           ))}
@@ -165,20 +255,25 @@ export function PdfFieldProperties({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input
                 type="number"
-                value={fontSize}
-                onChange={handleFontSizeChange}
+                value={fontSizeInput}
+                onChange={(e) => setFontSizeInput(e.target.value)}
+                onBlur={commitFontSizeInput}
+                onKeyDown={handleFontSizeKeyDown}
+                aria-label="Размер шрифта"
                 min={8}
                 max={48}
                 style={{
                   flex: 1,
                   padding: '4px 6px',
-                  border: '1px solid #ccc',
+                  border: nightMode ? '1px solid rgba(255, 255, 255, 0.22)' : '1px solid #ccc',
                   borderRadius: 3,
                   fontSize: 12,
                   boxSizing: 'border-box',
+                  background: nightMode ? tokens.dark.bgElevated : undefined,
+                  color: nightMode ? tokens.dark.textPrimary : undefined,
                 }}
               />
-              <span style={{ fontSize: 12, color: '#666' }}>px</span>
+              <span style={{ fontSize: 12, color: nightMode ? tokens.dark.textSecondary : '#666' }}>px</span>
             </div>
           </div>
           <div style={{ marginBottom: 8 }}>
@@ -192,12 +287,12 @@ export function PdfFieldProperties({
                   width: 36,
                   height: 24,
                   padding: 0,
-                  border: '1px solid #ccc',
+                  border: nightMode ? '1px solid rgba(255, 255, 255, 0.22)' : '1px solid #ccc',
                   borderRadius: 3,
                   cursor: 'pointer',
                 }}
               />
-              <span style={{ fontSize: 12, color: '#666', fontFamily: 'monospace' }}>{textColor}</span>
+              <span style={{ fontSize: 12, color: nightMode ? tokens.dark.textSecondary : '#666', fontFamily: 'monospace' }}>{textColor}</span>
             </div>
           </div>
         </>
@@ -205,7 +300,7 @@ export function PdfFieldProperties({
 
       <div style={{ marginBottom: 8 }}>
         <label style={{ display: 'block', marginBottom: 2, fontWeight: 600 }}>Позиция</label>
-        <div style={{ color: '#666', fontSize: 11 }}>
+        <div style={{ color: nightMode ? tokens.dark.textSecondary : '#666', fontSize: 11 }}>
           X: {field.rect.x.toFixed(1)}, Y: {field.rect.y.toFixed(1)}
           <br />
           Ширина: {field.rect.width.toFixed(1)}, Высота: {field.rect.height.toFixed(1)}
@@ -219,10 +314,10 @@ export function PdfFieldProperties({
         style={{
           width: '100%',
           padding: '6px 0',
-          border: '1px solid #d32f2f',
+          border: nightMode ? `1px solid ${tokens.semantic.error}` : '1px solid #d32f2f',
           borderRadius: 4,
-          background: '#fff',
-          color: '#d32f2f',
+          background: nightMode ? tokens.dark.bgElevated : '#fff',
+          color: nightMode ? tokens.semantic.error : '#d32f2f',
           cursor: 'pointer',
           fontSize: 12,
         }}

@@ -113,13 +113,14 @@ export function PdfCardStateProvider({
 }): React.JSX.Element {
   const [states, setStates] = useState<Map<string, PdfCardState>>(() => loadPdfCardStates(lessonId));
 
-  // Live mirror of `states` for the stable reader below. Synced in an effect
-  // (never read by render directly), so `getState` keeps a constant identity
-  // while always resolving the latest committed map.
+  // Live mirror of `states` for the stable `getState` reader. MUST be updated
+  // during render (not in an effect): `usePdfCardState` calls `getState` in the
+  // same commit that re-renders after `togglePinned`. An effect-backed ref is
+  // still pointing at the PREVIOUS map in that render — the pin click then
+  // appears dead (label and pinned-area never flip) because the consumer reads
+  // stale `pinned` and no further render is scheduled after the effect runs.
   const statesRef = useRef(states);
-  useEffect(() => {
-    statesRef.current = states;
-  }, [states]);
+  statesRef.current = states;
 
   const getState = useCallback(
     (blockId: string): PdfCardState => {
@@ -233,6 +234,18 @@ export function usePdfCardState(blockId: string): PdfCardState & {
 export function usePdfCardStateOptional(blockId: string): PdfCardState | undefined {
   const ctx = useContext(PdfCardStateContext);
   return ctx?.getState(blockId);
+}
+
+/**
+ * The raw per-block state lookup (`getState`).
+ *
+ * Needed by the geometry layer: the move-to-top scan must know whether a card
+ * is PINNED (it then lives in the editor-level pinned band, not in the canvas
+ * flow space) — a predicate over block ids, not a single card's state.
+ */
+export function usePdfCardStateLookup(): ((blockId: string) => PdfCardState) | undefined {
+  const ctx = useContext(PdfCardStateContext);
+  return ctx?.getState;
 }
 
 export function usePdfCardPinState(blockId: string): { pinned: boolean; togglePinned: () => void } | undefined {

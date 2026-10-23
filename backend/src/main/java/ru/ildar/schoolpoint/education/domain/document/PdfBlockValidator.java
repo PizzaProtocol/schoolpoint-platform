@@ -3,6 +3,7 @@ package ru.ildar.schoolpoint.education.domain.document;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -41,6 +42,8 @@ public final class PdfBlockValidator implements BlockValidator {
     private static final Set<String> ANNOTATION_TYPES =
             Set.of("PENCIL", "BRUSH", "HIGHLIGHT", "TEXT_BOX");
 
+    private static final BigDecimal MAX_FIELD_FONT_SIZE_PT = BigDecimal.valueOf(200);
+
     @Override
     public void validate(JsonNode data) {
         if (data == null || !data.isObject()) {
@@ -53,7 +56,7 @@ public final class PdfBlockValidator implements BlockValidator {
         if (!UUID_PATTERN.matcher(assetId.asText()).matches()) {
             throw new BlockValidationException("pdf block assetId must be a valid UUID");
         }
-        assertMaxLength(data, "title", DocumentLimits.MAX_PDF_TITLE_LENGTH);
+        validateTitle(data.get("title"));
 
         Integer pageCount = validatePageCount(data.get("pageCount"));
         validateSourcePageIndices(data.get("sourcePageIndices"), pageCount);
@@ -70,12 +73,16 @@ public final class PdfBlockValidator implements BlockValidator {
         if (!value.isIntegralNumber()) {
             throw new BlockValidationException("pdf pageCount must be an integer");
         }
-        long count = value.asLong();
-        if (count < 1 || count > DocumentLimits.MAX_PDF_PAGES) {
+        // Точное сравнение до сужающего преобразования: asLong() теряет точность
+        // за пределами long (BigIntegerNode.longValue() усекает), что позволяло
+        // обойти диапазон. Сначала проверяем BigInteger, затем безопасно сужаем.
+        BigInteger count = value.bigIntegerValue();
+        if (count.compareTo(BigInteger.ONE) < 0
+                || count.compareTo(BigInteger.valueOf(DocumentLimits.MAX_PDF_PAGES)) > 0) {
             throw new BlockValidationException(
                     "pdf pageCount out of range: 1.." + DocumentLimits.MAX_PDF_PAGES);
         }
-        return (int) count;
+        return count.intValue();
     }
 
     private static void validateSourcePageIndices(JsonNode value, Integer pageCount) {
@@ -89,15 +96,19 @@ public final class PdfBlockValidator implements BlockValidator {
             throw new BlockValidationException(
                     "pdf sourcePageIndices exceed max count: " + DocumentLimits.MAX_PDF_SOURCE_PAGES);
         }
-        Set<Long> seen = new HashSet<>();
+        Set<Integer> seen = new HashSet<>();
         for (JsonNode entry : value) {
             if (entry == null || !entry.isIntegralNumber()) {
                 throw new BlockValidationException("pdf sourcePageIndices entries must be integers");
             }
-            long index = entry.asLong();
-            if (index < 0 || index >= DocumentLimits.MAX_PDF_PAGES) {
-                throw new BlockValidationException("pdf sourcePageIndices entry out of range: " + index);
+            // См. validatePageCount: точное сравнение BigInteger до сужения.
+            BigInteger bigIndex = entry.bigIntegerValue();
+            if (bigIndex.compareTo(BigInteger.ZERO) < 0
+                    || bigIndex.compareTo(BigInteger.valueOf(DocumentLimits.MAX_PDF_PAGES)) >= 0) {
+                throw new BlockValidationException(
+                        "pdf sourcePageIndices entry out of range: " + bigIndex);
             }
+            int index = bigIndex.intValue();
             if (pageCount != null && index >= pageCount) {
                 throw new BlockValidationException(
                         "pdf sourcePageIndices entry " + index + " exceeds pageCount " + pageCount);
@@ -115,10 +126,13 @@ public final class PdfBlockValidator implements BlockValidator {
         if (!value.isIntegralNumber()) {
             throw new BlockValidationException("pdf initialPageIndex must be an integer");
         }
-        long index = value.asLong();
-        if (index < 0 || index >= DocumentLimits.MAX_PDF_PAGES) {
-            throw new BlockValidationException("pdf initialPageIndex out of range: " + index);
+        // См. validatePageCount: точное сравнение BigInteger до сужения.
+        BigInteger bigIndex = value.bigIntegerValue();
+        if (bigIndex.compareTo(BigInteger.ZERO) < 0
+                || bigIndex.compareTo(BigInteger.valueOf(DocumentLimits.MAX_PDF_PAGES)) >= 0) {
+            throw new BlockValidationException("pdf initialPageIndex out of range: " + bigIndex);
         }
+        int index = bigIndex.intValue();
         if (pageCount != null && index >= pageCount) {
             throw new BlockValidationException(
                     "pdf initialPageIndex " + index + " exceeds pageCount " + pageCount);
@@ -178,6 +192,25 @@ public final class PdfBlockValidator implements BlockValidator {
                 }
             } else if (!value.isBoolean()) {
                 throw new BlockValidationException("pdf field value must be a string or a boolean");
+            }
+        }
+        validateFieldTypography(field);
+    }
+
+    private static void validateFieldTypography(JsonNode field) {
+        JsonNode fontSize = field.get("fontSize");
+        if (fontSize != null && !fontSize.isNull()) {
+            if (!fontSize.isNumber() || !isFinite(fontSize)
+                    || fontSize.decimalValue().compareTo(BigDecimal.ZERO) <= 0
+                    || fontSize.decimalValue().compareTo(MAX_FIELD_FONT_SIZE_PT) > 0) {
+                throw new BlockValidationException(
+                        "pdf field fontSize must be a positive finite number <= " + MAX_FIELD_FONT_SIZE_PT);
+            }
+        }
+        JsonNode textColor = field.get("textColor");
+        if (textColor != null && !textColor.isNull()) {
+            if (!textColor.isTextual() || textColor.asText().isBlank() || textColor.asText().length() > 64) {
+                throw new BlockValidationException("pdf field textColor must be a string (1..64)");
             }
         }
     }
@@ -245,7 +278,11 @@ public final class PdfBlockValidator implements BlockValidator {
         validateTextContent(annotation, type.asText());
         validateFontSize(annotation.get("fontSize"));
         JsonNode sortOrder = annotation.get("sortOrder");
-        if (sortOrder == null || !sortOrder.isIntegralNumber() || sortOrder.asLong() < 0) {
+        // Верхней границы у sortOrder контракт не задаёт (схема: minimum 0 без
+        // maximum; фронтенд: целое >= 0 без максимума), поэтому допускаем любое
+        // неотрицательное целое, включая значения за пределами long.
+        if (sortOrder == null || !sortOrder.isIntegralNumber()
+                || sortOrder.bigIntegerValue().compareTo(BigInteger.ZERO) < 0) {
             throw new BlockValidationException("pdf annotation requires a non-negative integer sortOrder");
         }
         return points;
@@ -318,14 +355,21 @@ public final class PdfBlockValidator implements BlockValidator {
     }
 
     private static void validatePageIndex(JsonNode value, Integer pageCount, String subject) {
-        if (value == null || !value.isIntegralNumber() || value.asLong() < 0
-                || value.asLong() >= DocumentLimits.MAX_PDF_PAGES) {
+        if (value == null || !value.isIntegralNumber()) {
             throw new BlockValidationException(subject + " pageIndex must be an integer in 0.."
                     + (DocumentLimits.MAX_PDF_PAGES - 1));
         }
-        if (pageCount != null && value.asLong() >= pageCount) {
+        // См. validatePageCount: точное сравнение BigInteger до сужения.
+        BigInteger bigIndex = value.bigIntegerValue();
+        if (bigIndex.compareTo(BigInteger.ZERO) < 0
+                || bigIndex.compareTo(BigInteger.valueOf(DocumentLimits.MAX_PDF_PAGES)) >= 0) {
+            throw new BlockValidationException(subject + " pageIndex must be an integer in 0.."
+                    + (DocumentLimits.MAX_PDF_PAGES - 1));
+        }
+        int index = bigIndex.intValue();
+        if (pageCount != null && index >= pageCount) {
             throw new BlockValidationException(
-                    subject + " pageIndex " + value.asLong() + " exceeds pageCount " + pageCount);
+                    subject + " pageIndex " + index + " exceeds pageCount " + pageCount);
         }
     }
 
@@ -368,10 +412,24 @@ public final class PdfBlockValidator implements BlockValidator {
         }
     }
 
-    private static void assertMaxLength(JsonNode data, String field, int limit) {
-        JsonNode value = data.get(field);
-        if (value != null && value.isTextual() && value.asText().length() > limit) {
-            throw new BlockValidationException(field + " exceeds max length: " + limit);
+    /**
+     * Строгая проверка опционального {@code title} по контракту
+     * {@code block-pdf.json} ({@code type: string, maxLength: 255}, без
+     * {@code minLength}): отсутствие и {@code null} — допустимое отсутствие
+     * значения (как раньше); пустая строка разрешена схемой; число, boolean,
+     * массив и объект отклоняются через {@code BlockValidationException}
+     * (раньше {@code assertMaxLength} молча их пропускал).
+     */
+    private static void validateTitle(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isTextual()) {
+            throw new BlockValidationException("pdf title must be a string");
+        }
+        if (value.asText().length() > DocumentLimits.MAX_PDF_TITLE_LENGTH) {
+            throw new BlockValidationException(
+                    "title exceeds max length: " + DocumentLimits.MAX_PDF_TITLE_LENGTH);
         }
     }
 }

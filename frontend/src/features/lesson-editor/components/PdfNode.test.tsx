@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { NodeProps, Node } from '@xyflow/react';
 import { PdfNode } from './PdfNode';
 import { createPdfBlock } from '../model/adapters';
@@ -12,12 +13,17 @@ import type { PdfBlock } from '../model/types';
 vi.mock('../hooks/useLessonAsset', () => ({
   useLessonAssetUpload: () => ({
     mutate: vi.fn(),
+    mutateAsync: vi.fn(),
     isPending: false,
     isError: false,
   }),
   // LessonPdfHost downloads bytes through the shared cache; the document
   // loader itself stays mocked below, so bytes never reach pdf.js here.
   downloadAssetBufferShared: () => Promise.resolve(new ArrayBuffer(8)),
+}));
+
+vi.mock('../../pdf-form/api/textLayerClient', () => ({
+  fetchTextLayer: () => Promise.resolve({ pages: [] }),
 }));
 
 // The node hosts the real editor: keep the document loader inert here (its
@@ -63,9 +69,11 @@ function renderNode(block: PdfBlock) {
     data: { kind: 'pdf', blockId: block.id },
   } as unknown as NodeProps<Node<CanvasNodeData>>;
   return render(
-    <LessonEditorContext.Provider value={CONTEXT_VALUE}>
-      <PdfNode {...props} />
-    </LessonEditorContext.Provider>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <LessonEditorContext.Provider value={CONTEXT_VALUE}>
+        <PdfNode {...props} />
+      </LessonEditorContext.Provider>
+    </QueryClientProvider>,
   );
 }
 

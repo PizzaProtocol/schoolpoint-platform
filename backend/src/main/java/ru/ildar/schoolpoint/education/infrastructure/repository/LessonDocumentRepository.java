@@ -9,6 +9,7 @@ import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -45,4 +46,13 @@ public interface LessonDocumentRepository extends JpaRepository<LessonDocument, 
     @Query(nativeQuery = true, value = "SELECT EXISTS(SELECT 1 FROM lesson_document "
             + "WHERE is_deleted = false AND content @> CAST(:fragment AS jsonb))")
     boolean existsActiveReference(@Param("fragment") String assetIdFragment);
+
+    /**
+     * Активные черновики (DRAFT) набора уроков для readiness-подсчёта
+     * {@code QUESTION_REFERENCE} (ADR-017). Один активный черновик на урок;
+     * отсутствие строки означает {@code actual = 0}.
+     */
+    @Query("SELECT ld FROM LessonDocument ld WHERE ld.lesson.id IN :lessonIds "
+           + "AND ld.status = 'DRAFT' AND ld.isDeleted = false")
+    List<LessonDocument> findActiveDraftsByLessonIds(@Param("lessonIds") List<Long> lessonIds);
 }

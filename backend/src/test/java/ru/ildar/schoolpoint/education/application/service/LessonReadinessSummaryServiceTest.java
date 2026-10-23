@@ -10,7 +10,7 @@ import ru.ildar.schoolpoint.education.application.dto.LessonReadinessSummaryResp
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonAuthorReadiness;
 import ru.ildar.schoolpoint.education.domain.model.LessonReadinessRequirement;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.LessonDocumentRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonAuthorReadinessRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonReadinessRepository;
 
@@ -31,12 +31,11 @@ import static org.mockito.Mockito.when;
 /**
  * Unit tests for the list readiness summary batch aggregation.
  *
- * <p>NOT RUN in this phase (explicitly prohibited) — prepared for later execution.
- *
  * <p>Verifies the {@code readinessSummary} contract without duplicating the
  * single-lesson {@code LessonReadinessService} semantics tests:
  * defaults, independence of {@code systemReady}/{@code authorReady},
- * and O(1) batch queries.
+ * and O(1) batch queries. Source of actual is QUESTION_REFERENCE blocks in the
+ * active draft lesson document (ADR-017) — never Activity rows.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("LessonReadinessSummaryService: batch readinessSummary for lists")
@@ -47,7 +46,7 @@ class LessonReadinessSummaryServiceTest {
     @Mock
     private EducationLessonAuthorReadinessRepository authorReadinessRepository;
     @Mock
-    private EducationActivityRepository activityRepository;
+    private LessonDocumentRepository lessonDocumentRepository;
 
     private LessonReadinessSummaryService service;
 
@@ -56,7 +55,7 @@ class LessonReadinessSummaryServiceTest {
     @BeforeEach
     void setUp() {
         service = new LessonReadinessSummaryService(
-                readinessRepository, authorReadinessRepository, activityRepository);
+                readinessRepository, authorReadinessRepository, lessonDocumentRepository);
     }
 
     private static Lesson lessonWithId(Long id) {
@@ -65,16 +64,36 @@ class LessonReadinessSummaryServiceTest {
         return lesson;
     }
 
-    private static Object[] countRow(Long lessonId, long count) {
-        return new Object[]{lessonId, count};
+    private static ru.ildar.schoolpoint.education.domain.model.LessonDocument draft(
+            Long lessonId, int questionReferenceCount) {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ArrayNode blocks = mapper.createArrayNode();
+        for (int i = 0; i < questionReferenceCount; i++) {
+            com.fasterxml.jackson.databind.node.ObjectNode block = mapper.createObjectNode();
+            block.put("type", "QUESTION_REFERENCE");
+            blocks.add(block);
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode content = mapper.createObjectNode();
+        content.put("schemaVersion", 1);
+        content.set("blocks", blocks);
+        ru.ildar.schoolpoint.education.domain.model.Lesson lesson = mock(
+                ru.ildar.schoolpoint.education.domain.model.Lesson.class);
+        lenient().when(lesson.getId()).thenReturn(lessonId);
+        ru.ildar.schoolpoint.education.domain.model.LessonDocument doc =
+                mock(ru.ildar.schoolpoint.education.domain.model.LessonDocument.class);
+        lenient().when(doc.getContent()).thenReturn(content);
+        lenient().when(doc.getLesson()).thenReturn(lesson);
+        return doc;
     }
 
-    private static List<Object[]> countRows(Object[]... rows) {
-        return List.of(rows);
+    @SafeVarargs
+    private static List<ru.ildar.schoolpoint.education.domain.model.LessonDocument> drafts(
+            ru.ildar.schoolpoint.education.domain.model.LessonDocument... docs) {
+        return List.of(docs);
     }
 
     private void stubEmptyBatch() {
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
                 .thenReturn(List.of());
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of());
@@ -100,7 +119,7 @@ class LessonReadinessSummaryServiceTest {
     @DisplayName("Case B: required=3, actual=0 -> systemReady=false")
     void caseB_requirementNotMet() {
         Lesson lesson = lessonWithId(11L);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
                 .thenReturn(List.of());
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of(new LessonReadinessRequirement(lesson, 3, USER_ID)));
@@ -120,8 +139,9 @@ class LessonReadinessSummaryServiceTest {
     @DisplayName("actual=2 below required=3 -> systemReady=false (boundary below)")
     void belowThresholdNotReady() {
         Lesson lesson = lessonWithId(12L);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
-                .thenReturn(countRows(countRow(12L, 2L)));
+        var docs12 = drafts(draft(12L, 2));
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
+                .thenReturn(docs12);
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of(new LessonReadinessRequirement(lesson, 3, USER_ID)));
         when(authorReadinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
@@ -138,8 +158,9 @@ class LessonReadinessSummaryServiceTest {
     @DisplayName("Case C: required=3, actual=3 -> systemReady=true, authorReady=false")
     void caseC_exactThresholdSatisfied() {
         Lesson lesson = lessonWithId(13L);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
-                .thenReturn(countRows(countRow(13L, 3L)));
+        var docs13 = drafts(draft(13L, 3));
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
+                .thenReturn(docs13);
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of(new LessonReadinessRequirement(lesson, 3, USER_ID)));
         when(authorReadinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
@@ -159,8 +180,9 @@ class LessonReadinessSummaryServiceTest {
         Lesson lesson = lessonWithId(14L);
         LessonAuthorReadiness author = new LessonAuthorReadiness(lesson, USER_ID);
         author.confirm(USER_ID);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
-                .thenReturn(countRows(countRow(14L, 5L)));
+        var docs14 = drafts(draft(14L, 5));
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
+                .thenReturn(docs14);
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of(new LessonReadinessRequirement(lesson, 3, USER_ID)));
         when(authorReadinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
@@ -180,8 +202,9 @@ class LessonReadinessSummaryServiceTest {
         Lesson lesson = lessonWithId(15L);
         LessonAuthorReadiness author = new LessonAuthorReadiness(lesson, USER_ID);
         author.confirm(USER_ID);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
-                .thenReturn(countRows(countRow(15L, 2L)));
+        var docs15 = drafts(draft(15L, 2));
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
+                .thenReturn(docs15);
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of(new LessonReadinessRequirement(lesson, 3, USER_ID)));
         when(authorReadinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
@@ -196,8 +219,9 @@ class LessonReadinessSummaryServiceTest {
     @Test
     @DisplayName("missing requirement row reads as required=0 (lazy default)")
     void missingRequirementRowMeansZero() {
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
-                .thenReturn(countRows(countRow(16L, 1L)));
+        var docs16 = drafts(draft(16L, 1));
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
+                .thenReturn(docs16);
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of());
         when(authorReadinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
@@ -215,7 +239,7 @@ class LessonReadinessSummaryServiceTest {
     void unconfirmedRowMeansNotReady() {
         Lesson lesson = lessonWithId(17L);
         LessonAuthorReadiness author = new LessonAuthorReadiness(lesson, USER_ID);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
                 .thenReturn(List.of());
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of());
@@ -235,8 +259,9 @@ class LessonReadinessSummaryServiceTest {
         Lesson lessonC = lessonWithId(23L);
         LessonAuthorReadiness authorB = new LessonAuthorReadiness(lessonB, USER_ID);
         authorB.confirm(USER_ID);
-        when(activityRepository.countExercisesByLessonIdsGrouped(anyList()))
-                .thenReturn(countRows(countRow(21L, 3L), countRow(23L, 5L)));
+        var docs21 = drafts(draft(21L, 3), draft(23L, 5));
+        when(lessonDocumentRepository.findActiveDraftsByLessonIds(anyList()))
+                .thenReturn(docs21);
         when(readinessRepository.findByLessonIdInAndIsDeletedFalse(anyList()))
                 .thenReturn(List.of(
                         new LessonReadinessRequirement(lessonA, 3, USER_ID),
@@ -255,10 +280,10 @@ class LessonReadinessSummaryServiceTest {
         assertThat(result.get(22L).getAuthorReady()).isTrue();
         assertThat(result.get(23L).getSystemReady()).isTrue();
 
-        verify(activityRepository, times(1)).countExercisesByLessonIdsGrouped(anyList());
+        verify(lessonDocumentRepository, times(1)).findActiveDraftsByLessonIds(anyList());
         verify(readinessRepository, times(1)).findByLessonIdInAndIsDeletedFalse(anyList());
         verify(authorReadinessRepository, times(1)).findByLessonIdInAndIsDeletedFalse(anyList());
-        verify(activityRepository, never()).countExercisesByLessonId(anyLong());
+        verify(lessonDocumentRepository, times(1)).findActiveDraftsByLessonIds(anyList());
     }
 
     @Test
@@ -267,7 +292,7 @@ class LessonReadinessSummaryServiceTest {
         Map<Long, LessonReadinessSummaryResponse> result = service.summariesFor(List.of());
 
         assertThat(result).isEmpty();
-        verifyNoInteractions(activityRepository);
+        verifyNoInteractions(lessonDocumentRepository);
         verifyNoInteractions(readinessRepository);
         verifyNoInteractions(authorReadinessRepository);
     }

@@ -458,3 +458,133 @@ on open (rejected — single server check at upload, epub.js parses once).
 `model/pdfPanelStore.ts`, `hooks/useLessonEditorStateSync.ts`,
 `components/PdfPanelDock.tsx`, `package.json` (`epubjs@0.3.93`,
 `jszip@3.10.2`)
+
+## ADR-016 — Readiness Counts Bindings; UI Labels Disambiguate Entities
+
+**Status:** Accepted (implemented, NOT run: no tests/builds/lint executed per task scope)
+
+**Context:** The lesson screen showed «Практика и задания (1)»,
+«Активности (1)», five questions inside the Activity, and readiness
+«1 из 3». Users read these as contradictory because three different
+entities share one screen: Activity rows, Questions inside an Exercise,
+and the readiness `actual`. Backend semantics were already fixed
+(bindings, no DISTINCT, questions never fan out into `actual`).
+
+**Decision:**
+- Backend unchanged: `actual` = non-deleted Activity rows with
+  `exerciseId OR exerciseReferenceId` (re-attach counts again,
+  snapshot-only rows count, `authorReady` independent).
+- Frontend disambiguates by labels only: «Активности (N)» stays the
+  Activity count; «N вопросов» stays the per-Activity question chip;
+  readiness progress is explicitly labelled «Упражнения для готовности:
+  N из M» with the note «Учитываются привязанные упражнения.
+  Количество вопросов внутри упражнения не увеличивает этот счётчик».
+  Dashboard badge keeps rendering backend `readinessSummary` verbatim.
+- No entity renamed in code or model; no counter meaning changed for
+  visual coincidence.
+
+**Consequences:**
+- «1 из 3» with one 5-question Activity stays «1 из 3», but the UI now
+  explains why (bindings, not questions).
+- Detail panel and dashboard keep one shared backend formula; frontend
+  never derives readiness.
+- The panel additionally lists bound exercises from the cached activities
+  query (title + `Вопросов: N` as secondary info, visual dedup by
+  exercise, snapshot-only rows kept without a guessed deep-link);
+  the deficit action links to the existing practice tab
+  (`?tab=practice`), reusing the add scenario instead of duplicating it.
+
+**Source:** `EducationActivityRepository.countExercisesByLessonId`,
+`LessonReadinessService`, `LessonReadinessSummaryService`,
+`LessonReadinessEvaluator`, `LessonReadinessPanel.tsx`,
+`LessonReadinessBadge.tsx`, `LessonReadinessPanel.test.tsx`,
+`LessonReadinessBadge.test.tsx`
+
+## ADR-017 — Readiness Counts QUESTION_REFERENCE Blocks in the Active Draft
+
+**Status:** Accepted (implemented)
+
+**Context:** System readiness (`MIN_EXERCISES`) counted non-deleted Activity
+rows bound to exercises (`EducationActivityRepository.countExercisesByLessonId`).
+That measured the practice-attachments list, not what the author actually
+placed in the lesson. Authors saw «1 из 3» while the editor already contained
+the required questions, and the reverse when exercises were attached but the
+editor was empty. ADR-016 documented and locked the bindings semantics and
+added UI labels to explain the mismatch.
+
+**Decision (supersedes the `actual` semantics of ADR-016):**
+- `actual` = number of top-level `QUESTION_REFERENCE` blocks in the active
+  DRAFT `lesson_document.content`. One block = 1 unit; the same question
+  placed twice gives 2. Blocks count even if the source question/activity was
+  deleted from the library. Nested mentions of the type in arbitrary block
+  data are ignored.
+- No active draft → `actual = 0`. Never substitute Activity counts or the
+  published document.
+- API contract field names are preserved (`minExercises`,
+  `progress.exercises.{required, actual, satisfied}`); only the meaning of
+  `actual` changes.
+- Batch summary keeps the ≤3 SQL queries guarantee: one batch load of draft
+  documents for `lessonIds` (`LessonDocumentRepository.findActiveDraftsByLessonIds`)
+  + requirements + author confirmations. Counting happens in
+  `QuestionReferenceCounter` (portable, H2/PostgreSQL).
+- `EducationActivityRepository.countExercisesByLessonId` /
+  `countExercisesByLessonIdsGrouped` are removed as unused.
+- Frontend readiness panel labels the counter «Вопросы в содержимом урока»,
+  deficit text «Добавьте ещё N вопросов в редактор урока», and no longer
+  lists bound exercises inside the readiness section (the practice tab list
+  is unchanged).
+- ADR-016 is **not rewritten**; its UI-label part remains valid where
+  applicable, its `actual` counting semantics are cancelled by this ADR.
+
+**Consequences:**
+- Empty editor + attached exercises with questions → `actual = 0`,
+  `systemReady = false` when `required > 0` (locked by
+  `emptyEditor_ignoresBoundExerciseActivities`).
+- Repeated placements and broken links increment `actual`
+  (`repeatedQuestionReferences_countPerBlock`).
+- Publication status and `authorReady` stay independent.
+
+**Source:** `QuestionReferenceCounter`, `LessonDocumentRepository`,
+`LessonReadinessService`, `LessonReadinessSummaryService`,
+`LessonReadinessEvaluator`, `LessonReadinessPanel.tsx`,
+`QuestionReferenceCounterTest`, `LessonReadinessIntegrationTest`
+
+## ADR-018 — SENTENCE_BUILDER Canonical Answer and Presentation Order Are Separate
+
+**Status:** Accepted (2026-10-20)
+
+**Context:** The authoring list was both the word bank and the canonical answer.
+Dragging a word changed the checked answer; there was no way to persist a
+deliberate student-facing word order. The student endpoint shuffled on every
+request, so an authored order had nowhere to live.
+
+**Decision:**
+- `SentenceBuilderContent.tokens` stays the canonical answer; its order is what
+  `SentenceBuilderAnswerEvaluator` checks.
+- Add optional `SentenceBuilderContent.presentationOrder: string[]` (token ids)
+  as a display-only permutation. It never participates in correctness.
+- The authoring editor splits the two: drag, «Перемешать» and re-split write
+  only `presentationOrder`; the canonical tokens/ids/texts stay unchanged.
+  A fresh split starts with a shuffled non-identity order for 2+ tokens.
+- Student delivery uses a valid `presentationOrder` as a fixed order. Legacy
+  questions (field absent) and invalid stored values keep the historical random
+  `SentenceTokenShuffler`; one token is returned as-is.
+- Saving a legacy question without touching its order omits the field, so a
+  mere edit does not silently switch it from random to fixed presentation.
+- Backend validation requires an exact permutation when the field is present;
+  the read path re-validates defensively before applying it.
+
+**Consequences:**
+- No SQL migration: `content_json` is JSONB and old rows deserialize with
+  `presentationOrder = null`.
+- Additive API/DTO change; old clients that omit the field keep working.
+- The canonical answer cannot be changed by a UI gesture; changing the source
+  sentence («Разбить на слова») is the only authoring path that replaces it.
+- PDF export is out of scope and still orders tokens by id / ignores the
+  presentation order.
+
+**Source:** `SentenceBuilderEditor.tsx`, `sentenceBuilderUtils.ts`,
+`QuestionComposer.tsx`, `questionPayload.ts`, `SentenceBuilderPlayer.tsx`,
+`QuestionReferenceBlock.tsx`, `SentenceBuilderContent.java`,
+`SentencePresentationOrder.java`, `SentenceBuilderContentValidator.java`,
+`SentenceBuilderQuestionService.java`, `docs/ai/assessment.md`.

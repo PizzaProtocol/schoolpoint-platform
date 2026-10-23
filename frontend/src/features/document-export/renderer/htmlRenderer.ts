@@ -37,6 +37,8 @@ import type {
   ExportInlineMark,
 } from '../types/ExportDocument';
 import { DOCUMENT_EXPORT_STYLES } from '../styles/documentExport.css';
+import { QUESTION_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
+import logoDataUri from 'virtual:schoolpoint-logo';
 import katex from 'katex';
 import { KATEX_CSS_INLINED } from './katexFontsInlined';
 import { cleanHtmlForPagedJs } from './cleanHtmlForPagedJs';
@@ -275,9 +277,54 @@ function renderLessonBlock(block: ExportLessonBlock): string {
     case 'file':
       return `<div class="file-block"><span class="file-icon">📎</span> ${escapeHtml(block.title)}</div>`;
 
+    case 'questionReference': {
+      // Задание из банка вопросов: название, условие и тело задания
+      // (текст + печатные линии для ответов). HTML-интерактивность полей в
+      // печать не переносится.
+      //
+      // Баллы в печать не выводятся: в версии для ученика они лишние, а
+      // контракт документа не различает аудитории (указание аудитории в
+      // экспортном DTO — изменение backend API).
+      const title = block.title ?? questionReferenceTitle(block.questionType);
+      const instruction = block.questionType === 'SENTENCE_BUILDER'
+        ? '<p class="question-reference-instruction">Составьте предложение из слов:</p>'
+        : '';
+      // Задание «Соберите предложение» — одно предложение, значит одна
+      // строка для письменного ответа (печатная линия, не поле ввода).
+      const answerLine = block.questionType === 'SENTENCE_BUILDER'
+        ? '<div class="question-reference-answer-line"></div>'
+        : '';
+      const answer = block.answer
+        ? `<div class="correct-answer">Ответ: ${escapeHtml(block.answer)}</div>`
+        : '';
+      return `
+        <div class="question-reference-block">
+          <div class="question-reference-header">
+            <span class="question-reference-title">${escapeHtml(title)}</span>
+          </div>
+          <div class="question-reference-body">
+            ${instruction}
+            ${renderBlockChildren(block.children)}
+            ${answerLine}
+          </div>
+          ${answer}
+        </div>`;
+    }
+
     default:
       return '';
   }
+}
+
+/**
+ * Название задания по его типу — как в карточке редактора: у задания
+ * «Соберите предложение» своя формулировка, у остальных — название типа
+ * («Заполнить пропуски», «Поле ввода», …).
+ */
+function questionReferenceTitle(questionType: string | null | undefined): string {
+  if (questionType === 'SENTENCE_BUILDER') return 'Соберите предложение';
+  const labels = QUESTION_TYPE_LABELS as Record<string, string | undefined>;
+  return labels[questionType ?? ''] ?? 'Задание';
 }
 
 /* ── Exercise question rendering ────────────────────────────────────────── */
@@ -381,11 +428,24 @@ function renderQuestion(q: ExportQuestion, label: string): string {
 
 /* ── Document rendering ─────────────────────────────────────────────────── */
 
+/**
+ * Заголовок документа для печати.
+ *
+ * API отдаёт `title` только когда он заполнен, поэтому у документа без
+ * названия поле отсутствует (`undefined`). Раньше такое значение попадало в
+ * `escapeHtml` как есть и обрывало экспорт до запроса к renderer-service.
+ */
+const DEFAULT_DOCUMENT_TITLE = 'Без названия';
+
+function documentTitle(doc: ExportDocument): string {
+  return doc.title?.trim() || DEFAULT_DOCUMENT_TITLE;
+}
+
 function renderLessonDocument(doc: ExportLessonDocument): string {
   const blocksHtml = doc.blocks.map(renderLessonBlock).join('\n');
   return `
     <article class="document lesson-document">
-      <h1 class="document-title">${escapeHtml(doc.title)}</h1>
+      <h1 class="document-title">${escapeHtml(documentTitle(doc))}</h1>
       <div class="document-content">${blocksHtml}</div>
     </article>`;
 }
@@ -395,13 +455,29 @@ function renderExerciseDocument(doc: ExportExerciseDocument): string {
   const questionsHtml = doc.questions.map((q) => renderQuestion(q, label)).join('\n');
   return `
     <article class="document exercise-document">
-      <h1 class="document-title">${escapeHtml(doc.title)}</h1>
+      <h1 class="document-title">${escapeHtml(documentTitle(doc))}</h1>
       ${doc.description ? `<p class="document-description">${escapeHtml(doc.description)}</p>` : ''}
       <div class="questions-list">${questionsHtml}</div>
     </article>`;
 }
 
 /* ── Full HTML page ─────────────────────────────────────────────────────── */
+
+/**
+ * Фирменная идентификация документа: логотип и название SchoolPoint.
+ *
+ * Размещается один раз, в самом начале документа (до заголовка урока или
+ * упражнения): название задания/документа остаётся главным заголовком, а
+ * бренд лишь обозначает источник. Логотип встроен как data URI — выгруженный
+ * документ самодостаточен (renderer открывает HTML без сети).
+ */
+function renderBrandHeader(): string {
+  return `
+    <header class="document-brand">
+      <img class="document-brand-logo" src="${escapeAttr(logoDataUri)}" alt="" />
+      <span class="document-brand-name">SchoolPoint</span>
+    </header>`;
+}
 
 function renderToHtmlPage(body: string, title: string): string {
   // Clean empty nodes that cause layout issues in Paged.js
@@ -417,6 +493,7 @@ function renderToHtmlPage(body: string, title: string): string {
 </head>
 <body>
   <div class="export-root">
+    ${renderBrandHeader()}
     ${cleanedBody}
   </div>
 </body>
@@ -435,10 +512,10 @@ export function renderToHtml(doc: ExportDocument): string {
 
   if (doc.kind === 'lesson') {
     body = renderLessonDocument(doc);
-    title = doc.title;
+    title = documentTitle(doc);
   } else {
     body = renderExerciseDocument(doc);
-    title = doc.title;
+    title = documentTitle(doc);
   }
 
   return renderToHtmlPage(body, title);
@@ -446,7 +523,8 @@ export function renderToHtml(doc: ExportDocument): string {
 
 /* ── Utilities ──────────────────────────────────────────────────────────── */
 
-function escapeHtml(text: string): string {
+function escapeHtml(text: string | null | undefined): string {
+  if (text == null) return '';
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

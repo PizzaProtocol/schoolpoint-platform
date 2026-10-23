@@ -65,6 +65,7 @@ public class InputQuestionAnswerService {
     private final CurrentUserProvider currentUserProvider;
     private final QuestionAuthorizationService authorizationService;
     private final AnswerFeedbackModePolicy feedbackPolicy;
+    private final StudentAssignmentCompletionService completionService;
     private final Map<InputType, InputAnswerValidator> validatorsByType;
 
     public InputQuestionAnswerService(AssessmentQuestionRepository questionRepository,
@@ -74,6 +75,7 @@ public class InputQuestionAnswerService {
                                       CurrentUserProvider currentUserProvider,
                                       QuestionAuthorizationService authorizationService,
                                       AnswerFeedbackModePolicy feedbackPolicy,
+                                      StudentAssignmentCompletionService completionService,
                                       List<InputAnswerValidator> answerValidators) {
         this.questionRepository = questionRepository;
         this.questionVersionRepository = questionVersionRepository;
@@ -82,6 +84,7 @@ public class InputQuestionAnswerService {
         this.currentUserProvider = currentUserProvider;
         this.authorizationService = authorizationService;
         this.feedbackPolicy = feedbackPolicy;
+        this.completionService = completionService;
         this.validatorsByType = answerValidators.stream()
                 .collect(Collectors.toUnmodifiableMap(
                         InputAnswerValidator::supportedType, Function.identity()));
@@ -105,6 +108,12 @@ public class InputQuestionAnswerService {
         authorizationService.assertCanView(questionId);
 
         InputQuestionContent content = parseContent(published);
+
+        // Completion of the whole assigned work — computed by the server from the
+        // execution records, never taken from the request.
+        boolean assignmentCompleted = completionService.isCompleted(
+                exerciseIdOf(question), currentUserProvider.getCurrentUserId());
+
         return new StudentInputQuestionResponse(
                 published.getId(),
                 published.getQuestionText(),
@@ -114,8 +123,20 @@ public class InputQuestionAnswerService {
                                 d.id(), d.inputType(), d.effectiveEvaluationMode()))
                         .toList(),
                 published.getPoints(),
-                published.getAnswerFeedbackMode()
+                published.getAnswerFeedbackMode(),
+                assignmentCompleted,
+                feedbackPolicy.discloseExplanation(
+                        published.getExplanation(), published.getAnswerFeedbackMode(), assignmentCompleted)
         );
+    }
+
+    /**
+     * The exercise that owns the question — the work container of the student flow.
+     * A question without an exercise is rejected earlier by
+     * {@link QuestionAuthorizationService#assertCanView(java.util.UUID)}.
+     */
+    private Long exerciseIdOf(QuestionEntity question) {
+        return question.getExercise() != null ? question.getExercise().getId() : null;
     }
 
     @Transactional
@@ -194,22 +215,32 @@ public class InputQuestionAnswerService {
         );
         attemptRepository.save(attempt);
 
-        // 6. Build real result (full evaluation data)
+        // 6. Completion of the whole assigned work — recomputed AFTER the attempt is
+        // persisted, so the answer that finishes the work immediately carries the
+        // confirmed completion state to the student.
+        boolean assignmentCompleted = completionService.isCompleted(
+                exerciseIdOf(question), studentId);
+
+        // 7. Build real result (full evaluation data)
         InputAnswerResult realResult = new InputAnswerResult(
                 version.getId(),
                 evaluationStatus,
                 rawStatuses,
                 attemptCorrect,
                 attemptPoints,
-                version.getPoints()
+                version.getPoints(),
+                assignmentCompleted,
+                version.getExplanation()
         );
 
-        // 7. Apply feedback policy — masks response for CREATOR_ONLY / AFTER_COMPLETION
-        InputAnswerResult studentResult = feedbackPolicy.applyPolicy(realResult, version.getAnswerFeedbackMode());
+        // 8. Apply feedback policy — masks response for CREATOR_ONLY and for
+        // AFTER_COMPLETION until the whole work is completed
+        InputAnswerResult studentResult = feedbackPolicy.applyPolicy(
+                realResult, version.getAnswerFeedbackMode(), assignmentCompleted);
 
-        log.debug("Student {} answered {} question version {}: {}/{} correct, {} points, status={}, feedback={}",
+        log.debug("Student {} answered {} question version {}: {}/{} correct, {} points, status={}, feedback={}, assignmentCompleted={}",
                 studentId, version.getQuestionType(), version.getId(), correctCount, evaluableInputs,
-                earnedPoints, evaluationStatus, version.getAnswerFeedbackMode());
+                earnedPoints, evaluationStatus, version.getAnswerFeedbackMode(), assignmentCompleted);
 
         return studentResult;
     }

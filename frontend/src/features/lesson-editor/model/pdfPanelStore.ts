@@ -66,6 +66,24 @@ export function isDocumentPanelKind(value: unknown): value is DocumentPanelKind 
 export type PdfPanelDock = 'LEFT' | 'RIGHT' | 'TOP';
 
 /**
+ * EPUB reader theme preference (reader display chrome, the zoom precedent —
+ * never the lesson document, never the server). `app` follows the
+ * SchoolPoint app theme, `original` keeps the author's book styles.
+ */
+export type EpubThemeMode = 'app' | 'original';
+
+export const DEFAULT_EPUB_THEME_MODE: EpubThemeMode = 'app';
+
+export function isEpubThemeMode(value: unknown): value is EpubThemeMode {
+  return value === 'app' || value === 'original';
+}
+
+/** Normalize a stored value (legacy entries predate the flag) to a mode. */
+export function parseEpubThemeMode(value: unknown): EpubThemeMode {
+  return isEpubThemeMode(value) ? value : DEFAULT_EPUB_THEME_MODE;
+}
+
+/**
  * Persisted visual mode of the PDF panel. Derived from (and only from) the
  * mutually exclusive `isMaximized` / `isCollapsed` flags — there is no second
  * mode source; `panelModeOf` is the single derivation point.
@@ -90,6 +108,11 @@ interface PersistedPdfPanel {
    * it and default to visible); always written.
    */
   toolbarHidden?: boolean;
+  /**
+   * EPUB reader theme preference. Optional on read (legacy entries predate
+   * it and default to `app`); always written.
+   */
+  epubThemeMode?: EpubThemeMode;
 }
 
 /** Single derivation of the persisted mode from the live flags. */
@@ -116,26 +139,37 @@ function loadPersisted(lessonId: number): PersistedPdfPanel | null {
     // previous post-reload behavior, so no lesson visually jumps on upgrade).
     // Entries written before the toolbar flag existed carry no
     // `toolbarHidden` and default to visible (same no-jump rule).
-    const { dock, panelMode, toolbarHidden } = parsed as {
+    const { dock, panelMode, toolbarHidden, epubThemeMode } = parsed as {
       dock?: unknown;
       panelMode?: unknown;
       toolbarHidden?: unknown;
+      epubThemeMode?: unknown;
     };
     return {
       dock: dock === 'LEFT' || dock === 'RIGHT' || dock === 'TOP' ? dock : DEFAULT_PDF_PANEL_DOCK,
       panelMode: isPdfPanelMode(panelMode) ? panelMode : DEFAULT_PDF_PANEL_MODE,
       toolbarHidden: toolbarHidden === true,
+      epubThemeMode: parseEpubThemeMode(epubThemeMode),
     };
   } catch {
     return null;
   }
 }
 
-function persist(lessonId: number, dock: PdfPanelDock, panelMode: PdfPanelMode, toolbarHidden: boolean): void {
+function persist(
+  lessonId: number,
+  dock: PdfPanelDock,
+  panelMode: PdfPanelMode,
+  toolbarHidden: boolean,
+  epubThemeMode: EpubThemeMode,
+): void {
   try {
     // Explicit field selection: panelEl (DOM) must never reach storage.
     // The expanded block id is NOT stored here (server truth).
-    localStorage.setItem(pdfPanelStorageKey(lessonId), JSON.stringify({ dock, panelMode, toolbarHidden }));
+    localStorage.setItem(
+      pdfPanelStorageKey(lessonId),
+      JSON.stringify({ dock, panelMode, toolbarHidden, epubThemeMode }),
+    );
   } catch {
     /* storage full/unavailable — panel state is best-effort */
   }
@@ -148,9 +182,10 @@ function persistCurrentMode(
   isCollapsed: boolean,
   dock: PdfPanelDock,
   toolbarHidden: boolean,
+  epubThemeMode: EpubThemeMode,
 ): void {
   if (lessonId == null) return;
-  persist(lessonId, dock, panelModeOf(isMaximized, isCollapsed), toolbarHidden);
+  persist(lessonId, dock, panelModeOf(isMaximized, isCollapsed), toolbarHidden, epubThemeMode);
 }
 
 export interface PdfPanelState {
@@ -205,6 +240,14 @@ export interface PdfPanelState {
    * survives panel close/reopen; legacy entries default to visible.
    */
   isToolbarHidden: boolean;
+  /**
+   * EPUB reader theme preference (`app` follows the SchoolPoint app theme,
+   * `original` keeps the author's book styles). Reader display chrome like
+   * `toolbarHidden`: persisted per lesson in localStorage, survives panel
+   * close/reopen and reloads; legacy entries default to `app`. Never enters
+   * the lesson document or the server editor state.
+   */
+  epubThemeMode: EpubThemeMode;
   bindLesson: (lessonId: number) => void;
   /**
    * Expand `blockId` as `kind` (default `PDF` — every pre-EPUB caller keeps
@@ -234,6 +277,8 @@ export interface PdfPanelState {
   expandPanel: () => void;
   /** Flips toolbar visibility (persisted per lesson, never touches the runtime). */
   toggleToolbarHidden: () => void;
+  /** Sets the EPUB reader theme preference (persisted per lesson, applied live). */
+  setEpubThemeMode: (mode: EpubThemeMode) => void;
 }
 
 /**
@@ -276,12 +321,14 @@ export const usePdfPanelStore = create<PdfPanelState>((set, get) => ({
   isMaximized: false,
   isCollapsed: false,
   isToolbarHidden: false,
+  epubThemeMode: DEFAULT_EPUB_THEME_MODE,
   bindLesson: (lessonId) => {
     if (get().lessonId === lessonId) return;
     const saved = loadPersisted(lessonId);
     const dock = saved?.dock ?? DEFAULT_PDF_PANEL_DOCK;
     const panelMode = saved?.panelMode ?? DEFAULT_PDF_PANEL_MODE;
     const toolbarHidden = saved?.toolbarHidden ?? false;
+    const epubThemeMode = saved?.epubThemeMode ?? DEFAULT_EPUB_THEME_MODE;
     set({
       lessonId,
       expandedBlockId: null,
@@ -297,11 +344,12 @@ export const usePdfPanelStore = create<PdfPanelState>((set, get) => ({
       isMaximized: panelMode === 'maximized',
       isCollapsed: panelMode === 'collapsed',
       isToolbarHidden: toolbarHidden,
+      epubThemeMode,
       syncError: null,
     });
     // One-way migration of legacy entries: the expanded id now lives on the
     // server, dock placement and (when present) the visual mode survive.
-    persist(lessonId, dock, panelMode, toolbarHidden);
+    persist(lessonId, dock, panelMode, toolbarHidden, epubThemeMode);
   },
   open: (blockId, kind = 'PDF') => {
     // NOTE: isMaximized is intentionally kept — opening another document
@@ -323,8 +371,8 @@ export const usePdfPanelStore = create<PdfPanelState>((set, get) => ({
     // close as well — one slot, no history).
     // The toolbar preference survives close (viewport chrome like `dock`).
     set({ expandedBlockId: null, expandedBlockKind: null, epubLocation: null, isMaximized: false, isCollapsed: false });
-    const { lessonId, dock, isToolbarHidden } = get();
-    if (lessonId != null) persist(lessonId, dock, DEFAULT_PDF_PANEL_MODE, isToolbarHidden);
+    const { lessonId, dock, isToolbarHidden, epubThemeMode } = get();
+    if (lessonId != null) persist(lessonId, dock, DEFAULT_PDF_PANEL_MODE, isToolbarHidden, epubThemeMode);
   },
   setEpubLocation: (location) => {
     const prev = get();
@@ -344,7 +392,13 @@ export const usePdfPanelStore = create<PdfPanelState>((set, get) => ({
     set({ dock });
     if (lessonId == null) return;
     const after = get();
-    persist(lessonId, dock, panelModeOf(after.isMaximized, after.isCollapsed), after.isToolbarHidden);
+    persist(
+      lessonId,
+      dock,
+      panelModeOf(after.isMaximized, after.isCollapsed),
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
   setPanelEl: (panelEl) => {
     if (get().panelEl === panelEl) return;
@@ -359,37 +413,85 @@ export const usePdfPanelStore = create<PdfPanelState>((set, get) => ({
     // Maximizing always leaves COLLAPSED: MAXIMIZED excludes isCollapsed.
     set(isMaximized ? { isMaximized, isCollapsed: false } : { isMaximized });
     const after = get();
-    persistCurrentMode(after.lessonId, after.isMaximized, after.isCollapsed, after.dock, after.isToolbarHidden);
+    persistCurrentMode(
+      after.lessonId,
+      after.isMaximized,
+      after.isCollapsed,
+      after.dock,
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
   toggleMaximized: () => {
     const next = !get().isMaximized;
     // Same invariant as setMaximized: entering MAXIMIZED clears COLLAPSED.
     set(next ? { isMaximized: next, isCollapsed: false } : { isMaximized: next });
     const after = get();
-    persistCurrentMode(after.lessonId, after.isMaximized, after.isCollapsed, after.dock, after.isToolbarHidden);
+    persistCurrentMode(
+      after.lessonId,
+      after.isMaximized,
+      after.isCollapsed,
+      after.dock,
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
   setCollapsed: (isCollapsed) => {
     if (get().isCollapsed === isCollapsed) return;
     // Collapsing always leaves MAXIMIZED: COLLAPSED excludes isMaximized.
     set(isCollapsed ? { isCollapsed, isMaximized: false } : { isCollapsed });
     const after = get();
-    persistCurrentMode(after.lessonId, after.isMaximized, after.isCollapsed, after.dock, after.isToolbarHidden);
+    persistCurrentMode(
+      after.lessonId,
+      after.isMaximized,
+      after.isCollapsed,
+      after.dock,
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
   collapsePanel: () => {
     set({ isMaximized: false, isCollapsed: true });
     const after = get();
-    persistCurrentMode(after.lessonId, after.isMaximized, after.isCollapsed, after.dock, after.isToolbarHidden);
+    persistCurrentMode(
+      after.lessonId,
+      after.isMaximized,
+      after.isCollapsed,
+      after.dock,
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
   expandPanel: () => {
     set({ isCollapsed: false, isMaximized: true });
     const after = get();
-    persistCurrentMode(after.lessonId, after.isMaximized, after.isCollapsed, after.dock, after.isToolbarHidden);
+    persistCurrentMode(
+      after.lessonId,
+      after.isMaximized,
+      after.isCollapsed,
+      after.dock,
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
   toggleToolbarHidden: () => {
     const next = !get().isToolbarHidden;
     set({ isToolbarHidden: next });
     const after = get();
     if (after.lessonId == null) return;
-    persist(after.lessonId, after.dock, panelModeOf(after.isMaximized, after.isCollapsed), next);
+    persist(after.lessonId, after.dock, panelModeOf(after.isMaximized, after.isCollapsed), next, after.epubThemeMode);
+  },
+  setEpubThemeMode: (mode) => {
+    if (get().epubThemeMode === mode) return;
+    set({ epubThemeMode: mode });
+    const after = get();
+    if (after.lessonId == null) return;
+    persist(
+      after.lessonId,
+      after.dock,
+      panelModeOf(after.isMaximized, after.isCollapsed),
+      after.isToolbarHidden,
+      after.epubThemeMode,
+    );
   },
 }));

@@ -1,3 +1,681 @@
+# Session: Фаза 8 — аудит доступа ученика к ARCHIVED упражнению (исследование, Gate 1)
+
+## Контекст
+
+Research-only аудит ограничения L6 из фазы 7: может ли ученик читать вопросы и
+отправлять ответы, когда родительский `Exercise` в статусе `ARCHIVED`. Изменений
+production-кода не предусмотрено.
+
+## Результат (USER DECISION, 2026-10-22)
+
+- **Дефект подтверждён (FACT, severity MEDIUM, не утечка):** submit-пути вопросов
+  не проверяют `ExerciseStatus` — `QuestionAuthorizationService.assertCanSubmit`
+  (:72-75, единственные вызовы — `InputQuestionAnswerService:165`,
+  `SentenceBuilderQuestionService:101`) проверяет только существование/school-скоуп
+  через `resolveExercise`. Ответ сохраняется в `question_attempt` для ARCHIVED и
+  даже DRAFT exercise. Точка сохранения: `InputQuestionAnswerService:216`,
+  `SentenceBuilderQuestionService:114`.
+- **Прецедент:** `PdfExerciseAnswerService.submitAnswers:90` уже отвечает
+  409 `EXERCISE_NOT_PUBLISHED` при `status != PUBLISHED`; чтение PDF — visible-only
+  (`requireExerciseVisible:345`). Т.е. чтение архивного — норма, новая отправка —
+  нет (см. также javadoc `ActivityCommandService.createExerciseReference`:
+  «архивация не влияет на render уже встроенного контента»).
+- **Одобрено (вариант «минимальный фикс»):** серверная проверка ARCHIVED только в
+  `assertCanSubmit` (покрывает оба submit-пути из одной точки), чтение не трогать,
+  без новых permission/миграций/DTO. Код 409 — выбрать при реализации
+  (`EXCRE_EXERCISE_ARCHIVED` vs единообразный `EXERCISE_NOT_PUBLISHED`).
+- **Одобрено (fail-closed, без компенсации):** незавершённая работа в
+  архивированном упражнении остаётся незавершённой, уровень 2 закрыт;
+  `StudentAssignmentCompletionService` не меняется (Option C сохраняется).
+
+## Ключевые факты
+
+1. Read path: `GET /api/v1/questions/{id}/student` + `/sentence-builder/student` —
+   статуса exercise нет нигде (в DTO статуса тоже нет) → 200 для ARCHIVED.
+2. Публикация версии вопроса (`QuestionVersionService.publishVersion:46`) не
+   проверяет статус exercise → состояние «вопрос PUBLISHED внутри ARCHIVED
+   exercise» достижимо (N1).
+3. Legacy-модуль `question` (таблицы `questions`/`student_question_attempts`) не
+   связан с `Exercise` — обхода school-scoped цепочки нет; PDF-путь защищён;
+   teacher `GET .../attempts` — только чтение.
+4. Тестов на ARCHIVED-exercise в student-путях нет (пробел N3); TOCTOU между
+   resolveExercise и save остаётся (N2, у exercise есть `version` для optimistic
+   lock).
+5. Frontend: `StudentQuestionPage` generic-ошибки, фильтрации нет и не может
+   быть контролем доступа.
+
+## Файлы
+
+- Изменены только документы: `docs/ai/assessment.md` (раздел
+  «L6 audit» в блоке Assignment domain model), `docs/ai/SESSION.md` (эта запись).
+- Код, тесты, API, БД — **без изменений**; фикс выполняется отдельной фазой.
+
+---
+
+# Session: Фаза 7 — доменная модель назначения и жизненный цикл завершения (исследование, Gate 1)
+
+## Контекст
+
+Исследовательская фаза без изменений кода, миграций и API. Цель — определить
+доменную модель назначения работы ученику и соотнести её с механизмом завершения
+фазы 6. Уровень работы: Level 3 (архитектурное решение, Approval Gate).
+
+## Результат (USER DECISION, 2026-10-22)
+
+- **Одобрен вариант C**: завершение назначенной работы остаётся вычисляемым
+  свойством `Exercise` (источник истины — `StudentAssignmentCompletionService`,
+  семантика фазы 6 не меняется). Модель назначения (вариант B) отложена до
+  конкретного триггера T1/T2/T3 (назначение классу/ученику; срок/закрытие,
+  влияющее на раскрытие; состав из типов без `question_attempt`).
+- **Мёртвые элементы оставлены как есть** (user decision): `AssignmentStatus`,
+  `AssignmentTarget` (0 использований), `quiz_attempt.quiz_assignment_id`
+  (nullable, без FK/таблицы, всегда `null`), `QuizCompletedEvent` (не
+  публикуется). НЕ использовать как основу без отдельного approved-дизайна.
+
+## Ключевые факты (подтверждено кодом/миграциями)
+
+1. `QuizAssignment` как сущность/таблица не существует — только «висячая»
+   колонка в `V7__create_assessment.sql:116`; `quiz_attempt` пишется
+   исключительно onboarding `QuizService` (`quizAssignmentId = null`).
+2. Три разрозненные модели попыток: `question_attempt` (assessment, фаза 6),
+   `quiz_attempt` (onboarding), `student_question_attempts` (legacy V11,
+   геймификация).
+3. `Homework`/`HomeworkItem` (V143) — авторская композиция на Lesson;
+   `HomeworkItem.exercise_id` FK → **`activity`**, а не библиотечный `exercise`;
+   связи с учеником нет ни у Homework, ни у Exercise; `student_profiles.class_id`
+   существует, но нигде не читается для назначения.
+4. У студента нет списка назначенной работы (`StudentRoutes.tsx` — заглушки
+   lessons/tests; только маршрут `questions/:questionId` по прямой ссылке).
+5. Ограничения текущего вычисляемого завершения L1–L7 и триггеры T1–T3
+   зафиксированы в `docs/ai/assessment.md` (раздел «Assignment domain model»).
+
+## Файлы
+
+- Изменены только документы: `docs/ai/assessment.md` (раздел
+  «Assignment domain model (Phase 7 decision)»), `docs/ai/SESSION.md` (эта запись).
+- Код, миграции, API, тесты, поведение фазы 6 — **без изменений**.
+
+---
+
+# Session: Фаза 6 — завершение назначенной работы и раскрытие обратной связи
+
+## Контекст
+
+Фаза 6 связывает подтверждённое завершение назначенной работы с существующим
+двухуровневым механизмом `answerFeedback`: уровень 2 (авторское объяснение)
+открывается ученику только после подтверждённого завершения всей работы и
+никогда — в режиме `CREATOR_ONLY`. Новых статусов/моделей/миграций нет.
+
+## Что сделано (FACT)
+
+1. **Источник истины завершения.** Новый
+   `assessment/application/service/StudentAssignmentCompletionService`:
+   контейнер работы — `Exercise`, которому принадлежит вопрос; элементы —
+   опубликованные неудалённые вопросы упражнения
+   (`AssessmentQuestionRepository.findWorkQuestionIdsByExerciseId`); элемент
+   выполнен, когда у ученика есть `question_attempt` по нему (независимо от
+   корректности); работа завершена, когда выполнены все элементы
+   (`QuestionAttemptRepository.findAttemptedQuestionIdsByStudentAndExercise`).
+   Fail-closed: пустая работа / неизвестные id → `false`.
+2. **Серверное раскрытие.** `AnswerFeedbackModePolicy.applyPolicy(...,
+   assignmentCompleted)`: `AFTER_COMPLETION` раскрывает вердикт только после
+   подтверждённого завершения; `CREATOR_ONLY` — никогда. Уровень 2 для ученика —
+   только авторский `explanation`; референсный ответ (`correctAnswers`) ученику
+   не отправляется вовсе (`QUESTION_VIEW` не выдаётся STUDENT, V196).
+3. **DTO.** `StudentInputQuestionResponse` и `InputAnswerResult` получили поля
+   `assignmentCompleted` (boolean) и `explanation` (null, пока уровень 2 не
+   раскрыт). `GET .../student` и `POST .../answer` вычисляют состояние на сервере.
+4. **Фронтенд.** `StudentQuestionPage` передаёт `assignmentCompleted` в
+   `resolveFeedbackVisibility` (fail-closed при отсутствии поля), при смене
+   вопроса/версии сбрасывается результат (`setResult(null)` — ранее вердикт
+   «прилипал» к следующему вопросу).
+5. **Тесты.** Бэкенд: `AssignmentCompletionIntegrationTest` (10),
+   `StudentAssignmentCompletionServiceTest` (8), `AnswerFeedbackModePolicyTest` (9).
+   Фронтенд: +8 тестов в `StudentQuestionPage.test.tsx` (закрытый уровень 2 до
+   завершения, fail-closed, раскрытие после завершения, перезагрузка,
+   CREATOR_ONLY ×2, изоляция состояния между вопросами, сброс вердикта).
+
+## Валидация
+
+- Юнит: `AnswerFeedbackModePolicyTest` 9/9, `StudentAssignmentCompletionServiceTest` 8/8.
+- Интеграция (schoolpoint_phase6): `AssignmentCompletionIntegrationTest` 10/10.
+- Фронтенд: vitest `features/student`, `features/question-player`,
+  `features/lesson-editor/blocks/question-reference` — 304/304 (19 файлов).
+  ESLint по изменённым файлам — 0 ошибок; `typecheck` — ошибки только в
+  чужом WIP (lesson-editor/task-editor), не в файлах фазы 6.
+- `InputQuestionIntegrationTest` (3), `FillGapsStudentIntegrationTest` (8),
+  `EvaluationModeIntegrationTest` (9) падают идентично на HEAD-базовой линии
+  (worktree `sp-head-baseline`, те же 19–20 падений) — ПРЕСУЩЕСТВУЮЩИЕ
+  (устаревшие пути `$.inputResults.*`/`$.inputs[0].effectiveEvaluationMode`,
+  дрейф V196, ограничение `correct NOT NULL`), фазой не вызваны, не тронуты.
+
+## Файлы
+
+- Бэкенд: `StudentAssignmentCompletionService` (новый),
+  `InputQuestionAnswerService`, `AnswerFeedbackModePolicy`,
+  `InputAnswerResult`, `StudentInputQuestionResponse`,
+  `AssessmentQuestionRepository`, `QuestionAttemptRepository`,
+  тесты: `AssignmentCompletionIntegrationTest` (новый),
+  `StudentAssignmentCompletionServiceTest` (новый),
+  `AnswerFeedbackModePolicyTest`.
+- Фронтенд: `StudentQuestionPage.tsx`, `StudentQuestionPage.test.tsx`,
+  `StudentQuestionResult.tsx`, `StudentQuestionResult.test.tsx` (новый),
+  `useStudentQuestion.ts`, `StudentQuestion.ts`, `QuestionReferenceBlock.tsx`.
+- Документация: `docs/ai/assessment.md`.
+
+---
+
+# Session: Фаза 5 — обязательный минимум отправки ответов (исправления)
+
+## Контекст
+
+Аудит Фазы 5 (`docs/ai/question-reference-answer-check-audit.md`, отчёт 21.10.2026)
+зафиксировал два критических дефекта и один недочёт в странице вопроса ученика
+(`features/student`). Исправлен обязательный минимум: инициализация ответов,
+обработка ошибок отправки, guard маршрута, регрессионные тесты. Фронтенд-only:
+API, DTO, БД и Zustand-архитектура не менялись.
+
+## Что исправлено (FACT)
+
+1. **Инициализация ответов.** `answers` содержал только те поля, в которые
+   ученик что-то ввёл → payload не содержал незаполненных id → сервер отвечал
+   HTTP 400 (`InputQuestionAnswerService.evaluateAnswers` требует точного
+   совпадения множеств id; подтверждено интеграционными тестами
+   `InputQuestionIntegrationTest.answerWithMissingId_fails`).
+   Теперь на каждый id поля опубликованной версии создаётся пустой ответ,
+   а payload строится из списка полей этой версии.
+2. **Ошибка отправки больше не проглатывается.** `catch { submitMutation.reset(); }`
+   заменён на уведомление через общий нотификатор (`NotifierProvider`).
+   Результат проверки при ошибке не показывается, введённые ответы сохраняются,
+   состояние отправки завершается, повторная попытка возможна. Внутренний текст
+   ошибки API ученику не показывается.
+3. **Защита от дубля запроса.** `submitInFlightRef` (паттерн `saveInFlightRef`
+   из `QuestionComposer`): флаг `isPending` меняется только после старта
+   запроса, поэтому быстрый двойной клик слал бы два запроса.
+4. **Версия вопроса.** Ответ привязан к `questionVersionId`: смена вопроса или
+   версии начинает новый пустой черновик, обычный повторный рендер введённое
+   не затирает.
+5. **Guard маршрута.** `/student/questions/:questionId` защищён
+   `PermissionCode.QUESTION_ANSWER` (а не `QUIZ_VIEW`): API требует именно
+   этого права (`QuestionAnswerController`), и `QUIZ_VIEW` относится к списку
+   тестов. `PermissionGuard` различает три состояния: сессия ещё не
+   подтверждена (`isLoading` — редиректа нет, проверка отложена), права нет
+   (редирект на `/access-denied`), права есть. Редирект на текущий маршрут
+   подавлен — циклический редирект невозможен.
+
+## Файлы
+
+- `frontend/src/features/student/pages/StudentQuestionPage.tsx`
+- `frontend/src/features/workspaces/StudentRoutes.tsx`
+- `frontend/src/shared/rbac/components/PermissionGuard.tsx`
+- `frontend/src/shared/rbac/hooks/usePermissions.ts` (добавлен `isLoading`)
+- тесты: `features/student/pages/__tests__/StudentQuestionPage.test.tsx` (10),
+  `features/workspaces/__tests__/StudentRoutes.test.tsx` (3),
+  `shared/rbac/components/__tests__/PermissionGuard.test.tsx` (6)
+- документация: `docs/ai/assessment.md`
+
+## Проверка (RUN)
+
+- Frontend: `features/student` + `shared/rbac` + `features/workspaces/__tests__` —
+  5 файлов / 38 тестов зелёные; `features/lesson-editor/blocks/question-reference` —
+  13 файлов / 207 тестов зелёные; `features/question-player` — 2 файла / 72 теста
+  зелёные; `src/app` — 5 файлов / 4 теста зелёные.
+- `npm run typecheck` — 23 ошибки, все предсуществующие и в посторонних модулях
+  (`lesson-editor/model`, `task-editor`); ни одной в затронутых путях.
+- `eslint` по затронутым файлам — чисто.
+- Полный прогон фронтенда: 4 упавших файла, все — в `features/content-studio`
+  и вне зоны правок. Сверка с базовой версией (правки убраны через
+  `git stash`): результат ИДЕНТИЧЕН — 3 файла / 5 тестов падают и без правок
+  (`LessonReadinessBadge`, `MathCalculatedVsCorrectAnswer`, `QuestionComposer`,
+  `ExerciseEditorPage`).
+- Известная нестабильность под нагрузкой: `ContentStudioRoutes.test.tsx` и
+  `InteractiveImageCard.design.test.tsx` — файлы проходят полностью при
+  одиночном запуске, падают по таймауту в общем параллельном прогоне.
+- Браузерная проверка не выполнялась.
+
+## Остаточное
+
+- ISSUE-020 (`QUESTION_ANSWER`/`QUESTION_VIEW` не выдаются ролям при миграции)
+  закрыт миграцией **V196** (21.10.2026): добавлены гранты `QUESTION_VIEW` → `TEACHER`, `CONTENT_MANAGER`
+  и `QUESTION_ANSWER` → `STUDENT`. Миграция создана как V182, но версия 182 уже была
+  занята (`V182__add_font_size_and_text_color_to_pdf_exercise_fields.sql`) — Flyway
+  падал с «Found more than one migration with version 182», контекст Spring не
+  загружался; 21.10.2026 миграция переименована в V196 без изменения SQL.
+  Назначения подтверждены на мигрированной БД (по одной строке на грант).
+  **Чистая БД не проверена:** цепочка миграций ломается на V125 из-за
+  `permissions_id_seq` (предсуществующая, отдельная проблема — воспроизводится и
+  на чистом `HEAD`). Интеграционные тесты по-прежнему выдают право поштучно
+  (`assignPermission`), грант роли они не проверяют.
+- Выполнено (было вне обязательного минимума):
+  - Кнопка «Сбросить ответы» на странице ученика (`StudentQuestionPage.tsx`);
+    доступна и при показанном результате — очищает ответы и результат, поля
+    снова редактируются (тесты: сброс очищает поля и результат; кнопка
+    недоступна при пустых ответах).
+  - `evaluationMode` во фронтовом DTO полей (`StudentInputDefinition`).
+  - Применение `features/question-player/lib/answerFeedback.ts` на странице
+    ученика (двухуровневая обратная связь: вердикт всегда, эталон/объяснение —
+    только после завершения задания и не в режиме `CREATOR_ONLY`).
+  - Неиспользуемый параметр `options.enabled` в `useStudentQuestion` оставлен
+    (может пригодиться для будущих сценариев, контракт не меняется).
+
+# Session: Аудит проверки ответов в QUESTION_REFERENCE (ФАЗА 5 — отчёт)
+
+## Итог
+
+Аудит без изменений в коде, API и БД; тесты/сборка/typecheck/lint не запускались,
+браузерная проверка не повторялась. Полный отчёт — отдельный документ
+`docs/ai/question-reference-answer-check-audit.md`.
+
+**Главное расхождение с предыдущим отчётом (20.10.2026):** вывод «полноценная проверка
+ответов не подтверждена» соответствует состоянию **HEAD** — в `HEAD`
+`QuestionReferenceBlock.tsx` (474 строки) нет ни локального ввода, ни «Сбросить ответы»,
+ни «Проверить». В **рабочем дереве** проверка реализована (WIP сессии «ФАЗА 3»):
+`frontend/src/features/question-player/lib/answerCheck.ts` (untracked), `LocalCheckFeedback.tsx`
+(untracked), `QuestionReferenceAnswerCheck.test.tsx` (untracked), `QuestionReferenceBlock.tsx`
+(modified). То есть **вариант A уже написан**, но не закоммичен и не проходил ревью в git.
+
+## Что подтверждено кодом
+
+- Локальная проверка: `INPUT`/`FILL_GAPS` (`checkInputAnswers`) и `SENTENCE_BUILDER`
+  (`isSentenceBuilderAnswerCorrect`) — без сети, без `question_attempt`, без записи
+  `lesson_document`; правила вынесены в один чистый модуль-зеркало серверных валидаторов.
+- Серверный механизм: `QuestionAnswerController` (`QUESTION_ANSWER`) →
+  `InputQuestionAnswerService.submitAnswer` — только `PUBLISHED`, только `INPUT`/`FILL_GAPS`,
+  ключи ответов == id полей, оценка валидаторами, запись `question_attempt`, затем
+  маскирование `AnswerFeedbackModePolicy` (`CREATOR_ONLY`/`AFTER_COMPLETION` → `HIDDEN`/`PENDING`).
+- Карточка читает **авторский** endpoint `GET /api/v1/questions/{id}` (`QUESTION_VIEW`), и его
+  ответ содержит `inputs[].correctAnswers` → эталон приходит в браузер.
+
+## Найденные расхождения (не исправлялись)
+
+- **D3:** зеркало грамматики `NUMBER` допускает `.5`/`5.`, а серверный `new BigDecimal` —
+  нет (расхождение закреплено тестом WIP `answerCheck.test.ts:114-119`).
+- **D4:** `answerFeedbackMode` не читается в `features/lesson-editor` — политика обратной
+  связи в предпросмотре не применяется и не определена документацией.
+- **D5:** предпросмотр проверяет `currentVersion` (черновик), сервер — только `PUBLISHED`.
+- **D6/D7:** эталонные ответы защищены только отсутствием `QUESTION_VIEW` у `STUDENT`
+  (ISSUE-020) и отсутствием student-рендерера урока; карточка сама по себе роль не различает.
+
+## Блокирующие решения
+
+Q1 (A или B — рекомендация аудита: **A**), Q2 (`CREATOR_ONLY`/`AFTER_COMPLETION` в
+предпросмотре), Q3 (какая версия проверяется), Q6 (как фиксируется существующий WIP).
+Итоговый статус аудита: `AUDIT_COMPLETE_DECISION_REQUIRED`.
+
+# Session: QuestionComposer — исправление замечаний ревью (иммутабельность, hotkeys, пропуски)
+
+## Контекст
+
+Ревью `QuestionComposer` (`features/content-studio/exercises/components/QuestionComposer.tsx`,
+~3200 строк) дало 8 замечаний: 3 критических (P1) и 5 логических рисков (P1/P2).
+Задача — frontend-only, без изменения API/DTO/БД; `buildQuestionPayloadFields`
+и `SENTENCE_BUILDER` не трогались. Тесты по условию задачи не запускались и не
+писались.
+
+## Что сделано
+
+### P1. Критические
+
+1. **Мутация состояния в `removeBlock` (FACT).** Соседние текстовые блоки
+   прежнего состояния менялись на месте (`prevBlock.value = …`, `nextBlock.value
+   = …`) — копировался только массив `contentBlocks`. Теперь удаление блока —
+   чистая функция `removeBlockFromState(state, id)`: возвращаются НОВЫЕ объекты
+   блоков (`{ ...prevBlock, value }`), состояние прошлого кадра не мутируется.
+2. **Побочный эффект внутри updater'а (FACT).** `setTimeout(() =>
+   recordHistorySnapshot(nextState), 0)` внутри `setState(prev => …)` убран:
+   новое состояние вычисляется до вызова `setState`, updater остаётся чистой
+   функцией (React вызывает её дважды в Strict Mode), запись истории выполняется
+   в основном потоке.
+3. **Глобальный перехват `Ctrl+Z` / `Cmd+Z` (FACT).** Обработчик на `window`
+   (capture) вызывал `preventDefault()` в любом поле. Теперь перед перехватом
+   проверяется `document.activeElement`: в `input` / `textarea` /
+   `contentEditable` сочетание отдаётся браузеру (штатная отмена правки текста).
+   Исключение — холст `FILL_GAPS` (`FillGapsInlineEditor`, `data-composer-root`):
+   он `contentEditable`, но нативный отменный в нём заблокирован самим
+   редактором, поэтому Undo/Redo ведёт композитор.
+
+### P1/P2. Логические риски
+
+4. **Создание пропуска по выделению.** Поиск `indexOf` заменён на
+   `findClosestIndex` (ближайшее к позиции выделения вхождение): в «кот видит
+   кота» первое вхождение «кота» — это «кот», и пропуск вставал не туда.
+   Приоритет источников (`resolveGapTarget`): сохранённый диапазон выделения
+   (точные смещения) → текущее выделение браузера → ближайшее вхождение.
+5. **Пробелы и пунктуация при удалении пропуска (FACT — первопричина).**
+   Удалённый пропуск восстанавливал **«правильный ответ»**
+   (`correctAnswersByPlaceholder[id][0]`), а ответ автор может изменить
+   (синоним, несколько вариантов) или удалить — тогда предложение искажалось,
+   а слово пропадало из текста совсем. Теперь блок пропуска хранит
+   `sourceText` (исходный текст автора, `AnswerPlaceholderContentBlock`), и
+   удаление восстанавливает именно его; граничные пробелы соседних блоков
+   сохраняются как есть. Для вопросов, загруженных с сервера, исходный текст
+   неизвестен (бэкенд его не хранит) — используется первый вариант ответа.
+   `sourceText` НЕ сериализуется: `serializeContentBlocks` читает только
+   `id`/`expectedType`, контракт payload не менялся.
+6. **История Undo/Redo.** Проверено: индекс пересчитывался уже ПОСЛЕ
+   `shift()` и указывал на последний снимок — рассинхронизации не было.
+   Обрезка переписана явно (`MAX_HISTORY`, `slice`), чтобы правило
+   «индекс = последний снимок» не зависело от порядка вызовов.
+7. **«Использовать как ответ» (вычисленный результат).** При нескольких полях
+   и отсутствии фокуса ответ больше не пишется в первое попавшееся поле:
+   показывается подсказка «Выберите поле „Ответ“…» (`answerTargetNotice`), запись
+   происходит в выбранное поле. Прямые типы (`NUMBER`, `SHORT_TEXT`) не
+   затронуты — там ответ один.
+8. **Двойной клик по «Сохранить».** `isSaving` отражает состояние мутации
+   react-query, но между кликом и обновлением состояния проходит кадр — запрос
+   мог уйти дважды. Добавлен `saveInFlightRef`: повторный вызов `handleSave`
+   отбрасывается, пока идёт запрос (`finally` сбрасывает флаг).
+
+## Файлы
+
+`frontend/src/features/content-studio/exercises/components/QuestionComposer.tsx`,
+`frontend/src/features/content-studio/exercises/components/makeGap.ts`,
+`frontend/src/features/content-studio/questions/types/Question.ts`;
+документация — `docs/ai/content-studio.md`.
+
+## Проверка
+
+- `npm --prefix frontend run typecheck` — по изменённым файлам ошибок нет
+  (остальные ошибки предсуществующие и в других модулях: `lesson-editor`,
+  `task-editor`).
+- `npx eslint` по трём изменённым файлам — чисто (exit 0).
+- Тесты НЕ запускались и не писались (условие задачи). Ручной проверки в
+  браузере не было.
+
+## Остаточное
+
+- Поведение «Ctrl+Z в обычном TextField» и «восстановление предложения при
+  удалении пропуска» стоит подтвердить в браузере (среда не поднималась).
+- Для вопросов, загруженных с сервера, исходный текст пропуска неизвестен —
+  удаление такого пропуска восстанавливает первый вариант ответа. Хранение
+  исходного текста на бэкенде потребовало бы изменения `content_json` и не
+  входило в границы задачи.
+
+# Session: FILE-блок — замечания по ревью (замена файла, readOnly, ошибки)
+
+## Что проверено (FACT)
+
+Ревью блока «Файл» дало 5 замечаний + 5 дополнительных. Проверены по
+исходникам, схеме и бэкенду:
+
+1. **Недоступный `fileInputRef` при замене файла** — ПОДТВЕРЖДЕНО и
+   ИСПРАВЛЕНО: `<input type="file">` жил только в ветке «файла ещё нет»,
+   поэтому в ветке «файл есть» `ref.current === null` и диалог выбора не
+   открывался. Input вынесен за условие, обработчик загрузки общий.
+2. **Скачивание скрыто при `readOnly`** — ПОДТВЕРЖДЕНО и ИСПРАВЛЕНО:
+   бэкенд авторизует `GET /assets/{uuid}/download` только `LESSON_VIEW`
+   (`MediaAssetController.downloadByUuid`) — тем же правом, что и чтение
+   урока. `readOnly` запрещает ИЗМЕНЕНИЕ, а не чтение. Кнопка «Скачать»
+   доступна в read-only-редакторе и в опубликованном рендерере.
+3. **Ошибка загрузки неинформативна** — УТОЧНЕНО: `upload.isError` +
+   `upload.error.message` (ApiError несёт текст отказа сервера). Сброс
+   ошибки теперь явный (`upload.reset()` на каждую попытку), а не зависящий
+   от внутреннего тайминга react-query: прошлый отказ сервера больше не висит
+   рядом с новой клиентской ошибкой.
+4. **Контракт `assetId`** — ПОДТВЕРЖДЁН, изменений не требует:
+   `block-file.json` требует UUID, `MediaAssetDto.assetUuid` — UUID,
+   `downloadAssetUsingAuth(assetUuid, filename?)` принимает UUID.
+   Числовый ID не подставлялся.
+5. **Серверная валидация** — ПОДТВЕРЖДЕНА: лимит размера
+   (`MediaProperties.fileMaxBytes` = 50 МБ, `MediaUploadService`), allowlist
+   расширений и magic bytes (`FileTypePolicy`) — сервер проверяет СОДЕРЖИМОЕ,
+   а не только расширение. Клиентская проверка 50 МиB — удобство, сервер —
+   источник истины.
+
+## Дополнительно найдено и исправлено (FACT)
+
+**FILE-блок не участвовал в правиле «asset-less shell», которое уже действует
+для IMAGE/AUDIO/PDF/EPUB.** Последствия (проверены по коду):
+
+- `blockForPayload` (SAVE) не отбрасывал FILE-оболочку → в payload уходил
+  `assetId: ''` → бэкенд (`SimpleBlockValidators.FILE` →
+  `AssetRefValidator`) отвечал 400 и **ломалась сохранение всего документа**,
+  а не только этого блока. Загрузка (не завершившаяся / отменённая /
+  отклонённая) приводила к несохранимому уроку.
+- `isLocalOnlyBlock` не включал FILE → пассивный apply серверного снапшота
+  (фоновый refetch / эхо собственного сохранения) удалял свежедобавленный
+  блок, пока его загрузка ещё шла, и коммит загрузки попадал на неизвестный
+  id.
+
+Исправлено по прецеденту IMAGE/AUDIO/PDF/EPUB: FILE-оболочка не уходит на
+wire, `sanitizeBlock` её отбрасывает при загрузке, `isLocalOnlyBlock` её
+сохраняет при пассивном apply (явный `force` — по-прежнему удаляет).
+
+**Единый контракт скачивания.** Карточка файла дублировалась в
+`FileBlockEditor` и `FileBlockRenderer`; вынесена в общий `FileCard`.
+Отказ скачивания больше не проглатывается молча (`.catch(() => undefined)`) —
+сообщается через нотификатор (`useOptionalNotifier`, вне провайдера — просто
+пропускается).
+
+## Что сделано
+
+- `FileBlock.tsx`: один input на обе ветки; `upload.reset()` на каждую
+  попытку; общая `FileCard` (редактор + рендерер); отказ скачивания
+  показывается; комментарий «удаление блока ≠ удаление ассета».
+- `adapters.ts`: `blockForPayload` — FILE-оболочка не уходит на wire;
+  `isLocalOnlyBlock` — FILE добавлен.
+- `editorStore.ts`: только JSDoc (перечень типов оболочек).
+
+## Файлы
+
+`frontend/src/features/lesson-editor/blocks/file/FileBlock.tsx`,
+`frontend/src/features/lesson-editor/blocks/file/fileBlockFlow.test.tsx`,
+`frontend/src/features/lesson-editor/blocks/file/fileBlockUploadError.test.tsx`,
+`frontend/src/features/lesson-editor/blocks/file/fileBlockDownload.test.tsx`
+(новый),
+`frontend/src/features/lesson-editor/model/fileBlock.test.ts` (новый),
+`frontend/src/features/lesson-editor/model/adapters.ts`,
+`frontend/src/features/lesson-editor/model/editorStore.ts`;
+документация — `docs/ai/lesson-editor.md` (раздел «FILE block»).
+
+## Тесты
+
+- `blocks/file/*` + `model/fileBlock.test.ts` — 27 тестов, зелёные
+  (замена файла, readOnly-контракт, жизненный цикл ошибки на реальном
+  `useMutation`, контракт скачивания, правило оболочки).
+- `src/features/lesson-editor/` — полный набор каталога.
+- `tsc --noEmit -p tsconfig.app.json`: 24 ошибки — **предсуществующие**,
+  список идентичен до и после правок (проверено чистым прогоном с удалённым
+  `.tsbuildinfo`): они идут от чужой фазы (рефакторинг pin/collapse в
+  `adapters.ts`/`editorStore.ts` — `blockRest` теряет связь типа и `data` в
+  дискриминируемом объединении). Ни одна из них не указывает на файлы этой
+  задачи.
+- `eslint` по изменённым файлам: чисто; 5 ошибок (`_ip/_col/_fi/_fp`,
+  `_drop`) — предсуществующие, из той же чужой фазы.
+
+## Остаточное
+
+- Ручной проверки в браузере не было (среда не поднималась).
+- Предсуществующие ошибки типов и lint в `adapters.ts`/`editorStore.ts`
+  (чужой refactor pin/collapse) не трогались — они вне границ задачи.
+
+# Session: поле «Количество баллов» в редакторе вопроса
+
+## Первопричина (FACT)
+`QuestionComposer` рендерил поле баллов как `TextField type="number"` с
+`value={state.points}` (число) и `onChange`, который применял результат только
+при `Number(value) >= 1`. При удалении последней цифры `e.target.value` — пустая
+строка, `Number('')` — `0`, условие не выполняется → состояние не менялось →
+контролируемый input возвращал прежнее число. Поле нельзя было очистить: любой
+ввод, дающий недопустимое значение, молча отбрасывался. Подписи у поля не
+было вовсе.
+
+## Что сделано
+- Поле вынесено в `PointsField` (`features/content-studio/exercises/components/PointsField.tsx`)
+  и переведено на хранение **текста**: `ComposerState.pointsText` — сырое
+  значение поля, `ComposerState.points` — последнее разобранное допустимое
+  число (оно уходит в payload). Очистка и промежуточные значения больше не
+  откатываются.
+- Добавлена подпись «Количество баллов, которое можно получить» перед полем
+  (связана через `aria-labelledby`, переносится, не перекрывает соседние поля).
+- Допустимость — по доменному контракту `QuestionVersionEntity#validateFields`
+  (`points` — целое `int` > 0); зеркало — `parsePointsInput`.
+- Сообщение «Укажите количество баллов — целое число больше нуля» показывается
+  у поля после ухода фокуса (очистка — нормальная часть редактирования) и в
+  нижней панели диалога при попытке сохранить. Кнопка сохранения из-за баллов
+  не блокируется: клик даёт объяснение, а не серую кнопку без причины.
+- Строка верхней панели переносится, заголовок вопроса урезается многоточием —
+  компоновка не ломается на узких экранах.
+- Контракт сохранения, DTO, API и схема БД не менялись; миграций нет.
+
+## Файлы
+`PointsField.tsx` (новый), `PointsField.test.tsx` (новый),
+`QuestionComposer.tsx`, `QuestionComposer.test.tsx`;
+документация — `docs/ai/content-studio.md`.
+
+## Тесты
+- `PointsField.test.tsx` — 7 тестов (разбор значения, подпись, очистка, ввод,
+  ошибка только после blur, валидное значение без ошибки).
+- `QuestionComposer.test.tsx` — 64 теста (57 прежних + 7 новых: подпись,
+  очистка без восстановления, сохранение нового значения, пустое поле,
+  недопустимое значение «0», восстановление при повторном открытии, остальные
+  настройки не затронуты).
+- Регрессия (по каталогам): `features/content-studio/exercises/components` —
+  356/356 тестов зелёные; `features/lesson-editor/blocks/question-reference` —
+  196/196; `features/question-editor` и `features/question-player` — зелёные.
+  Отдельно: `MathCalculatedVsCorrectAnswer.test.tsx` не собирается
+  (предсуществующая синтаксическая ошибка TS1128, tracked-файл из чужой фазы,
+  не трогался) — падает только сборка файла, его тесты не выполнялись и раньше.
+  При параллельном прогоне всего набора флакает таймаут математического теста
+  «Равно inserts =» (в одиночку проходит) — тоже вне области задачи.
+- `tsc --noEmit -p tsconfig.app.json` — без новых ошибок; `eslint` по новым
+  файлам чист, по `QuestionComposer.tsx` — те же 10 предсуществующих
+  `react-hooks/preserve-manual-memoization`, что и на `HEAD`.
+
+## Ручная проверка (браузер, реальный стек)
+Chromium + vite :3000 + backend :8080 + Postgres. Упражнение 26, вопрос
+`0387c41a` (`points = 10`).
+- Подпись видна и расположена **перед** полем (label right=630.9, input
+  left=640.9); поле доступно по подписи; значение 10 на месте.
+- Поле баллов, сложность и формат ответа не перекрываются.
+- Очистка поля (Ctrl+A → Backspace) действительно очищает поле, значение не
+  восстанавливается само.
+- Ввод «7» с клавиатуры, стрелки работают: ArrowUp → 8, ArrowDown → 7.
+- Сохранение: в payload `points = 7`, тип ответа не изменился; после
+  повторного открытия значение 7 восстановлено.
+- Пустое поле + «Сохранить»: показано сообщение (2 места — у поля и в нижней
+  панели), запрос на сохранение **не** отправлен.
+- «Отмена» после правки баллов: запрос не отправлен, при повторном открытии
+  значение осталось прежним (10) — редактирование отменяется полностью.
+- Возврат исходного значения 10 сохранён и проверен повторным открытием.
+- Данные восстановлены: `points = 10`, `question_text` = «I work every day»,
+  `content_json` — исходный legacy-вариант без `presentationOrder`.
+
+## Остаточное
+- Поле «Баллы» в `QuestionDialog` (список вопросов, `/content/questions`) имеет
+  ту же проблему с очисткой (`Math.max(1, Number(e.target.value))`). Это другой
+  экран, вне области задачи.
+- `QuestionComposer` не меняет доменное правило баллов: сервер по-прежнему
+  отклоняет `points <= 0`; фронтенд теперь сообщает об этом заранее.
+
+# Session: SENTENCE_BUILDER — эталон отделён от порядка предъявления
+
+## Что сделано
+- Канонический ответ (`tokens`) больше не зависит от перетаскивания: drag,
+  «Перемешать» и повторный split меняют только новый `presentationOrder`.
+- «Разбить на слова» задаёт `tokens` из исходного предложения и стартовый
+  перемешанный (не identity для 2+ слов) порядок показа; эталон остаётся
+  исходной последовательностью.
+- `SentenceBuilderContent.presentationOrder: string[]` — опциональное поле в
+  `content_json` (JSONB), без SQL-миграции. Валидатор требует точную
+  перестановку id; student-endpoint применяет её, а при отсутствии/ошибке
+  сохраняет прежний случайный shuffle.
+- Старые вопросы без поля открываются в каноническом порядке; сохранение без
+  действий с порядком не добавляет поле, поэтому случайный показ не
+  «замораживается» молча. Явный drag/shuffle/re-split сохраняет порядок.
+- Плеер получил `shuffle?: boolean`; Content Studio preview и карточка урока
+  показывают авторский порядок, а проверка по-прежнему использует `tokens`.
+- Сохранение/повторное открытие: composer читает `presentationOrder` при
+  загрузке и пишет его в payload только при наличии.
+
+## Файлы
+`SentenceBuilderEditor.tsx`, `sentenceBuilderUtils.ts`, `QuestionComposer.tsx`,
+`questionPayload.ts`, `SentenceBuilderPlayer.tsx`, `QuestionReferenceBlock.tsx`,
+`Question.ts`; backend `SentenceBuilderContent.java`,
+`SentencePresentationOrder.java`, `SentenceBuilderContentValidator.java`,
+`SentenceBuilderQuestionService.java`.
+
+## Тесты
+Backend: `SentencePresentationOrderTest`, `SentenceBuilderContentValidatorTest`,
+`SentenceBuilderContentJsonTest`, `SentenceBuilderQuestionServiceTest` — 19
+зелёных; `-DskipTests compile` чистый.
+Frontend: `sentenceBuilderUtils.test.ts` (15), `SentenceBuilderEditor.test.tsx`
+(13), `SentenceBuilderPlayer.test.tsx` (4), `answerCheck.test.ts` (30),
+`questionPayload.test.ts` (27), `QuestionComposer.test.tsx` (57, включая
+load/save round-trip и legacy), `QuestionReferenceAnswerCheck.test.tsx` (20) —
+166 зелёных. `tsc --noEmit -p tsconfig.app.json` — только 2 предсуществующие
+ошибки TS1128 в `MathCalculatedVsCorrectAnswer.test.tsx` (tracked, в этой фазе не
+трогался); `eslint` по изменённым файлам — чисто.
+
+## Ручная проверка (браузер, реальный стек)
+Chromium + vite :3000 + backend :8080 + Postgres (живой стек, backend
+перезапущен на текущем коде WIP). Упражнение 26, вопрос `0387c41a`
+(legacy, без `presentationOrder`); урок 734 «Первый урок по PS» (карточка
+`QUESTION_REFERENCE` со старым вопросом `e1f0dcd8`).
+- Legacy-вопрос открывается в каноническом порядке, показана подсказка
+  «порядок показа ещё не зафиксирован»; кнопка «Перемешать» есть.
+- «Перемешать» ×4 — эталон не меняется, меняется только порядок показа;
+  drag мышью — эталон не меняется, порядок меняется.
+- Сохранение: payload содержит `tokens` (в порядке источника) и
+  `presentationOrder` (перестановка id); в `content_json` после сохранения
+  лежат оба значения независимо.
+- Повторное открытие: эталон и порядок показа восстановлены раздельно.
+- Повторный «Разбить на слова» с `I get up at seven o'clock.` — новый эталон
+  (6 токенов, апостроф внутри токена), «Перемешать» его не меняет; после
+  сохранения и переоткрытия оба порядка восстановлены.
+- Legacy-вопрос, сохранённый без действий с порядком, уходит в payload без
+  `presentationOrder` — поле не выдумывается, эталон не переписывается.
+- Локальная проверка в карточке урока: неверный порядок → «Пока неверно»,
+  канонический → «Верно!»; банк слов legacy-вопроса остаётся случайным.
+- Данные, изменённые при проверке, восстановлены в исходное состояние
+  (byte-identical `content_json`, `question_text` = «I work every day»).
+  Неизбежный след: счётчик оптимистической блокировки вопроса вырос
+  (9 → 11) — по одному сохранению на каждую проверку.
+
+## Остаточное
+PDF-экспорт по-прежнему не использует `presentationOrder` (вне задачи).
+Task Editor не менялся (защищённая зона/WIP); его SB-превью сохраняет прежнее
+случайное перемешивание.
+
+# Session: QUESTION_REFERENCE — локальная проверка ответов (ФАЗА 3)
+
+
+## Что сделано
+Карточка `QUESTION_REFERENCE` в уроке получила действие «Проверить» для
+`INPUT`/`FILL_GAPS` и `SENTENCE_BUILDER`. Проверка локальная: эталон берётся
+из уже загруженной версии вопроса (авторский `QUESTION_VIEW`), запросов нет,
+`question_attempt` не создаётся, `lesson_document` не меняется.
+
+- правила проверки вынесены в `features/question-player/lib/answerCheck.ts`
+  (зеркало серверных `TextAnswerValidator` / `NumberAnswerValidator` /
+  `DecimalAnswerValidator` / `SentenceBuilderAnswerEvaluator`);
+- UI результата — `LocalCheckFeedback` («Верно!» / «Пока неверно. Попробуйте
+  ещё раз», статусы полей, объяснение только после проверки);
+- изменение ответа сбрасывает результат; повторная проверка считает актуальный
+  ввод; эталонный ответ не раскрывается;
+- `NO_EVALUATION` не считается ошибкой; отсутствие эталона и неподдерживаемый
+  тип дают понятное сообщение вместо ложного «неверно»;
+- `readOnly`/архив: проверка скрыта, плеер `SENTENCE_BUILDER` `disabled`;
+- два размещения одного вопроса независимы.
+
+## Тесты
+`answerCheck.test.ts` (30) и `QuestionReferenceAnswerCheck.test.tsx` (19) —
+зелёные; весь каталог `blocks/question-reference/` — 195 тестов зелёные;
+`eslint` по изменённым файлам чистый. Полный `tsc` блокируется
+предсуществующими ошибками WIP (`model/adapters.ts`,
+`MathCalculatedVsCorrectAnswer.test.tsx`), изменённые файлы проверены
+отдельным прогоном без ошибок.
+
+## Документация
+`docs/ai/lesson-editor.md` (поведение карточки), `docs/ai/assessment.md`
+(правила проверки и обязательство синхронизировать зеркало).
+
+## Остаточное
+`FILL_GAPS`-объяснение по-прежнему теряется на сохранении (ISSUE-018);
+`QUESTION_VIEW` для TEACHER/STUDENT не выдан (ISSUE-020). Две старые копии
+сравнения `SENTENCE_BUILDER` (композер, Task Editor) не трогались: Task
+Editor защищён AGENTS.md, консолидация — отдельным решением.
+
 # Session: Maximum update depth exceeded — selection-sync loop root cause + fix, browser proof
 
 ## Root cause (confirmed by RF source + store-write journal with stacks)
@@ -3082,3 +3760,561 @@ LessonEditorState*). Проверен по коду, закрыты пробел
 - Временная диагностика и probe-копия из frontend УДАЛЕНЫ после
   подтверждения; harness html/entry оставлены (паттерн репо, будущие E2E).
 - НЕ запускались: тесты, сборки, линтеры, E2E-сьют.
+
+# Session: lifecycle-статус урока в редакторе — серверный `lesson.status` (FIXED)
+
+## Проблема
+Урок `LES-000141` («Present Simple(Test)») в списке и карточке показывал
+«Архив», а в редакторе — «Черновик» с активной кнопкой «Опубликовать».
+
+## Первопричина (подтверждена аудитом)
+`useLessonPublishing` НЕ читал `lesson.status`: `published`/`archived`
+инициализировались как `false` и менялись только в `onSuccess`/`onError`
+собственных мутаций. При прямой загрузке архивного урока (URL / F5 /
+переход из списка) ни одна мутация не выполнялась → `archived = false` →
+`editorReadOnly = false` → бейдж «Черновик», кнопка «Опубликовать», включённый
+autosave. Список и карточка используют корректный источник (`lesson.status`
+из `GET /topics/{topicId}/lessons/{id}`), поэтому расходились только они.
+Тот же дефект затрагивал и опубликованный урок (показывался как «Черновик»).
+Защита backend'а при этом работала: `Lesson.ensureEditable()` → HTTP 400 для
+publish/save архивного урока.
+
+## Фикс (frontend only, без изменения API/БД/permissions)
+1. `useLessonPublishing(topicId, lessonId, serverStatus)` — серверный
+   `lesson.status` стал источником истины. Эффективный статус:
+   `override ?? serverStatus ?? null`; `null` = «неизвестно» (не DRAFT).
+   Мутации применяют статус из ответа (`LessonResponse.status`) как
+   подтверждённый; `StatusOverride` (с baseline) не даёт устаревшему ответу
+   кэша затереть результат мутации.
+2. `LessonEditorPage` — передаёт `lesson?.status` в хук (без нового запроса:
+   `useLesson` уже возвращает статус); `editorReadOnly`/`disabled` считаются
+   из `archived` → архивный урок сразу read-only, autosave документа и названия
+   выключены.
+3. `LessonEditorHeader` — пропсы `published`/`archived` заменены на
+   `status: LessonStatus | null`; бейдж «В архиве»; кнопка «Опубликовать»
+   скрыта для ARCHIVED; в меню «Восстановить» (меню остаётся доступным и в
+   read-only, иначе «Восстановить» было бы недостижимо); название не
+   редактируется; read-only берётся из контекста (синхронно со статусом).
+
+## Проверка (RUN)
+- Frontend: `useLessonPublishing.test.ts` (9), `LessonEditorHeader.test.tsx` (8),
+  `LessonEditorPage.archive.test.tsx` (5) — все зелёные; весь сьют
+  `src/features/lesson-editor` — 104 файла / 1713 тестов зелёные;
+  `src/features/content-studio/lessons` — 4 файла / 47 тестов зелёные.
+- Typecheck (tsc --noEmit): мои файлы чистые. Общий typecheck падает на
+  ПРЕДСУЩЕСТВУЮЩИЙ синтаксической ошибке в несвязанном файле
+  `content-studio/exercises/components/MathCalculatedVsCorrectAnswer.test.tsx`
+  (TS1128; файл идентичен HEAD) — она блокирует семантическую фазу tsc для
+  всего проекта. Проверка выполнена через временный tsconfig с исключением
+  этого файла (временный файл удалён).
+- ESLint по изменённым файлам: 0 ошибок (1 предсуществующее предупреждение
+  `exhaustive-deps` в `LessonEditorPage.tsx:475` — не трогалось).
+- Backend (без изменений): `LessonLifecycleTest` (8),
+  `LessonDocumentPublicationServiceTest` (9), `LessonDocumentCommandServiceTest`
+  (11) — 28/28 зелёные, контракт архива подтверждён.
+- Мануал в браузере НЕ выполнялся (нет поднятого backend/БД в этой сессии).
+
+# Session: QUESTION_REFERENCE и режим доступности редактора (FIXED)
+
+## Проблема (из аудита фазы 1)
+`QUESTION_REFERENCE` не получал корректный признак доступности редактора:
+- в архивном уроке поля ввода оставались доступными;
+- пока lifecycle-статус не загружен, опасные действия разрешались по умолчанию;
+- состояние карточки отставало от состояния текущего урока (лаг флага стора).
+
+## Первопричина
+`LessonEditorPage.editorReadOnly` считался как `archived || !canEdit`, где
+`archived` приходил из локального состояния мутаций (`useLessonPublishing`),
+а не из серверного `lesson.status`. После исправления lifecycle-статуса
+(предыдущая сессия) архивный урок стал read-only, но:
+- «статус ещё не загружен» трактовался как «не архивный» → поля открыты;
+- кнопка удаления в узле Canvas и «Переместить наверх» опирались на
+  `editorStore.readOnly`, который выставляется в эффекте и отстаёт на рендер.
+
+## Фикс (frontend only, без API/БД/правок backend)
+1. `LessonEditorPage`: `disabled = archived || lifecycleStatusUnknown || !canEdit`
+   → fail closed: пока `lesson.status` не подтверждён, редактор read-only
+   (поля вопроса, правка документа, autosave, lifecycle-действия закрыты).
+2. `QuestionReferenceNode`: кнопка удаления следует за
+   `LessonEditorContext.readOnly` (контекст вычисляется во время рендера →
+   архивный урок скрывает действие сразу, без задержки в один рендер).
+3. `QuestionReferenceBlock`: «Переместить наверх» оставлен на флаге стора —
+   это мутация документа, которую стор сам отклоняет в read-only (иначе
+   ломается регрессионный тест `MoveToTop.button.regression.test.tsx`).
+
+Локальный предпросмотр не тронут: ответы не отправляются, `question_attempt`
+не создаётся, `lesson_document` не пишется.
+
+## Проверка (RUN)
+- `QuestionReferenceInlineAnswer.test.tsx` — 15/15 (3 новых: архив блокирует
+  ввод, но сохраняет значения; нет вызовов API ответов в read-only; после
+  восстановления доступность возвращается без перезагрузки).
+- `LessonEditorPage.archive.test.tsx` — 7/7 (2 новых: статус не загружен →
+  read-only; восстановление → редактор снова редактируемый).
+- Весь сьют `src/features/lesson-editor` — 104 файла / 1718 тестов зелёные.
+- Typecheck: изменённые файлы чистые (общий счёт 23 ошибки — предсуществующие,
+  в WIP-файлах пользователя). ESLint по изменённым файлам: 0 ошибок,
+  2 предсуществующих предупреждения.
+- Мануал в браузере НЕ выполнялся (backend/БД не поднимались).
+
+# Session: PDF-экспорт урока с QUESTION_REFERENCE (ФАЗА 2B — FIXED)
+
+## Первопричина недоступности renderer (ERR_CONNECTION_REFUSED)
+- Адрес `http://localhost:3001` ПРАВИЛЬНЫЙ: `renderer-service/.env` (PORT=3001),
+  дефолт фронтенда (`VITE_RENDERER_SERVICE_URL` в `frontend/.env` не задан).
+- Сервис существует (`renderer-service/`, Express + Playwright), но НЕ входит в
+  локальную конфигурацию запуска: `backend/docker-compose.yml` содержит только
+  Postgres, процесс сервиса не был запущен (в окружении ничего не слушало :3001).
+- Проверено вживую: после `cd renderer-service && npm start` → `/health` отвечает
+  `{"status":"ok"}`, HTML → PDF отдаётся (валидный %PDF).
+
+## Вторая первопричина (после восстановления соединения)
+- `LessonExportService.mapBlock` бросал `UnsupportedOperationException` на
+  QUESTION_REFERENCE → HTTP 500 для TEACHER, а для STUDENT блок молча
+  выпадал из выгрузки (`isBlockAllowedForAudience` → default false).
+- Блок хранит только ссылку `data.questionId` — текст задания для печати
+  нужно брать из банка вопросов.
+
+## Изменения
+- Backend: `ExportLessonBlockResponse.QuestionReferenceBlock` (JSON-тип
+  `questionReference`); `ExportContentMapper` — общий маппинг структурированного
+  контента (вынесен из `ExerciseExportService`, дублирование устранено);
+  `LessonExportService.mapQuestionReferenceBlock` (+ STUDENT allow-list, выбор
+  версии как в экспорте упражнений, «Вопрос недоступен» вместо падения);
+  `DocumentExportService.resolveReferencedQuestions` — оркестратор разрешает
+  вопросы (по одному запросу на уникальный id, без N+1 на блок).
+- Frontend: `ExportQuestionReferenceBlock` в типах, рендер `questionReference`
+  в `htmlRenderer.ts` (механизм `.answer-blank` — линии для ответов);
+  `usePdfExport` — понятное сообщение через общий нотификатор, без технических
+  деталей, без ложного «успеха», без необработанного исключения.
+
+## Проверка (RUN)
+- Backend: `LessonExportServiceTest` 16/16 (5 новых), `ExerciseExportServiceTest` 12/12.
+- Frontend: `src/features/document-export` — 9 файлов / 237 тестов; новый
+  `usePdfExport.test.ts` (5 тестов) + 2 кейса в `htmlRenderer.test.ts`.
+- Живая проверка PDF: HTML урока с блоком questionReference → renderer-service →
+  PDF (17.9 KB). На странице видны текст задания «2 + 2 = ____ , а ____» с
+  ДВУМЯ линиями для ответов (PNG-рендер страницы подтверждён визуально).
+- Typecheck/ESLint — см. отчёт фазы; полный build/E2E не запускались.
+- Мануал в браузере (с реальным уроком в БД) НЕ выполнялся.
+
+# Session: ФАЗА 2B-FIX — CORS для PDF-renderer (FIXED)
+
+## Первопричина (подтверждена измерением)
+Запущенный renderer-service отвечал ФИКСИРОВАННЫМ origin вместо origin
+запроса — из-за УСТАРЕВШЕЙ СБОРКИ:
+- `renderer-service/dist/index.js` (11 сент.) читал одиночную переменную
+  `CORS_ORIGIN` и отдавал один жёстко зашитый origin;
+- текущий `src/index.ts` (12 сент.) реализует список `CORS_ORIGINS` с эхом
+  origin запроса;
+- `dist/` в .gitignore → изменение исходников НЕ попало в исполняемый
+  артефакт, allow-list из `.env` не применялся.
+
+Замер на устаревшей сборке: preflight с `:5173` → `Access-Control-Allow-Origin:
+http://localhost:5173`; preflight с equally-разрешённого `:3000` → ТОТ ЖЕ
+`:5173` → браузер отклоняет ответ («значение не совпадает с origin»).
+
+## Изменения (renderer-service)
+- `src/corsConfig.ts` (новый) — разбор allow-list (`CORS_ORIGINS`, legacy
+  `CORS_ORIGIN`), проверка origin, опции CORS: origin разрешённого запроса
+  ЭХОМ возвращается в заголовке, чужой origin не получает разрешения.
+- `src/app.ts` (новый) — `createApp()`: приложение отделено от bootstrap,
+  поэтому CORS-preflight покрывается тестами.
+- `src/index.ts` — использует вынесенные модули и печатает эффективный
+  allow-list при старте.
+- `scripts/ensure-build.mjs` (новый) + `prestart` в `package.json` — старт
+  больше не может использовать устаревший артефакт: `src/` новее `dist/` →
+  пересборка, ошибка сборки → старт прерван.
+- `src/corsConfig.test.ts` (12 тестов) и `src/app.cors.test.ts` (6 тестов):
+  разрешённые :5173 и :3000, preflight для POST с content-type/authorization,
+  отсутствие wildcard/дублирования заголовка, отказ для чужого origin,
+  успешный POST /render/pdf после preflight (реальный PDF).
+
+## Проверка (RUN)
+- `npm test` в renderer-service: 6 файлов / 102 теста — зелёные.
+- Живая проверка перезапущенного сервиса: preflight :5173 → ACAO :5173;
+  preflight :3000 → ACAO :3000 (раньше был :5173); чужой origin → без ACAO
+  (500, отказ); POST из :5173 → 200, application/pdf, ACAO :5173, валидный PDF
+  17.4 KB.
+- Фронтенд не менялся (usePdfExport.ts не тронут — проблема была не в нём).
+
+# Session: ФАЗА 2B (продолжение) — задания урока в PDF: «Соберите предложение» и лишняя строка (FIXED)
+
+## Данные конкретного урока (БД schoolpoint, проверено напрямую)
+- Урок «Первый урок по PS» (id=734, code LES-000088, статус DRAFT, published_version=NULL),
+  тема «Present Simple» (id=834).
+- lesson_document (v1071, DRAFT) — ДВА блока QUESTION_REFERENCE (activityId 653):
+  1) questionId 7f9b2707… — FILL_GAPS, question_text = текст с `[uuid]`-проекцией,
+     content_json = структурированный content (TEXT/INPUT, 23 поля с correctAnswers);
+  2) questionId e1f0dcd8… — SENTENCE_BUILDER, question_text = «I get up at seven o'clock.»,
+     content_json = {"tokens": [...]} (content = NULL).
+- Вопросы не опубликованы (published_version=NULL) → для STUDENT используется
+  currentVersion (тот же контракт, что в экспорте упражнений).
+
+## Первая причина (ОДНА общая на оба симптома)
+`LessonExportService.mapQuestionReferenceBlock` для вопроса без
+структурированного `content` падал в `mapPlainText(version.questionText())`.
+У SENTENCE_BUILDER `content` = null (данные в `sentenceBuilderContent`), а
+`questionText` — это КАНОНИЧЕСКОЕ ПРЕДЛОЖЕНИЕ, т.е. ОТВЕТ задания.
+Итог прежнего экспорта (замер на реальных данных, STUDENT):
+  блок 1: текст задания на пропуски + линии (без названия и баллов);
+  блок 2: одна строка «I get up at seven o'clock.» — без названия, инструкции и слов.
+=> «Соберите предложение» отсутствовал как задание, а его ОТВЕТ выглядел как
+лишняя строка в конце предыдущего задания.
+
+## Изменения
+- Backend: `ExportContentMapper.mapQuestionBody` (ветка SENTENCE_BUILDER — набор
+  слов; прочие типы — как раньше) + `ExportContentMapper.meaningfulTitle`;
+  `ExportLessonBlockResponse.QuestionReferenceBlock` расширен полями
+  `questionType`, `title`, `points`, `answer` (answer — только TEACHER);
+  `LessonExportService` передаёт их.
+- Frontend: `ExportQuestionReferenceBlock` расширен теми же полями;
+  `htmlRenderer` печатает название (по типу, через QUESTION_TYPE_LABELS),
+  баллы, инструкцию «Составьте предложение из слов:», тело и ответ учителя;
+  `documentExport.css` — стили печатного блока.
+- Рендерер остался «глупым принтером»: доменные строки остаются в backend,
+  названия типов берутся из существующей карты content-studio (дублирования нет).
+
+## Проверка (RUN)
+- Backend: `LessonExportServiceTest` 20/20 (4 новых), `ExerciseExportServiceTest` 12/12,
+  `LessonDocumentCommandServiceTest` 11/11, `LessonDocumentPublicationServiceTest` 9/9.
+- Frontend: `src/features/document-export` 9 файлов / 239 тестов; `src/features/lesson-editor`
+  + `content-studio/lessons` — 108 файлов / 1765 тестов.
+- Typecheck: изменённые файлы чистые (общий счёт 23 — предсуществующие); ESLint: 0 ошибок.
+- Регресс-тесты ПАДАЮТ до исправления (проверено временным откатом ветки
+  SENTENCE_BUILDER: 2 failures) и проходят после.
+- Живой PDF на реальных данных урока 734: STUDENT — «Заполнить пропуски» (10 баллов,
+  текст + линия) и «Соберите предложение» (10 баллов, инструкция, набор слов), БЕЗ
+  строки «I get up at seven o'clock.»; TEACHER — дополнительно правильный ответ.
+
+# Session: печатный вид PDF-заданий урока — без карточек + линия для ответа (FIXED)
+
+## Проблема
+В экспортированном PDF задание урока выглядело как карточка: внешняя рамка со
+скруглёнными углами и фоновая заливка (`.question-reference-block`).
+Задание «Соберите предложение» выводило только инструкцию и набор слов — ученику
+негде было написать ответ от руки.
+
+## Первопричина
+Оформление задания задавалось стилями печати `documentExport.css.ts`:
+`.question-reference-block { border: 1px solid #e0e0e0; border-radius: 6px;
+padding: 10px 12px; }` — карточный приём, расходящийся с общим шаблоном
+экспорта (вопросы упражнения печатаются как блок листа с тонким разделителем,
+`.question`). Линии для письменного ответа в разметке не было вовсе.
+
+## Изменения (frontend, только слой печати)
+- `documentExport.css.ts`: карточка убрана — задание печатается как обычный блок
+  (отступ между заданиями, тонкий нижний разделитель, без рамки/заливки/
+  скруглений), по образцу `.question` — общего шаблона экспорта; добавлен
+  `.question-reference-answer-line` — печатная линия (1.5px #222) для ответа.
+- `renderer/htmlRenderer.ts`: для `SENTENCE_BUILDER` после инструкции и набора
+  слов выводится одна линия для письменного ответа (одно предложение — одна
+  линия; модель задания: ученик составляет ОДНО предложение из слов).
+- Canvas, редактор урока, интерактивный preview и backend не затронуты.
+
+## Проверка (RUN)
+- `src/features/document-export` — 9 файлов / 242 теста (было 239; +3: линия для
+  ответа, её отсутствие у заданий с пропусками, отсутствие карточной рамки).
+- `src/features/lesson-editor` + `content-studio/lessons` — 108 файлов / 1765 тестов.
+- Typecheck: изменённые файлы чистые (общий счёт 23 — предсуществующие);
+  ESLint: 0 ошибок.
+- Живой PDF на реальных данных урока 734: рамок нет, между заданиями отступ,
+  под словами «Соберите предложение» — свободная линия на всю ширину, линии
+  для пропусков на месте, в версии для учителя — правильные ответы (проверено
+  по PNG-рендеру страницы).
+
+# Session: фирменная идентификация SchoolPoint в PDF + баллы убраны из печати (FIXED)
+
+## Проблема
+В PDF задания печатались с «N баллов» (в ученической версии они лишние), а
+документ не был узнаваемым SchoolPoint.
+
+## Первопричина и решения
+- Баллы печатались в заголовке задания (`htmlRenderer`, ветка `questionReference`).
+  Экспортный контракт (`ExportDocument`) НЕ различает аудитории: указание
+  аудитории в DTO — изменение backend API (вне фазы), поэтому баллы убраны из
+  печати для обоих режимов; данные о баллах в модели задания сохранены.
+- Фирменной идентификации не было: общий шаблон страницы (`renderToHtmlPage`)
+  печатал только заголовок документа.
+- Логотип: проектный `src/assets/Logo.png` (щит с графиком роста, используется
+  в `LogoMark` в сайдбаре). Экспортный HTML обязан быть самодостаточным
+  (renderer открывает HTML без base URL и без сети) → логотип встроен как
+  data URI виртуальным модулем Vite `virtual:schoolpoint-logo` (плагин
+  `schoolpoint-logo-data-uri` в `vite.config.ts`); внешних картинок в выгрузке
+  нет, дополнительных запросов нет.
+
+## Изменения (frontend, слой печати)
+- `vite.config.ts`: плагин `schoolpoint-logo-data-uri` (data URI логотипа).
+- `src/virtual-modules.d.ts`: объявление виртуального модуля.
+- `renderer/htmlRenderer.ts`: бренд-шапка (`.document-brand`: логотип + «SchoolPoint»)
+  в общем шаблоне страницы, один раз, до заголовка документа; баллы у заданий
+  убраны.
+- `styles/documentExport.css.ts`: стили бренда и шапки задания без баллов.
+
+## Проверка (RUN)
+- `src/features/document-export` — 9 файлов / 244 теста (+3: баллы не печатаются,
+  бренд присутствует один раз и идёт до заголовка, название задания сохранено).
+- `src/features/document-export/integration/pdf-generation.test.ts` (Playwright, реальные
+  PDF) — 20/20; в т.ч. «No external network dependencies in rendered HTML».
+- `src/features/lesson-editor` + `content-studio/lessons` — 108 файлов / 1765 тестов.
+- Typecheck: изменённые файлы чистые (общий счёт 23 — предсуществующие);
+  ESLint: 0 ошибок в изменённых файлах (ошибка `triple-slash-reference` в
+  `vite.config.ts` — предсуществующая, идентична HEAD).
+- Живой PDF на реальных данных урока 734: логотип + «SchoolPoint» вверху, баллов
+  нет, заголовок урока главный, линии для пропусков и для составления
+  предложения на месте, в версии с ответами правильные ответы сохранены
+  (проверено по PNG-рендеру страницы).
+
+## Замер и рекомендация (без изменения кода)
+Исходный логотип — 1254×1254 PNG (458 КБ). Chromium встраивает исходные данные
+PNG, поэтому PDF с логотипом весит ~460 КБ (без логотипа ~32 КБ), а HTML
+документа растёт примерно на 600 КБ. Для печати достаточно знака ~128 px: при
+согласии владельца продукта стоит завести печатную версию того же логотипа
+(≈15 КБ) — в этой фазе копия не создавалась (по ограничению «не дублировать
+логотип»).
+
+# Session: PDF-экспорт не скачивал файл — три причины в цепочке экспорта (FIXED)
+
+## Симптом
+«Экспорт PDF» в редакторе урока не давал файла. Прямой `POST /render/pdf`
+отвечал 200 и валидным PDF, поэтому renderer-service выглядел исправным.
+
+## Первопричины (подтверждены кодом, логами и воспроизведением в браузере)
+
+1. **Backend отдавал HTTP 500 на весь экспорт** (`LessonExportService.mapBlock`
+   бросал `UnsupportedOperationException` для `ACTIVITY_REFERENCE`, `DRAWING`,
+   `AUDIO`, `PDF`, `EPUB`). Фильтр аудитории отбрасывал эти типы только для
+   `STUDENT`; для `TEACHER` (вариант «С ответами») каждый блок доходил до
+   `mapBlock` → 500. Лог: `UnsupportedOperationException: Block type not yet
+   supported for PDF export: AUDIO at LessonExportService.mapBlock(:140)`.
+2. **Frontend глушил сбой первого шага полностью.** `useDocumentExport.
+   fetchLessonForExport/fetchExerciseForExport` ловили ошибку, клали её в
+   состояние, которое никто не рисует, и возвращали `null`; вызывающий код
+   делал `if (doc) { … }`. Воспроизведено в браузере: `GET /export-document →
+   500` → **ни файла, ни сообщения**.
+3. **`renderToHtml` падал ДО запроса к renderer**, если у документа нет
+   `title`. Backend сериализует `LessonDocument` с `@JsonInclude(NON_NULL)`,
+   поэтому у урока без названия поле `title` отсутствует, а модель объявляла
+   `title: string`. `escapeHtml(undefined)` → `TypeError: Cannot read
+   properties of undefined (reading 'replace')`. Тот же дефект ломал
+   «Предпросмотр».
+
+Дополнительно (не первопричины, но в той же цепочке): ответ renderer'а
+принимался вслепую (200 с пустым или чужим телом превращался в «скачанный»
+`.pdf`); object URL освобождался синхронно сразу после `click()`; в запрос
+уходил пустой bearer (`localStorage.getItem('access_token')` — ключа нет в
+приложении).
+
+## Фикс
+- **Backend** (`LessonExportService`): у блоков без печатного представления
+  больше нет исключения — блок пропускается, экспорт работает для обеих
+  аудиторий. Неизвестный тип блока по-прежнему падает громко (ошибка
+  программиста, а не ограничение содержимого).
+- **Frontend** (`useDocumentExport`): сбой получения документа сообщается
+  пользователю — «Не удалось создать PDF: не удалось получить данные
+  документа. Попробуйте ещё раз позже»; техническая причина — в консоль.
+- **Frontend** (`htmlRenderer` + `ExportDocument`): документ без `title`
+  рендерится («Без названия»); модель честно отражает контракт API
+  (`title?: string | null`).
+- **Frontend** (`usePdfExport`): ответ проверяется до скачивания (непустое
+  тело + сигнатура `%PDF-` + PDF content-type); object URL освобождается
+  ПОСЛЕ запуска скачивания; подтверждение «PDF сформирован, файл скачивается»
+  показывается только после фактического запуска скачивания; в запрос идёт
+  настоящий bearer (`authStorageService.getAccessToken()`).
+
+## Проверка (RUN)
+- Backend: `LessonExportServiceTest` — 21 тест зелёный (новый регресс: урок
+  с `AUDIO`-блоком больше не роняет экспорт учителя).
+- Frontend: `src/features/document-export` — 260 тестов зелёные (16 новых:
+  проверка ответа, ошибка запуска скачивания, отложенное освобождение
+  object URL, подтверждение успеха, заглушенный сбой получения документа,
+  документ без названия).
+- `tsc --noEmit`: в изменённых файлах ошибок нет; 2 предсуществующие ошибки
+  TS1128 в `MathCalculatedVsCorrectAnswer.test.tsx` (WIP предыдущей фазы,
+  файл не трогался). ESLint по изменённым файлам — 0 ошибок.
+- Браузер (Chromium, живой стек vite :3000 + backend :8080 + renderer :3001,
+  авторизация content_manager):
+  - «Первый урок по PS» (2 задания): «Для учеников» → PDF 463 005 Б,
+    «С ответами» → PDF 470 960 Б. В PDF: логотип SchoolPoint, «Заполнить
+    пропуски» с линиями ответов, «Соберите предложение» с набором слов и
+    линией ответа, ответы — только в версии учителя; баллов нет.
+  - Урок с `AUDIO`/`PDF`-блоками и без названия: раньше «С ответами» → 500 →
+    ни файла, ни сообщения; теперь обе версии скачивают файл.
+  - Инъекция сбоев (document fetch 500/404, renderer 500, renderer недоступен,
+    200 с пустым телом, 200 с JSON): во всех случаях — понятное сообщение по
+    русски и НЕТ файла.
+
+---
+
+# 2026-10-20 — PDF export: честное уведомление вместо непроверяемого «файл скачивается»
+
+## Задача
+Пользователь нажал «Экспорт PDF», увидел снекбар «PDF сформирован, файл
+скачивается», но файла в загрузках не было. Требовалось найти реальную
+причину и не подтверждать успех, которого страница не может наблюдать.
+
+## Что установлено (FACT)
+- Цепочка: `GET /export-document` → `POST :3001/render/pdf` → проверка
+  `%PDF-` → `URL.createObjectURL` → `<a download>` → `link.click()` →
+  `revokeObjectURL` → снекбар. Все звенья в рабочем стеке исправны.
+- Воспроизведение в настоящем Google Chrome 155 (CDP, чистый профиль,
+  реальный каталог загрузок), а также в Playwright Chromium/WebKit и
+  headless Chromium: урок «Первый урок по PS» скачивается — 463 005 Б
+  (для учеников), 470 960 Б (с ответами), заголовок `%PDF-`; три экспорта
+  подряд сохраняются. События Chrome `downloadWillBegin` /
+  `downloadProgress` доходят до `completed`.
+- Задержка рендерера 7 с (истёкшая user activation), фоновая вкладка,
+  немедленный/через 1 с/никогда `revokeObjectURL` — файл всё равно
+  скачивается. HTTP 200, `application/pdf`, снекбар появлялся.
+- Профиль Chrome пользователя защищён TCC (настройки загрузок и расширения
+  не читаются); управляемых политик, CSP и service worker нет; ни одного
+  SchoolPoint `.pdf`/`.crdownload` от попытки пользователя на диске нет.
+
+## Причины (FACT)
+1. Страница не получает события о принятии/сохранении файла: `link.click()`
+   подтверждает только отправку команды. Прежний текст утверждал больше.
+2. object URL освобождался таймером через 1 с. Таймер не знает, когда
+   браузер дочитал blob (диалог сохранения, проверка расширением,
+   отложенный старт), — либо отменяет медленную загрузку, либо опаздывает.
+
+## Фикс (`frontend/src/features/document-export/hooks/usePdfExport.ts`)
+- После валидного клика — информационное сообщение: «Скачивание PDF начато.
+  Если файл не появился, разрешите скачивание в браузере и повторите
+  экспорт» (`notify(..., 'info')`), без утверждения о сохранении.
+- Перед кликом проверяется команда: ссылка обязана быть `blob:`-адресом,
+  `download` — непустым; иначе обычная ошибка и никакого клика.
+- object URL не освобождается по таймеру: предыдущий — при следующем
+  экспорте, текущий — на `pagehide`, и сразу, если `link.click()` бросил
+  исключение (скачивание не начато). Ссылка удаляется в `finally`.
+- Бэкенд, renderer, оформление PDF, API-контракты не менялись.
+
+## Проверка (RUN)
+- `src/features/document-export` — 10 файлов / 263 теста зелёные; новые:
+  info-сообщение без слов «сохранён/скачан», отсутствие revoke за 60 с,
+  revoke при следующем экспорте, revoke на `pagehide`, невалидная ссылка,
+  revoke при исключении клика.
+- `LessonEditorHeader.test.tsx` — 8/8.
+- ESLint по изменённым файлам — чисто. `tsc --noEmit -p tsconfig.app.json` —
+  только 2 предсуществующие ошибки TS1128 в
+  `MathCalculatedVsCorrectAnswer.test.tsx` (файл tracked и не изменялся).
+- Нативный Chrome после правки: «Для учеников» → 463 005 Б, «С ответами» →
+  470 960 Б, повторный экспорт → 463 005 Б, все `%PDF-`; снекбар — новый
+  текст. Искусственный сбой рендерера в том же браузере — снекбар ошибки,
+  0 файлов, 0 событий скачивания.
+
+## Ограничение
+«Скачивание начато» — максимум, что может заявить веб-страница. Если файл
+блокирует политика браузера, расширение или настройка профиля, это видно
+только в индикаторе самого браузера; на это и указывает текст сообщения.
+
+# Session: Фаза 5 — завершение и стабилизация (Phase 5 Completion & Hardening)
+
+## Контекст
+
+Аудит Фазы 5 (`docs/ai/question-reference-answer-check-audit.md`) и отчёт
+обязательного минимума (`SESSION.md` — первая запись) зафиксировали:
+- минимальные исправления `StudentQuestionPage` (инициализация, ошибки, guard);
+- локальная проверка в `QUESTION_REFERENCE` (WIP, 50 тестов) уже в рабочем дереве;
+- ISSUE-020: RBAC пермишны не выданы ролям.
+
+Задача — довести Фазу 5 до полного готового состояния: закоммитить WIP
+`QUESTION_REFERENCE`, закрыть ISSUE-020 миграцией, реализовать оставшиеся
+пункты (сброс, `evaluationMode`, двухуровневая обратная связь), зафиксировать
+решения Q2/Q3 аудита.
+
+## Решения (Q2, Q3 из аудита)
+
+- **Q2** (`CREATOR_ONLY`/`AFTER_COMPLETION` в авторском предпросмотре): автор
+  получает уровень 2 сразу после проверки. Политика `answerFeedback.ts`
+  возвращает `showReferenceAnswer: true, showExplanation: true` для `audience:
+  'AUTHOR'`, но **в локальном предпросмотре отображается только объяснение** —
+  эталонный ответ не выводится (правило аудита Ф5: «Эталонный ответ **никогда**
+  не отображается»; `LocalCheckFeedback` рисует только вердикт, статусы полей и
+  объяснение). Ученик не получает уровень 2 без подтверждённого завершения
+  всего задания и не в режиме `CREATOR_ONLY`. Зафиксировано в `assessment.md`.
+- **Q3** (какую версию проверяет предпросмотр): `currentVersion` (черновик).
+  Соответствует задаче «проверить до публикации». Зафиксировано в
+  `assessment.md`.
+
+## Что реализовано (FACT)
+
+### Frontend — StudentQuestionPage
+1. **Кнопка «Сбросить ответы»** — очищает введённые ответы и результат,
+   доступна когда есть хоть одно значение; остаётся доступной и при показанном
+   результате (тогда сброс снимает результат и снова открывает отправку).
+2. **`evaluationMode` в DTO** — `StudentInputDefinition` теперь содержит
+   `evaluationMode: 'IMMEDIATE' | 'DEFERRED' | 'NO_EVALUATION'` (приходит
+   с бэкенда).
+3. **Двухуровневая обратная связь** — применяется `answerFeedback.ts`:
+   - Уровень 1 (вердикт) показывается сразу после отправки.
+   - Уровень 2 (объяснение) — только если `feedbackVisibility.showExplanation`
+     (для ученика: `assignmentCompleted === true` и не `CREATOR_ONLY`).
+   - На странице ученика нет сигнала завершения задания → уровень 2 скрыт.
+4. Параметр `options.enabled` в `useStudentQuestion` оставлен (контракт
+   не меняется, может пригодиться).
+
+### Frontend — QUESTION_REFERENCE (WIP → коммит)
+- `answerCheck.ts` (зеркало серверных валидаторов) — без изменений,
+  30 тестов.
+- `LocalCheckFeedback.tsx` — UI результата, 20 тестов.
+- `QuestionReferenceAnswerCheck.test.tsx` — 31 тест (FILL_GAPS, SB,
+  невалидация данных, CREATOR_ONLY, автор/ученик).
+- `LocalAnswerDraft` в `QuestionReferenceBlock.tsx` — полный локальный
+  сценарий: ввод, сброс, проверка, вердикт, объяснение по политике,
+  независимые размещения, read-only.
+- `InlineInputQuestionRenderer` использует `StudentInputDefinition[]`
+  (с `evaluationMode`).
+- Авторский режим: `feedbackVisibility.audience = 'AUTHOR'` → уровень 2
+  разрешён сразу после проверки; **отображается объяснение**, эталонный ответ
+  не выводится (Ф5). Ученический режим (SPA) отсутствует — защита от утечки
+  эталонов обеспечивается отсутствием `QUESTION_VIEW` у STUDENT
+  (ISSUE-020).
+
+### Backend — RBAC миграция (V196)
+Создана идемпотентная Flyway миграция (сначала создана как V182; версия 182
+уже была занята `V182__add_font_size_and_text_color_to_pdf_exercise_fields.sql`
+→ Flyway падал с «Found more than one migration with version 182» и контекст
+Spring не загружался; 21.10.2026 переименована в V196, SQL не менялся):
+- `QUESTION_VIEW` → `TEACHER`, `CONTENT_MANAGER` (для карточки в уроке).
+- `QUESTION_ANSWER` → `STUDENT` (для страницы ученика).
+- `QUESTION_ANSWER` **не** выдаётся `TEACHER` (нет сценария — учитель
+  использует `QUESTION_VIEW` для авторского эндпоинта).
+
+### Тесты
+Целевые frontend-тесты зелёные:
+- `StudentQuestionPage` — 12/12 (10 + 2 новых теста сброса).
+- `StudentQuestionResult` — 2/2.
+- `InlineInputQuestionRenderer` — 17/17.
+- `QuestionReferenceAnswerCheck` — 31/31.
+- `StudentRoutes` + `PermissionGuard` — 9/9.
+
+### Документация
+- `docs/ai/assessment.md` — зафиксированы решения Q2, Q3, правило паритета
+  зеркала (`answerCheck.ts` обновляется вместе с серверными валидаторами);
+  уточнено, что в локальном предпросмотре автор видит объяснение, а не
+  эталонный ответ (Ф5).
+- `docs/ai/known-issues.md` — ISSUE-020 закрыт (миграция V196); убраны
+  неподтверждённые утверждения о чистой БД и об интеграционных тестах.
+- `docs/ai/SESSION.md` — обновлён статус Фазы 5, добавлена эта запись.
+
+## Проверка (RUN)
+- TypeScript: ошибок в затронутых путях нет (остальные 23 — предсуществующие
+  в `lesson-editor/model`, `task-editor`).
+- ESLint: чисто.
+- Целевые тесты: все проходят (71/71 в целевом наборе).
+- Backend: `InputQuestionIntegrationTest` — контекст Spring загружается,
+  Flyway применяет V196; 10 из 13 тестов зелёные. Оставшиеся 3 падают на
+  устаревшем JSON-пути `$.inputResults.input_1` (DTO отдаёт `inputStatuses`
+  с enum-значениями с 12.09.2026, `47e65eaf`) — предсуществующее расхождение
+  теста и DTO, не связано с миграцией.
+
+## Остаточные ограничения
+- Браузерная проверка не выполнялась (нет поднятого бэкенда).
+- Чистая БД не проходит цепочку миграций: падение на V125
+  (`permissions_pkey`, id 1499) из-за того, что V122 вставляет permission с
+  явным id, не двигая `permissions_id_seq`. Проблема предсуществующая
+  (воспроизводится на чистом `HEAD`) и к Фазе 5 не относится — отдельная
+  задача. Поэтому «проверка на чистой БД» для V196 не выполнялась.
+- `options.enabled` в `useStudentQuestion` оставлен неиспользуемым.
+- Ученический рендерер урока в SPA отсутствует — карточка недоступна
+  ученику в SPA, PDF-экспорт работает через отдельный путь.

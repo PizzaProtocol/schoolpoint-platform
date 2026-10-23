@@ -6,6 +6,10 @@ import {
   Upload as UploadIcon,
   DeleteOutline as DeleteIcon,
   ArrowUpward as MoveTopIcon,
+  PushPin as UnpinIcon,
+  PushPinOutlined as PinIcon,
+  ExpandLess as ExpandLessIcon,
+  ExpandMore as ExpandMoreIcon,
   DragIndicator as DragHandleIcon,
   OpenInNew as OpenPanelIcon,
   CloseFullscreen as CollapseIcon,
@@ -13,13 +17,15 @@ import {
 import type { PdfBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createPdfBlock } from '../../model/adapters';
-import { loadBlockLayouts, saveBlockLayout } from '../../model/blockLayout';
 import { useEditorStore } from '../../model/editorStore';
+import { loadBlockLayouts, saveBlockLayout } from '../../model/blockLayout';
 import { useLessonAssetUpload } from '../../hooks/useLessonAsset';
 import { useLessonEditorContext } from '../../components/LessonEditorContext';
+import { useBlockMeasurement, useCanvasBlockPresence } from '../../components/BlockMeasurementContext';
+import { useCanvasVisiblePane } from '../../components/CanvasVisiblePaneContext';
 import { consumePdfPick } from './pdfPickRequest';
 import { LessonPdfHost } from './LessonPdfHost';
-import { resolveMoveToTopPosition } from './pdfMoveToTop';
+import { commitMoveToTop } from './pdfMoveToTop';
 import { commitPdfBlockAsset, resolvePdfExpandToggle } from './pdfBlockCommands';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
 import { tokens } from '../../../../shared/design-system/tokens';
@@ -143,6 +149,16 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
   const fileInputRef = useRef<HTMLInputElement>(null);
   const upload = useLessonAssetUpload(lessonId);
   const [error, setError] = useState<string | null>(null);
+  // Live rendered card size (canvas surface) so «Переместить наверх» uses the
+  // actual geometry rather than the per-type floor — `undefined` in preview.
+  const measureBlock = useBlockMeasurement();
+  // Blocks that paint in another plane (the pinned band, the panel's
+  // expanded PDF) occupy no canvas space — they must not push the moved
+  // card down.
+  const isCanvasBlock = useCanvasBlockPresence();
+  // Live visible pane: target = the working area's padded top-left corner,
+  // converted from the React Flow transform, not the page/document origin.
+  const visiblePane = useCanvasVisiblePane();
 
   const commitData = (assetUuid: string, fileName: string): void => {
     // Single implementation lives in `pdfBlockCommands` (shared with the
@@ -276,35 +292,123 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
   );
 
   /**
-   * «Переместить наверх»: делает этот PDF верхним Canvas-блоком, меняя
-   * только его `position.y` через canonical `setBlockPositions()` (тот же
-   * путь, что и обычный drag-stop). X, размеры, assetId, порядок массива
-   * blocks и PDF runtime не затрагиваются. Читает актуальное состояние
-   * store через `getState()` (защита от stale closure после upload).
-   * В readOnly недоступна (кнопка не рендерится + guard store).
+   * «Переместить наверх»: переносит этот PDF в левый верхний угол ВИДИМОЙ
+   * рабочей области (с внутренним отступом), затем на первую свободную
+   * строку вниз — через canonical `setBlockPositions()` (тот же путь, что и
+   * обычный drag-stop). `visiblePane()` читает живой React Flow viewport, так
+   * что результат не зависит от прежней X-карточки, pan/zoom или сайдбара.
+   * Размеры, assetId, порядок массива blocks и PDF runtime не затрагиваются;
+   * другие блоки не двигаются. Читает актуальное состояние store через
+   * `getState()` (защита от stale closure после upload). В readOnly недоступна
+   * (кнопка не рендерится + guard store).
    */
   const moveToTop = (): void => {
-    const store = useEditorStore.getState();
-    if (store.readOnly) return;
-    const current = store.document.blocks.find((candidate) => candidate.id === block.id);
-    if (current == null) return;
-    const otherPositions = store.document.blocks
-      .filter((candidate) => candidate.id !== block.id)
-      .map((candidate) => candidate.position);
-    const target = resolveMoveToTopPosition(current.position, otherPositions);
-    if (target == null) return;
-    store.setBlockPositions([{ id: block.id, x: target.x, y: target.y }]);
-    // Зеркалим в layout overlay, сохраняя размеры (контракт drag-stop:
-    // entry мержится, а не заменяется голой позицией). При покое адаптер
-    // читает block.position, overlay x/y инертны.
-    const existing = loadBlockLayouts(lessonId).get(block.id);
-    saveBlockLayout(lessonId, block.id, {
-      x: target.x,
-      y: target.y,
-      ...(existing?.width !== undefined ? { width: existing.width } : {}),
-      ...(existing?.height !== undefined ? { height: existing.height } : {}),
-      ...(existing?.insertion !== undefined ? { insertion: existing.insertion } : {}),
+    commitMoveToTop(block.id, lessonId, measureBlock, {
+      visible: visiblePane?.(),
+      isCanvasBlock,
     });
+  };
+
+  /**
+   * Булавка (toggleBlockPin) и стрелка (toggleBlockCollapsed) независимы:
+   * pin двигает к верху канваса и помнит позицию; collapsed только прячет контент.
+   */
+  // Булавка и стрелка независимы: pin ≠ collapse.
+  // isPinned читается из store (live), чтобы цвет не расходился с document.
+  const isPinned = useEditorStore((s) => {
+    const b = s.document.blocks.find((candidate) => candidate.id === block.id);
+    return b?.isPinned === true;
+  });
+  const isContentHidden = block.collapsed === true;
+  const togglePin = (event?: { stopPropagation: () => void; preventDefault: () => void }): void => {
+    // 1) STATE FIRST — nothing before this call may throw/skip the pin toggle.
+    //    (loadBlockLayouts / RF math must never block isPinned.)
+    event?.stopPropagation();
+    event?.preventDefault();
+    const store = useEditorStore.getState();
+    const blockId = block.id;
+    if (blockId == null) return;
+    const before = store.document.blocks.find((b) => b.id === blockId);
+    const wasPinned = before?.isPinned === true;
+    let originWidth: number | undefined;
+    let originHeight: number | undefined;
+    try {
+      const layoutBefore = loadBlockLayouts(lessonId).get(blockId);
+      originWidth = layoutBefore?.width ?? before?.pinnedFromPosition?.width;
+      originHeight = layoutBefore?.height ?? before?.pinnedFromPosition?.height;
+    } catch {
+      // layout overlay is best-effort — never abort the pin
+    }
+
+    store.toggleBlockPin(blockId, {
+      width: originWidth,
+      height: originHeight,
+    });
+
+    const current = store.document.blocks.find((b) => b.id === block.id);
+    if (current == null) return;
+    const existing = loadBlockLayouts(lessonId).get(current.id);
+
+    // Pane geometry read at CLICK time — the same visible-pane contract as
+    // «Переместить наверх» (`CanvasVisiblePaneProvider`): the live React Flow
+    // pane in flow coordinates (corner + width/height, already zoom-
+    // normalised). `null` (bare surface, no canvas provider) keeps the block's
+    // canonical coordinates instead of inventing geometry from fake metrics —
+    // hooking raw `useStore`/`useReactFlow` here would crash any render
+    // outside the canvas (pdfUploadFlow / PdfNode test surfaces, previews).
+    const visible = visiblePane?.();
+    const gutterFlow = 16; // INSERTION_PADDING semantics in flow units.
+
+    if (!wasPinned && current.isPinned === true) {
+      // PIN: full available working-area width + left edge of the working area.
+      // The gutter keeps breathing room on both sides in FLOW units — the same
+      // zoom-consistent padding the move-to-top inset uses, so the pinned card
+      // never overflows the pane at any zoom. Width is applied live in
+      // documentBlocksToCanvasNodes via pinnedPdfWidth (layouts React-state is
+      // NOT updated by saveBlockLayout — that was why the node stayed narrow).
+      // saveBlockLayout still persists for reload.
+      const fullWidth =
+        visible != null
+          ? Math.max(visible.width - gutterFlow * 2, 260)
+          : (existing?.width ?? originWidth ?? 260);
+      const leftX = visible != null ? visible.x + gutterFlow : current.position.x;
+      saveBlockLayout(lessonId, current.id, {
+        x: leftX,
+        y: current.position.y,
+        width: fullWidth,
+        height: existing?.height ?? originHeight ?? 200,
+        ...(existing?.insertion !== undefined ? { insertion: existing.insertion } : {}),
+      });
+      store.setBlockPositions([{ id: current.id, x: leftX, y: current.position.y }]);
+    } else if (wasPinned && current.isPinned !== true) {
+      // UNPIN: restore size, place at horizontal CENTER of the working area
+      // (not the browser window). toggleBlockPin already restored canonical y.
+      const snap = before?.pinnedFromPosition;
+      const w = snap?.width ?? originWidth;
+      const h = snap?.height ?? originHeight;
+      const centerX = visible != null ? visible.x + visible.width / 2 : current.position.x;
+      const x =
+        visible != null && w != null && w > 0 ? centerX - w / 2 : centerX;
+      saveBlockLayout(lessonId, current.id, {
+        x,
+        y: current.position.y,
+        ...(w !== undefined && w > 0 ? { width: w } : {}),
+        ...(h !== undefined && h > 0 ? { height: h } : {}),
+        ...(existing?.insertion !== undefined ? { insertion: existing.insertion } : {}),
+      });
+      store.setBlockPositions([{ id: current.id, x, y: current.position.y }]);
+    } else {
+      saveBlockLayout(lessonId, current.id, {
+        x: current.position.x,
+        y: current.position.y,
+        ...(existing?.width !== undefined ? { width: existing.width } : {}),
+        ...(existing?.height !== undefined ? { height: existing.height } : {}),
+        ...(existing?.insertion !== undefined ? { insertion: existing.insertion } : {}),
+      });
+    }
+  };
+  const toggleCollapsed = (): void => {
+    useEditorStore.getState().toggleBlockCollapsed(block.id);
   };
 
   const pending = upload.isPending;
@@ -401,15 +505,17 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
       sx={{
         minWidth: 0,
         width: '100%',
-        bgcolor: 'background.paper',
+        bgcolor: isPinned ? 'rgba(34, 197, 94, 0.08)' : 'background.paper',
         border: '1px solid',
-        borderColor: 'divider',
+        borderColor: isPinned ? 'success.main' : 'divider',
+        boxShadow: isPinned ? 4 : undefined,
         borderRadius: `${tokens.radius.button}px`,
         px: 1.25,
         py: 0.75,
         display: 'flex',
         flexDirection: 'column',
         gap: 0.5,
+        transition: 'border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease',
       }}
     >
       {!readOnly && (
@@ -432,6 +538,52 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
               data-testid="pdf-controls"
               sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0 }}
             >
+              <Tooltip title={isPinned ? 'Открепить' : 'Закрепить сверху'}>
+                <IconButton
+                  size="small"
+                  className="nodrag nopan"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    event.preventDefault();
+                    togglePin(event);
+                  }}
+                  aria-label={isPinned ? 'Открепить' : 'Закрепить сверху'}
+                  onPointerDownCapture={(event) => event.stopPropagation()}
+                  onMouseDownCapture={(event) => event.stopPropagation()}
+                  onPointerUpCapture={(event) => event.stopPropagation()}
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    color: isPinned ? 'success.main' : 'text.secondary',
+                    bgcolor: isPinned ? 'rgba(34, 197, 94, 0.16)' : 'transparent',
+                    '&:hover': {
+                      color: isPinned ? 'success.dark' : 'text.primary',
+                      bgcolor: isPinned ? 'rgba(34, 197, 94, 0.24)' : 'action.hover',
+                    },
+                  }}
+                >
+                  {isPinned ? <UnpinIcon fontSize="small" /> : <PinIcon fontSize="small" />}
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={isContentHidden ? 'Развернуть блок' : 'Свернуть блок'}>
+                <IconButton
+                  size="small"
+                  onClick={toggleCollapsed}
+                  aria-label={isContentHidden ? 'Развернуть блок' : 'Свернуть блок'}
+                  onPointerDownCapture={(event) => event.stopPropagation()}
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    color: 'text.secondary',
+                    bgcolor: 'transparent',
+                    '&:hover': { bgcolor: 'action.hover' },
+                  }}
+                >
+                  {isContentHidden ? <ExpandMoreIcon fontSize="small" /> : <ExpandLessIcon fontSize="small" />}
+                </IconButton>
+              </Tooltip>
               <Tooltip title="Переместить наверх">
                 <IconButton
                   size="small"
@@ -492,17 +644,20 @@ export function PdfBlockEditor({ block, readOnly }: { block: PdfBlock; readOnly?
             </Box>
           )}
         </Box>
-        {docked && (
+        {!isContentHidden && docked && (
           <Typography variant="caption" color="text.secondary" sx={{ px: 0.25 }}>
             Открыто в панели — основная работа с документом там.
           </Typography>
         )}
-        {/* LessonPdfHost stays mounted unconditionally: when docked it
+        {/* LessonPdfHost stays mounted unconditionally when not collapsed: when docked it
             portals its viewer into PdfPanelDock (same runtime instance, no
             reload); its inline shell is then empty and zero-height.
-            Collapsed parks the viewer invisibly and the node below renders
-            the compact placeholder like any other canvas block. */}
-        <LessonPdfHost block={block} readOnly={readOnly} />
+            Collapsed hides content but we can keep viewer mounted logic minimal */}
+        {/* Host stays MOUNTED when collapsed (same runtime as docked): collapse is
+            visual only — unmount would destroy the PDF proxy and leave a broken state. */}
+        <Box sx={isContentHidden ? { display: 'none' } : undefined}>
+          <LessonPdfHost block={block} readOnly={readOnly} />
+        </Box>
       </Box>
       {upload.isError && (
         <Alert severity="error" sx={{ py: 0.25 }}>
