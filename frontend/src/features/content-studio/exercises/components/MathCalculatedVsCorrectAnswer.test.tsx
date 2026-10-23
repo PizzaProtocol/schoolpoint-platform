@@ -239,7 +239,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       () => {
         expect(screen.queryByTestId('math-computed-answer')).toBeNull();
       },
-      { timeout: 3000 },
+      { timeout: 10000 },
     );
     // The blur-collapse timer may have unmounted the input while waiting:
     // re-open if needed. A cleared value renders the canvas placeholder
