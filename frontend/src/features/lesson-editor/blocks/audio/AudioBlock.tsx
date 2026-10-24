@@ -129,7 +129,6 @@ export function AudioBlockEditor({
     useEditorStore.getState().updateBlock(block.id, (current) => compute(current as AudioBlock['data']));
   };
 
-  const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [availableAssets, setAvailableAssets] = useState<Array<{assetStorageKey:string; title:string; mimeType:string; sizeBytes?:number}>>([]);
@@ -163,25 +162,15 @@ export function AudioBlockEditor({
     setPickerOpen(false);
   };
 
-  /** Opens the native file picker for computer-loaded audio (existing flow). */
-  const openComputerUpload = (): void => pickFile();
-
-  /** Opens the existing-audio picker; loads initial list on opening. */
-  const openExercisePicker = async () => {
-    await loadAvailableAssets('');
-    setPickerOpen(true);
-  };
-
   const pickFile = (): void => fileInputRef.current?.click();
 
   // One-click flow: the palette/canvas toolbar requested an immediate picker
   // for this freshly created block — open it on mount (same user activation).
   useEffect(() => {
     if (!readOnly && !block.data.assetId && consumeAudioPick(block.id)) {
-      // Show source selection dialog for toolbar-created audio blocks.
-      const timer = setTimeout(() => setSourceDialogOpen(true), 50);
-      return () => clearTimeout(timer);
+      fileInputRef.current?.click();
     }
+    // Mount-only: the request is single-shot by construction.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -480,27 +469,6 @@ export function AudioBlockEditor({
         <Alert severity="error" sx={{ py: 0.25 }}>
           Не удалось загрузить аудио. Проверьте размер и формат или повторите попытку.
         </Alert>
-      )}
-      {sourceDialogOpen && (
-        <Dialog open={sourceDialogOpen} onClose={() => setSourceDialogOpen(false)} maxWidth="xs" fullWidth>
-          <DialogTitle>Выбор источника аудио</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" sx={{ mb: 2 }}>
-              Выберите способ добавления аудио в урок.
-            </Typography>
-          </DialogContent>
-          <DialogActions sx={{ display: 'flex', flexDirection: 'column', gap: 1, px: 3, pb: 2 }}>
-            <Button variant="contained" fullWidth onClick={() => { openComputerUpload(); setSourceDialogOpen(false); }}>
-              Загрузить с компьютера
-            </Button>
-            <Button variant="outlined" fullWidth onClick={() => { openExercisePicker(); setSourceDialogOpen(false); }}>
-              Загрузить из упражнений
-            </Button>
-            <Button color="inherit" fullWidth onClick={() => setSourceDialogOpen(false)}>
-              Отмена
-            </Button>
-          </DialogActions>
-        </Dialog>
       )}
       {pickerOpen && (
         <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} maxWidth="sm" fullWidth>
