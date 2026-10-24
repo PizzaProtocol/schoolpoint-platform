@@ -167,13 +167,10 @@ export function AudioBlockEditor({
   // One-click flow: the palette/canvas toolbar requested an immediate picker
   // for this freshly created block — open it on mount (same user activation).
   useEffect(() => {
-    // Consume the toolbar's one-click audio request so it doesn't accumulate,
-    // but don't auto-open the file picker — let the user choose between upload
-    // and selecting an existing asset.
-    if (!readOnly && !block.data.assetId) {
-      consumeAudioPick(block.id);
+    if (!readOnly && !block.data.assetId && consumeAudioPick(block.id)) {
+      fileInputRef.current?.click();
     }
-    // Mount-only: single-shot by construction.
+    // Mount-only: the request is single-shot by construction.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -304,7 +301,7 @@ export function AudioBlockEditor({
           aria-label={readOnly ? undefined : 'Загрузить аудио'}
         >
           <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
-            <Typography variant="caption" component="button" onClick={openExistingPicker} sx={{ color: 'primary.main', cursor: 'pointer', textDecoration: 'underline', bgcolor: 'transparent', border: 'none', p: 0 }}>
+            <Typography variant="caption" component="button" onClick={(e: any) => { e.stopPropagation(); openExistingPicker(); }} sx={{ color: 'primary.main', cursor: 'pointer', textDecoration: 'underline', bgcolor: 'transparent', border: 'none', p: 0 }}>
               Выбрать существующее аудио
             </Typography>
           </Box>
