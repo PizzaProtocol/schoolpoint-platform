@@ -167,10 +167,13 @@ export function AudioBlockEditor({
   // One-click flow: the palette/canvas toolbar requested an immediate picker
   // for this freshly created block — open it on mount (same user activation).
   useEffect(() => {
-    if (!readOnly && !block.data.assetId && consumeAudioPick(block.id)) {
-      fileInputRef.current?.click();
+    // Consume the toolbar's one-click audio request so it doesn't accumulate,
+    // but don't auto-open the file picker — let the user choose between upload
+    // and selecting an existing asset.
+    if (!readOnly && !block.data.assetId) {
+      consumeAudioPick(block.id);
     }
-    // Mount-only: the request is single-shot by construction.
+    // Mount-only: single-shot by construction.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
