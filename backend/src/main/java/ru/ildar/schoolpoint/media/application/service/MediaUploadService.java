@@ -116,6 +116,11 @@ public class MediaUploadService {
      * {@link ImageDimensionReader} (header-only parse + pixel caps).
      */
     @Transactional
+    public MediaAssetResponse importAudioAsset(Long lessonId, String assetStorageKey, Long userId) {
+        throw new BusinessException("Audio asset import is not implemented in this service version");
+    }
+
+    @Transactional
     public ExerciseImageUpload uploadExerciseImage(MultipartFile file, Long userId) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Uploaded file is empty");
