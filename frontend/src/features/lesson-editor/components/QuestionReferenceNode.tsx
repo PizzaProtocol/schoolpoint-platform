@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, IconButton, Tooltip } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
@@ -13,6 +13,7 @@ import {
 import { useCanvasTool, useCanvasTemporaryPan } from '../model/canvasTool';
 import type { QuestionReferenceBlock } from '../model/types';
 import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
+import { LessonEditorContext } from './LessonEditorContext';
 import type { CanvasNodeData } from '../model/canvasAdapter';
 import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
 import { usePdfCardStateOptional } from './PdfCardStateContext';
@@ -27,7 +28,14 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
   const theme = useTheme();
   const blockId = data.kind === 'question_reference' ? (data.blockId ?? null) : null;
   const block = useEditorBlock(blockId) as QuestionReferenceBlock | undefined;
-  const readOnly = useEditorReadOnly();
+  const storeReadOnly = useEditorReadOnly();
+  // The editor context carries the authoritative read-only state (it is
+  // computed during render from `lesson.status`); the store flag is set in an
+  // effect and therefore lags by one render. The context wins inside the
+  // editor — the node's affordances must follow the CURRENT lesson state
+  // (an archived lesson hides the delete button immediately).
+  const lessonEditorCtx = useContext(LessonEditorContext);
+  const readOnly = lessonEditorCtx ? lessonEditorCtx.readOnly || storeReadOnly : storeReadOnly;
   const selectedBlockIds = useEditorSelectionIds();
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();

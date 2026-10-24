@@ -99,7 +99,7 @@ export function MathExampleExplanations({
   );
 
   const renderInsertButton = (example: MathExampleTarget, sectionBody: string): React.JSX.Element | null => {
-    if (readOnly || example.analysis == null) return null;
+    if (readOnly || example.analysis == null || !example.anchored) return null;
     const text = buildStepsExplanationText([{ index: example.index, analysis: example.analysis }]);
     // Nothing to offer (not anchored / error / no steps) or already inserted.
     if (text == null || sectionBody.trim().length > 0) return null;

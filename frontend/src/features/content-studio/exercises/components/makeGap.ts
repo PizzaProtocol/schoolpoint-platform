@@ -1,4 +1,4 @@
-import type { ContentBlock } from '../questions/types/Question';
+import type { ContentBlock } from '../../questions/types/Question';
 
 export interface SplitTextResult {
   before: string;
@@ -47,6 +47,10 @@ export function makeGap(
     type: 'answer_placeholder',
     id: placeholderId,
     expectedType: 'TEXT',
+    // Исходный текст пропуска: восстановление предложения при удалении
+    // пропуска опирается на него, а не на «правильный ответ» (который автор
+    // может изменить). В payload не попадает.
+    sourceText: gap,
   });
 
   if (after) {

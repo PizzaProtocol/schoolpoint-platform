@@ -367,8 +367,6 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
   const sem = isLight ? tokens.lightSemantic : tokens.semantic;
   const primaryMain = isLight ? '#2A8F55' : '#4ADE80';
   const primaryContrast = isLight ? '#FFFFFF' : '#0F172A';
-  const primarySoft = 'rgba(74, 222, 128, 0.12)';
-  const primarySubtle = 'rgba(74, 222, 128, 0.06)';
 
   return createTheme({
     palette: {
@@ -473,11 +471,11 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
               borderColor: isLight ? 'rgba(0,0,0,0.14)' : undefined,
             },
             '&.Mui-focused': {
-              borderColor: primaryMain,
-              boxShadow: `0 0 0 4px ${isLight ? primarySubtle : primarySoft}`,
+              borderColor: 'var(--accent-primary, #4ADE80)',
+              boxShadow: '0 0 0 4px var(--accent-primary-soft, rgba(74, 222, 128, 0.12))',
             },
             '&.Mui-focused fieldset': {
-              borderColor: primaryMain,
+              borderColor: 'var(--accent-primary, #4ADE80)',
               borderWidth: 1.5,
             },
           },
@@ -555,11 +553,11 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
           root: {
             transition: `background-color ${tokens.motion.base}ms ease, color ${tokens.motion.base}ms ease, border-color ${tokens.motion.base}ms ease`,
             '&.Mui-selected': {
-              backgroundColor: isLight ? 'var(--accent-primary-soft, rgba(74, 222, 128, 0.08))' : undefined,
-              borderColor: primaryMain,
-              color: primaryMain,
+              backgroundColor: 'var(--accent-primary-soft, rgba(74, 222, 128, 0.08))',
+              borderColor: 'var(--accent-primary, #4ADE80)',
+              color: 'var(--accent-primary, #4ADE80)',
               '&:hover': {
-                backgroundColor: isLight ? 'var(--accent-primary-soft, rgba(74, 222, 128, 0.12))' : undefined,
+                backgroundColor: 'var(--accent-primary-soft, rgba(74, 222, 128, 0.12))',
               },
             },
           },
@@ -580,9 +578,9 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
             fontSize: 11,
           },
           colorPrimary: {
-            backgroundColor: isLight ? 'var(--accent-primary-soft, rgba(74, 222, 128, 0.10))' : undefined,
-            color: primaryMain,
-            borderColor: primaryMain,
+            backgroundColor: 'var(--accent-primary-soft, rgba(74, 222, 128, 0.10))',
+            color: 'var(--accent-primary, #4ADE80)',
+            borderColor: 'var(--accent-primary, #4ADE80)',
           },
         },
       },
@@ -595,7 +593,12 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
           },
           bar: {
             borderRadius: tokens.radius.chip,
-            backgroundColor: primaryMain,
+            // NOTE: no `backgroundColor` here by design. The default bar must
+            // resolve `palette.primary.main` (rebuilt live from
+            // `--accent-primary` by ThemeProvider) and explicit
+            // `color="success"|"warning"` variants must resolve their semantic
+            // palette colors — a static override would freeze every bar to
+            // the base green and clobber the semantic variants.
           },
         },
       },
@@ -606,7 +609,7 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
             backgroundColor: isLight ? '#1C1D21' : undefined,
             color: isLight ? '#F2F3F5' : undefined,
             boxShadow: isLight ? lev.l2 : undefined,
-            borderLeft: isLight ? `2px solid ${primaryMain}` : undefined,
+            borderLeft: isLight ? '2px solid var(--accent-primary, #4ADE80)' : undefined,
           },
         },
       },
@@ -634,9 +637,14 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
       },
       MuiSlider: {
         styleOverrides: {
-          root: {
-            color: primaryMain,
-          },
+          // NOTE: no `root.color` override here by design. MUI's default
+          // `color="primary"` variant resolves `theme.palette.primary.main`
+          // dynamically (the app ThemeProvider rebuilds it from
+          // `--accent-primary`), while a static override would freeze every
+          // Slider to the base green. Track/thumb/rail all paint with
+          // `currentColor`, so they follow the accent automatically.
+          // Disabled keeps the default `palette.grey[400]` (higher
+          // specificity), unaffected by this.
           thumb: {
             boxShadow: isLight ? lev.l1 : undefined,
           },
@@ -651,7 +659,7 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
             fontSize: tokens.font.bodySmall,
             minHeight: 44,
             '&.Mui-selected': {
-              color: primaryMain,
+              color: 'var(--accent-primary, #4ADE80)',
             },
           },
         },
@@ -662,7 +670,7 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
           indicator: {
             height: 2,
             borderRadius: 2,
-            backgroundColor: primaryMain,
+            backgroundColor: 'var(--accent-primary, #4ADE80)',
           },
         },
       },
@@ -670,7 +678,7 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
         styleOverrides: {
           root: {
             '&.Mui-checked': {
-              color: primaryMain,
+              color: 'var(--accent-primary, #4ADE80)',
             },
           },
         },
@@ -679,7 +687,7 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
         styleOverrides: {
           root: {
             '&.Mui-checked': {
-              color: primaryMain,
+              color: 'var(--accent-primary, #4ADE80)',
             },
           },
         },
@@ -688,9 +696,12 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
         styleOverrides: {
           switchBase: {
             '&.Mui-checked': {
-              color: primaryMain,
+              color: 'var(--accent-primary, #4ADE80)',
               '& + .MuiSwitch-track': {
-                backgroundColor: isLight ? `${primaryMain}80` : undefined,
+                // 50% of the live accent — the dynamic equivalent of the
+                // former static `${primaryMain}80`. Unsupported browsers drop
+                // this declaration and fall back to the MUI default track.
+                backgroundColor: isLight ? 'color-mix(in srgb, var(--accent-primary, #4ADE80) 50%, transparent)' : undefined,
               },
             },
           },
@@ -707,11 +718,11 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
           },
           outlinedPrimary: {
             '&.Mui-selected': {
-              backgroundColor: isLight ? 'var(--accent-primary-soft, rgba(74, 222, 128, 0.10))' : undefined,
-              borderColor: primaryMain,
-              color: primaryMain,
+              backgroundColor: 'var(--accent-primary-soft, rgba(74, 222, 128, 0.10))',
+              borderColor: 'var(--accent-primary, #4ADE80)',
+              color: 'var(--accent-primary, #4ADE80)',
               '&:hover': {
-                backgroundColor: isLight ? 'var(--accent-primary-soft, rgba(74, 222, 128, 0.16))' : undefined,
+                backgroundColor: 'var(--accent-primary-soft, rgba(74, 222, 128, 0.16))',
               },
             },
           },
@@ -721,7 +732,7 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
         styleOverrides: {
           root: {
             '&.Mui-active': {
-              color: primaryMain,
+              color: 'var(--accent-primary, #4ADE80)',
             },
             '&.Mui-completed': {
               color: sem.success,
@@ -739,9 +750,9 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
       MuiSpeedDial: {
         styleOverrides: {
           fab: {
-            backgroundColor: primaryMain,
+            backgroundColor: 'var(--accent-primary, #4ADE80)',
             '&:hover': {
-              backgroundColor: isLight ? `${primaryMain}CC` : `${primaryMain}CC`,
+              backgroundColor: 'var(--accent-primary-hover, #22C55E)',
             },
           },
         },
@@ -749,10 +760,10 @@ const buildTheme = (mode: 'light' | 'dark'): Theme => {
       MuiRating: {
         styleOverrides: {
           iconFilled: {
-            color: primaryMain,
+            color: 'var(--accent-primary, #4ADE80)',
           },
           iconHover: {
-            color: primaryMain,
+            color: 'var(--accent-primary, #4ADE80)',
           },
         },
       },

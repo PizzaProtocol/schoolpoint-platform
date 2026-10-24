@@ -12,6 +12,7 @@ import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
+import ru.ildar.schoolpoint.media.domain.policy.EpubStructureValidator;
 import ru.ildar.schoolpoint.media.domain.policy.FileTypePolicy;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
@@ -54,6 +55,9 @@ public class MediaUploadService {
         AssetType assetType = FileTypePolicy.resolveType(extension);
         enforceSizeLimit(assetType, file.getSize());
         String mime = verifyContent(assetType, extension, file);
+        if ("epub".equals(extension)) {
+            verifyEpubStructure(file);
+        }
         String storageKey = UUID.randomUUID().toString();
         String sha256 = writeAndHash(file, storageKey);
 
@@ -136,6 +140,37 @@ public class MediaUploadService {
         return new ExerciseImageUpload(mediaAssetRepository.save(asset), dims.width(), dims.height());
     }
 
+    /**
+     * Uploads an audio file for an Exercise-level audio resource (Phase 6.1).
+     * <p>
+     * Accepts only the canonical audio extensions (mp3/wav/ogg/m4a/weba, by extension
+     * AND magic bytes — see {@link FileTypePolicy}), enforces the AUDIO size limit,
+     * and creates a lesson-less {@link MediaAsset} (exercise ownership is tracked by
+     * the referencing {@code ExerciseAudioDocument}, never by {@code lesson_id}).
+     * The persisted {@code AssetType} is authoritative; client MIME is never trusted.
+     */
+    @Transactional
+    public MediaAsset uploadExerciseAudio(MultipartFile file, Long userId) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Uploaded file is empty");
+        }
+
+        String extension = extensionOf(file.getOriginalFilename());
+        AssetType assetType = FileTypePolicy.resolveType(extension);
+        if (assetType != AssetType.AUDIO) {
+            throw new BusinessException("Only audio files are accepted for exercise audio");
+        }
+        enforceSizeLimit(assetType, file.getSize());
+        String mime = verifyContent(assetType, extension, file);
+        String storageKey = UUID.randomUUID().toString();
+        String sha256 = writeAndHash(file, storageKey);
+
+        MediaAsset asset = new MediaAsset(assetType,
+                sanitizeFilename(file.getOriginalFilename()), storageKey,
+                mime, file.getSize(), sha256, userId);
+        return mediaAssetRepository.save(asset);
+    }
+
     private void enforceSizeLimit(AssetType type, long sizeBytes) {
         long limit = mediaProperties.maxBytesFor(type);
         if (sizeBytes > limit) {
@@ -150,6 +185,19 @@ public class MediaUploadService {
             return FileTypePolicy.verifyMagicBytes(assetType, extension, head);
         } catch (IOException e) {
             throw new BusinessException("Failed to read uploaded file content", e);
+        }
+    }
+
+    /**
+     * Полная структурная проверка EPUB-контейнера (после magic bytes, до
+     * записи в storage): ZIP-целостность, OCF-файлы, защита от zip-бомб
+     * и небезопасных путей (см. {@link EpubStructureValidator}).
+     */
+    private void verifyEpubStructure(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            EpubStructureValidator.validate(in);
+        } catch (IOException e) {
+            throw new BusinessException("Failed to read uploaded EPUB content", e);
         }
     }
 

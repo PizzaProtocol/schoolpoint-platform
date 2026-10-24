@@ -17,7 +17,6 @@ import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.media.application.service.MediaAssetOwnershipGuard;
 
 import java.util.UUID;
 
@@ -39,7 +38,7 @@ public class LessonDocumentPublicationService {
     private final EducationLessonRepository lessonRepository;
     private final LessonDocumentPersistenceService lessonDocumentPersistenceService;
     private final LessonDocumentValidationService lessonDocumentValidationService;
-    private final MediaAssetOwnershipGuard mediaAssetOwnershipGuard;
+    private final LessonDocumentAssetValidationService lessonDocumentAssetValidationService;
 
     @Transactional
     public Lesson publish(Long lessonId, Long userId) {
@@ -49,7 +48,7 @@ public class LessonDocumentPublicationService {
         LessonDocument draft = lessonDocumentPersistenceService.requireActiveDraft(lessonId);
 
         lessonDocumentValidationService.validateContent(draft.getContent());
-        mediaAssetOwnershipGuard.assertOwnedByLesson(lessonId, BlockAssetKeys.extract(draft.getContent()));
+        lessonDocumentAssetValidationService.validateReferences(lessonId, BlockAssetKeys.extractTyped(draft.getContent()));
         validatePublishRules(draft.getContent());
         assertNoPendingChanges(lesson, draft);
 

@@ -103,8 +103,12 @@ export interface UseLessonAutosaveResult {
   /** Accept externally-programmed expected version (after load).
    *  capturedLifecycle must be the currentLifecycleRef.current at call time —
    *  a stale lifecycle (from a previous lesson or generation) is rejected. */
-  setExpectedVersion(version: number | null, capturedLifecycle: { lessonId: number; generation: number }): void;
-  /** Mark the current state as synced without saving (explicit discard). */
+  setExpectedVersion(version: number | null, capturedLifecycle: { topicId: number; lessonId: number; generation: number }): void;
+  /** Version-only synchronization (dirty-skip hydration, Keep Mine recovery).
+   *  Installs the server version WITHOUT touching local content, revision,
+   *  or the saved baseline: pending local edits stay pending and will be
+   *  sent with the installed version. Marks initial hydration complete. */
+  syncServerVersion(version: number | null, capturedLifecycle: { topicId: number; lessonId: number; generation: number }): void;  /** Mark the current state as synced without saving (explicit discard). */
   discardChanges(): void;
 }
 
@@ -137,6 +141,16 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
   // Tracks previous lessonId for lesson-change detection in the effect below.
   const lessonIdRef = useRef(lessonId);
   const expectedVersionRef = useRef<number | null>(null);
+  // ── Initial-hydration gate ──────────────────────────────────────────────
+  // false until the server version state is known for the current lifecycle:
+  // setExpectedVersion / syncServerVersion (hydration, explicit server load,
+  // confirmed no-draft) or a successful save flips it. While false, no draft
+  // PUT may go out — an edit made before hydration must wait for the version
+  // instead of sending expectedDocumentVersion=null against an existing
+  // draft (409 root cause). `null` stays valid ONLY as "hydration completed
+  // + no draft", never as "hydration pending" — hence an explicit flag
+  // rather than a null-check on the ref.
+  const hydrationReadyRef = useRef(false);
   const lastSavedRevisionRef = useRef(-1);
   const revisionRef = useRef(revision);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,6 +158,9 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
   const unmountedRef = useRef(false);
   const onReloadServerRef = useRef(onReloadServer);
   const saveStateRef = useRef<SaveState>(saveState);
+  // Ref mirror of `conflict` so stable callbacks (syncServerVersion) can read
+  // it without re-creating on every dialog open/close.
+  const conflictRef = useRef<ConflictInfo | null>(null);
 
   // Tracks the currentLifecycleRef.current.generation value from the PREVIOUS render.
   // The debounce effect compares this against the current generation to
@@ -201,6 +218,7 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
       inFlightRef.current = null;
       // Reset all version tracking refs
       expectedVersionRef.current = null;
+      hydrationReadyRef.current = false;
       lastSavedRevisionRef.current = -1;
       // Reset all UI state
       setSaveState('idle');
@@ -219,6 +237,10 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     saveStateRef.current = saveState;
   }, [saveState]);
 
+  useEffect(() => {
+    conflictRef.current = conflict;
+  }, [conflict]);
+
   const runSave = useCallback(async (forceLifecycle?: { topicId: number; lessonId: number; generation: number }): Promise<boolean> => {
     if (!enabled || unmountedRef.current) return false;
     // Capture the FULL lifecycle identity atomically.  When called from a
@@ -229,6 +251,12 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     const capturedLifecycle = forceLifecycle ?? currentLifecycleRef.current;
     // EARLY EXIT: before ANY state access or mutation.
     if (!isCurrentLifecycle(capturedLifecycle)) return false;
+    // HYDRATION GATE: before hydration completes the server version state is
+    // unknown — sending a PUT now would carry expectedDocumentVersion=null
+    // against a possibly existing draft (409). Callers (debounce, flush,
+    // unmount, keepalive) simply observe `false`; becoming-ready re-arms
+    // through syncServerVersion/setExpectedVersion below.
+    if (!hydrationReadyRef.current) return false;
     const state = useEditorStore.getState();
     const document = state.document;
     const capturedRevision = state.revision;
@@ -305,6 +333,7 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
         // owns the state now.
         if (!isCurrentLifecycle(capturedLifecycle)) return false;
         expectedVersionRef.current = response.draft?.documentVersion ?? null;
+        hydrationReadyRef.current = true;
         lastSavedRevisionRef.current = capturedRevision;
         setLastError(null);
         setConflict(null);
@@ -432,6 +461,15 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
       return;
     }
     if (conflict) return; // paused during conflict
+    // HYDRATION GATE: an edit made before the server version state is known
+    // is honestly reported as unsaved, but no PUT is scheduled — the pending
+    // revision will be picked up once hydration completes (syncServerVersion
+    // / setExpectedVersion re-arm below) instead of going out with null.
+    if (!hydrationReadyRef.current) {
+      setHasUnsavedChanges(true);
+      setSaveState('unsaved');
+      return;
+    }
     setHasUnsavedChanges(true);
     setSaveState('unsaved');
     scheduleSave(AUTOSAVE_DEBOUNCE_MS);
@@ -485,6 +523,7 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     const capturedLifecycle = currentLifecycleRef.current;
     const state = useEditorStore.getState();
     const capturedDocument = state.document;
+    if (!hydrationReadyRef.current) return;
     if (lastSavedRevisionRef.current >= state.revision) return;
     const body = JSON.stringify({
       expectedDocumentVersion: expectedVersionRef.current,
@@ -553,17 +592,50 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     return false;
   }, [runSave]);
 
-  const resolveKeepMine = useCallback((): void => {
-    setConflict(null);
+  // Version-only synchronization: installs the server version WITHOUT
+  // touching local content, revision, or the saved baseline. Used when the
+  // server content must NOT be applied (dirty-skip hydration, Keep Mine
+  // recovery): pending local revisions stay pending and the next autosave
+  // carries the installed version. Also completes initial hydration.
+  const syncServerVersion = useCallback((version: number | null, capturedLifecycle: { topicId: number; lessonId: number; generation: number }): void => {
+    if (!isCurrentLifecycle(capturedLifecycle)) return;
+    expectedVersionRef.current = version;
+    hydrationReadyRef.current = true;
+    if (!enabled || conflictRef.current != null) return;
+    if (useEditorStore.getState().revision <= lastSavedRevisionRef.current) return;
+    setHasUnsavedChanges(true);
     setSaveState('unsaved');
     scheduleSave(AUTOSAVE_DEBOUNCE_MS);
-  }, [scheduleSave]);
+  }, [enabled, isCurrentLifecycle, scheduleSave]);
+
+  const resolveKeepMine = useCallback((): void => {
+    // Keep Mine = persist the LOCAL content on top of the CURRENT server
+    // version. The ref may hold null (never hydrated) or a stale version —
+    // reusing either would 409 again. Fetch the fresh document through the
+    // existing GET (no new endpoint), install ONLY its version (never its
+    // content over the dirty store), then re-arm the debounce. A GET failure
+    // is not a successful sync: the conflict stays open for retry.
+    const capturedLifecycle = currentLifecycleRef.current;
+    void (async (): Promise<void> => {
+      try {
+        const server = await lessonDocumentApi.getDocument(capturedLifecycle.topicId, capturedLifecycle.lessonId);
+        if (!isCurrentLifecycle(capturedLifecycle)) return;
+        syncServerVersion(server.draft?.documentVersion ?? null, capturedLifecycle);
+        setConflict(null);
+      } catch {
+        if (!isCurrentLifecycle(capturedLifecycle)) return;
+        setConflict((prev) => prev ?? { serverDocumentVersion: null });
+        setSaveState('conflict');
+      }
+    })();
+  }, [isCurrentLifecycle, syncServerVersion]);
 
   const resolveLoadServer = useCallback((): void => {
     setConflict(null);
     setSaveState('saved');
     onReloadServerRef.current?.();
   }, []);
+
 
   const setExpectedVersion = useCallback((version: number | null, capturedLifecycle: { topicId: number; lessonId: number; generation: number }): void => {
     // Lifecycle identity guard: reject calls from a previous lifecycle.
@@ -572,6 +644,7 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     // NEVER mix closure-lessonId with ref-generation.
     if (!isCurrentLifecycle(capturedLifecycle)) return;
     expectedVersionRef.current = version;
+    hydrationReadyRef.current = true;
     // Hydration baseline: the caller has just REPLACED the local document with
     // the server snapshot (applyServerDraft), so the current revision is
     // persisted by construction — there is nothing to re-PUT. Marking it as
@@ -611,6 +684,7 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
     resolveKeepMine,
     resolveLoadServer,
     setExpectedVersion,
+    syncServerVersion,
     discardChanges,
     flush,
   };

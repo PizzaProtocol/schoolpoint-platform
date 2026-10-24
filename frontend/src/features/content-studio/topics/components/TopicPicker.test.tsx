@@ -135,12 +135,16 @@ describe('TopicPicker — server-side search', () => {
     expect(fixture.onChange).toHaveBeenCalledWith(expect.objectContaining({ id: 308 }));
   });
 
-  it('строка опции показывает вторичную строку (subjectName · статус)', async () => {
-    fixture.state.options = [makeTopic({ subjectName: 'Математика', status: 'PUBLISHED' })];
+  it('строка опции показывает название темы без статуса', async () => {
+    fixture.state.options = [
+      makeTopic({ subjectName: 'Математика', status: 'PUBLISHED', title: 'Present Simple' }),
+    ];
     const user = userEvent.setup();
     renderPicker();
 
     await user.click(screen.getByRole('combobox'));
-    expect(await screen.findByRole('option', { name: /Математика · Опубликована/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Present Simple' })).toBeInTheDocument();
+    expect(screen.queryByText('Опубликована')).not.toBeInTheDocument();
+    expect(screen.queryByText('Черновик')).not.toBeInTheDocument();
   });
 });

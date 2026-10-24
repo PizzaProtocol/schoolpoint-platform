@@ -5,7 +5,7 @@ import type { Exercise, ExerciseCreateRequest, ExerciseUpdateRequest } from '../
 
 export function useExercises(filters?: ExerciseFilters, page = 0, size = 20, enabled = true) {
   return useQuery({
-    queryKey: exerciseKeys.list(filters),
+    queryKey: exerciseKeys.list(filters, page, size),
     queryFn: () => exercisesApi.list({ ...filters, page, size }),
     enabled,
   });

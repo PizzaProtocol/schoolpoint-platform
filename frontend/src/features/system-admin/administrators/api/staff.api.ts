@@ -1,8 +1,9 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
 import { NotFoundError } from '../../../../shared/api/errors';
 import type { StaffStats, StaffDetails, StaffAuditEvent, StaffListResponse, StaffListRequest, ResetPasswordResponse } from '../types/staff.types';
 
-const ENDPOINT = '/api/v1/admin/staff';
+const ENDPOINT = API_ENDPOINTS.admin.staff;
 
 function buildListParams(req: StaffListRequest): string {
   const params = new URLSearchParams();
@@ -85,7 +86,7 @@ export const staffApi = {
     if (!userId) {
       throw new Error('User id is required for password reset');
     }
-    return await apiClient.post<ResetPasswordResponse>(`/api/v1/admin/staff/${userId}/password-reset`, { newPassword });
+    return await apiClient.post<ResetPasswordResponse>(API_ENDPOINTS.admin.staffPasswordReset(userId), { newPassword });
   },
 
   getAuditLog: async (id: number): Promise<StaffAuditEvent[]> => {

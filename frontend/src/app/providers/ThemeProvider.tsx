@@ -12,6 +12,7 @@ import { ThemeProvider as MuiThemeProvider, createTheme } from '@mui/material/st
 import { ruRU } from '@mui/material/locale';
 import CssBaseline from '@mui/material/CssBaseline';
 import { lightTheme, darkTheme } from '../../shared/design-system/themes';
+import { readAppAccentPrimary, getAccentContrastText } from '../../shared/design-system/appAccent';
 import { useSettings } from './SettingsProvider';
 import type { ThemeMode } from '../../shared/types/settings';
 
@@ -36,11 +37,7 @@ const resolveMode = (
   return preference;
 };
 
-const readAccentPrimary = (): string => {
-  if (typeof document === 'undefined') return '#4ADE80';
-  const val = document.documentElement.style.getPropertyValue('--accent-primary');
-  return val.trim() || '#4ADE80';
-};
+const readAccentPrimary = (): string => readAppAccentPrimary();
 
 interface AppThemeProviderProps {
   children: ReactNode;
@@ -64,6 +61,7 @@ export const ThemeProvider: React.FC<AppThemeProviderProps> = ({ children }) => 
   // Listen for system color scheme when in SYSTEM mode
   useEffect(() => {
     if (preference !== 'system') return;
+    if (typeof window === 'undefined' || typeof window.matchMedia === 'undefined') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = (e: MediaQueryListEvent) => setMode(e.matches ? 'dark' : 'light');
     mq.addEventListener('change', handler);
@@ -78,8 +76,11 @@ export const ThemeProvider: React.FC<AppThemeProviderProps> = ({ children }) => 
 
   // Watch for accent color changes on :root so MUI can recalculate alpha() correctly.
   // Uses accentPrimaryRef to avoid re-creating the observer on every accent change.
+  // Source of truth: AccentColorManager.applyAccentColor writes `--accent-primary`
+  // as an inline style on documentElement, so observing `style` is sufficient;
+  // this provider never writes `style` itself (only `data-sp-theme`), hence no loop.
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
     const observer = new MutationObserver(() => {
       const next = readAccentPrimary();
       if (next !== accentPrimaryRef.current) setAccentPrimary(next);
@@ -97,13 +98,15 @@ export const ThemeProvider: React.FC<AppThemeProviderProps> = ({ children }) => 
 
   // We rebuild the theme dynamically here to inject the raw hex color
   // into primary.main, bypassing the var() which crashes MUI's color manipulator.
+  // contrastText is derived from the live accent (WCAG ratio between the two
+  // existing tokens) instead of a fixed value.
   const theme = useMemo(
     () =>
       createTheme(mode === 'light' ? lightTheme : darkTheme, {
         palette: {
           primary: {
             main: accentPrimary,
-            contrastText: '#0F172A',
+            contrastText: getAccentContrastText(accentPrimary),
           },
         },
       }, ruRU),

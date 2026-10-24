@@ -104,13 +104,20 @@ export function useAssetObjectUrl(assetUuid: string | null | undefined): string 
   return url;
 }
 
-/** Trigger an attachment download (auth via Authorization header, blob). */
-export async function downloadAssetUsingAuth(assetUuid: string): Promise<void> {
+/**
+ * Trigger an attachment download (auth via Authorization header, blob).
+ *
+ * `filename` is the original file name when the caller knows it (the block
+ * stores it as `data.title`). Without it the browser would save the file under
+ * the storage UUID — the server's `Content-Disposition` filename is lost here,
+ * because the bytes are fetched through axios and re-exposed as an object URL.
+ */
+export async function downloadAssetUsingAuth(assetUuid: string, filename?: string): Promise<void> {
   const blob = await lessonDocumentApi.downloadAsset(assetUuid);
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = objectUrl;
-  link.download = assetUuid;
+  link.download = filename ?? assetUuid;
   link.click();
   URL.revokeObjectURL(objectUrl);
 }

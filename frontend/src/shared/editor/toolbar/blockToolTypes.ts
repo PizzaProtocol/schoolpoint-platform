@@ -33,6 +33,7 @@ export type AddBlockTool =
   | 'IMAGE'
   | 'AUDIO'
   | 'PDF'
+  | 'EPUB'
   | 'YOUTUBE'
   | 'ANSWER_INPUT'
   | 'NEW_QUESTION'

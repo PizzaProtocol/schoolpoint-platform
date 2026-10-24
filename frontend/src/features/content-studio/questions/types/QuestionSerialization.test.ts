@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type {
   ContentBlock,
+  AnswerPlaceholderContentBlock,
   PlaceholderSettings,
   InputQuestionContent,
   InputDefinition,
@@ -20,7 +21,7 @@ import {
 
 /* ── Helpers ── */
 
-function makePlaceholder(id: string, expectedType: ContentBlock['expectedType']): ContentBlock {
+function makePlaceholder(id: string, expectedType: AnswerPlaceholderContentBlock['expectedType']): ContentBlock {
   return { type: 'answer_placeholder', id, expectedType } as ContentBlock;
 }
 

@@ -12,6 +12,10 @@ jobs:
   permission-catalog:
     name: Permission Catalog Integrity
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: frontend
@@ -30,13 +34,16 @@ jobs:
         run: npm ci
 
       - name: 1. Verify permission extraction is in sync with backend
+        if: matrix.shard == 1
         run: node scripts/extract-permissions.mjs --check
 
       - name: 2. Validate permission catalog
+        if: matrix.shard == 1
         run: node scripts/validate-permissions.mjs
 
       - name: 3. TypeScript type check
+        if: matrix.shard == 1
         run: npx tsc --noEmit -p tsconfig.app.json
 
-      - name: 4. Unit tests
-        run: npx vitest run
+      - name: 4. Unit tests (shard ${{ matrix.shard }}/4)
+        run: npx vitest run --shard=${{ matrix.shard }}/4

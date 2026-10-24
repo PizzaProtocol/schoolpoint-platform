@@ -1,4 +1,14 @@
 import type { EntityMetadata } from './types/entity';
+import type {
+  ApiConfig,
+  ApprovalConfig,
+  AuditConfig,
+  EntityPermissions,
+  ExportConfig,
+  ImportConfig,
+  SearchConfig,
+  SortingConfig,
+} from './types/entity';
 import type { FieldMetadata, FieldType, ValidationRules, SelectOption, FieldPermissions, FieldCondition } from './types/field';
 import type { RelationMetadata } from './types/relation';
 import type { LayoutMetadata } from './types/layout';
@@ -19,13 +29,13 @@ export function defineEntity(config: EntityDefinition): EntityMetadata {
     layout: config.layout,
     actions: config.actions,
     permissions: config.permissions,
-    search: config.search ?? { enabled: false },
-    sorting: config.sorting ?? { enabled: false },
+    search: { enabled: false, ...config.search },
+    sorting: { enabled: false, ...config.sorting },
     pagination: config.pagination,
-    export: config.export ?? { enabled: false },
-    import: config.import ?? { enabled: false },
-    audit: config.audit ?? { enabled: false },
-    approval: config.approval ?? { enabled: false },
+    export: { enabled: false, ...config.export },
+    import: { enabled: false, ...config.import },
+    audit: { enabled: false, ...config.audit },
+    approval: { enabled: false, ...config.approval },
     plugins: config.plugins,
     pluginConfigs: config.pluginConfigs,
     documentation: config.documentation,
@@ -41,67 +51,26 @@ export interface EntityDefinition {
   tags?: string[];
   api: {
     endpoint: string;
-    queryKey?: string[];
-    methods?: {
-      list?: string;
-      getById?: string;
-      create?: string;
-      update?: string;
-      patch?: string;
-      delete?: string;
-    };
+    queryKey: string[];
+    methods?: ApiConfig['methods'];
   };
   fields: FieldMetadata[];
   relations?: RelationMetadata[];
   layout?: LayoutMetadata;
   actions?: ActionMetadata[];
-  permissions?: {
-    view?: string;
-    create?: string;
-    update?: string;
-    delete?: string;
-  };
-  search?: {
-    enabled?: boolean;
-    fields?: string[];
-    placeholder?: string;
-    minLength?: number;
-    debounceMs?: number;
-    mode?: 'client' | 'server';
-  };
-  sorting?: {
-    enabled?: boolean;
-    defaultField?: string;
-    defaultDirection?: 'asc' | 'desc';
-    serverSide?: boolean;
-  };
+  permissions?: EntityPermissions;
+  search?: Partial<SearchConfig>;
+  sorting?: Partial<SortingConfig>;
   pagination?: {
     enabled?: boolean;
     defaultPageSize?: number;
     pageSizeOptions?: number[];
     serverSide?: boolean;
   };
-  export?: {
-    enabled?: boolean;
-    formats?: ('csv' | 'xlsx' | 'pdf')[];
-    maxRows?: number;
-  };
-  import?: {
-    enabled?: boolean;
-    formats?: ('csv' | 'xlsx')[];
-    maxFileSize?: number;
-    template?: boolean;
-  };
-  audit?: {
-    enabled?: boolean;
-    fields?: string[];
-    events?: ('create' | 'update' | 'delete' | 'view')[];
-  };
-  approval?: {
-    enabled?: boolean;
-    workflow?: string;
-    requiredFor?: ('create' | 'update' | 'delete')[];
-  };
+  export?: Partial<ExportConfig>;
+  import?: Partial<ImportConfig>;
+  audit?: Partial<AuditConfig>;
+  approval?: Partial<ApprovalConfig>;
   plugins?: string[];
   pluginConfigs?: Record<string, Record<string, unknown>>;
   documentation?: {

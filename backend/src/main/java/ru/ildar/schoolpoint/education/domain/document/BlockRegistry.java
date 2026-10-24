@@ -40,6 +40,8 @@ public final class BlockRegistry {
                     SimpleBlockValidators.AUDIO)),
             Map.entry(BlockType.PDF, new BlockDefinition(BlockType.PDF, 1, true, true, true,
                     new PdfBlockValidator())),
+            Map.entry(BlockType.EPUB, new BlockDefinition(BlockType.EPUB, 1, true, true, true,
+                    new EpubBlockValidator())),
             Map.entry(BlockType.DRAWING, new BlockDefinition(BlockType.DRAWING, 1, true, true, true,
                     new DrawingBlockValidator())),
             Map.entry(BlockType.EXCALIDRAW, new BlockDefinition(BlockType.EXCALIDRAW, 1, false, false, true, null)),

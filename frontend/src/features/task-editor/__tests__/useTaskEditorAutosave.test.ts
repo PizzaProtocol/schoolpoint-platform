@@ -35,7 +35,7 @@ function setupExistingQuestion() {
           createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
           createTextNode('input_1', { x: 0, y: 160 }),
         ],
-    inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+    inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
   });
 }
 
@@ -57,6 +57,8 @@ describe('useTaskEditorAutosave', () => {
         createdBy: 1,
         activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1',
           versionNumber: 1,
           title: 'Test',
@@ -83,6 +85,7 @@ describe('useTaskEditorAutosave', () => {
         updatedAt: new Date().toISOString(),
         version: 2,
         versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -108,6 +111,8 @@ describe('useTaskEditorAutosave', () => {
         createdBy: 1,
         activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -118,6 +123,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -164,6 +170,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -174,6 +182,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -209,6 +218,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -219,6 +230,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -269,6 +281,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -279,6 +293,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -337,6 +352,8 @@ describe('useTaskEditorAutosave', () => {
         createdBy: 1,
         activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-new', versionNumber: 1, title: 'New', questionText: 'Q?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -347,6 +364,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 1, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       useTaskEditorStore.getState().setDocument({
@@ -357,7 +375,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Q?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       const { result } = renderHook(() => useTaskEditorAutosave(1));
@@ -378,6 +396,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -388,6 +408,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -411,6 +432,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -421,6 +444,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -470,6 +494,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -480,6 +506,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -543,6 +570,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -553,6 +582,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -573,6 +603,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValueOnce(firstPromise).mockResolvedValueOnce({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -583,6 +615,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 3, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -609,6 +642,8 @@ describe('useTaskEditorAutosave', () => {
         resolveFirst!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'First', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -619,6 +654,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -661,6 +697,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -671,6 +709,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -687,6 +726,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -697,6 +738,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 50, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       useTaskEditorStore.getState().setDocument({
@@ -710,7 +752,7 @@ describe('useTaskEditorAutosave', () => {
           createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
           createTextNode('input_1', { x: 0, y: 160 }),
         ],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       const { result } = renderHook(() => useTaskEditorAutosave(1));
@@ -765,7 +807,7 @@ describe('useTaskEditorAutosave', () => {
       createTextNode('text_1', { x: 0, y: 0 }, [p('Hello')]),
       createTextNode('input_1', { x: 0, y: 160 }),
     ],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(1));
@@ -789,6 +831,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'First', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -799,6 +843,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -880,6 +925,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.create).mockResolvedValueOnce({
         id: 'q-new', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-new', versionNumber: 1, title: 'New', questionText: 'Q?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -890,6 +937,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 1, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       useTaskEditorStore.getState().setDocument({
@@ -980,6 +1028,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -990,6 +1040,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1070,6 +1121,8 @@ describe('useTaskEditorAutosave', () => {
         .mockResolvedValueOnce({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1080,6 +1133,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 3, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1117,6 +1171,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1127,6 +1183,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       act(() => { useTaskEditorStore.getState().setTitle('Updated'); });
@@ -1161,6 +1218,8 @@ describe('useTaskEditorAutosave', () => {
         resolveFirst!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'First', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1171,6 +1230,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1189,6 +1249,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValueOnce(firstPromise).mockResolvedValueOnce({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1199,6 +1261,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 3, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1216,6 +1279,8 @@ describe('useTaskEditorAutosave', () => {
         resolveFirst!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'First', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1226,6 +1291,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1262,6 +1328,8 @@ describe('useTaskEditorAutosave', () => {
         resolveFirst!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Rev1', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1272,6 +1340,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1284,6 +1353,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1294,6 +1365,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1337,6 +1409,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1347,6 +1421,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1361,6 +1436,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockReturnValueOnce(firstPromise).mockResolvedValueOnce({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1371,6 +1448,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 3, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1389,6 +1467,8 @@ describe('useTaskEditorAutosave', () => {
         resolveFirst!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'First', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1399,6 +1479,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1433,6 +1514,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1443,6 +1526,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -1479,6 +1563,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 999,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'New Context', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1489,6 +1575,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
         return result2.current.flush();
       });
@@ -1538,6 +1625,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValueOnce({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1548,6 +1637,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 3, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       const ok = await act(async () => result.current.flush());
@@ -1566,6 +1656,8 @@ describe('useTaskEditorAutosave', () => {
         .mockResolvedValueOnce({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1576,6 +1668,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 3, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1635,8 +1728,10 @@ describe('useTaskEditorAutosave', () => {
       // 3. Resolve old save with success (simulates server responding despite abort)
       await act(async () => {
         resolvePut!({
-          id: 'q-1', createdBy: 1, activityId: 538,
+          id: 'q-1', createdBy: 1,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1647,6 +1742,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         });
       });
 
@@ -1691,6 +1787,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValueOnce({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'New', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1701,6 +1799,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 3, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       const ok = await act(async () => result.current.flush());
@@ -1718,6 +1817,8 @@ describe('useTaskEditorAutosave', () => {
         .mockResolvedValueOnce({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Second', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1728,6 +1829,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 3, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1818,6 +1920,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Changed', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1828,6 +1932,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
     });
@@ -1845,7 +1950,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Q?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(1));
@@ -1861,6 +1966,8 @@ describe('useTaskEditorAutosave', () => {
         resolveCreate!({
           id: 'q-new', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-new', versionNumber: 1, title: 'New', questionText: 'Q?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1871,6 +1978,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 1, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
     });
@@ -1879,6 +1987,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1889,6 +1999,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1948,6 +2059,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValue({
         id: 'q-1', createdBy: 1, activityId: 538,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-1', versionNumber: 1, title: 'Test', questionText: 'What?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -1958,6 +2071,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       setupExistingQuestion();
@@ -1996,6 +2110,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'First', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2006,6 +2122,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
     });
@@ -2040,7 +2157,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Different question?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different question?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
@@ -2053,6 +2170,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Context A Title', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2063,6 +2182,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -2075,6 +2195,8 @@ describe('useTaskEditorAutosave', () => {
       vi.mocked(questionsApi.updateVersion).mockResolvedValueOnce({
         id: 'q-2', createdBy: 1, activityId: 999,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-2', versionNumber: 1, title: 'Context B Title', questionText: 'Different question?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2085,6 +2207,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       const ok = await act(async () => result2.current.flush());
@@ -2128,7 +2251,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Different?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(2));
@@ -2138,6 +2261,8 @@ describe('useTaskEditorAutosave', () => {
         resolveCreate!({
           id: 'q-new-a', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-new-a', versionNumber: 1, title: 'New A', questionText: 'Q?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2148,6 +2273,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 1, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -2173,7 +2299,7 @@ describe('useTaskEditorAutosave', () => {
         questionText: 'Q?',
         explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Q?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
 
       renderHook(() => useTaskEditorAutosave(1));
@@ -2192,6 +2318,8 @@ describe('useTaskEditorAutosave', () => {
         resolveCreate!({
           id: 'q-new', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-new', versionNumber: 1, title: 'New', questionText: 'Q?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2202,6 +2330,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 1, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -2236,6 +2365,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Context A', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2246,6 +2377,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 
@@ -2254,13 +2386,15 @@ describe('useTaskEditorAutosave', () => {
         questionId: 'q-2', versionId: 'v-2', expectedVersion: 1,
         title: 'Context B', questionText: 'Different?', explanation: '',
         nodes: [createTextNode('input_1', { x: 0, y: 0 }, [p('Different?')])],
-        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: [], caseSensitive: false }],
+        inputs: [{ id: 'answer_1', inputType: 'TEXT', correctAnswers: ['42'], caseSensitive: false }],
       });
       const { result: result2 } = renderHook(() => useTaskEditorAutosave(2));
 
       vi.mocked(questionsApi.updateVersion).mockResolvedValueOnce({
         id: 'q-2', createdBy: 1, activityId: 999,
         currentVersion: {
+          sentenceBuilderContent: null,
+          answerFeedbackMode: 'IMMEDIATE',
           id: 'v-2', versionNumber: 1, title: 'Context B', questionText: 'Different?',
           explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
           xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2271,6 +2405,7 @@ describe('useTaskEditorAutosave', () => {
         publishedVersion: null, snapshotId: null,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         version: 2, versions: [],
+        exerciseId: null,
       } as QuestionResponse);
 
       act(() => { useTaskEditorStore.getState().setTitle('Context B Edited'); });
@@ -2327,6 +2462,8 @@ describe('useTaskEditorAutosave', () => {
         resolvePut!({
           id: 'q-1', createdBy: 1, activityId: 538,
           currentVersion: {
+            sentenceBuilderContent: null,
+            answerFeedbackMode: 'IMMEDIATE',
             id: 'v-1', versionNumber: 1, title: 'Updated', questionText: 'What?',
             explanation: '', questionType: 'INPUT', difficultyLevel: 2, points: 10,
             xpReward: null, status: 'DRAFT', contentScope: 'PRIVATE',
@@ -2337,6 +2474,7 @@ describe('useTaskEditorAutosave', () => {
           publishedVersion: null, snapshotId: null,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           version: 2, versions: [],
+          exerciseId: null,
         } as QuestionResponse);
       });
 

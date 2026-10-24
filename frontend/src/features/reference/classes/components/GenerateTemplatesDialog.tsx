@@ -19,7 +19,7 @@ export const GenerateTemplatesDialog: React.FC<GenerateTemplatesDialogProps> = (
   const { data: gradeLevels = [] } = useGradeLevels();
   const { data: classLetters = [] } = useClassLetters(true);
 
-  const activeLevels = useMemo(() => gradeLevels.filter((gl) => gl.active), [gradeLevels]);
+  const activeLevels = useMemo(() => gradeLevels.filter((gl) => gl.isActive), [gradeLevels]);
   const activeLetters = useMemo(() => classLetters.filter((cl) => cl.active), [classLetters]);
 
   const [selectedLevelIds, setSelectedLevelIds] = useState<Set<number>>(new Set());

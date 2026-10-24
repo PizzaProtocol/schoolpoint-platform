@@ -11,6 +11,7 @@ import {
   setTextColor,
   toggleLegacyMark,
 } from './textMarks';
+import type { TextMark } from './types';
 
 describe('normalizeMarks — legacy string marks', () => {
   it('deduplicates and applies canonical order', () => {
@@ -160,7 +161,7 @@ describe('mark helpers', () => {
   });
 
   it('getTextColor / getFontSize extract object mark values', () => {
-    const marks = ['bold', { type: 'textColor', color: '#FF0000' }, { type: 'fontSize', value: 24 }];
+    const marks: TextMark[] = ['bold', { type: 'textColor', color: '#FF0000' }, { type: 'fontSize', value: 24 }];
     expect(getTextColor(marks)).toBe('#FF0000');
     expect(getFontSize(marks)).toBe(24);
     expect(getTextColor(['bold'])).toBeUndefined();

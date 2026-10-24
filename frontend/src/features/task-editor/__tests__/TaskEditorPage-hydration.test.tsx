@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, act, waitFor } from '@testing-library/react';
+import { render, act, waitFor, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useTaskEditorStore } from '../model/editorStore';
 import type { QuestionResponse } from '../../content-studio/questions/types/Question';
@@ -17,10 +17,31 @@ vi.mock('../../content-studio/activities/hooks/useActivities', () => ({
   }),
 }));
 
-const mockUseTaskDocument = vi.fn();
-vi.mock('../hooks/useTaskDocument', () => ({
-  useTaskDocument: (...args: unknown[]) => mockUseTaskDocument(...args),
+vi.mock('../components/ActivityQuestionsPanel', () => ({
+  ActivityQuestionsPanel: ({ selectedQuestionId, onSelectQuestion }: { selectedQuestionId?: string | null; onSelectQuestion: (id: string) => void }) => {
+    return (
+      <div data-testid="questions-panel">
+        <button
+          data-testid="select-q-1"
+          onClick={() => onSelectQuestion('q-1')}
+          data-selected={selectedQuestionId === 'q-1' ? 'true' : 'false'}
+        >
+          Select q-1
+        </button>
+      </div>
+    );
+  },
+  UnsupportedQuestionDetail: () => <div data-testid="unsupported-detail">Unsupported</div>,
 }));
+
+const mockUseTaskDocument = vi.fn();
+vi.mock('../hooks/useTaskDocument', async () => {
+  const actual = await vi.importActual('../hooks/useTaskDocument');
+  return {
+    ...actual,
+    useTaskDocument: (...args: unknown[]) => mockUseTaskDocument(...args),
+  };
+});
 
 vi.mock('../hooks/useTaskEditorAutosave', () => ({
   useTaskEditorAutosave: () => ({
@@ -49,8 +70,9 @@ function makeQuestion(overrides: Partial<QuestionResponse> = {}): QuestionRespon
   return {
     id: 'q-1',
     createdBy: 1,
-    activityId: 100,
     currentVersion: {
+      sentenceBuilderContent: null,
+      answerFeedbackMode: 'IMMEDIATE',
       id: 'v-1',
       versionNumber: 1,
       title: 'Original Title',
@@ -85,6 +107,7 @@ function makeQuestion(overrides: Partial<QuestionResponse> = {}): QuestionRespon
     updatedAt: new Date().toISOString(),
     version: 1,
     versions: [],
+    exerciseId: null,
     ...overrides,
   };
 }
@@ -120,6 +143,12 @@ describe('TaskEditorPage hydration lifecycle', () => {
     it('TEST E1: local edit persists after React Query refetch with same question.id', async () => {
       renderPage();
 
+      // Explicit selection of q-1 — component requires selectedQuestionId.
+      await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
+
       await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
       });
@@ -128,7 +157,13 @@ describe('TaskEditorPage hydration lifecycle', () => {
       const textNode = nodesAfterHydration.find((n) => n.type === 'TEXT') as TaskTextNode;
       expect(textNode).toBeDefined();
       expect(textNode.data.children).toEqual([
-        { type: 'paragraph', children: [{ type: 'text', text: 'Original node text' }] },
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', text: 'Original node text' },
+            { type: 'inline-answer', id: 'input_1', answerType: 'TEXT' },
+          ],
+        },
       ]);
 
       act(() => {
@@ -167,6 +202,11 @@ describe('TaskEditorPage hydration lifecycle', () => {
 
     it('TEST E2: refetch with modified backend content preserves local edits (same question.id)', async () => {
       renderPage();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
 
       await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
@@ -212,6 +252,11 @@ describe('TaskEditorPage hydration lifecycle', () => {
       renderPage();
 
       await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
+
+      await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
       });
 
@@ -235,6 +280,11 @@ describe('TaskEditorPage hydration lifecycle', () => {
 
     it('TEST E4: refetch with empty questions does NOT reset dirty document', async () => {
       renderPage();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('select-q-1')).toBeInTheDocument();
+      }, { timeout: 5000 });
+      fireEvent.click(screen.getByTestId('select-q-1'));
 
       await waitFor(() => {
         expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
@@ -261,6 +311,48 @@ describe('TaskEditorPage hydration lifecycle', () => {
       expect(useTaskEditorStore.getState().isDirty).toBe(true);
       expect(useTaskEditorStore.getState().document.title).toBe('User Edit');
       expect(useTaskEditorStore.getState().document.questionId).toBe('q-1');
+    });
+  });
+
+  describe('Invariant F: options-based question does not loop or attach', () => {
+    it('TEST F1: SINGLE_CHOICE (content null) renders without update-depth loop and stays unattached', async () => {
+      // Regression: choice-based versions store data in `options` with
+      // `contentJson` = null (backend SSOT). Hydration must neither throw
+      // "Maximum update depth exceeded" (resetDocument re-firing its own
+      // effect) nor attach the unsupported question to the store — attaching
+      // would arm the autosave UPDATE path (questionType INPUT, options []),
+      // silently converting the choice question on the next save.
+      const base = makeQuestion({ id: 'q-choice-1' });
+      const choiceQuestion: QuestionResponse = {
+        ...base,
+        currentVersion: {
+          ...base.currentVersion!,
+          questionType: 'SINGLE_CHOICE',
+          content: null,
+          options: [
+            { id: 'o-1', text: 'go', correct: false, orderNumber: 0 },
+            { id: 'o-2', text: 'goes', correct: true, orderNumber: 1 },
+          ],
+        },
+      };
+      mockUseTaskDocument.mockReturnValue({
+        data: [choiceQuestion],
+        isLoading: false,
+      });
+
+      renderPage();
+
+      // Settles without throwing: pre-fix this render looped resetDocument
+      // until React raised "Maximum update depth exceeded".
+      await waitFor(() => {
+        expect(useTaskEditorStore.getState().document.title).toBe('Test Activity');
+      });
+
+      // Unsupported question stays unattached: no questionId/versionId, clean
+      // state, so autosave can only CREATE (never UPDATE/clobber it).
+      expect(useTaskEditorStore.getState().document.questionId).toBeNull();
+      expect(useTaskEditorStore.getState().document.versionId).toBeNull();
+      expect(useTaskEditorStore.getState().isDirty).toBe(false);
     });
   });
 });

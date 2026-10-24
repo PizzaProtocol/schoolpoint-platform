@@ -19,6 +19,8 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import { usePdfDocument } from '../../../pdf-form/hooks/usePdfDocument';
 import { PdfViewer } from '../../../pdf-form/components/PdfViewer';
+import { usePdfNightMode } from '../../../pdf-form/hooks/usePdfNightMode';
+import { PdfShellThemeProvider } from '../../../pdf-form/components/PdfShellThemeProvider';
 import { ImageViewer } from '../../../pdf-form/components/ImageViewer';
 import { usePdfFormFill } from '../../../pdf-form/hooks/usePdfFormFill';
 import { pdfExerciseDocumentApi, type PdfExerciseAnswerResult } from '../api/pdfExerciseDocument.api';
@@ -57,6 +59,9 @@ export function ExerciseSolverDialog({
   const [result, setResult] = useState<PdfExerciseAnswerResult | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const { pdf, isLoading: isLoadingPdf, error: pdfError, loadDocument, resetDocument } = usePdfDocument();
+  // Page night mode (Phase 3): follows the stored preference, no switcher on
+  // this toolbar-less surface. FILL runtime and answers untouched.
+  const pdfNight = usePdfNightMode();
   const submitMutation = useSubmitPdfAnswers(exerciseId);
 
   const selectedDoc = useMemo(
@@ -267,6 +272,11 @@ export function ExerciseSolverDialog({
         )}
 
         {selectedDoc && !isLoadingFile && !isLoadingPdf && !(fileError || pdfError) && (
+          // Scoped PDF shell theme (Phase 2): the viewer surface follows the
+          // stored PDF preference (system/light/dark) with accent + ruRU, no
+          // switcher here (toolbar-less surface). Header, tabs, alerts and
+          // submit stay in the app theme; FILL runtime and answers untouched.
+          <PdfShellThemeProvider>
           <Box sx={{ flex: 1, overflow: 'hidden', p: 2 }}>
             {!isImage && pdf && (
               <PdfViewer
@@ -291,6 +301,7 @@ export function ExerciseSolverDialog({
                 onFillSetFieldRef={fill.setFieldRef}
                 onFillClearActiveField={() => fill.setActiveFieldId(null)}
                 isStudentPreview
+                nightMode={pdfNight.enabled}
               />
             )}
             {isImage && fileUrl && (
@@ -319,6 +330,7 @@ export function ExerciseSolverDialog({
               />
             )}
           </Box>
+          </PdfShellThemeProvider>
         )}
       </Box>
     </Dialog>

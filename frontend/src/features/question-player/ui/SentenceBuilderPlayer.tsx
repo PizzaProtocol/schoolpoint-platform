@@ -10,6 +10,11 @@ export interface SentenceBuilderPlayerProps {
   onChange?: (answer: { tokenIds: string[] }) => void;
   disabled?: boolean;
   shuffleKey?: number;
+  /**
+   * When `false`, the bank keeps the order of `tokens` (authored presentation
+   * order). Default `true` preserves the legacy random order for students.
+   */
+  shuffle?: boolean;
 }
 
 export const SentenceBuilderPlayer: React.FC<SentenceBuilderPlayerProps> = ({
@@ -18,6 +23,7 @@ export const SentenceBuilderPlayer: React.FC<SentenceBuilderPlayerProps> = ({
   onChange,
   disabled = false,
   shuffleKey = 0,
+  shuffle = true,
 }) => {
   const [bankTokens, setBankTokens] = useState<SentenceToken[]>([]);
   const [selectedTokens, setSelectedTokens] = useState<SentenceToken[]>([]);
@@ -33,10 +39,10 @@ export const SentenceBuilderPlayer: React.FC<SentenceBuilderPlayerProps> = ({
       setSelectedTokens(selected);
       setBankTokens(remaining);
     } else {
-      setBankTokens(shuffleTokens(tokens));
+      setBankTokens(shuffle ? shuffleTokens(tokens) : [...tokens]);
       setSelectedTokens([]);
     }
-  }, [tokens, value?.tokenIds, shuffleKey]);
+  }, [tokens, value?.tokenIds, shuffleKey, shuffle]);
 
   const emitChange = (newSelected: SentenceToken[]) => {
     setSelectedTokens(newSelected);
@@ -58,7 +64,7 @@ export const SentenceBuilderPlayer: React.FC<SentenceBuilderPlayerProps> = ({
 
   const handleReset = () => {
     if (disabled) return;
-    setBankTokens(shuffleTokens(tokens));
+    setBankTokens(shuffle ? shuffleTokens(tokens) : [...tokens]);
     emitChange([]);
   };
 
@@ -152,6 +158,7 @@ export const SentenceBuilderPlayer: React.FC<SentenceBuilderPlayerProps> = ({
             bankTokens.map((token) => (
               <Box
                 key={token.id}
+                data-testid={`sentence-bank-token-${token.id}`}
                 onClick={() => handleSelectWord(token)}
                 sx={chipBaseSx}
               >
@@ -271,6 +278,7 @@ export const SentenceBuilderPlayer: React.FC<SentenceBuilderPlayerProps> = ({
                   } as any}
                 >
                   <Box
+                    data-testid={`sentence-answer-token-${token.id}`}
                     onClick={() => handleDeselectWord(token)}
                     sx={{
                       ...chipBaseSx,

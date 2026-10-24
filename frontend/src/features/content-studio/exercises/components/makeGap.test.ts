@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { splitTextForGap, makeGap } from './makeGap';
-import type { ContentBlock, AnswerPlaceholderContentBlock } from '../../../questions/types/Question';
+import type { ContentBlock, AnswerPlaceholderContentBlock } from '../../questions/types/Question';
 
 describe('splitTextForGap', () => {
   it('splits text in the middle', () => {

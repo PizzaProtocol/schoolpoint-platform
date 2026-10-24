@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LessonEditorHeader } from './LessonEditorHeader';
 import type { SaveState } from '../hooks/useLessonAutosave';
+import type { LessonStatus } from '../../content-studio/lessons/types/Lesson';
 
 const navigate = vi.fn();
 
@@ -18,8 +19,10 @@ vi.mock('@/shared/context/academic/useAcademicContext', () => ({
   }),
 }));
 
+const editorContext = vi.hoisted(() => ({ readOnly: false }));
+
 vi.mock('./LessonEditorContext', () => ({
-  useLessonEditorContext: () => ({ lessonId: 7, topicId: 5 }),
+  useLessonEditorContext: () => ({ lessonId: 7, topicId: 5, readOnly: editorContext.readOnly }),
 }));
 
 vi.mock('../model/editorStore', () => ({
@@ -68,8 +71,7 @@ vi.mock('../../document-export/types/ExportDocument', () => ({
 const BASE_PROPS = {
   lessonTitle: 'Урок 1',
   topicTitle: 'Сложение и вычитание чисел в пределах 20',
-  published: false,
-  archived: false,
+  status: 'DRAFT' as LessonStatus | null,
   canPublish: true,
   lifecycleBusy: false,
   saveState: 'saved' as SaveState,
@@ -86,13 +88,14 @@ const BASE_PROPS = {
   titleSaveError: null,
 };
 
-function renderHeader(): void {
-  render(<LessonEditorHeader {...BASE_PROPS} />);
+function renderHeader(overrides: Partial<typeof BASE_PROPS> = {}): void {
+  render(<LessonEditorHeader {...BASE_PROPS} {...overrides} />);
 }
 
 describe('LessonEditorHeader navigation', () => {
   beforeEach(() => {
     navigate.mockReset();
+    editorContext.readOnly = false;
   });
 
   it('renders the academic context trail under the title', () => {
@@ -107,5 +110,59 @@ describe('LessonEditorHeader navigation', () => {
     await waitFor(() => {
       expect(navigate).toHaveBeenCalledWith('/content/topics/5/lessons');
     });
+  });
+});
+
+describe('LessonEditorHeader lifecycle status (server lesson.status)', () => {
+  beforeEach(() => {
+    navigate.mockReset();
+    editorContext.readOnly = false;
+  });
+
+  it('черновик: бейдж «Черновик» и доступная кнопка «Опубликовать»', () => {
+    renderHeader({ status: 'DRAFT' });
+    expect(screen.getByText('Черновик')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Опубликовать/ })).toBeInTheDocument();
+  });
+
+  it('опубликованный урок: бейдж «Опубликован», действие публикации сохранено', async () => {
+    const user = userEvent.setup();
+    renderHeader({ status: 'PUBLISHED' });
+
+    expect(screen.getByText('Опубликован')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Опубликовать/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
+    expect(await screen.findByRole('menuitem', { name: 'Снять с публикации' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'В архив' })).toBeInTheDocument();
+  });
+
+  it('архивный урок: бейдж «В архиве», кнопки «Опубликовать» нет', () => {
+    renderHeader({ status: 'ARCHIVED' });
+    expect(screen.getByText('В архиве')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Опубликовать/ })).toBeNull();
+  });
+
+  it('архивный урок: в меню «Восстановить» и нет «В архив»', async () => {
+    const user = userEvent.setup();
+    renderHeader({ status: 'ARCHIVED' });
+
+    await user.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
+    expect(await screen.findByRole('menuitem', { name: 'Восстановить' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'В архив' })).toBeNull();
+  });
+
+  it('архивный урок: название не редактируется даже при readOnly=false', () => {
+    renderHeader({ status: 'ARCHIVED' });
+    // Заголовок выводится текстом (без возможности правки) — клик не открывает поле ввода.
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('незагруженный статус: бейдж не показывается, lifecycle-действия не предлагаются', () => {
+    renderHeader({ status: null });
+    expect(screen.queryByText('Черновик')).toBeNull();
+    expect(screen.queryByText('В архиве')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Опубликовать/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Дополнительные действия' })).toBeNull();
   });
 });

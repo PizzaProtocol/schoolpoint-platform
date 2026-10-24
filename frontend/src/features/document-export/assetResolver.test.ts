@@ -8,13 +8,13 @@ vi.mock('../../shared/services/auth', () => ({
 }));
 
 const authStorageService = vi.mocked(
-  await import('../../shared/services/auth'),
-).authStorageService;
+  (await import('../../shared/services/auth')).authStorageService,
+);
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
 
 function mockFetchResponse(
-  body: ArrayBuffer | Uint8Array = new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+  body: ArrayBuffer | Uint8Array<ArrayBuffer> = new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
   opts: {
     ok?: boolean;
     status?: number;
@@ -152,7 +152,7 @@ describe('assetResolver', () => {
 
   it('returns empty when backend returns 403', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { ok: false, status: 403 }),
+      mockFetchResponse(new Uint8Array(), { ok: false, status: 403 }),
     );
 
     const result = await resolveAssetToDataUrl('550e8400-e29b-41d4-a716-446655440000');
@@ -162,7 +162,7 @@ describe('assetResolver', () => {
 
   it('returns empty when backend returns 404', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { ok: false, status: 404 }),
+      mockFetchResponse(new Uint8Array(), { ok: false, status: 404 }),
     );
 
     const result = await resolveAssetToDataUrl('550e8400-e29b-41d4-a716-446655440000');
@@ -173,7 +173,7 @@ describe('assetResolver', () => {
   it('returns empty when backend returns 400 (UUID→Long mismatch)', async () => {
     // Backend controller binds @PathVariable Long but receives UUID string
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { ok: false, status: 400 }),
+      mockFetchResponse(new Uint8Array(), { ok: false, status: 400 }),
     );
 
     const result = await resolveAssetToDataUrl('550e8400-e29b-41d4-a716-446655440000');
@@ -185,7 +185,7 @@ describe('assetResolver', () => {
 
   it('rejects text/html response', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: 'text/html' }),
+      mockFetchResponse(new Uint8Array(), { contentType: 'text/html' }),
     );
 
     const result = await resolveAssetToDataUrl(
@@ -197,7 +197,7 @@ describe('assetResolver', () => {
 
   it('rejects application/javascript response', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: 'application/javascript' }),
+      mockFetchResponse(new Uint8Array(), { contentType: 'application/javascript' }),
     );
 
     const result = await resolveAssetToDataUrl(
@@ -209,7 +209,7 @@ describe('assetResolver', () => {
 
   it('accepts image/jpeg', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: 'image/jpeg' }),
+      mockFetchResponse(new Uint8Array(), { contentType: 'image/jpeg' }),
     );
 
     const result = await resolveAssetToDataUrl(
@@ -221,7 +221,7 @@ describe('assetResolver', () => {
 
   it('accepts image/webp', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: 'image/webp' }),
+      mockFetchResponse(new Uint8Array(), { contentType: 'image/webp' }),
     );
 
     const result = await resolveAssetToDataUrl(
@@ -233,7 +233,7 @@ describe('assetResolver', () => {
 
   it('accepts image/gif', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: 'image/gif' }),
+      mockFetchResponse(new Uint8Array(), { contentType: 'image/gif' }),
     );
 
     const result = await resolveAssetToDataUrl(
@@ -247,7 +247,7 @@ describe('assetResolver', () => {
 
   it('rejects asset exceeding size limit via Content-Length', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentLength: 11 * 1024 * 1024 }), // 11 MB
+      mockFetchResponse(new Uint8Array(), { contentLength: 11 * 1024 * 1024 }), // 11 MB
     );
 
     const result = await resolveAssetToDataUrl(
@@ -340,7 +340,7 @@ describe('assetResolver', () => {
 
   it('returns empty when fetch returns 500', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { ok: false, status: 500 }),
+      mockFetchResponse(new Uint8Array(), { ok: false, status: 500 }),
     );
 
     const result = await resolveAssetToDataUrl('550e8400-e29b-41d4-a716-446655440000');
@@ -397,7 +397,7 @@ describe('assetResolver', () => {
 
   it('strips MIME parameters before validation', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: 'image/png; charset=utf-8' }),
+      mockFetchResponse(new Uint8Array(), { contentType: 'image/png; charset=utf-8' }),
     );
 
     const result = await resolveAssetToDataUrl(
@@ -411,7 +411,7 @@ describe('assetResolver', () => {
 
   it('rejects response with no Content-Type header', async () => {
     fetchSpy.mockResolvedValueOnce(
-      mockFetchResponse([], { contentType: undefined }),
+      mockFetchResponse(new Uint8Array(), { contentType: undefined }),
     );
 
     const result = await resolveAssetToDataUrl(

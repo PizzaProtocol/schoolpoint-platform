@@ -47,7 +47,8 @@ function CalloutBlockEditor({
   readOnly?: boolean;
 }): ReactNode {
   const handleVariantChange = (variant: CalloutVariant): void => {
-    useEditorStore.getState().updateBlock(block.id, () => ({ variant }));
+    // updateBlock patches replace data wholesale: spread preserves children.
+    useEditorStore.getState().updateBlock(block.id, () => ({ ...block.data, variant }));
   };
 
   return (

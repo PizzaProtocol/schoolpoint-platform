@@ -1,10 +1,13 @@
 /**
  * TEXT_BOX immediate create + resize — toolbar action flow without canvas click.
  *
- * Production path under test:
+ * Production path under test (COMMAND model):
  *   Toolbar "Тт" onClick → placementRequest (anchor + fresh nonce per click)
- *     → PdfTextAnnotationLayer drafts → pending inputs (autofocus newest)
- *     → Enter commits via normal onCommit (createTextBoxAnnotation)
+ *     → PdfTextAnnotationLayer DIRECTLY commits a real annotation via onCommit
+ *       (default text, lands selected, never editing)
+ *   No pending draft inputs ever appear in the DOM. Edit opens exclusively
+ *   via double-click on a committed box (input "Редактирование текста");
+ *   Enter/blur commits the edit via onUpdate, Escape cancels it.
  *   Resize: committed box → 8 handles → drag → onUpdate(withTextBoxRect)
  *
  * Explicitly proves: NO pointerDown on the placement layer happens between
@@ -101,7 +104,12 @@ function ToolbarHarness({
   );
 }
 
+function committedBoxes(): HTMLElement[] {
+  return Array.from(document.querySelectorAll('[data-text-box-id]')) as HTMLElement[];
+}
+
 function draftInputs(): HTMLElement[] {
+  // COMMAND model: no draft inputs ever exist; helper kept to assert absence.
   return screen.queryAllByRole('textbox', { name: 'Новый текстовый блок' });
 }
 
@@ -110,24 +118,33 @@ afterEach(() => {
 });
 
 describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
-  it('Case 1 — first toolbar click opens one input with autofocus, zero canvas clicks', async () => {
+  it('Case 1 — first toolbar click directly commits one selected box, zero canvas clicks', async () => {
     const onCanvasPointerDown = vi.fn();
     render(
       <StrictMode>
         <ToolbarHarness onCanvasPointerDown={onCanvasPointerDown} />
       </StrictMode>,
     );
-    expect(draftInputs()).toHaveLength(0);
+    expect(committedBoxes()).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок' }));
 
-    const inputs = await screen.findAllByRole('textbox', { name: 'Новый текстовый блок' });
-    expect(inputs).toHaveLength(1);
-    await waitFor(() => expect(document.activeElement).toBe(inputs[0]));
+    await waitFor(() => expect(committedBoxes()).toHaveLength(1));
+    const box = committedBoxes()[0];
+    // COMMAND model: committed with default text, selected, never editing.
+    expect(box.textContent).toContain('Текст');
+    expect(box.getAttribute('data-text-box-selected')).toBe('true');
+    // Selected box exposes all 8 resize handles.
+    for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+      expect(box.querySelector(`[data-textbox-resize="${h}"]`)).not.toBeNull();
+    }
+    // No draft inputs, no edit input, no canvas click anywhere.
+    expect(draftInputs()).toHaveLength(0);
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
     expect(onCanvasPointerDown).not.toHaveBeenCalled();
   });
 
-  it('Case 2 — second toolbar click appends a second draft (first is NOT replaced)', async () => {
+  it('Case 2 — second toolbar click commits a second independent box', async () => {
     const onCanvasPointerDown = vi.fn();
     render(
       <StrictMode>
@@ -137,14 +154,17 @@ describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
     const toolbar = screen.getByRole('button', { name: 'Текстовый блок' });
 
     fireEvent.click(toolbar);
-    await screen.findAllByRole('textbox', { name: 'Новый текстовый блок' });
+    await waitFor(() => expect(committedBoxes()).toHaveLength(1));
     fireEvent.click(toolbar);
 
-    await waitFor(() => expect(draftInputs()).toHaveLength(2));
+    await waitFor(() => expect(committedBoxes()).toHaveLength(2));
+    const ids = committedBoxes().map((b) => b.getAttribute('data-text-box-id'));
+    expect(new Set(ids).size).toBe(2);
+    expect(draftInputs()).toHaveLength(0);
     expect(onCanvasPointerDown).not.toHaveBeenCalled();
   });
 
-  it('Case 3 — three clicks, typed texts, three independent annotations with distinct ids', async () => {
+  it('Case 3 — three clicks commit three boxes; double-click edits each via Enter', async () => {
     const onCanvasPointerDown = vi.fn();
     render(
       <StrictMode>
@@ -156,48 +176,75 @@ describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
     fireEvent.click(toolbar);
     fireEvent.click(toolbar);
     fireEvent.click(toolbar);
-    await waitFor(() => expect(draftInputs()).toHaveLength(3));
+    await waitFor(() => expect(committedBoxes()).toHaveLength(3));
+    // Case 4 — independent identities.
+    const ids = committedBoxes().map((b) => b.getAttribute('data-text-box-id'));
+    expect(new Set(ids).size).toBe(3);
+    // Case 5 — no canvas click anywhere in the creation flow.
+    expect(onCanvasPointerDown).not.toHaveBeenCalled();
 
     const texts = ['First', 'Second', 'Third'];
     for (let i = 0; i < 3; i++) {
-      fireEvent.change(draftInputs()[i], { target: { value: texts[i] } });
-    }
-    for (let i = 0; i < 3; i++) {
-      fireEvent.keyDown(draftInputs()[0], { key: 'Enter' });
-      await waitFor(() => expect(draftInputs()).toHaveLength(2 - i));
+      const box = committedBoxes()[i];
+      fireEvent.doubleClick(box);
+      const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
+      fireEvent.change(edit, { target: { value: texts[i] } });
+      fireEvent.keyDown(edit, { key: 'Enter' });
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument());
     }
 
-    const boxes = document.querySelectorAll('[data-text-box-id]');
+    const boxes = committedBoxes();
     expect(boxes).toHaveLength(3);
     expect(boxes[0].textContent).toContain('First');
     expect(boxes[1].textContent).toContain('Second');
     expect(boxes[2].textContent).toContain('Third');
-    // Case 4 — independent identities.
-    const ids = Array.from(boxes).map((b) => b.getAttribute('data-text-box-id'));
-    expect(new Set(ids).size).toBe(3);
-    // Case 5 — no canvas click anywhere in the whole flow.
-    expect(onCanvasPointerDown).not.toHaveBeenCalled();
   });
 
-  it('Enter on empty draft keeps it; Escape removes only that draft', async () => {
-    const onCancel = vi.fn();
+  it('plain click selects without editing; double-click opens the edit input', async () => {
+    render(
+      <StrictMode>
+        <ToolbarHarness />
+      </StrictMode>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок' }));
+    await waitFor(() => expect(committedBoxes()).toHaveLength(1));
+    const box = committedBoxes()[0];
+
+    fireEvent.pointerDown(box, { pointerId: 7, clientX: 300, clientY: 200, button: 0 });
+    fireEvent.pointerUp(window, { pointerId: 7, clientX: 300, clientY: 200 });
+    // Plain click = select only, edit stays closed.
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
+    expect(box.getAttribute('data-text-box-selected')).toBe('true');
+
+    fireEvent.doubleClick(box);
+    // First edit of a fresh default opens an empty focused input.
+    const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
+    expect(edit).toHaveValue('');
+  });
+
+  it('Escape cancels the edit without update; Enter commits via onUpdate', async () => {
+    const onUpdate = vi.fn();
     function Single() {
       const containerRef = useRef<HTMLDivElement | null>(null);
+      const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
       return (
         <div ref={containerRef} style={{ position: 'relative', width: 612, height: 792 }}>
           <PdfTextAnnotationLayer
             viewport={mockViewport()}
             pageIndex={0}
             containerRef={containerRef}
-            annotations={[]}
+            annotations={annotations}
             enabled
             style={{ color: '#000000', fontSize: 16 }}
             sortOrderBase={0}
-            onCommit={() => {}}
-            onUpdate={() => {}}
+            onCommit={(ann) => setAnnotations((prev) => [...prev, ann])}
+            onUpdate={(updated) => {
+              onUpdate(updated);
+              setAnnotations((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            }}
             onDelete={() => {}}
             placementRequest={{ anchor: { x: 100, y: 100 }, nonce: 1, pageIndex: 0 }}
-            onPlacementCancel={onCancel}
+            onPlacementCancel={() => {}}
           />
         </div>
       );
@@ -207,72 +254,52 @@ describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
         <Single />
       </StrictMode>,
     );
-    const input = await screen.findByRole('textbox', { name: 'Новый текстовый блок' });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).toBeInTheDocument();
-    fireEvent.keyDown(input, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument());
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(committedBoxes()).toHaveLength(1));
+    const box = committedBoxes()[0];
+    expect(box.textContent).toContain('Текст');
+
+    // Escape path: open edit, type, cancel — no update, text intact.
+    fireEvent.doubleClick(box);
+    const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
+    fireEvent.change(edit, { target: { value: 'Discarded' } });
+    fireEvent.keyDown(edit, { key: 'Escape' });
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
+    expect(committedBoxes()[0].textContent).toContain('Текст');
+
+    // Enter path: open edit, type, commit — exactly one update.
+    fireEvent.doubleClick(committedBoxes()[0]);
+    const edit2 = screen.getByRole('textbox', { name: 'Редактирование текста' });
+    fireEvent.change(edit2, { target: { value: 'Typed' } });
+    fireEvent.keyDown(edit2, { key: 'Enter' });
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect((onUpdate.mock.calls[0][0] as PdfAnnotation).text).toBe('Typed');
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
   });
 
-  it('Escape with sibling drafts removes one and keeps the tool armed (no cancel yet)', async () => {
-    const onCancel = vi.fn();
-    function Two() {
-      const containerRef = useRef<HTMLDivElement | null>(null);
-      const [nonce, setNonce] = useState(0);
-      return (
-        <>
-          <button type="button" aria-label="add" onClick={() => setNonce((n) => n + 1)} />
-          <div ref={containerRef} style={{ position: 'relative', width: 612, height: 792 }}>
-            <PdfTextAnnotationLayer
-              viewport={mockViewport()}
-              pageIndex={0}
-              containerRef={containerRef}
-              annotations={[]}
-              enabled
-              style={{ color: '#000000', fontSize: 16 }}
-              sortOrderBase={0}
-              onCommit={() => {}}
-              onUpdate={() => {}}
-              onDelete={() => {}}
-              placementRequest={nonce === 0 ? null : { anchor: { x: 50 + nonce * 24, y: 50 + nonce * 24 }, nonce, pageIndex: 0 }}
-              onPlacementCancel={onCancel}
-            />
-          </div>
-        </>
-      );
-    }
-    render(<Two />);
-    const add = screen.getByRole('button', { name: 'add' });
-    fireEvent.click(add);
-    fireEvent.click(add);
-    await waitFor(() => expect(draftInputs()).toHaveLength(2));
-    fireEvent.keyDown(draftInputs()[0], { key: 'Escape' });
-    await waitFor(() => expect(draftInputs()).toHaveLength(1));
-    expect(onCancel).not.toHaveBeenCalled();
-    fireEvent.keyDown(draftInputs()[0], { key: 'Escape' });
-    await waitFor(() => expect(draftInputs()).toHaveLength(0));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it('blur with typed text commits; blur of an empty draft keeps it', async () => {
-    const onCommit = vi.fn();
+  it('blur commits the typed edit via onUpdate', async () => {
+    const onUpdate = vi.fn();
     function Single() {
       const containerRef = useRef<HTMLDivElement | null>(null);
+      const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
       return (
         <div ref={containerRef} style={{ position: 'relative', width: 612, height: 792 }}>
           <PdfTextAnnotationLayer
             viewport={mockViewport()}
             pageIndex={0}
             containerRef={containerRef}
-            annotations={[]}
+            annotations={annotations}
             enabled
             style={{ color: '#000000', fontSize: 16 }}
             sortOrderBase={0}
-            onCommit={onCommit}
-            onUpdate={() => {}}
+            onCommit={(ann) => setAnnotations((prev) => [...prev, ann])}
+            onUpdate={(updated) => {
+              onUpdate(updated);
+              setAnnotations((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            }}
             onDelete={() => {}}
             placementRequest={{ anchor: { x: 100, y: 100 }, nonce: 11, pageIndex: 0 }}
+            onPlacementCancel={() => {}}
           />
         </div>
       );
@@ -282,19 +309,18 @@ describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
         <Single />
       </StrictMode>,
     );
-    const input = await screen.findByRole('textbox', { name: 'Новый текстовый блок' });
-    fireEvent.blur(input);
-    expect(draftInputs()).toHaveLength(1);
-    expect(onCommit).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: 'Typed' } });
-    fireEvent.blur(input);
-    await waitFor(() => expect(draftInputs()).toHaveLength(0));
-    expect(onCommit).toHaveBeenCalledTimes(1);
-    expect((onCommit.mock.calls[0][0] as PdfAnnotation).text).toBe('Typed');
+    await waitFor(() => expect(committedBoxes()).toHaveLength(1));
+    fireEvent.doubleClick(committedBoxes()[0]);
+    const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
+    fireEvent.change(edit, { target: { value: 'Typed' } });
+    fireEvent.blur(edit);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect((onUpdate.mock.calls[0][0] as PdfAnnotation).text).toBe('Typed');
   });
 
   it('placementRequest for another page is ignored (multi-page isolation)', () => {
     const containerRef = { current: null } as unknown as React.RefObject<HTMLDivElement | null>;
+    const onCommit = vi.fn();
     render(
       <PdfTextAnnotationLayer
         viewport={mockViewport()}
@@ -304,16 +330,19 @@ describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
         enabled
         style={{ color: '#000000', fontSize: 16 }}
         sortOrderBase={0}
-        onCommit={() => {}}
+        onCommit={onCommit}
         onUpdate={() => {}}
         onDelete={() => {}}
         placementRequest={{ anchor: { x: 100, y: 100 }, nonce: 7, pageIndex: 1 }}
       />,
     );
+    // COMMAND model: foreign-page request commits nothing — no box, no draft.
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(committedBoxes()).toHaveLength(0);
     expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument();
   });
 
-  it('existing block stays editable via click (no drag) after instant-create flow', async () => {
+  it('existing block stays editable via double-click after instant-create flow', async () => {
     const committed: PdfAnnotation = {
       id: 'box-1',
       pageIndex: 0,
@@ -352,8 +381,11 @@ describe('TEXT_BOX immediate create (toolbar, no canvas click)', () => {
       </StrictMode>,
     );
     const boxEl = document.querySelector('[data-text-box-id="box-1"]') as HTMLElement;
+    // COMMAND model: plain click selects only — edit opens via double-click.
     fireEvent.pointerDown(boxEl, { pointerId: 7, clientX: 300, clientY: 200, button: 0 });
     fireEvent.pointerUp(window, { pointerId: 7, clientX: 300, clientY: 200 });
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
+    fireEvent.doubleClick(boxEl);
     const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
     fireEvent.change(edit, { target: { value: 'Edited' } });
     fireEvent.keyDown(edit, { key: 'Enter' });

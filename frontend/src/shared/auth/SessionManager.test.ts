@@ -407,7 +407,7 @@ describe('SessionManager reloadIdentity', () => {
     const deps = createDeps();
     deps.storage.getAccessToken = vi.fn().mockReturnValue('tok-1');
     deps.identityApi.getMe = vi.fn(
-      (_signal?: AbortSignal) => new Promise((_, reject) => {
+      (_signal?: AbortSignal) => new Promise<IdentityMeDto>((_, reject) => {
         if (_signal) {
           _signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
         }

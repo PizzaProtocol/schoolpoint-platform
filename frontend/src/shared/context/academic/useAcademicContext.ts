@@ -107,11 +107,12 @@ export function useIsAcademicContextReadOnly(): boolean {
   return useAcademicContextEditState().readOnly;
 }
 
-export enum ContextRequirement {
-  PROGRAM = 'PROGRAM',
-  PROGRAM_GRADE = 'PROGRAM_GRADE',
-  PROGRAM_GRADE_SUBJECT = 'PROGRAM_GRADE_SUBJECT',
-}
+export const ContextRequirement = {
+  PROGRAM: 'PROGRAM',
+  PROGRAM_GRADE: 'PROGRAM_GRADE',
+  PROGRAM_GRADE_SUBJECT: 'PROGRAM_GRADE_SUBJECT',
+} as const;
+export type ContextRequirement = (typeof ContextRequirement)[keyof typeof ContextRequirement];
 
 export function useHasAcademicContext(requirement: ContextRequirement): boolean {
   const ctx = useAcademicContext();

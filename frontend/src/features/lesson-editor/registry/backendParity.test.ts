@@ -76,7 +76,7 @@ describe('backend/frontend block registry parity', () => {
   it('backend-disabled types are never registered on the frontend', () => {
     const source = readFileSync(BLOCK_TYPE_FILE, 'utf8');
     const { disabled } = parseBlockTypeEnum(source);
-    const registeredFrontend = new Set(getRegisteredDefinitions().map((d) => d.type));
+    const registeredFrontend = new Set<string>(getRegisteredDefinitions().map((d) => d.type));
 
     for (const type of disabled) {
       expect(registeredFrontend.has(type), `${type} is disabled in the backend`).toBe(false);

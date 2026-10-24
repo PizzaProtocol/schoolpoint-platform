@@ -30,7 +30,7 @@ import java.util.UUID;
  * @param options варианты ответов для choice-типов (SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE); должен быть null или пуст для SHORT_TEXT, NUMBER, INPUT, FILL_GAPS, SENTENCE_BUILDER
  * @param correctAnswer скалярный правильный ответ для SHORT_TEXT, NUMBER, EXPRESSION, FILL_IN_BLANKS; должен быть null для SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, INPUT, FILL_GAPS и SENTENCE_BUILDER (для SENTENCE_BUILDER правильный ответ инкапсулирован внутри sentenceBuilderContent)
  * @param content структурированный контент для INPUT и FILL_GAPS; должен быть null для всех остальных типов, включая SENTENCE_BUILDER
- * @param sentenceBuilderContent структурированный контент для SENTENCE_BUILDER; должен быть null для всех остальных типов. Порядок токенов в списке является каноническим верным ответом; id каждого токена обязаны быть уникальными внутри вопроса
+ * @param sentenceBuilderContent структурированный контент для SENTENCE_BUILDER; должен быть null для всех остальных типов. Порядок токенов в списке является каноническим верным ответом; id каждого токена обязаны быть уникальными внутри вопроса. Необязательный presentationOrder задаёт только порядок показа ученику и не участвует в проверке
  * @param answerFeedbackMode режим обратной связи
  * @param expectedVersion ожидаемая версия для оптимистической блокировки
  */

@@ -4,6 +4,7 @@ import { ERASER_RADIUS_PX } from './annotationTypes';
 import type { PdfAnnotation } from './annotationTypes';
 import { editorReducer } from './editorReducer';
 import { INITIAL_STATE } from './types';
+import type { EditorState } from './types';
 import { createPencilAnnotation, createBrushAnnotation } from './pencilLogic';
 import { viewportPointToPdfPoint } from '../pdf/pdfCoordinates';
 import type { PageViewport } from 'pdfjs-dist';
@@ -82,7 +83,7 @@ describe('Eraser — Phase 6', () => {
   });
 
   it('eraser DELETE_ANNOTATION removes only hit, undo restores', () => {
-    let state = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'ERASER' as const };
+    let state: EditorState = { ...INITIAL_STATE, mode: 'DESIGN' as const, annotationTool: 'ERASER' as const };
     const pAnn = createPencilAnnotation(0, [{ x: 10, y: 10 }, { x: 20, y: 20 }], 0)!;
     const bAnn = createBrushAnnotation(0, [{ x: 30, y: 30 }, { x: 40, y: 40 }], 1)!;
     state = editorReducer(state, { type: 'ADD_ANNOTATION', annotation: pAnn });

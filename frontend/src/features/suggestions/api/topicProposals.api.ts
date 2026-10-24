@@ -1,4 +1,5 @@
 import { apiClient } from '@/shared/api/client/ApiClient';
+import { API_ENDPOINTS } from '@/shared/api/endpoints';
 import type {
   TopicProposal,
   CreateTopicProposalRequest,
@@ -6,20 +7,20 @@ import type {
   TopicProposalListParams,
 } from '../types/TopicProposal';
 
-const BASE = '/api/v1/topic-proposals';
+const BASE = API_ENDPOINTS.topicProposals.base;
 
 export const topicProposalsApi = {
   create: async (data: CreateTopicProposalRequest): Promise<TopicProposal> => {
     const response = await apiClient.post<TopicProposal>(BASE, data);
-    return response.data;
+    return response;
   },
 
   listMy: async (params?: TopicProposalListParams): Promise<{ content: TopicProposal[]; totalElements: number }> => {
     const response = await apiClient.get<{ content: TopicProposal[]; totalElements: number }>(
-      `${BASE}/my`,
+      API_ENDPOINTS.topicProposals.my,
       { params }
     );
-    return response.data;
+    return response;
   },
 
   listAll: async (params?: TopicProposalListParams): Promise<{ content: TopicProposal[]; totalElements: number }> => {
@@ -27,30 +28,30 @@ export const topicProposalsApi = {
       BASE,
       { params }
     );
-    return response.data;
+    return response;
   },
 
   getById: async (id: number): Promise<TopicProposal> => {
-    const response = await apiClient.get<TopicProposal>(`${BASE}/${id}`);
-    return response.data;
+    const response = await apiClient.get<TopicProposal>(API_ENDPOINTS.topicProposals.byId(id));
+    return response;
   },
 
   approve: async (id: number, reviewComment?: string): Promise<TopicProposal> => {
     const response = await apiClient.post<TopicProposal>(
-      `${BASE}/${id}/approve`,
+      API_ENDPOINTS.topicProposals.approve(id),
       null,
       { params: { reviewComment } }
     );
-    return response.data;
+    return response;
   },
 
   reject: async (id: number, data: RejectProposalRequest): Promise<TopicProposal> => {
-    const response = await apiClient.post<TopicProposal>(`${BASE}/${id}/reject`, data);
-    return response.data;
+    const response = await apiClient.post<TopicProposal>(API_ENDPOINTS.topicProposals.reject(id), data);
+    return response;
   },
 
   cancel: async (id: number): Promise<TopicProposal> => {
-    const response = await apiClient.post<TopicProposal>(`${BASE}/${id}/cancel`);
-    return response.data;
+    const response = await apiClient.post<TopicProposal>(API_ENDPOINTS.topicProposals.cancel(id));
+    return response;
   },
 };

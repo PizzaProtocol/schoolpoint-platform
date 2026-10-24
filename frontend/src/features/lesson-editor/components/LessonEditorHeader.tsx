@@ -39,6 +39,7 @@ import { useLessonEditorContext } from './LessonEditorContext';
 import { SaveStatus } from './SaveStatus';
 import { useEditorReadOnly, useCanUndo, useCanRedo, useEditorStore } from '../model/editorStore';
 import type { SaveState } from '../hooks/useLessonAutosave';
+import type { LessonStatus } from '../../content-studio/lessons/types/Lesson';
 import { DocumentPreview } from '../../document-export/components/DocumentPreview';
 import { ExportPdfButton } from '../../document-export/components/ExportPdfButton';
 import { useDocumentExport } from '../../document-export/hooks/useDocumentExport';
@@ -51,9 +52,12 @@ interface LessonEditorHeaderProps {
   /** Значение названия с сервера (null для Draft без названия). */
   lessonTitle: string | null;
   topicTitle?: string | null;
-  /** Session-level lifecycle state (single source: useLessonPublishing). */
-  published: boolean;
-  archived: boolean;
+  /**
+   * Lifecycle-статус урока (серверный `lesson.status` — источник истины).
+   * `null` — статус ещё не загружен: урок не считается черновиком, поэтому
+   * статус не показывается, а lifecycle-действия не предлагаются.
+   */
+  status: LessonStatus | null;
   canPublish: boolean;
   lifecycleBusy: boolean;
   saveState: SaveState;
@@ -81,8 +85,7 @@ interface LessonEditorHeaderProps {
 export function LessonEditorHeader({
   lessonTitle,
   topicTitle,
-  published,
-  archived,
+  status,
   canPublish,
   lifecycleBusy,
   saveState,
@@ -100,11 +103,26 @@ export function LessonEditorHeader({
   titleSaveError,
 }: LessonEditorHeaderProps): ReactNode {
   const navigate = useNavigate();
-  const { topicId, lessonId } = useLessonEditorContext();
-  const readOnly = useEditorReadOnly();
+  const { topicId, lessonId, readOnly: contextReadOnly } = useLessonEditorContext();
+  const storeReadOnly = useEditorReadOnly();
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
   const academic = useAcademicContext();
+
+  // Контекст — приоритетный источник read-only (он вычисляется синхронно из
+  // `lesson.status`); флаг стора подтверждает его следующим рендером.
+  const readOnly = contextReadOnly || storeReadOnly;
+  const archived = status === 'ARCHIVED';
+  const published = status === 'PUBLISHED';
+  // Архивный урок не редактируется в любом случае — даже если read-only ещё
+  // не доехал до поддерева (read-only включается одним рендером позже).
+  const contentReadOnly = readOnly || archived;
+  // Пока статус неизвестен, lifecycle-действия не предлагаются: урок не
+  // подтверждён как черновик.
+  const statusKnown = status != null;
+  // Меню остаётся доступным для архивного урока — иначе «Восстановить» было
+  // бы недостижимо (read-only скрывал бы и его).
+  const showLifecycleMenu = statusKnown && (!readOnly || archived);
 
   const [confirmAction, setConfirmAction] = useState<'publish' | 'unpublish' | 'archive' | 'restore' | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -156,7 +174,7 @@ export function LessonEditorHeader({
           <EditableTitle
             value={titleValue}
             serverTitle={lessonTitle}
-            readOnly={readOnly}
+            readOnly={contentReadOnly}
             onChange={onTitleChange}
             onCommit={onTitleCommit}
             onDiscard={onTitleDiscard}
@@ -178,7 +196,7 @@ export function LessonEditorHeader({
           )}
         </Box>
 
-        <StatusChip published={published} archived={archived} />
+        <StatusChip status={status} />
 
         <SaveStatus state={saveState} lastError={saveError} lastSavedAt={lastSavedAt} onRetry={onRetrySave} />
 
@@ -201,7 +219,7 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
           isExporting={pdfExport.isExporting}
         />
 
-        {!readOnly && (
+        {!contentReadOnly && (
           <>
             <Tooltip title={getHistoryShortcutLabel('undo')}>
               <span>
@@ -230,7 +248,9 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
           </>
         )}
 
-        {!readOnly && (
+        {/* Публикация недоступна для архивного урока и для урока с ещё не
+            подтверждённым серверным статусом. */}
+        {statusKnown && !archived && (
           <Button
             variant="contained"
             size="small"
@@ -243,7 +263,7 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
           </Button>
         )}
 
-        {!readOnly && (
+        {showLifecycleMenu && (
           <IconButton
             size="small"
             aria-label="Дополнительные действия"
@@ -261,10 +281,12 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
             </MenuItem>
           )}
           {!archived ? (
-            <MenuItem onClick={() => void runAction('archive')} disabled={lifecycleBusy}>
-              <ListItemIcon><ArchiveIcon fontSize="small" /></ListItemIcon>
-              В архив
-            </MenuItem>
+            statusKnown && (
+              <MenuItem onClick={() => void runAction('archive')} disabled={lifecycleBusy}>
+                <ListItemIcon><ArchiveIcon fontSize="small" /></ListItemIcon>
+                В архив
+              </MenuItem>
+            )
           ) : (
             <MenuItem onClick={() => void runAction('restore')} disabled={lifecycleBusy}>
               <ListItemIcon><RestoreIcon fontSize="small" /></ListItemIcon>
@@ -296,14 +318,22 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
   );
 }
 
-function StatusChip({ published, archived }: { published: boolean; archived: boolean }): ReactNode {
+/**
+ * Бейдж lifecycle-статуса урока.
+ * <p>
+ * Источник — серверный `lesson.status`. Пока статус не загружен (`null`),
+ * бейдж не показывается: отсутствие данных не подтверждает состояние
+ * «Черновик».
+ */
+function StatusChip({ status }: { status: LessonStatus | null }): ReactNode {
+  if (status == null) return null;
   const { label, color } =
-    archived
+    status === 'ARCHIVED'
       ? { label: 'В архиве', color: 'default' as const }
-      : published
+      : status === 'PUBLISHED'
         ? { label: 'Опубликован', color: 'success' as const }
         : { label: 'Черновик', color: 'default' as const };
-  return <Chip size="small" label={label} color={color} variant={published && !archived ? 'filled' : 'outlined'} sx={{ flexShrink: 0 }} />;
+  return <Chip size="small" label={label} color={color} variant={status === 'PUBLISHED' ? 'filled' : 'outlined'} sx={{ flexShrink: 0 }} />;
 }
 
 interface EditableTitleProps {

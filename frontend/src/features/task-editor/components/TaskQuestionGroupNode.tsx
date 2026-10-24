@@ -18,20 +18,12 @@ import {
   ContentCopy as DuplicateIcon,
 } from '@mui/icons-material';
 import { EquationPreview } from '../../lesson-editor/blocks/math/MathBlock';
-import { ParagraphNodesView } from '../../lesson-editor/components/InlineNodesView';
-import { EditableRichBlock } from '../../lesson-editor/components/EditableRichBlock';
 import {
   useTaskEditorStore,
   useTaskEditorSelectedIds,
   useTaskEditorFocusedBlockId,
 } from '../model/editorStore';
 import type { TaskNode } from '../model/types';
-import type { BlockChildNode } from '../../lesson-editor/model/types';
-import { inlineNodesToPlainText } from '../../lesson-editor/model/textAst';
-import { parseMathExpression } from '../../lesson-editor/model/mathExpression';
-import { createMathNode } from '../model/types';
-import { findInlineAnswerSpan, getInlineAnswerId, buildInlineAnswerHtml, nextInlineAnswerId } from '../model/inlineAnswerUtils';
-import { registerInlineAnswerInsertion } from '../model/inlineAnswerInsertion';
 import './InlineAnswerNodeView.css';
 
 const MATH_PLACEHOLDER = 'Введите формулу, например \\sqrt{x^2+1}';
@@ -171,166 +163,6 @@ const MathContent = memo(function MathContent({
     </Box>
   );
 });
-
-function TextContent({ node }: { node: TaskNode }): ReactNode {
-  const focusedNodeId = useTaskEditorFocusedBlockId();
-  const updateChildren = useTaskEditorStore((s) => s.updateTextNodeChildren);
-  const focusNode = useTaskEditorStore((s) => s.focusNode);
-  const replaceNode = useTaskEditorStore((s) => s.replaceNode);
-  const selectNode = useTaskEditorStore((s) => s.selectNode);
-  const editorRef = useRef<{ focus(): void; syncFromValue(): void; insertHtmlAtCursor(html: string): boolean } | null>(null);
-
-  const isEditing = focusedNodeId === node.id;
-  const children = node.type === 'TEXT' ? node.data.children : [];
-
-  const isEmpty =
-    children.length === 0 ||
-    children.every(
-      (child) =>
-        child.type === 'paragraph'
-          ? child.children.length === 0 ||
-            child.children.every((n) => n.type === 'text' && n.text.length === 0)
-          : child.type === 'text'
-            ? child.text.length === 0
-            : false,
-    );
-
-  const handleChange = useCallback(
-    (next: BlockChildNode[]) => {
-      updateChildren(node.id, next);
-    },
-    [node.id, updateChildren],
-  );
-
-  const handleFocusChange = useCallback(
-    (focused: boolean) => {
-      if (!focused) focusNode(null);
-    },
-    [focusNode],
-  );
-
-  const handleConvertWholeBlock = useCallback((): boolean => {
-    if (node.type !== 'TEXT') return false;
-    const text = node.data.children
-      .map((child) => {
-        if (child.type === 'paragraph') {
-          return inlineNodesToPlainText(child.children);
-        }
-        return inlineNodesToPlainText([child as import('../../lesson-editor/model/types').InlineNode]);
-      })
-      .join(' ')
-      .trim();
-    if (text.length === 0) return false;
-    const parsed = parseMathExpression(text);
-    if (!parsed.valid) return false;
-    const mathId = `math_${Date.now()}`;
-    const mathNode = createMathNode(mathId, node.position, parsed.latex);
-    replaceNode(node.id, mathNode);
-    selectNode(mathId);
-    return true;
-  }, [node, replaceNode, selectNode]);
-
-  const handleInlineAnswerClick = useCallback(
-    (e: React.MouseEvent) => {
-      const span = findInlineAnswerSpan(e.target as unknown as globalThis.Node);
-      if (span != null) {
-        const answerId = getInlineAnswerId(span);
-        if (answerId != null) {
-          e.stopPropagation();
-          selectNode(answerId);
-        }
-      }
-    },
-    [selectNode],
-  );
-
-  const handleInsertInlineAnswer = useCallback(() => {
-    const nodes = useTaskEditorStore.getState().document.nodes.filter((n) => n.type === 'TEXT');
-    const answerId = nextInlineAnswerId(nodes);
-    // No separate INPUT canvas node — InlineAnswerNode is the canonical representation.
-    const html = buildInlineAnswerHtml(answerId, 'TEXT');
-    editorRef.current?.insertHtmlAtCursor(html);
-  }, []);
-
-  useEffect(() => {
-    if (isEditing) {
-      return registerInlineAnswerInsertion(handleInsertInlineAnswer);
-    }
-  }, [isEditing, handleInsertInlineAnswer]);
-
-  if (isEditing) {
-    return (
-      <Box onPointerDown={(e) => e.stopPropagation()} onClick={handleInlineAnswerClick}>
-        <EditableRichBlock
-          ref={editorRef}
-          value={children}
-          onChange={handleChange}
-          onFocusChange={handleFocusChange}
-          onConvertWholeBlock={handleConvertWholeBlock}
-          onInsertInlineAnswer={handleInsertInlineAnswer}
-          placeholder="Введите текст..."
-          autoFocus
-        />
-      </Box>
-    );
-  }
-
-  return (
-    <Box
-      onDoubleClick={() => focusNode(node.id)}
-      onClick={handleInlineAnswerClick}
-      sx={{
-        py: 0.5,
-        whiteSpace: 'pre-wrap',
-        wordBreak: 'break-word',
-        userSelect: 'text',
-        minHeight: 24,
-        cursor: 'text',
-        '& p': { m: 0 },
-        '& p + p': { mt: 0.5 },
-        '& a': { color: 'primary.main' },
-        '& code': {
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          fontSize: '0.92em',
-          bgcolor: 'action.hover',
-          borderRadius: 0.5,
-          px: 0.4,
-          py: 0.1,
-        },
-        '& .inline-answer': {
-          display: 'inline-block',
-          minWidth: 80,
-          maxWidth: 300,
-          px: 0.5,
-          py: 0,
-          borderBottom: '1.5px solid',
-          borderColor: 'text.secondary',
-          color: 'text.secondary',
-          verticalAlign: 'baseline',
-          cursor: 'pointer',
-          userSelect: 'none',
-          transition: 'border-color 120ms ease, box-shadow 120ms ease',
-          '&:hover': {
-            borderColor: 'primary.main',
-          },
-          '&[data-selected]': {
-            borderColor: 'primary.main',
-            boxShadow: '0 0 0 1px',
-            boxShadowColor: 'primary.light',
-          },
-        },
-      }}
-    >
-      {isEmpty ? (
-        <Typography variant="body2" color="text.disabled" fontStyle="italic">
-          Введите условие задания...
-        </Typography>
-      ) : (
-        <ParagraphNodesView>{children}</ParagraphNodesView>
-      )}
-    </Box>
-  );
-}
 
 function TaskQuestionGroupNodeInner({
   data,

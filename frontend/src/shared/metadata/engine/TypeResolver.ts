@@ -6,7 +6,7 @@ const DATE_TYPES = new Set<FieldType>(['date', 'datetime', 'time']);
 const SELECT_TYPES = new Set<FieldType>(['select', 'multiselect']);
 const BOOLEAN_TYPES = new Set<FieldType>(['boolean']);
 const MEDIA_TYPES = new Set<FieldType>(['image', 'file', 'avatar']);
-const REFERENCE_TYPES = new Set<FieldType>(['autocomplete', 'reference', 'tree', 'lookup']);
+const REFERENCE_TYPES = new Set<FieldType>(['autocomplete', 'reference', 'tree']);
 
 export type FieldCategory = 'text' | 'numeric' | 'boolean' | 'date' | 'select' | 'media' | 'reference' | 'other';
 

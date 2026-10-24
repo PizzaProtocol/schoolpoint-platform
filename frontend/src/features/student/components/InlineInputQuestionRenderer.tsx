@@ -1,5 +1,7 @@
 import React, { useCallback } from 'react';
 import { Box, Typography } from '@mui/material';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import type {
   StudentContentElement,
   StudentInputDefinition,
@@ -12,6 +14,14 @@ interface InlineInputQuestionRendererProps {
   answers: Record<string, string>;
   onAnswerChange: (id: string, value: string) => void;
   disabled?: boolean;
+  inputAppearance?: 'outlined' | 'inline';
+  inputClassName?: string;
+  /** Optional typography overrides for embedding the renderer in a card. */
+  textSx?: {
+    fontSize?: string;
+    lineHeight?: number | string;
+    color?: string;
+  };
 }
 
 export const InlineInputQuestionRenderer: React.FC<InlineInputQuestionRendererProps> = ({
@@ -20,6 +30,9 @@ export const InlineInputQuestionRenderer: React.FC<InlineInputQuestionRendererPr
   answers,
   onAnswerChange,
   disabled = false,
+  inputAppearance = 'outlined',
+  inputClassName,
+  textSx,
 }) => {
   const inputDefs = React.useMemo(
     () => new Map(inputs.map((inp) => [inp.id, inp])),
@@ -38,6 +51,7 @@ export const InlineInputQuestionRenderer: React.FC<InlineInputQuestionRendererPr
       sx={{
         lineHeight: 2.5,
         fontSize: '1.05rem',
+        ...textSx,
       }}
     >
       {content.map((element, index) => {
@@ -53,6 +67,20 @@ export const InlineInputQuestionRenderer: React.FC<InlineInputQuestionRendererPr
           );
         }
 
+        if (element.type === 'MATH' && element.value) {
+          return (
+            <span
+              key={`math-${index}`}
+              dangerouslySetInnerHTML={{
+                __html: katex.renderToString(element.value, {
+                  throwOnError: false,
+                  displayMode: false,
+                }),
+              }}
+            />
+          );
+        }
+
         if (element.type === 'INPUT' && element.id) {
           const def = inputDefs.get(element.id);
           return (
@@ -63,6 +91,8 @@ export const InlineInputQuestionRenderer: React.FC<InlineInputQuestionRendererPr
               value={answers[element.id] ?? ''}
               onChange={handleChange}
               disabled={disabled}
+              appearance={inputAppearance}
+              className={inputClassName}
             />
           );
         }

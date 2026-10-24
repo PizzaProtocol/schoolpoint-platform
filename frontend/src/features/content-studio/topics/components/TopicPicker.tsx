@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Autocomplete, Box, TextField, Typography, Chip } from '@mui/material';
+import { Autocomplete, Box, TextField, Typography } from '@mui/material';
 import { useTopics } from '../hooks/useTopics';
 import type { Topic, TopicContext } from '../types/Topic';
 
@@ -120,19 +120,6 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({
             >
               {option.title}
             </Typography>
-
-            <Chip
-              label={option.status === 'PUBLISHED' ? 'Опубликована' : 'Черновик'}
-              size="small"
-              variant="outlined"
-              color={option.status === 'PUBLISHED' ? 'success' : 'default'}
-              sx={{
-                height: 20,
-                fontSize: '0.7rem',
-                borderRadius: 1,
-                pointerEvents: 'none',
-              }}
-            />
           </Box>
         );
       }}

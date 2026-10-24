@@ -4,7 +4,10 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
-    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"],
+    // No @playwright/test here by design: e2e/ has its own tsconfig, so its
+    // globals can never leak into src. "node" stays: 4 unit-test files use
+    // process.env / path (architecture, endpoints, mediaStreamSource tests).
+    "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"],
     "skipLibCheck": true,
     "ignoreDeprecations": "6.0",
 

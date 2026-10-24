@@ -63,6 +63,8 @@ const MOCK_QUESTION_WITH_INPUT: QuestionResponse[] = [
         ],
       },
       createdAt: '2025-01-01T00:00:00Z',
+      sentenceBuilderContent: null,
+      answerFeedbackMode: 'IMMEDIATE',
     },
     publishedVersion: null,
     snapshotId: null,

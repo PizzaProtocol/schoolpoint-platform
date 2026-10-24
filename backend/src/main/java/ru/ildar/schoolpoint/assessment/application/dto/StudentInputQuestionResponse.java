@@ -18,6 +18,8 @@ import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
  * @param inputs              санитизированные поля ввода без правильных ответов
  * @param points              максимальный балл
  * @param answerFeedbackMode  режим обратной связи (CREATOR_ONLY / IMMEDIATE / AFTER_COMPLETION)
+ * @param assignmentCompleted подтверждённое завершение всей назначенной работы (вычисляется сервером)
+ * @param explanation         авторское объяснение; null, пока уровень 2 обратной связи не раскрыт
  */
 public record StudentInputQuestionResponse(
         UUID questionVersionId,
@@ -25,6 +27,8 @@ public record StudentInputQuestionResponse(
         List<InputContentElement> content,
         List<StudentInputDefinition> inputs,
         int points,
-        AnswerFeedbackMode answerFeedbackMode
+        AnswerFeedbackMode answerFeedbackMode,
+        boolean assignmentCompleted,
+        String explanation
 ) {
 }

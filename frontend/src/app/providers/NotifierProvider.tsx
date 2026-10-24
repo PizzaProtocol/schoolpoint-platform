@@ -105,3 +105,13 @@ export const useNotifier = (): NotifierContextValue => {
   }
   return ctx;
 };
+
+/**
+ * Optional notifier — `null` when no `NotifierProvider` is mounted.
+ *
+ * Leaf features (e.g. the PDF export hook) are rendered outside the
+ * application shell as well (isolated tests, previews). They must not fail
+ * there: the notification is simply skipped, while the failure itself stays
+ * available in the feature's own state.
+ */
+export const useOptionalNotifier = (): NotifierContextValue | undefined => useContext(NotifierContext);

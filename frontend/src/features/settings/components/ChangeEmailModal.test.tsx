@@ -248,7 +248,7 @@ describe('ChangeEmailModal', () => {
       renderModal();
       const passwordInput = getInputByName('currentPassword');
       expect(passwordInput).toHaveAttribute('type', 'password');
-      const toggleBtn = screen.getByTestId('VisibilityIcon').closest('button')!;
+      const toggleBtn = passwordInput.parentElement!.querySelector('button')!;
       await user.click(toggleBtn);
       expect(passwordInput).toHaveAttribute('type', 'text');
       await user.click(toggleBtn);

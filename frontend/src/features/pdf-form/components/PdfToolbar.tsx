@@ -2,17 +2,21 @@ import React from 'react';
 import { Box, Button, Divider, IconButton, Menu, MenuItem, Select, Tooltip, Typography, ListItemIcon } from '@mui/material';
 import {
   AutoFixHigh as AutoFixIcon,
+  Bedtime as BedtimeIcon,
   Brush as BrushIcon,
   CleaningServices as EraserIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
+  DarkMode as DarkModeIcon,
   DeleteOutline as DeletePageIcon,
   Edit as PencilIcon,
+  LightMode as LightModeIcon,
   MoreHoriz as MoreHorizIcon,
   NoteAdd as AddPagesIcon,
   PanTool as SelectIcon,
   Redo as RedoIcon,
   SaveAlt as SaveIcon,
+  SettingsBrightness as SystemThemeIcon,
   TextFields as TextBoxIcon,
   Undo as UndoIcon,
   Visibility as VisibilityIcon,
@@ -22,6 +26,7 @@ import {
 } from '@mui/icons-material';
 import type { EditorMode } from '../model/types';
 import type { AnnotationStyle, AnnotationTool } from '../model/annotationTypes';
+import type { PdfThemePreference } from '../model/pdfTheme';
 import {
   ANNOTATION_COLORS,
   ANNOTATION_WIDTH_PRESETS,
@@ -81,6 +86,21 @@ interface PdfToolbarProps {
   /** Applies a color (selected box + tool style for new boxes). Falls back to
    *  the plain tool-style change when absent (backward compatible). */
   onTextBoxColorChange?: (color: string) => void;
+  /**
+   * PDF shell theme preference (`system` = follow the SchoolPoint app theme).
+   * Both props are optional for backward compatibility: direct `PdfToolbar`
+   * consumers that omit the handler see byte-identical UI (no switcher).
+   * `PdfEditorCore` and the fullscreen editor always pass both.
+   */
+  pdfThemePreference?: PdfThemePreference;
+  onPdfThemePreferenceChange?: (preference: PdfThemePreference) => void;
+  /**
+   * Page-content night mode (Phase 3, independent from the shell theme).
+   * Optional for backward compatibility: rendered only when the handler is
+   * provided. `PdfEditorCore` and the fullscreen editor always pass both.
+   */
+  pdfNightMode?: boolean;
+  onPdfNightModeChange?: (enabled: boolean) => void;
 }
 
 const modes: { key: EditorMode; label: string; tooltip: string }[] = [
@@ -121,6 +141,8 @@ export function PdfToolbar({
   eraserRadiusPx, onEraserSizeChange,
   textBoxFontSize, onTextBoxFontSizeChange,
   textBoxColor, onTextBoxColorChange,
+  pdfThemePreference = 'system', onPdfThemePreferenceChange,
+  pdfNightMode = false, onPdfNightModeChange,
 }: PdfToolbarProps): React.JSX.Element {
   // Effective size: selected box wins, else the tool style (new boxes).
   const effectiveTextSize = textBoxFontSize ?? annotationStyles?.TEXT_BOX.width ?? null;
@@ -147,6 +169,17 @@ export function PdfToolbar({
   const handleMenuOpen = (e: React.MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget);
   const handleMenuClose = () => setAnchorEl(null);
 
+  // PDF shell theme switcher (display-only; never touches runtime state).
+  const [themeAnchorEl, setThemeAnchorEl] = React.useState<null | HTMLElement>(null);
+  const themeMenuOpen = Boolean(themeAnchorEl);
+  const handleThemeMenuOpen = (e: React.MouseEvent<HTMLElement>) => setThemeAnchorEl(e.currentTarget);
+  const handleThemeMenuClose = () => setThemeAnchorEl(null);
+  const handleThemeSelect = (next: PdfThemePreference) => () => {
+    handleThemeMenuClose();
+    onPdfThemePreferenceChange?.(next);
+  };
+  const ThemePreferenceIcon = pdfThemePreference === 'light' ? LightModeIcon : pdfThemePreference === 'dark' ? DarkModeIcon : SystemThemeIcon;
+
   // Закрыть меню после действия
   const withClose = (fn?: () => void) => () => {
     handleMenuClose();
@@ -155,6 +188,7 @@ export function PdfToolbar({
 
   return (
     <Box
+      data-testid="pdf-toolbar"
       sx={{
         display: 'flex', alignItems: 'center', gap: 0.5,
         px: 1.5, py: 0.75,
@@ -528,6 +562,66 @@ export function PdfToolbar({
       )}
 
       <Box sx={{ flex: 1 }} />
+
+      {/* ── PDF shell theme (display-only) ─────────── */}
+      {onPdfThemePreferenceChange && (
+        <>
+          <Tooltip title="Тема PDF" placement="bottom">
+            <IconButton
+              size="small"
+              onClick={handleThemeMenuOpen}
+              aria-label="Тема PDF"
+              aria-haspopup="true"
+              aria-expanded={themeMenuOpen ? 'true' : undefined}
+              data-testid="pdf-theme-switcher"
+            >
+              <ThemePreferenceIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Menu
+            anchorEl={themeAnchorEl}
+            open={themeMenuOpen}
+            onClose={handleThemeMenuClose}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          >
+            {(
+              [
+                { key: 'system', label: 'Как в системе', Icon: SystemThemeIcon },
+                { key: 'light', label: 'Светлая', Icon: LightModeIcon },
+                { key: 'dark', label: 'Тёмная', Icon: DarkModeIcon },
+              ] as const
+            ).map(({ key, label, Icon }) => (
+              <MenuItem
+                key={key}
+                selected={pdfThemePreference === key}
+                onClick={handleThemeSelect(key)}
+                aria-label={label}
+              >
+                <ListItemIcon><Icon fontSize="small" /></ListItemIcon>
+                {label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </>
+      )}
+
+      {/* ── Page night mode (display-only, independent from shell theme) ── */}
+      {onPdfNightModeChange && (
+        <Tooltip title="Ночной режим страниц" placement="bottom">
+          <IconButton
+            size="small"
+            onClick={() => onPdfNightModeChange(!pdfNightMode)}
+            aria-label="Ночной режим страниц"
+            aria-pressed={pdfNightMode}
+            color={pdfNightMode ? 'primary' : 'default'}
+            sx={pdfNightMode ? { bgcolor: 'action.selected' } : undefined}
+            data-testid="pdf-night-mode-toggle"
+          >
+            <BedtimeIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      )}
 
       {/* ── More (⋯) ───────────────────────────────── */}
       <Tooltip title="Дополнительные действия" placement="bottom">

@@ -29,21 +29,26 @@ const mockViewport = {
 } as unknown as PageViewport;
 
 describe('FILL input font size (fillTextFontPx)', () => {
-  function renderFillInput(f: PdfExerciseField): HTMLInputElement {
+  function renderFillInput(f: PdfExerciseField): HTMLTextAreaElement {
     render(<PdfFieldWidget field={f} viewport={mockViewport} mode="FILL" isSelected={false} onSelect={vi.fn()} onValueChange={vi.fn()} onDelete={vi.fn()} onMove={vi.fn()} onResize={vi.fn()} onTabNavigation={vi.fn()} />);
-    const input = document.querySelector(`[data-field-id="${f.id}"] input[type="text"]`) as HTMLInputElement | null;
+    // FILL TEXT contract: <textarea> inside [data-field-text-wrapper]
+    // (multiline, wrapping, native word selection on doubleClick).
+    const input = document.querySelector(
+      `[data-field-id="${f.id}"] textarea, [data-field-id="${f.id}"] input[type="text"]`,
+    ) as HTMLTextAreaElement | null;
     expect(input).not.toBeNull();
-    return input as HTMLInputElement;
+    return input as HTMLTextAreaElement;
   }
 
   it('TEST 1: TEXT без fontSize → пропорционально рамке (40px → 22px), не 12px', () => {
     const f = makeField({ id: 't1', fontSize: undefined });
     expect(renderFillInput(f).style.fontSize).toBe('22px');
   });
-  it('TEST 2: TEXT fontSize 20 на высокой рамке → max(authored, proportional)', () => {
+  it('TEST 2: TEXT fontSize 20 → authored size wins (20 * scale)', () => {
     const f = makeField({ id: 't2', fontSize: 20 });
-    // authored 20*0.75=15 < proportional 40*0.55=22 → 22px
-    expect(renderFillInput(f).style.fontSize).toBe('22px');
+    // Authored size is used verbatim when set (fontSize * viewport.scale);
+    // fillTextFontPx proportional applies only when fontSize is undefined.
+    expect(renderFillInput(f).style.fontSize).toBe('20px');
   });
   it('TEST 3: маленькая рамка → floor 14px, текст влезает', () => {
     const f = makeField({ id: 't3', fontSize: 14, rect: { x: 10, y: 10, width: 60, height: 20 } });

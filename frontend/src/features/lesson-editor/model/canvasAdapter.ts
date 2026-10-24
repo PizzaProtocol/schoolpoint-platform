@@ -48,6 +48,32 @@ import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
  * position.
  */
 
+/**
+ * Pinned-audio predicate: an AUDIO block with the explicit `pinned: true`
+ * presentation flag. Such blocks render in the editor-level `PinnedAudioArea`
+ * (outside the ReactFlow viewport transform) and never as canvas nodes —
+ * while staying in the canonical document.
+ */
+export function isPinnedAudioBlock(block: LessonBlock): boolean {
+  return block.type === 'AUDIO' && block.data.pinned === true;
+}
+
+/**
+ * Ids of the blocks that have a canvas node (everything except pinned
+ * audio). Canvas-originated selection gestures (Cmd/Ctrl+A, marquee echo)
+ * must use this — never the raw document id list — so a block hidden from
+ * the canvas can never stay selected and be removed by an invisible
+ * keyboard Delete (deletion of pinned blocks stays explicit via the pinned
+ * card's own delete action). Order follows the document order.
+ */
+export function canvasSelectableBlockIds(blocks: readonly LessonBlock[]): string[] {
+  const ids: string[] = [];
+  for (const block of blocks) {
+    if (!isPinnedAudioBlock(block)) ids.push(block.id);
+  }
+  return ids;
+}
+
 export interface ConversionResult {
   mathId: string;
   sourceId: string;
@@ -68,7 +94,7 @@ export interface ConversionResult {
 }
 
 export interface CanvasNodeData extends Record<string, unknown> {
-  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing' | 'activity_reference' | 'question_reference' | 'image' | 'audio' | 'pdf';
+  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing' | 'activity_reference' | 'question_reference' | 'image' | 'audio' | 'pdf' | 'epub';
   blockId?: string;
   block?: LessonBlock;
   onConversionComplete?: (result: ConversionResult) => void;
@@ -151,8 +177,19 @@ export function documentBlocksToCanvasNodes(
   layouts: ReadonlyMap<string, BlockLayout>,
   onConversionComplete?: (result: ConversionResult) => void,
   livePositions: ReadonlySet<string> = new Set(),
+  /** Full-pane width in flow units for pinned PDF (audioFlowWidth contract). */
+  pinnedPdfWidth: number | null = null,
 ): Node<CanvasNodeData>[] {
-  const nodes = blocks.map((block) => {
+  // Pinned AUDIO blocks live in the editor-level `PinnedAudioArea` (outside
+  // the ReactFlow viewport transform) and are EXCLUDED from the canvas node
+  // projection — while staying in the canonical document (single source of
+  // truth: no copy, no divergent list). This is the ONLY projection choke
+  // point, so drag, resize, selection, autosave and hydration automatically
+  // treat pinned audio as non-canvas. Order of the remaining nodes is
+  // untouched; pinned order itself is the document order (rendered by the
+  // pinned area from the same `blocks` array).
+  const visible = blocks.filter((block) => !isPinnedAudioBlock(block));
+  const nodes = visible.map((block) => {
     const layout = layouts.get(block.id);
     // A layout entry may override the canonical position ONLY while a live
     // gesture owns the block (CanvasViewport feeds per-frame drag positions
@@ -182,7 +219,9 @@ export function documentBlocksToCanvasNodes(
                         ? 'audio'
                         : block.type === 'PDF'
                           ? 'pdf'
-                          : 'block';
+                          : block.type === 'EPUB'
+                            ? 'epub'
+                            : 'block';
     const node: Node<CanvasNodeData> = {
       id: block.id,
       type: canvasKind,
@@ -217,6 +256,10 @@ export function documentBlocksToCanvasNodes(
                 }
               : { kind: canvasKind, blockId: block.id },
       draggable: true,
+      // Stability key includes className (deriveStableNodes): a pin toggle
+      // that does not change x/y must still replace the node object so the
+      // editor surface re-renders the pinned style from the new block.
+      ...(block.isPinned === true ? { className: 'block-is-pinned' } : {}),
     };
     // An inserted MATH must stay grabbable even when its owning TEXT block is
     // selected (selection elevates the TEXT to z 1000 — see above).
@@ -225,6 +268,19 @@ export function documentBlocksToCanvasNodes(
     // bounds); the layout overlay never forces a size on ink.
     if (canvasKind !== 'drawing' && layout?.width !== undefined) node.width = layout.width;
     if (canvasKind !== 'drawing' && layout?.height !== undefined) node.height = layout.height;
+    // Pinned PDF is FULL-PANE width from live ReactFlow metrics. This must
+    // win over layout.width: saveBlockLayout only writes localStorage and
+    // never updates CanvasViewport `layouts` state, so the overlay entry is
+    // stale until the next drag — the pin would stay content-sized forever.
+    if (
+      canvasKind === 'pdf' &&
+      block.isPinned === true &&
+      pinnedPdfWidth != null &&
+      Number.isFinite(pinnedPdfWidth) &&
+      pinnedPdfWidth > 0
+    ) {
+      node.width = pinnedPdfWidth;
+    }
     if (canvasKind === 'drawing') {
       const drawing = block as DrawingBlock;
       const bounds = drawingBounds(drawing.data.strokes);

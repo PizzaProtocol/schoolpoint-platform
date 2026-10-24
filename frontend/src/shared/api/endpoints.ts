@@ -124,6 +124,9 @@ export const API_ENDPOINTS = {
     /** Lesson readiness (system requirements + author confirmation). Backend is the source of truth. */
     lessonReadiness: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/readiness`,
+    /** Per-user Lesson Editor state (expanded PDF panel). Backend is the source of truth. */
+    lessonEditorState: (topicId: number, lessonId: number) =>
+      `/api/v1/topics/${topicId}/lessons/${lessonId}/editor-state`,
     lessonReadinessAuthor: (topicId: number, lessonId: number) =>
       `/api/v1/topics/${topicId}/lessons/${lessonId}/readiness/author`,
     /** Homework (lesson-scoped + homework-scoped) */
@@ -155,6 +158,13 @@ export const API_ENDPOINTS = {
     exercisePdfDocumentSourcePages: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/source-page-indices`,
     exercisePdfStudentDocuments: (id: number) => `/api/v1/exercises/${id}/pdf-documents/student-documents`,
     exercisePdfSubmit: (id: number, docId: string) => `/api/v1/exercises/${id}/pdf-documents/${docId}/submit`,
+    exerciseAudioDocuments: (id: number) => `/api/v1/exercises/${id}/audio-documents`,
+    exerciseAudioStudentDocuments: (id: number) => `/api/v1/exercises/${id}/audio-documents/student-list`,
+    exerciseAudioAttach: (id: number) => `/api/v1/exercises/${id}/audio-documents/attach`,
+    exerciseAudioAvailableAssets: (id: number) => `/api/v1/exercises/${id}/audio-documents/available-audio-assets`,
+    exerciseAudioDocument: (id: number, audioId: string) => `/api/v1/exercises/${id}/audio-documents/${audioId}`,
+    exerciseAudioDocumentFile: (id: number, audioId: string) => `/api/v1/exercises/${id}/audio-documents/${audioId}/file`,
+    exerciseAudioDocumentsReorder: (id: number) => `/api/v1/exercises/${id}/audio-documents/reorder`,
     lessonExportDocument: (id: number) => `/api/v1/lessons/${id}/export-document`,
   },
 
@@ -191,7 +201,18 @@ export const API_ENDPOINTS = {
   /** Admin */
   admin: {
     staff: '/api/v1/admin/staff',
+    staffPasswordReset: (userId: number) => `/api/v1/admin/staff/${userId}/password-reset`,
     administrators: '/api/v1/admin/administrators',
+    systemHealth: '/api/v1/admin/system-health',
+    systemAdmins: '/api/v1/admin/system-admins',
+    accessRecovery: {
+      base: '/api/v1/admin/access-recovery',
+      bulkResetPasswords: '/api/v1/admin/access-recovery/bulk-reset-passwords',
+      bulkUnlock: '/api/v1/admin/access-recovery/bulk-unlock',
+      sendResetLinks: '/api/v1/admin/access-recovery/send-reset-links',
+      history: (page: number, size: number) =>
+        `/api/v1/admin/access-recovery/history?page=${page}&size=${size}`,
+    },
     audit: {
       events: '/api/v1/admin/audit/events',
       timeline: (resourceType: string, resourceId: string | number) =>
@@ -206,6 +227,33 @@ export const API_ENDPOINTS = {
   navigation: {
     tree: '/api/navigation',
     version: '/api/navigation/version',
+  },
+
+  /** Dashboards (statistics / activity / health brief) */
+  dashboard: {
+    statistics: '/api/v1/dashboard/statistics',
+    activity: '/api/v1/dashboard/activity',
+    health: '/api/v1/dashboard/health',
+  },
+
+  /** Topic proposals workflow */
+  topicProposals: {
+    base: '/api/v1/topic-proposals',
+    my: '/api/v1/topic-proposals/my',
+    byId: (id: number) => `/api/v1/topic-proposals/${id}`,
+    approve: (id: number) => `/api/v1/topic-proposals/${id}/approve`,
+    reject: (id: number) => `/api/v1/topic-proposals/${id}/reject`,
+    cancel: (id: number) => `/api/v1/topic-proposals/${id}/cancel`,
+  },
+
+  /**
+   * System-admin health alias.
+   * Backend serves both `/api/v1/admin/system-health` and
+   * `/api/v1/system-admin/health` from the same handler — keep both
+   * entries distinct and do not unify them.
+   */
+  systemAdmin: {
+    health: '/api/v1/system-admin/health',
   },
 
   /** Translations */

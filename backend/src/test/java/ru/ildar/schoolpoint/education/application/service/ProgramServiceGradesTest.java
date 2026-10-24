@@ -82,7 +82,7 @@ class ProgramServiceGradesTest {
                 topicRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
                 subjectRepository, programMapper, programStructureService,
-                mock(ProgramDraftFactory.class), audit, mock(ProgramDeletionService.class)
+                mock(ProgramDraftFactory.class), audit, mock(ProgramValidationService.class)
         );
 
         AuditDsl auditDsl = mock(AuditDsl.class);

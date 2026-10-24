@@ -6,9 +6,19 @@ import {
   HelpOutline as HelpOutlineIcon,
 } from '@mui/icons-material';
 import type { StudentAnswerResult, InputEvaluationStatus } from '../types/StudentQuestion';
+import type { FeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
 
 interface StudentQuestionResultProps {
   result: StudentAnswerResult;
+  /**
+   * Human-readable labels keyed by placeholder id. When provided, per-input
+   * results never expose the raw id (which can be a UUID).
+   */
+  inputLabels?: Record<string, string>;
+  /** Two-level feedback visibility policy (verdict always, reference/explanation conditional). */
+  feedbackVisibility?: FeedbackVisibility;
+  /** Authored explanation from the question version (passed separately from answer result). */
+  explanation?: string | null;
 }
 
 function getStatusColor(status: InputEvaluationStatus | undefined): 'success' | 'error' | 'warning' | 'default' {
@@ -25,19 +35,29 @@ function getStatusText(status: InputEvaluationStatus | undefined): string {
   switch (status) {
     case 'CORRECT': return 'верно';
     case 'INCORRECT': return 'неверно';
-    case 'HIDDEN': return '';  // Don't show result for hidden
+    case 'HIDDEN': return '';
     case 'NOT_EVALUATED': return 'не оценивалось';
     default: return '';
   }
 }
 
-export const StudentQuestionResult: React.FC<StudentQuestionResultProps> = ({ result }) => {
+export const StudentQuestionResult: React.FC<StudentQuestionResultProps> = ({
+  result,
+  inputLabels,
+  feedbackVisibility = { showVerdict: true, showReferenceAnswer: false, showExplanation: false },
+  explanation,
+}) => {
   const { correct, evaluationStatus, inputStatuses, earnedPoints, maxPoints } = result;
 
   // Determine display state based on correct and evaluationStatus
   const isRevealed = correct !== null && evaluationStatus === 'EVALUATED';
   const isPending = evaluationStatus === 'PENDING';
   const isNotEvaluated = evaluationStatus === 'NOT_EVALUATED';
+
+  // Two-level feedback: verdict (level 1) always shown when revealed.
+  // The author's feedback (level 2) only if feedbackVisibility allows — it is
+  // disclosed by the server after the confirmed completion of the whole work.
+  const showLevelTwo = isRevealed && feedbackVisibility?.showExplanation;
 
   return (
     <Paper
@@ -53,7 +73,7 @@ export const StudentQuestionResult: React.FC<StudentQuestionResultProps> = ({ re
           : 'grey.50',
       }}
     >
-      {/* Main status */}
+      {/* Main status — Level 1: verdict */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         {isRevealed ? (
           correct ? (
@@ -68,32 +88,44 @@ export const StudentQuestionResult: React.FC<StudentQuestionResultProps> = ({ re
           {isRevealed
             ? (correct ? 'Ответ верный' : 'Ответ неверный')
             : isPending
-              ? 'Ответ отправлен'
-              : isNotEvaluated
-                ? 'Ответ записан'
-                : 'Ответ отправлен'}
+            ? 'Ответ отправлен'
+            : isNotEvaluated
+            ? 'Ответ записан'
+            : 'Ответ отправлен'}
         </Typography>
       </Box>
 
-      {/* Points — only show when revealed */}
+      {/* Points — only show when revealed (Level 1) */}
       {isRevealed && earnedPoints !== null && (
         <Typography variant="body2" color="text.secondary">
           Баллы: {earnedPoints} из {maxPoints}
         </Typography>
       )}
 
-      {/* Per-input statuses — only show when revealed and has status info */}
+      {/* Per-input statuses — only show when revealed (Level 1) */}
       {isRevealed && inputStatuses && Object.keys(inputStatuses).length > 0 && (
         <Box sx={{ mt: 1 }}>
-          {Object.entries(inputStatuses).map(([inputId, status]) => (
+          {Object.entries(inputStatuses).map(([inputId, status], index) => (
             <Typography
               key={inputId}
               variant="body2"
               color={`${getStatusColor(status)}.main`}
             >
-              Поле #{inputId.split('-').pop()}: {getStatusText(status)}
+              {inputLabels?.[inputId] ?? `Поле ${index + 1}`}: {getStatusText(status)}
             </Typography>
           ))}
+        </Box>
+      )}
+
+      {/* Level 2: Explanation — only if feedbackVisibility allows */}
+      {showLevelTwo && explanation && (
+        <Box sx={{ mt: 1, pt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
+          <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600, mb: 0.5 }}>
+            Объяснение
+          </Typography>
+          <Typography variant="body2" color="text.primary">
+            {explanation}
+          </Typography>
         </Box>
       )}
     </Paper>

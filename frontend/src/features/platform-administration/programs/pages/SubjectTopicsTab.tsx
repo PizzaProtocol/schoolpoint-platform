@@ -7,7 +7,7 @@ interface SubjectContext {
 }
 
 export const SubjectTopicsTab: React.FC = () => {
-  const { subjectId, subject } = useOutletContext<SubjectContext>();
+  const { subject } = useOutletContext<SubjectContext>();
 
   return (
     <div>

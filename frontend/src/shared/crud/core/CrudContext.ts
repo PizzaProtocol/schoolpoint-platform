@@ -33,14 +33,27 @@ export interface CrudContextValue<
   isPending: boolean;
 
   handleOpenCreate: () => void;
-  handleOpenView: (item: TEntity) => void;
-  handleOpenEdit: (item: TEntity) => void;
+  // NOTE (variance): the four handlers below are declared with method syntax
+  // on purpose. CrudContext is created once via createContext with the erased
+  // type CrudContextValue<{ id: number }, ...>, while CrudProvider supplies
+  // handlers specialised for its own TEntity/TCreate/TUpdate. With strict
+  // property-style function types, storing '(item: TEntity) => void' into a
+  // '(item: { id: number }) => void' slot is rejected (contravariance), even
+  // though provider and consumer always share one instantiation per tree
+  // (see the symmetric 'as unknown as' in useCrudContext below). Method
+  // shorthand is bivariant, which admits this single-producer/single-tree
+  // pairing without new casts and without runtime changes. Consequence: a
+  // handler accepting a *narrower* item type could theoretically be assigned
+  // here without a compile error; do not add unrelated handlers in this
+  // style, and keep entity-typed data flow covered by CrudProvider/useCrud.
+  handleOpenView(item: TEntity): void;
+  handleOpenEdit(item: TEntity): void;
   handleDialogClose: () => void;
-  handleDialogSubmit: (data: TCreate | TUpdate) => void;
+  handleDialogSubmit(data: TCreate | TUpdate): void;
 
   deleteDialogOpen: boolean;
   deleteError: string | null;
-  handleOpenDelete: (item: TEntity) => void;
+  handleOpenDelete(item: TEntity): void;
   handleDeleteDialogClose: () => void;
   handleDeleteConfirm: () => void;
 

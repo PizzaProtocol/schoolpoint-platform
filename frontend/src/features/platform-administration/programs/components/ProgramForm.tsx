@@ -1,4 +1,5 @@
 import { useForm } from 'react-hook-form';
+import type { FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
@@ -51,6 +52,12 @@ export const ProgramForm: React.FC<ProgramFormProps> = ({
     },
   });
 
+  // Create-branch view of the union-typed errors: this branch renders only
+  // when `isEdit` is false, i.e. exactly when `createSchema` is the active
+  // resolver, so `educationSystemId` errors can only come from CreateFormData
+  // (updateSchema has no such field and zod strips unknown keys).
+  const createErrors = errors as FieldErrors<CreateFormData>;
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 600 }}>
@@ -80,8 +87,8 @@ export const ProgramForm: React.FC<ProgramFormProps> = ({
                 label="Образовательная система"
                 fullWidth
                 required
-                error={!!errors.educationSystemId}
-                helperText={errors.educationSystemId ? 'Выберите образовательную систему.' : undefined}
+                error={!!createErrors.educationSystemId}
+                helperText={createErrors.educationSystemId ? 'Выберите образовательную систему.' : undefined}
                 {...register('educationSystemId', { valueAsNumber: true })}
                 SelectProps={{ native: true }}
               >

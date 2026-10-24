@@ -2,6 +2,7 @@ import {
   BLOCK_VERSION,
   DOCUMENT_SCHEMA_VERSION,
   LESSON_BLOCK_TYPES,
+  MAX_EPUB_LOCATION_LENGTH,
   MAX_PDF_ANNOTATIONS_PER_BLOCK,
   MAX_PDF_FIELDS_PER_BLOCK,
   MAX_PDF_FIELD_NAME_LENGTH,
@@ -15,9 +16,13 @@ import type {
   BlockChildNode,
   BlockPosition,
   CalloutBlock,
+  CalculatorBlock,
   DividerBlock,
   DrawingBlock,
   EditorDocument,
+  ExcalidrawBlock,
+  EpubBlock,
+  EpubBlockData,
   FileBlock,
   HeadingBlock,
   ImageBlock,
@@ -356,6 +361,57 @@ function sanitizePdfBlockData(value: unknown): PdfBlockData | null {
   return data;
 }
 
+/**
+ * Full sanitization for EPUB block data (mirrors backend `block-epub.json` +
+ * `EpubBlockValidator`): required UUID `assetId`, optional `title` (≤255)
+ * and author `initialEpubLocation` (≤2048, empty = absent). Anything else —
+ * PDF fields, personal progress (`epubLocation`), runtime junk — is stripped
+ * by construction. Personal progress NEVER enters the document (ADR-011):
+ * even if a payload carries it, it is dropped here.
+ */
+function sanitizeEpubBlockData(value: unknown): EpubBlockData | null {
+  if (!isPlainObject(value)) return null;
+  if (typeof value.assetId !== 'string' || !isUuid(value.assetId)) return null;
+  const data: EpubBlockData = {
+    assetId: value.assetId,
+  };
+  const title = asString(value.title, MAX_PDF_TITLE_LENGTH);
+  if (title != null) data.title = title;
+  const initialEpubLocation = asString(value.initialEpubLocation, MAX_EPUB_LOCATION_LENGTH);
+  if (initialEpubLocation != null) data.initialEpubLocation = initialEpubLocation;
+  return data;
+}
+
+/**
+ * Root-level pin/collapse flags (`isPinned`, `collapsed`, restore fields) — optional on the
+ * wire, explicit values only. Unpinned/missing stays byte-identical to
+ * pre-pin documents.
+ */
+function applyPinFlags(block: LessonBlock, raw: unknown): LessonBlock {
+  if (!isPlainObject(raw)) return block;
+  const r = raw as {
+    isPinned?: unknown;
+    collapsed?: unknown;
+    pinnedFromIndex?: unknown;
+    pinnedFromPosition?: unknown;
+  };
+  if (r.isPinned === true) block.isPinned = true;
+  if (r.collapsed === true) block.collapsed = true;
+  if (typeof r.pinnedFromIndex === 'number' && Number.isFinite(r.pinnedFromIndex) && r.pinnedFromIndex >= 0) {
+    block.pinnedFromIndex = Math.trunc(r.pinnedFromIndex);
+  }
+  if (isPlainObject(r.pinnedFromPosition)) {
+    const pos = r.pinnedFromPosition as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+    if (typeof pos.x === 'number' && Number.isFinite(pos.x) && typeof pos.y === 'number' && Number.isFinite(pos.y)) {
+      const snap: { x: number; y: number; width?: number; height?: number } = { x: pos.x, y: pos.y };
+      if (typeof pos.width === 'number' && Number.isFinite(pos.width) && pos.width > 0) snap.width = pos.width;
+      if (typeof pos.height === 'number' && Number.isFinite(pos.height) && pos.height > 0) snap.height = pos.height;
+      block.pinnedFromPosition = snap;
+    }
+  }
+  return block;
+}
+
 function sanitizeBlock(value: unknown): LessonBlock | null {
   if (!isPlainObject(value)) return null;
   if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) return null;
@@ -455,12 +511,21 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
         position,
         data: { assetId: data.assetId, title: asString(data.title, 255) },
       };
+      // Pinned placement flag: explicit `true` only (missing/false/any other
+      // value = canvas). Unknown values never pin an old block implicitly.
+      if (data.pinned === true) block.data.pinned = true;
       return block;
     }
     case 'PDF': {
       const pdfData = sanitizePdfBlockData(data);
       if (pdfData == null) return null;
       const block: PdfBlock = { id, type, version: BLOCK_VERSION, position, data: pdfData };
+      return block;
+    }
+    case 'EPUB': {
+      const epubData = sanitizeEpubBlockData(data);
+      if (epubData == null) return null;
+      const block: EpubBlock = { id, type, version: BLOCK_VERSION, position, data: epubData };
       return block;
     }
     case 'DRAWING': {
@@ -519,7 +584,7 @@ export function payloadToDocument(payload: unknown): EditorDocument | null {
   const blocks: LessonBlock[] = [];
   for (const raw of payload.blocks.slice(0, 128)) {
     const block = sanitizeBlock(raw);
-    if (block) blocks.push(block);
+    if (block) blocks.push(applyPinFlags(block, raw));
   }
   return { schemaVersion: DOCUMENT_SCHEMA_VERSION, blocks };
 }
@@ -544,27 +609,69 @@ function latexForPayload(latex: string): string {
 }
 
 function blockForPayload(block: LessonBlock): LessonBlock | null {
+  // Pin/collapse flags are written ONLY when active. Unpin/un-collapse must
+  // strip them completely so the wire never keeps a stale isPinned after
+  // unpin — that would make the second pin click look like an unbreakable
+  // pin (willPin stays false / payload re-persists true).
+  const { isPinned: _ip, collapsed: _col, pinnedFromIndex: _fi, pinnedFromPosition: _fp } = block;
+  const pinFlags: Record<string, unknown> = {};
+  if (block.isPinned === true) {
+    pinFlags.isPinned = true;
+    if (typeof block.pinnedFromIndex === 'number' && block.pinnedFromIndex >= 0) {
+      pinFlags.pinnedFromIndex = block.pinnedFromIndex;
+    }
+    if (block.pinnedFromPosition != null) {
+      pinFlags.pinnedFromPosition = block.pinnedFromPosition;
+    }
+  }
+  if (block.collapsed === true) {
+    pinFlags.collapsed = true;
+  }
   switch (block.type) {
     case 'TEXT': {
       const data: TextBlock['data'] = { children: block.data.children };
       if (block.data.blanks && Object.keys(block.data.blanks).length > 0) data.blanks = block.data.blanks;
-      return { ...block, data };
+      const result: TextBlock = {
+        id: block.id,
+        type: 'TEXT',
+        version: block.version,
+        position: block.position,
+        data,
+      };
+      return { ...result, ...pinFlags };
     }
-    case 'HEADING':
-      return { ...block, data: { level: block.data.level, children: headingChildrenForPayload(block.data.children) } };
-    case 'QUOTE':
-      return { ...block, data: { children: block.data.children } };
-    case 'CALLOUT':
-      return { ...block, data: { variant: block.data.variant, children: block.data.children } };
-    case 'DIVIDER':
-      return { ...block, data: {} };
-    case 'MATH':
-      return { ...block, data: { latex: latexForPayload(block.data.latex) } };
+    case 'HEADING': {
+      const result: HeadingBlock = {
+        id: block.id,
+        type: 'HEADING',
+        version: block.version,
+        position: block.position,
+        data: { level: block.data.level, children: headingChildrenForPayload(block.data.children) },
+      };
+      return { ...result, ...pinFlags };
+    }
+    case 'QUOTE': {
+      const result: QuoteBlock = { id: block.id, type: 'QUOTE', version: block.version, position: block.position, data: { children: block.data.children } };
+      return { ...result, ...pinFlags };
+    }
+    case 'CALLOUT': {
+      const result: CalloutBlock = { id: block.id, type: 'CALLOUT', version: block.version, position: block.position, data: { variant: block.data.variant, children: block.data.children } };
+      return { ...result, ...pinFlags };
+    }
+    case 'DIVIDER': {
+      const result: DividerBlock = { id: block.id, type: 'DIVIDER', version: block.version, position: block.position, data: {} };
+      return { ...result, ...pinFlags };
+    }
+    case 'MATH': {
+      const result: MathBlock = { id: block.id, type: 'MATH', version: block.version, position: block.position, data: { latex: latexForPayload(block.data.latex) } };
+      return { ...result, ...pinFlags };
+    }
     case 'YOUTUBE': {
       const data: YoutubeBlock['data'] = { url: block.data.url };
       if (block.data.videoId) data.videoId = block.data.videoId;
       if (block.data.startAt != null) data.startAt = clampInt(block.data.startAt, 0, 86_400);
-      return { ...block, data };
+      const result: YoutubeBlock = { id: block.id, type: 'YOUTUBE', version: block.version, position: block.position, data };
+      return { ...result, ...pinFlags };
     }
     case 'IMAGE': {
       // An IMAGE without an asset (fresh block while the picker/upload is
@@ -582,10 +689,22 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (block.data.caption != null) data.caption = block.data.caption;
       const width = clampInt(block.data.width, 1, 4000);
       if (width != null) data.width = width;
-      return { ...block, data };
+      const result: ImageBlock = { id: block.id, type: 'IMAGE', version: block.version, position: block.position, data };
+      return { ...result, ...pinFlags };
     }
-    case 'FILE':
-      return { ...block, data: { assetId: block.data.assetId, title: block.data.title } };
+    case 'FILE': {
+      // Same shell-omission rule as IMAGE/AUDIO/PDF/EPUB: a fresh FILE block
+      // without a committed assetId (fresh block, pending upload, failed
+      // upload, cancelled picker) can never validate backend-side —
+      // block-file.json requires a UUID assetId and AssetRefValidator("FILE")
+      // rejects blank/non-UUID values with 400, which poisons the WHOLE
+      // document save, not just this block. The load path already drops such
+      // blocks (sanitizeBlock: !isUuid → null), so the save path must be
+      // symmetric: the shell stays in the editor, the wire never sees it.
+      if (!isUuid(block.data.assetId)) return null;
+      const result: FileBlock = { id: block.id, type: 'FILE', version: block.version, position: block.position, data: { assetId: block.data.assetId, title: block.data.title } };
+      return { ...result, ...pinFlags };
+    }
     case 'AUDIO': {
       // Same reasoning as IMAGE: an AUDIO shell without an asset (fresh block,
       // pending upload, cancelled picker) can never validate backend-side
@@ -594,7 +713,11 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (!isUuid(block.data.assetId)) return null;
       const data: AudioBlock['data'] = { assetId: block.data.assetId };
       if (block.data.title != null) data.title = block.data.title;
-      return { ...block, data };
+      // `pinned: true` is written only when set: unpinned/missing stays
+      // byte-identical to pre-pinning documents (and to old backends).
+      if (block.data.pinned === true) data.pinned = true;
+      const result: AudioBlock = { id: block.id, type: 'AUDIO', version: block.version, position: block.position, data };
+      return { ...result, ...pinFlags };
     }
     case 'PDF': {
       // Same shell-omission rule as IMAGE/AUDIO: a fresh PDF block without a
@@ -605,25 +728,46 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       if (!isUuid(block.data.assetId)) return null;
       const sanitized = sanitizePdfBlockData(block.data);
       if (sanitized == null) return null;
-      return { ...block, data: sanitized };
+      const result: PdfBlock = { id: block.id, type: 'PDF', version: block.version, position: block.position, data: sanitized };
+      return { ...result, ...pinFlags };
     }
-    case 'DRAWING':
-      return { ...block, data: { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: [...stroke.points] })) } };
-    case 'ACTIVITY_REFERENCE':
-      return { ...block, data: { activityId: block.data.activityId } };
-    case 'QUESTION_REFERENCE':
-      return { ...block, data: { activityId: block.data.activityId, questionId: block.data.questionId } };
+    case 'EPUB': {
+      // Same shell-omission rule as PDF: a fresh EPUB block without a
+      // committed assetId can never validate backend-side (block-epub.json
+      // requires a UUID assetId). Personal progress is document-external by
+      // construction (sanitizeEpubBlockData drops it), so no per-user state
+      // can leak into the shared payload here.
+      if (!isUuid(block.data.assetId)) return null;
+      const sanitized = sanitizeEpubBlockData(block.data);
+      if (sanitized == null) return null;
+      const result: EpubBlock = { id: block.id, type: 'EPUB', version: block.version, position: block.position, data: sanitized };
+      return { ...result, ...pinFlags };
+    }
+    case 'DRAWING': {
+      const result: DrawingBlock = { id: block.id, type: 'DRAWING', version: block.version, position: block.position, data: { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: [...stroke.points] })) } };
+      return { ...result, ...pinFlags };
+    }
+    case 'ACTIVITY_REFERENCE': {
+      const result: ActivityReferenceBlock = { id: block.id, type: 'ACTIVITY_REFERENCE', version: block.version, position: block.position, data: { activityId: block.data.activityId } };
+      return { ...result, ...pinFlags };
+    }
+    case 'QUESTION_REFERENCE': {
+      const result: QuestionReferenceBlock = { id: block.id, type: 'QUESTION_REFERENCE', version: block.version, position: block.position, data: { activityId: block.data.activityId, questionId: block.data.questionId } };
+      return { ...result, ...pinFlags };
+    }
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Unreachable in practice (createBlock refuses these types); kept for
       // switch exhaustiveness over the closed LessonBlock union.
-      return { ...block, data: {} };
+      const result: ExcalidrawBlock | CalculatorBlock = { id: block.id, type: block.type, version: block.version, position: block.position, data: {} };
+      return { ...result, ...pinFlags };
   }
 }
 
 /** Convert editor state to a backend-safe payload. Blocks that can never
- * validate (currently: asset-less IMAGE shells) are omitted — see
- * blockForPayload. The editor keeps them locally; the wire never sees them. */
+ * validate (currently: asset-less IMAGE/FILE/AUDIO/PDF/EPUB shells) are
+ * omitted — see blockForPayload. The editor keeps them locally; the wire
+ * never sees them. */
 export function documentToPayload(document: EditorDocument): LessonDocumentPayload {
   const blocks: LessonBlock[] = [];
   for (const block of document.blocks) {
@@ -639,7 +783,7 @@ export function documentToPayload(document: EditorDocument): LessonDocumentPaylo
 /**
  * Local-only shell check (persistence boundary).
  *
- * An IMAGE/AUDIO/PDF block without a committed UUID `assetId` is
+ * An IMAGE/FILE/AUDIO/PDF/EPUB block without a committed UUID `assetId` is
  * editor-transient: `blockForPayload` omits it from the wire (it can never
  * validate backend-side) and `sanitizeBlock` drops it on load, so a server
  * snapshot can never contain it. Such blocks must survive passive
@@ -651,8 +795,10 @@ export function documentToPayload(document: EditorDocument): LessonDocumentPaylo
 export function isLocalOnlyBlock(block: LessonBlock): boolean {
   switch (block.type) {
     case 'IMAGE':
+    case 'FILE':
     case 'AUDIO':
     case 'PDF':
+    case 'EPUB':
       return !isUuid(block.data.assetId);
     default:
       return false;
@@ -718,6 +864,13 @@ export function createFileBlock(): FileBlock {
 }
 
 export function createAudioBlock(): AudioBlock {
+  // Canvas default: a fresh AUDIO is born as an ordinary canvas block (no
+  // `pinned` key) strictly below the selected block (see `placeBelowRect` in
+  // the palette/canvas Add flows). Pinning stays an explicit user action
+  // (the card menu "Закрепить"), which moves the block into the editor-level
+  // `PinnedAudioArea`. `sanitizeBlock` and `blockForPayload` round-trip an
+  // explicit `true` only, so legacy documents without the key keep hydrating
+  // as canvas blocks (never implicitly re-pinned).
   return { id: createBlockId(), type: 'AUDIO', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { assetId: '' } };
 }
 
@@ -731,6 +884,20 @@ export function createPdfBlock(): PdfBlock {
     version: BLOCK_VERSION,
     position: defaultBlockPosition(),
     data: { assetId: '', fields: [], annotations: [] },
+  };
+}
+
+export function createEpubBlock(): EpubBlock {
+  // Fresh shell without an asset (PDF precedent): the shell stays in the
+  // editor while the picker/upload is pending and is omitted from the save
+  // payload until a real assetId is committed. No personal progress here —
+  // it lives in lesson_editor_state, never in the block.
+  return {
+    id: createBlockId(),
+    type: 'EPUB',
+    version: BLOCK_VERSION,
+    position: defaultBlockPosition(),
+    data: { assetId: '' },
   };
 }
 
@@ -846,6 +1013,11 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
           rects: annotation.rects ? annotation.rects.map((rect) => ({ ...rect })) : undefined,
         })),
       };
+    case 'EPUB':
+      // Flat scalar payload (assetId + title + author location): a shallow
+      // copy owns everything. Personal progress is never on the block, so
+      // duplication can never leak another reader's position.
+      return { ...block.data };
     case 'DRAWING':
       return { strokes: block.data.strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((point) => ({ ...point })) })) };
     case 'ACTIVITY_REFERENCE':
@@ -885,6 +1057,8 @@ export function blockHasMeaningfulContent(block: LessonBlock): boolean {
     case 'AUDIO':
       return block.data.assetId.length > 0;
     case 'PDF':
+      return block.data.assetId.length > 0;
+    case 'EPUB':
       return block.data.assetId.length > 0;
     case 'DRAWING':
       return drawingHasMeaningfulContent(block.data.strokes);

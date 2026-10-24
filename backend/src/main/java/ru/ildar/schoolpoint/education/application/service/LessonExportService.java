@@ -6,6 +6,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ildar.schoolpoint.assessment.application.dto.QuestionResponse;
+import ru.ildar.schoolpoint.assessment.application.dto.QuestionVersionResponse;
 import ru.ildar.schoolpoint.education.application.dto.export.ExportAudience;
 import ru.ildar.schoolpoint.education.application.dto.export.ExportBlockChildResponse;
 import ru.ildar.schoolpoint.education.application.dto.export.ExportDocumentResponse;
@@ -14,12 +16,17 @@ import ru.ildar.schoolpoint.education.application.dto.export.ExportLessonBlockRe
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class LessonExportService {
+
+    /** Текст блока, когда вопрос недоступен (тот же текст, что и в карточке редактора). */
+    private static final String UNAVAILABLE_QUESTION_TEXT = "Вопрос недоступен";
 
     /**
      * Audience-aware export. Filters teacher-only content when {@code audience == STUDENT}.
@@ -29,8 +36,11 @@ public class LessonExportService {
      *   <li>{@code CALLOUT} — teacher notes, instructions, and pedagogical annotations</li>
      * </ul>
      * <p>
-     * All other block types (TEXT, HEADING, QUOTE, MATH, YOUTUBE, IMAGE, FILE, DIVIDER)
-     * are included for both audiences.
+     * All other printable block types (TEXT, HEADING, QUOTE, MATH, YOUTUBE, IMAGE,
+     * FILE, DIVIDER, QUESTION_REFERENCE) are included for both audiences.
+     * <p>
+     * <b>Block types without a print representation</b> (ACTIVITY_REFERENCE, DRAWING,
+     * AUDIO, PDF, EPUB) are skipped for both audiences — they never break the export.
      *
      * @param title    the lesson title
      * @param content  the lesson document content (JSON)
@@ -39,6 +49,27 @@ public class LessonExportService {
      */
     public ExportDocumentResponse toExportDocument(String title, JsonNode content,
                                                     ExportAudience audience) {
+        return toExportDocument(title, content, audience, Map.of());
+    }
+
+    /**
+     * Audience-aware export with the resolved questions of the embedded
+     * {@code QUESTION_REFERENCE} blocks.
+     * <p>
+     * The questions are resolved by the orchestrating service
+     * ({@link DocumentExportService}) — this mapper stays free of the question
+     * bank, exactly like the exercise export receives its questions from the
+     * same orchestrator.
+     *
+     * @param title     the lesson title
+     * @param content   the lesson document content (JSON)
+     * @param audience  the export audience
+     * @param questions the referenced questions by their id (may be empty)
+     * @return the export document response
+     */
+    public ExportDocumentResponse toExportDocument(String title, JsonNode content,
+                                                    ExportAudience audience,
+                                                    Map<UUID, QuestionResponse> questions) {
         List<ExportLessonBlockResponse> blocks = new ArrayList<>();
 
         if (content != null && content.has("blocks") && content.get("blocks").isArray()) {
@@ -47,7 +78,7 @@ public class LessonExportService {
                 if (!isBlockAllowedForAudience(blockNode, audience)) {
                     continue;
                 }
-                ExportLessonBlockResponse block = mapBlock(blockNode);
+                ExportLessonBlockResponse block = mapBlock(blockNode, audience, questions);
                 if (block != null) {
                     blocks.add(block);
                 }
@@ -79,7 +110,8 @@ public class LessonExportService {
 
         if (audience == ExportAudience.STUDENT) {
             return switch (type) {
-                case "TEXT", "HEADING", "QUOTE", "MATH", "YOUTUBE", "IMAGE", "FILE", "DIVIDER" -> true;
+                case "TEXT", "HEADING", "QUOTE", "MATH", "YOUTUBE", "IMAGE", "FILE", "DIVIDER",
+                     "QUESTION_REFERENCE" -> true;
                 case "CALLOUT" -> false;
                 default -> false;
             };
@@ -87,7 +119,8 @@ public class LessonExportService {
         return true;
     }
 
-    private ExportLessonBlockResponse mapBlock(JsonNode blockNode) {
+    private ExportLessonBlockResponse mapBlock(JsonNode blockNode, ExportAudience audience,
+                                               Map<UUID, QuestionResponse> questions) {
         if (!blockNode.has("type")) {
             throw new IllegalStateException("Block node missing 'type' field");
         }
@@ -105,11 +138,96 @@ public class LessonExportService {
             case "YOUTUBE" -> mapYoutubeBlock(blockNode, id);
             case "IMAGE" -> mapImageBlock(blockNode, id);
             case "FILE" -> mapFileBlock(blockNode, id);
-            case "ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "DRAWING", "AUDIO", "PDF" ->
-                    throw new UnsupportedOperationException(
-                            "Block type not yet supported for PDF export: " + type);
+            case "QUESTION_REFERENCE" -> mapQuestionReferenceBlock(blockNode, id, audience, questions);
+            // Печатного представления нет — блок пропускается (вызывающий код
+            // умеет обрабатывать null). Исключение здесь ломало бы экспорт
+            // целиком из-за одного неподдерживаемого блока.
+            case "ACTIVITY_REFERENCE", "DRAWING", "AUDIO", "PDF", "EPUB" -> null;
             default -> throw new IllegalStateException("Unknown block type: " + type);
         };
+    }
+
+    /**
+     * Печатное представление блока {@code QUESTION_REFERENCE}.
+     * <p>
+     * Блок хранит только ссылку на вопрос ({@code data.questionId}), поэтому
+     * текст задания берётся из банка вопросов (уже разрешённый вызывающим).
+     * Структурированный {@code content} версии даёт последовательность
+     * TEXT / MATH / INPUT — INPUT печатается как линия для ответа
+     * ({@code .answer-blank}). Задание «Соберите предложение» вместо
+     * пропусков печатается набором слов. Локальные ответы, введённые в
+     * редакторе, в экспорт не попадают: экспорт строится только из данных
+     * урока и вопроса.
+     * <p>
+     * Недоступный вопрос (удалён или не разрешён) не ломает экспорт: блок
+     * печатается с тем же сообщением, что и карточка в редакторе.
+     */
+    private ExportLessonBlockResponse.QuestionReferenceBlock mapQuestionReferenceBlock(
+            JsonNode blockNode, String id, ExportAudience audience,
+            Map<UUID, QuestionResponse> questions) {
+        JsonNode data = blockNode.get("data");
+        String questionId = data != null && data.has("questionId")
+                ? data.get("questionId").asText("") : "";
+
+        QuestionResponse question = null;
+        if (!questionId.isBlank()) {
+            try {
+                question = questions.get(UUID.fromString(questionId));
+            } catch (IllegalArgumentException ignored) {
+                // Некорректный идентификатор в блоке — вопрос недоступен.
+            }
+        }
+
+        if (question == null) {
+            return unavailableQuestionBlock(id);
+        }
+
+        QuestionVersionResponse version = selectVersion(question, audience);
+        if (version == null) {
+            return unavailableQuestionBlock(id);
+        }
+
+        List<ExportBlockChildResponse> children =
+                ExportContentMapper.mapQuestionBody(version, audience);
+
+        // Эталонный ответ задания «Соберите предложение» (каноническое
+        // предложение) — это ОТВЕТ: ученику он не показывается, учителю —
+        // показывается, как и правильные ответы к пропускам.
+        String answer = null;
+        if (audience == ExportAudience.TEACHER
+                && ExportContentMapper.SENTENCE_BUILDER_TYPE.equals(version.questionType())
+                && version.questionText() != null && !version.questionText().isBlank()) {
+            answer = version.questionText();
+        }
+
+        return new ExportLessonBlockResponse.QuestionReferenceBlock(
+                id,
+                version.questionType(),
+                ExportContentMapper.meaningfulTitle(version),
+                version.points(),
+                answer,
+                children);
+    }
+
+    private ExportLessonBlockResponse.QuestionReferenceBlock unavailableQuestionBlock(String id) {
+        return new ExportLessonBlockResponse.QuestionReferenceBlock(
+                id, null, null, null, null, ExportContentMapper.mapPlainText(UNAVAILABLE_QUESTION_TEXT));
+    }
+
+    /**
+     * Выбор версии вопроса — тот же контракт, что и в экспорте упражнений:
+     * ученику — опубликованная версия, учителю — текущая (черновик).
+     *
+     * <p>Черновик ученику не подставляется: если опубликованной версии нет,
+     * вопрос недоступен. Иначе ученик получил бы задание, которого он не
+     * проходил, — и оценивался бы по другой версии.
+     */
+    private QuestionVersionResponse selectVersion(QuestionResponse question, ExportAudience audience) {
+        if (audience == ExportAudience.STUDENT) {
+            return question.publishedVersion();
+        }
+        return question.currentVersion() != null
+                ? question.currentVersion() : question.publishedVersion();
     }
 
     private ExportLessonBlockResponse.TextBlock mapTextBlock(JsonNode blockNode, String id) {

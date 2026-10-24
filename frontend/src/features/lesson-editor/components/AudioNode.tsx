@@ -1,9 +1,7 @@
 import { memo } from 'react';
 import type { ReactNode } from 'react';
 import { Box, IconButton, Tooltip } from '@mui/material';
-import { alpha, useTheme } from '@mui/material/styles';
 import { DeleteOutline as DeleteIcon } from '@mui/icons-material';
-import { NodeResizeControl, ResizeControlVariant } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import { useEditorBlock, useEditorReadOnly, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
 import { useCanvasTool, useCanvasTemporaryPan } from '../model/canvasTool';
@@ -25,26 +23,30 @@ import type { CanvasNodeData } from '../model/canvasAdapter';
  * untouched, so the Delete/Backspace guard stays satisfied and the node keeps
  * its normal click-to-select behaviour.
  *
- * Player controls carry `nodrag nopan` (inside the editor), so pressing play
- * or seeking on the waveform never starts a node drag or a canvas pan; empty
- * areas of the node still drag it.
+ * Player interaction (per-control press shield, the ImageNode precedent):
+ * the player-zone wrapper carries no `nodrag`, so a press on any empty card
+ * area starts the ordinary node drag — the block is grabbed from any part
+ * of the player. Presses on interactive controls are stopped at the wrapper
+ * (`shouldShieldAudioPress` in `AudioBlock`), so play/seek/rename/menu never
+ * drag the node. Empty areas of the frame drag it too.
  *
- * Resize uses the generic machinery (NodeResizeControl + the CanvasViewport
- * `dimensions` handler → client-side layout overlay), exactly like
- * TextNode/HeadingNode: the size is NOT persisted in the document, because the
- * AUDIO document contract stores only `assetId` + `title`.
+ * The node is move-only (no resize controls by explicit user decision):
+ * previously stored overlay sizes still project through the adapter.
  */
 
 export const AUDIO_NODE_MIN_WIDTH = 260;
 export const AUDIO_NODE_MIN_HEIGHT = 72;
+/**
+ * Compact footprint cap of the detached (content-driven) audio frame:
+ * the waveform card caps itself at 400 (`DETACHED_CARD_MAX_WIDTH` in
+ * `SchoolPointAudioPlayer`) plus the frame padding (`p: 1` → 8px per side).
+ * A manually resized node (explicit `node.width` from the layout overlay)
+ * lifts the cap (`maxWidth: 'none'`) and the frame fills the whole box —
+ * the TextNode `fixedWidth` precedent. Pinned bands never use this node.
+ */
+export const AUDIO_NODE_COMPACT_WIDTH = 416;
 
-const RESIZE_CLASS = {
-  handle: 'audio-node-resize-handle',
-  line: 'audio-node-resize-line',
-} as const;
-
-function AudioNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
-  const theme = useTheme();
+function AudioNodeInner({ data, width, dragging }: NodeProps<Node<CanvasNodeData>>): ReactNode {
   const blockId = data.kind === 'audio' ? (data.blockId ?? null) : null;
   const block = useEditorBlock(blockId) as AudioBlock | undefined;
   const readOnly = useEditorReadOnly();
@@ -55,15 +57,22 @@ function AudioNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
   if (block == null || block.type !== 'AUDIO') return null;
 
   const selected = blockId != null && selectedBlockIds.includes(blockId);
-  // Resize is a SELECT-tool gesture on a selected block: never in read-only,
-  // never while the canvas pans (HAND / Space).
-  const resizable = !readOnly && selected && tool === 'select' && !temporaryPan;
-  const cursor = tool === 'select' && !temporaryPan ? 'grab' : 'default';
-
-  const resizeBounds = {
-    minWidth: AUDIO_NODE_MIN_WIDTH,
-    minHeight: AUDIO_NODE_MIN_HEIGHT,
-  } as const;
+  // A node with a stored user size (layout overlay → canvasAdapter) is an
+  // exact box: the frame stretches to the whole node (TextNode `fixedWidth`
+  // precedent). Without one the node keeps its compact content-driven size
+  // (capped below), so the detached card never spans the working area.
+  const fixedWidth = typeof width === 'number';
+  // Variant № 9: the single purple contour lives on the player's own outer
+  // container (`AudioBlockEditor`, detached card only), so this frame
+  // stays transparent with no outline of its own — otherwise the frame
+  // outline reads as a second outer frame around the player. Selection keeps
+  // working through the store/RF state, `data-selected` and the selected
+  // contour state on the card; the cursor keeps the grab/grabbing
+  // affordance. Resize controls are intentionally absent (explicit user
+  // decision: the node is move-only) — previously stored overlay sizes still
+  // project through the adapter and keep rendering.
+  const isDragging = dragging === true;
+  const cursor = isDragging ? 'grabbing' : tool === 'select' && !temporaryPan ? 'grab' : 'default';
 
   return (
     <Box
@@ -72,54 +81,37 @@ function AudioNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
       data-selected={selected || undefined}
       sx={{
         position: 'relative',
-        minWidth: AUDIO_NODE_MIN_WIDTH,
+        // After a user resize the node is an exact box: the frame fills it.
+        // Without one the frame keeps its compact content-driven size
+        // (capped) instead of stretching across the working area.
+        width: fixedWidth ? '100%' : undefined,
+        minWidth: fixedWidth ? undefined : AUDIO_NODE_MIN_WIDTH,
+        maxWidth: fixedWidth ? 'none' : AUDIO_NODE_COMPACT_WIDTH,
         p: 1,
         borderRadius: 2,
-        bgcolor: 'background.paper',
-        outline: selected ? '2px solid' : '1px solid transparent',
-        outlineColor: selected ? theme.palette.primary.main : 'transparent',
-        outlineOffset: 2,
+        // Transparent frame (view-only): the detached player card carries its
+        // own single purple contour (player-zone wrapper, waveform only), so
+        // the frame draws no outline or glow of its own — those rendered as
+        // a second outer frame. Padding stays as the node grab zone.
+        // Pinned bands never use this node.
+        bgcolor: 'transparent',
         cursor,
-        transition: 'outline-color 120ms ease',
-        '&:hover': { outlineColor: selected ? undefined : alpha(theme.palette.primary.main, 0.35) },
         '&:hover .block-delete-button': { opacity: 1 },
       }}
     >
-      {resizable && (
-        <>
-          <NodeResizeControl
-            position="bottom-right"
-            variant={ResizeControlVariant.Handle}
-            className={RESIZE_CLASS.handle}
-            {...resizeBounds}
-            style={{
-              width: 12,
-              height: 12,
-              borderRadius: '50%',
-              backgroundColor: theme.palette.background.paper,
-              border: '1px solid',
-              borderColor: theme.palette.primary.main,
-              boxShadow: theme.shadows[1],
-            }}
-          />
-          <NodeResizeControl
-            position="right"
-            variant={ResizeControlVariant.Line}
-            className={RESIZE_CLASS.line}
-            {...resizeBounds}
-            style={{ borderColor: alpha(theme.palette.primary.main, 0.5) }}
-          />
-          <NodeResizeControl
-            position="bottom"
-            variant={ResizeControlVariant.Line}
-            className={RESIZE_CLASS.line}
-            {...resizeBounds}
-            style={{ borderColor: alpha(theme.palette.primary.main, 0.5) }}
-          />
-        </>
-      )}
-
-      <AudioBlockEditor block={block} readOnly={readOnly} />
+      {/* Detached canvas presentation: the compact card with a thin linear
+          progress bar and no waveform (view-only; geometry, pin logic and
+          store writes are untouched — the `waveform` prop only selects the
+          player visualization). Pinned and takeover bands render the same
+          editor without it (full-width waveform). The node is
+          move-only with no separate move icon (explicit user decision): the
+          move affordance is the grab cursor over the node — the whole player
+          card stays intentionally `nodrag` (waveform drag-seek and every
+          transport control must never start a node drag), so a drag starts
+          from the frame areas around it through the ordinary React Flow
+          gesture. No custom DnD, no player/editor changes, pinned bands
+          unaffected. */}
+      <AudioBlockEditor block={block} readOnly={readOnly} waveform selected={selected} />
 
       {!readOnly && (
         <Tooltip title="Удалить">

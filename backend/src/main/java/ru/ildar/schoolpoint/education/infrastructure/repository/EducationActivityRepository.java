@@ -80,33 +80,4 @@ public interface EducationActivityRepository extends JpaRepository<Activity, Lon
 
     @Query("SELECT a FROM Activity a WHERE a.isDeleted = false AND a.exerciseId = :exerciseId")
     List<Activity> findByExerciseIdAndIsDeletedFalse(@Param("exerciseId") Long exerciseId);
-
-    /**
-     * Количество упражнений урока для readiness-критерия {@code MIN_EXERCISES}.
-     * <p>
-     * Упражнением считается неудалённая Activity с привязкой к упражнению
-     * любым из двух путей: legacy {@code exerciseId} или актуальный snapshot
-     * {@code exerciseReferenceId}. Считаются строки Activity, поэтому двойная
-     * ссылка на одной Activity задвоения не даёт.
-     */
-    @Query("SELECT COUNT(a) FROM Activity a WHERE a.isDeleted = false AND a.lesson.id = :lessonId "
-            + "AND (a.exerciseId IS NOT NULL OR a.exerciseReferenceId IS NOT NULL)")
-    long countExercisesByLessonId(@Param("lessonId") Long lessonId);
-
-    /**
-     * Batch-вариант {@link #countExercisesByLessonId(Long)} для списков уроков.
-     * <p>
-     * Та же семантика подсчёта (не soft-deleted Activity с
-     * {@code exerciseId != null OR exerciseReferenceId != null}),
-     * сгруппированная по уроку: один запрос на весь набор {@code lessonIds}
-     * вместо N per-lesson запросов.
-     *
-     * @return строки {@code [lessonId, count]} только для уроков с count &gt; 0;
-     *         отсутствие урока в результате означает {@code actual = 0}.
-     */
-    @Query("SELECT a.lesson.id, COUNT(a) FROM Activity a WHERE a.isDeleted = false "
-            + "AND a.lesson.id IN :lessonIds "
-            + "AND (a.exerciseId IS NOT NULL OR a.exerciseReferenceId IS NOT NULL) "
-            + "GROUP BY a.lesson.id")
-    List<Object[]> countExercisesByLessonIdsGrouped(@Param("lessonIds") List<Long> lessonIds);
 }

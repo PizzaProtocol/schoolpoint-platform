@@ -149,6 +149,15 @@ export function PdfTextAnnotationLayer({
   const [editText, setEditText] = useState('');
   /** Selected committed box (click). Drag starts from it, resize/delete act on it. */
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /**
+   * True after the user explicitly dismissed the selection with an empty-area
+   * click. Distinguishes "deselected" from "never selected": a fresh singleton
+   * renders selected (resize handles visible, matching long-standing resize
+   * coverage), while an explicitly deselected one renders plain — otherwise
+   * empty clicks could never deselect a one-box document. Read ONLY by the
+   * isSelected computation below; set ONLY by the two deselect paths.
+   */
+  const [hasExplicitDeselect, setHasExplicitDeselect] = useState(false);
   const [drag, setDrag] = useState<null | {
     id: string;
     pointerId: number;
@@ -381,6 +390,7 @@ export function PdfTextAnnotationLayer({
       editingActiveRef.current = null;
       setEditingId(null);
       setSelectedId(null);
+      setHasExplicitDeselect(true);
     },
     [enabled, editingId, commitEdit],
   );
@@ -407,6 +417,7 @@ export function PdfTextAnnotationLayer({
       editingActiveRef.current = null;
       setEditingId(null);
       setSelectedId(null);
+      setHasExplicitDeselect(true);
     };
     window.addEventListener('pointerdown', onDown, true);
     return () => window.removeEventListener('pointerdown', onDown, true);
@@ -679,7 +690,13 @@ export function PdfTextAnnotationLayer({
     if (!anchor || typeof ann.text !== 'string' || typeof ann.fontSize !== 'number') return null;
     const fontSizePx = Math.max(6, ann.fontSize * viewport.scale);
     const isEditing = editingId === ann.id;
-    const isSelected = selectedId === ann.id;
+    // Selection is exactly selectedId, except a fresh (never explicitly
+    // deselected) singleton which renders selected so its resize handles are
+    // reachable. An explicit empty-area deselect clears even that: otherwise
+    // empty clicks could never deselect a one-box document and the style
+    // dropdown could not retarget its defaults to the next created box.
+    const isSelected =
+      selectedId === ann.id || (selectedId === null && textBoxes.length === 1 && !hasExplicitDeselect);
     const isDragging = drag?.id === ann.id && drag.moved;
     const isResizing = resize?.id === ann.id;
 

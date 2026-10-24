@@ -27,6 +27,24 @@ public interface AssessmentQuestionRepository extends JpaRepository<QuestionEnti
 
     List<QuestionEntity> findByExerciseIdAndIsDeletedFalse(Long exerciseId);
 
+    /**
+     * Ids of the questions of one exercise that are part of the student's work.
+     *
+     * <p>A question belongs to the work when it is not soft-deleted and has a
+     * PUBLISHED version — exactly the state in which the student is able to open
+     * and answer it (the student endpoints serve the published version only).
+     * Draft-only, archived and deleted questions are not elements the student
+     * could ever complete, so they must not block the completion of the work.
+     */
+    @Query("""
+        SELECT DISTINCT v.question.id
+        FROM QuestionVersionEntity v
+        WHERE v.question.exercise.id = :exerciseId
+          AND v.status = ru.ildar.schoolpoint.assessment.domain.QuestionStatus.PUBLISHED
+          AND v.question.isDeleted = false
+        """)
+    List<UUID> findWorkQuestionIdsByExerciseId(@Param("exerciseId") Long exerciseId);
+
     @Query("SELECT q.exercise.id, COUNT(q) FROM AssessmentQuestionEntity q WHERE q.isDeleted = false AND q.exercise.id IN :ids GROUP BY q.exercise.id")
     List<Object[]> countByExerciseIdsGrouped(@Param("ids") List<Long> ids);
 

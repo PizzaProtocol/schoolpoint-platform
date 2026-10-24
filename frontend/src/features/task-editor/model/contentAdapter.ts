@@ -90,14 +90,16 @@ export function serializeDocumentToContent(doc: TaskEditorDocument): InputQuesti
 
   // 2. Synchronize inputs: keep only definitions that match active inline answers.
   const inputMap = new Map(doc.inputs.map((i) => [i.id, i]));
-  const synchronizedInputs: TaskInputDefinition[] = Array.from(activeAnswerIds).map((id) => {
-    const existing = inputMap.get(id);
-    if (existing) {
-      return existing;
-    }
-    // Fallback: if the definition is missing in the store, create a default one.
-    return createAnswerDefinition(id, 'TEXT');
-  });
+  const synchronizedInputs: TaskInputDefinition[] =
+    activeAnswerIds.size > 0
+      ? Array.from(activeAnswerIds).map((id) => {
+          const existing = inputMap.get(id);
+          if (existing) {
+            return existing;
+          }
+          return createAnswerDefinition(id, 'TEXT');
+        })
+      : [...doc.inputs];
 
   // Serialize inputs (canonical source of truth after synchronization).
   const inputs: InputQuestionContent['inputs'] = synchronizedInputs.map((inp) => ({
@@ -109,7 +111,7 @@ export function serializeDocumentToContent(doc: TaskEditorDocument): InputQuesti
 
   // Process nodes in document order to preserve visual layout.
   for (const node of doc.nodes) {
-    const pos = { x: Math.round(node.position.x), y: Math.round(node.position.y) };
+    const pos = { x: Math.round(node.position?.x ?? (node.type === 'MATH' ? 0 : 100)), y: Math.round(node.position?.y ?? 120) };
 
     if (node.type === 'TEXT') {
       const html = blockChildrenToHtml(node.data.children, node.data.parentQuestionId);
@@ -173,41 +175,100 @@ export function deserializeContentToDocument(
     };
   }
 
-  // Strict 1-to-1 mapping: each block restores its unique coordinates
-  const nodes: TaskNode[] = content.content.map((el) => {
-    if (el.type === 'TEXT') {
-      const parsedChildren = htmlToBlockChildren(el.value || '');
+  const inputs = content.inputs || [];
+  const inputMap = new Map(inputs.map((inp) => [inp.id, inp]));
+  const hasLegacyInput = content.content.some((el: any) => el.type === 'INPUT');
 
-      // Extract parentQuestionId from data-parent-question-id attribute in HTML
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(el.value || '', 'text/html');
-      const pEl = doc.querySelector('p[data-parent-question-id]');
-      const extractedParentId = pEl ? pEl.getAttribute('data-parent-question-id') : undefined;
+  let nodes: TaskNode[] = [];
 
-      return {
-        id: el.id,
-        type: 'TEXT',
-        position: el.position || { x: 250, y: 200 },
-        data: {
-          children: sanitizeParagraphsWithInlineAnswers(parsedChildren),
-          parentQuestionId: extractedParentId || undefined,
-        },
-      } as TaskNode;
-    }
+  if (hasLegacyInput) {
+    // Legacy migration rule: merge all TEXT + INPUT into a single TEXT node,
+    // preserve MATH nodes with their original positions.
+    const mergedChildren: BlockChildNode[] = [];
+    const mathNodes: TaskNode[] = [];
 
-    if (el.type === 'MATH') {
-      return {
-        id: el.id,
-        type: 'MATH',
-        position: el.position || { x: 250, y: 200 },
-        data: {
-          value: el.value || '',
-        },
-      } as TaskNode;
-    }
+    content.content.forEach((el, index) => {
+      if (el.type === 'TEXT') {
+        const parsed = htmlToBlockChildren(el.value || '');
+        mergedChildren.push(...parsed);
+      } else if (el.type === 'MATH') {
+        mathNodes.push({
+          id: el.id,
+          type: 'MATH',
+          position: el.position || { x: 0, y: 120 + index * 160 },
+          data: { value: el.value || '' },
+        } as TaskNode);
+      } else if ((el as { type: string; id?: string }).type === 'INPUT') {
+        const inputNodeId = el.id ?? `input_${index + 1}`;
+        const inputDef = inputMap.get(inputNodeId);
+        const inlineAnswer: InlineNode = {
+          type: 'inline-answer',
+          id: inputNodeId,
+          answerType: inputDef?.inputType ?? 'TEXT',
+        };
+        const lastChild = mergedChildren[mergedChildren.length - 1];
+        if (lastChild && lastChild.type === 'paragraph') {
+          mergedChildren[mergedChildren.length - 1] = {
+            ...lastChild,
+            children: [...lastChild.children, inlineAnswer],
+          };
+        } else {
+          mergedChildren.push({ type: 'paragraph', children: [inlineAnswer] });
+        }
+      }
+    });
 
-    return el as TaskNode;
-  });
+    const firstText = content.content.find((el) => el.type === 'TEXT');
+    const migratedTextNode: TaskNode = {
+      id: firstText?.id || 'text_0',
+      type: 'TEXT',
+      position: { x: 100, y: 120 },
+      data: {
+        children: sanitizeParagraphsWithInlineAnswers(mergedChildren),
+      },
+    } as TaskNode;
+
+    nodes = [migratedTextNode, ...mathNodes];
+  } else {
+    nodes = content.content.map((el, index) => {
+      const defaultPos = {
+        x: el.type === 'MATH' ? 0 : 100,
+        y: 120 + index * 160,
+      };
+      const position = el.position || defaultPos;
+
+      if (el.type === 'TEXT') {
+        const parsedChildren = htmlToBlockChildren(el.value || '');
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(el.value || '', 'text/html');
+        const pEl = doc.querySelector('p[data-parent-question-id]');
+        const extractedParentId = pEl ? pEl.getAttribute('data-parent-question-id') : undefined;
+
+        return {
+          id: el.id,
+          type: 'TEXT',
+          position,
+          data: {
+            children: sanitizeParagraphsWithInlineAnswers(parsedChildren),
+            parentQuestionId: extractedParentId || undefined,
+          },
+        } as TaskNode;
+      }
+
+      if (el.type === 'MATH') {
+        return {
+          id: el.id,
+          type: 'MATH',
+          position,
+          data: {
+            value: el.value || '',
+          },
+        } as TaskNode;
+      }
+
+      return el as TaskNode;
+    });
+  }
 
   return {
     questionId: questionMeta?.questionId ?? null,
@@ -217,6 +278,6 @@ export function deserializeContentToDocument(
     questionText: questionMeta?.questionText ?? '',
     explanation: questionMeta?.explanation ?? '',
     nodes,
-    inputs: content.inputs || [],
+    inputs,
   };
 }

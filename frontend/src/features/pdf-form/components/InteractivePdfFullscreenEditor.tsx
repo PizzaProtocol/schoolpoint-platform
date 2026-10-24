@@ -20,10 +20,15 @@ import { PdfFieldProperties } from './PdfFieldProperties';
 import { PdfPreviewDialog } from './PdfPreviewDialog';
 import { AddPagesDialog } from './AddPagesDialog';
 import { Box, Alert, Snackbar, Typography, IconButton, Paper } from '@mui/material';
+import { ThemeProvider as MuiThemeProvider, useTheme } from '@mui/material/styles';
+import { buildPdfShellTheme } from '../model/pdfShellTheme';
+import { usePdfTheme } from '../hooks/usePdfTheme';
+import { usePdfNightMode } from '../hooks/usePdfNightMode';
 import CloseIcon from '@mui/icons-material/Close';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../../content-studio/exercises/api/pdfExerciseDocument.api';
+import { EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR } from '../../content-studio/exercises/components/ExerciseAudioSessionHost';
 import { pdfDocumentKeys } from '../../content-studio/exercises/hooks/usePdfExerciseDocuments';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 
@@ -119,6 +124,7 @@ export function InteractivePdfFullscreenEditor({
   pdfDocument,
   exerciseId,
   onClose,
+  onPersistSuccess,
 }: InteractivePdfFullscreenEditorProps): React.JSX.Element {
   const initialFields = useMemo(() => (pdfDocument.fields ?? []).map(mapDtoToField), [pdfDocument.fields]);
   const initialAnnotations = useMemo(() => ((pdfDocument as unknown as { annotations?: NonNullable<PdfExerciseDocumentDto['annotations']> }).annotations ?? []).map(mapDtoToAnnotation), [pdfDocument]);
@@ -152,8 +158,68 @@ export function InteractivePdfFullscreenEditor({
   const handleZoomReset = useCallback(() => setZoom(1), []);
 
   const queryClient = useQueryClient();
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldsSaveError, setFieldsSaveError] = useState<string | null>(null);
+  const [annotationsSaveError, setAnnotationsSaveError] = useState<string | null>(null);
+  const saveError = fieldsSaveError ?? annotationsSaveError;
+  const clearSaveErrors = useCallback(() => {
+    setFieldsSaveError(null);
+    setAnnotationsSaveError(null);
+  }, []);
   const saveTimeoutRef = useRef<number | null>(null);
+  const fieldsRetryTimeoutRef = useRef<number | null>(null);
+  const annotationSaveTimeoutRef = useRef<number | null>(null);
+  const annotationsRetryTimeoutRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const previewGenerationRef = useRef(0);
+
+  // Live refs — актуальный стейт в реальном времени, без устаревших замыканий.
+  // Триггеры сохранения и асинхронные структурные операции читают только их.
+  // Синхронизация — строго внутри useEffect (чистота рендеринга, react-hooks/refs).
+  const fieldsRef = useRef(state.fields);
+  const sourcePageIndicesRef = useRef(state.sourcePageIndices);
+  const annotationsRef = useRef(state.annotations);
+  const onPersistSuccessRef = useRef(onPersistSuccess);
+  const previewUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    fieldsRef.current = state.fields;
+  }, [state.fields]);
+
+  useEffect(() => {
+    sourcePageIndicesRef.current = state.sourcePageIndices;
+  }, [state.sourcePageIndices]);
+
+  useEffect(() => {
+    annotationsRef.current = state.annotations;
+  }, [state.annotations]);
+
+  useEffect(() => {
+    onPersistSuccessRef.current = onPersistSuccess;
+  }, [onPersistSuccess]);
+
+  // Единственное место размонтирования: флаг, все таймеры, поколение превью, Blob URL.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
+      if (fieldsRetryTimeoutRef.current) window.clearTimeout(fieldsRetryTimeoutRef.current);
+      if (annotationSaveTimeoutRef.current) window.clearTimeout(annotationSaveTimeoutRef.current);
+      if (annotationsRetryTimeoutRef.current) window.clearTimeout(annotationsRetryTimeoutRef.current);
+      previewGenerationRef.current += 1;
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Последний фактически сохранённый снимок sourcePageIndices (не пропсы —
+  // пропсы не обновляются после updateSourcePageIndices и давали бы повторные запросы).
+  const lastSavedSourcePageIndicesRef = useRef<number[] | null>(
+    initialSourcePageIndices ? [...initialSourcePageIndices] : null,
+  );
 
   // Persist fields on change (debounced) — reuse existing replaceFields API
   const persistFields = useCallback(
@@ -180,74 +246,259 @@ export function InteractivePdfFullscreenEditor({
         }));
         await pdfExerciseDocumentApi.replaceFields(exerciseId, pdfDocument.id, fieldDtos);
         if (sourcePageIndices !== null) {
-          const currentIndices = pdfDocument.sourcePageIndices;
-          if (JSON.stringify(currentIndices) !== JSON.stringify(sourcePageIndices)) {
+          if (JSON.stringify(lastSavedSourcePageIndicesRef.current) !== JSON.stringify(sourcePageIndices)) {
             await pdfExerciseDocumentApi.updateSourcePageIndices(exerciseId, pdfDocument.id, sourcePageIndices);
+            lastSavedSourcePageIndicesRef.current = [...sourcePageIndices];
           }
         }
         queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
         queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, pdfDocument.id) });
-        setSaveError(null);
+        setFieldsSaveError(null);
       } catch (err) {
-        setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения полей');
+        setFieldsSaveError(err instanceof Error ? err.message : 'Ошибка сохранения полей');
+        throw err;
       }
     },
-    [exerciseId, pdfDocument.id, pdfDocument.sourcePageIndices, queryClient],
+    [exerciseId, pdfDocument.id, queryClient],
   );
 
+  // Stable serialization for field change detection — includes ALL persisted properties
+  const serializeFieldsForKey = useCallback((fields: PdfExerciseField[]) => {
+    return JSON.stringify(
+      fields.map((f) => ({
+        id: f.id,
+        rect: f.rect,
+        name: f.name,
+        type: f.type,
+        pageIndex: f.pageIndex,
+        fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
+        textColor: f.textColor ?? '#000000',
+        value: f.value ?? '',
+        required: f.required,
+        readOnly: f.readOnly,
+        correctAnswers: f.correctAnswers ?? [],
+        caseSensitive: f.caseSensitive ?? false,
+        exactMatch: f.exactMatch ?? false,
+      }))
+    );
+  }, []);
+
   // Debounced autosave on structural changes (fields / sourcePageIndices)
-  const prevFieldsRef = useRef<string>('');
-  const prevIndicesRef = useRef<string>('');
-  useEffect(() => {
-    const fieldsKey = JSON.stringify(state.fields.map((f) => ({ id: f.id, rect: f.rect, name: f.name, type: f.type, pageIndex: f.pageIndex, fontSize: f.fontSize, textColor: f.textColor })));
-    const indicesKey = JSON.stringify(state.sourcePageIndices);
-    // Avoid initial save
-    if (prevFieldsRef.current === '' && prevIndicesRef.current === '') {
-      prevFieldsRef.current = fieldsKey;
-      prevIndicesRef.current = indicesKey;
+  const prevFieldsKeyRef = useRef<string>('');
+  const prevIndicesKeyRef = useRef<string>('');
+  const lastPersistedFieldsKeyRef = useRef<string>('');
+  const lastPersistedIndicesKeyRef = useRef<string>('');
+  const fieldsSaveInFlightRef = useRef(false);
+  // Track the keys of the state that was actually sent in the in-flight request
+  const inFlightFieldsKeyRef = useRef<string>('');
+  const inFlightIndicesKeyRef = useRef<string>('');
+  // Retry state — отдельный таймер от debounce, очищается только при размонтировании
+  const fieldsRetryCountRef = useRef(0);
+
+  // Retry и пост-проверка перезапускают сохранение. Обращаются к триггеру
+  // через ref с последней версией колбэка: прямая рекурсия внутри useCallback
+  // — это доступ к переменной до её объявления (react-hooks/immutability).
+  const triggerFieldsSaveRef = useRef<() => void>(() => {});
+
+  const triggerFieldsSave = useCallback(() => {
+    const fields = fieldsRef.current;
+    const indices = sourcePageIndicesRef.current;
+    const currentFieldsKey = serializeFieldsForKey(fields);
+    const currentIndicesKey = JSON.stringify(indices);
+    // Если ничего не изменилось с последнего успешного сохранения — пропуск
+    if (currentFieldsKey === lastPersistedFieldsKeyRef.current && currentIndicesKey === lastPersistedIndicesKeyRef.current) {
       return;
     }
-    if (fieldsKey === prevFieldsRef.current && indicesKey === prevIndicesRef.current) return;
+    // Одновременно не более одного запроса
+    if (fieldsSaveInFlightRef.current) {
+      return;
+    }
+    fieldsSaveInFlightRef.current = true;
+    inFlightFieldsKeyRef.current = currentFieldsKey;
+    inFlightIndicesKeyRef.current = currentIndicesKey;
+    void (async () => {
+      try {
+        await persistFields(fields, indices);
+        if (!mountedRef.current) return;
+        lastPersistedFieldsKeyRef.current = inFlightFieldsKeyRef.current;
+        lastPersistedIndicesKeyRef.current = inFlightIndicesKeyRef.current;
+        fieldsRetryCountRef.current = 0;
+        onPersistSuccessRef.current?.();
+      } catch {
+        if (!mountedRef.current) return;
+        // Контролируемый retry: повтор читает свежий стейт из refs в момент выполнения
+        const retryDelay = Math.min(800 * Math.pow(2, fieldsRetryCountRef.current), 10000);
+        fieldsRetryCountRef.current += 1;
+        if (fieldsRetryTimeoutRef.current) window.clearTimeout(fieldsRetryTimeoutRef.current);
+        fieldsRetryTimeoutRef.current = window.setTimeout(() => {
+          fieldsRetryTimeoutRef.current = null;
+          if (mountedRef.current) {
+            triggerFieldsSaveRef.current();
+          }
+        }, retryDelay);
+        return;
+      } finally {
+        // Сначала сброс флага — только после этого допустим повторный запуск
+        fieldsSaveInFlightRef.current = false;
+      }
+      // Пост-проверка после сброса флага: состояние могло измениться во время запроса
+      if (!mountedRef.current) return;
+      const freshFieldsKey = serializeFieldsForKey(fieldsRef.current);
+      const freshIndicesKey = JSON.stringify(sourcePageIndicesRef.current);
+      if (freshFieldsKey !== lastPersistedFieldsKeyRef.current || freshIndicesKey !== lastPersistedIndicesKeyRef.current) {
+        triggerFieldsSaveRef.current();
+      }
+    })();
+  }, [persistFields, serializeFieldsForKey]);
+
+  // Ref с последней версией триггера. Обновляется до эффекта дебаунса ниже,
+  // поэтому и retry, и пост-проверка вызывают актуальный колбэк.
+  useEffect(() => {
+    triggerFieldsSaveRef.current = triggerFieldsSave;
+  }, [triggerFieldsSave]);
+
+  useEffect(() => {
+    const fieldsKey = serializeFieldsForKey(state.fields);
+    const indicesKey = JSON.stringify(state.sourcePageIndices);
+    // Avoid initial save
+    if (prevFieldsKeyRef.current === '' && prevIndicesKeyRef.current === '') {
+      prevFieldsKeyRef.current = fieldsKey;
+      prevIndicesKeyRef.current = indicesKey;
+      lastPersistedFieldsKeyRef.current = fieldsKey;
+      lastPersistedIndicesKeyRef.current = indicesKey;
+      return;
+    }
+    if (fieldsKey === prevFieldsKeyRef.current && indicesKey === prevIndicesKeyRef.current) return;
+    prevFieldsKeyRef.current = fieldsKey;
+    prevIndicesKeyRef.current = indicesKey;
     if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = window.setTimeout(() => {
-      prevFieldsRef.current = fieldsKey;
-      prevIndicesRef.current = indicesKey;
-      void persistFields(state.fields, state.sourcePageIndices);
+      saveTimeoutRef.current = null;
+      if (mountedRef.current) {
+        triggerFieldsSave();
+      }
     }, 800);
+    // Cleanup сбрасывает ТОЛЬКО debounce-таймер — retry-таймер живёт отдельно
+    // и очищается при размонтировании, иначе повторные попытки терялись бы при ререндерах.
     return () => {
       if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
     };
-  }, [state.fields, state.sourcePageIndices, persistFields]);
+  }, [state.fields, state.sourcePageIndices, triggerFieldsSave, serializeFieldsForKey]);
 
   // Persist annotations (reuses same debounce window, separate API call)
-  const annotationSaveTimeoutRef = useRef<number | null>(null);
-  const prevAnnotationsRef = useRef<string>('');
+  const prevAnnotationsKeyRef = useRef<string>('');
+  const lastPersistedAnnotationsKeyRef = useRef<string>('');
+  const annotationsSaveInFlightRef = useRef(false);
+  const inFlightAnnotationsKeyRef = useRef<string>('');
+  const annotationsRetryCountRef = useRef(0);
+
+  // См. triggerFieldsSaveRef: retry перезапускает сохранение через ref
+  // с последней версией колбэка, без рекурсии внутри useCallback.
+  const triggerAnnotationsSaveRef = useRef<() => void>(() => {});
+
   const persistAnnotations = useCallback(async (anns: import('../model/annotationTypes').PdfAnnotation[]) => {
     try {
       const dtos = anns.map((a, idx) => annotationToDto(a, idx));
       await pdfExerciseDocumentApi.replaceAnnotations(exerciseId, pdfDocument.id, dtos);
       queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
       queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, pdfDocument.id) });
-      setSaveError(null);
+      setAnnotationsSaveError(null);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения аннотаций');
+      setAnnotationsSaveError(err instanceof Error ? err.message : 'Ошибка сохранения аннотаций');
+      throw err;
     }
   }, [exerciseId, pdfDocument.id, queryClient]);
 
-  useEffect(() => {
-    const key = JSON.stringify(state.annotations.map((a) => ({ id: a.id, pageIndex: a.pageIndex, type: a.type, color: a.color, width: a.width, points: a.points?.length, sortOrder: a.sortOrder })));
-    if (prevAnnotationsRef.current === '') {
-      prevAnnotationsRef.current = key;
+  // Ключ — только persisted-свойства из annotationToDto. createdAt клиентский
+  // (Date.now() при маппинге) и на бэкенд не уходит — из ключа исключён,
+  // иначе каждая перезагрузка давала бы ложное изменение.
+  const serializeAnnotationsForKey = useCallback((annotations: import('../model/annotationTypes').PdfAnnotation[]) => {
+    return JSON.stringify(
+      annotations.map((a) => ({
+        id: a.id,
+        pageIndex: a.pageIndex,
+        type: a.type,
+        color: a.color,
+        opacity: a.opacity,
+        width: a.width ?? null,
+        points: a.points ?? null,
+        rects: a.rects ?? null,
+        text: a.text ?? null,
+        fontSize: a.fontSize ?? null,
+        sortOrder: a.sortOrder,
+      }))
+    );
+  }, []);
+
+  const triggerAnnotationsSave = useCallback(() => {
+    const anns = annotationsRef.current;
+    const currentKey = serializeAnnotationsForKey(anns);
+    // Если актуальное состояние уже соответствует последнему сохранённому — пропуск
+    if (currentKey === lastPersistedAnnotationsKeyRef.current) {
       return;
     }
-    if (key === prevAnnotationsRef.current) return;
+    if (annotationsSaveInFlightRef.current) {
+      return;
+    }
+    annotationsSaveInFlightRef.current = true;
+    inFlightAnnotationsKeyRef.current = currentKey;
+    void (async () => {
+      try {
+        await persistAnnotations(anns);
+        if (!mountedRef.current) return;
+        lastPersistedAnnotationsKeyRef.current = inFlightAnnotationsKeyRef.current;
+        annotationsRetryCountRef.current = 0;
+        // onPersistSuccess — контракт только сохранения полей, аннотации его не вызывают.
+      } catch {
+        if (!mountedRef.current) return;
+        const retryDelay = Math.min(800 * Math.pow(2, annotationsRetryCountRef.current), 10000);
+        annotationsRetryCountRef.current += 1;
+        if (annotationsRetryTimeoutRef.current) window.clearTimeout(annotationsRetryTimeoutRef.current);
+        annotationsRetryTimeoutRef.current = window.setTimeout(() => {
+          annotationsRetryTimeoutRef.current = null;
+          if (mountedRef.current) {
+            triggerAnnotationsSaveRef.current();
+          }
+        }, retryDelay);
+        return;
+      } finally {
+        // Сначала сброс флага — только после этого допустим повторный запуск
+        annotationsSaveInFlightRef.current = false;
+      }
+      if (!mountedRef.current) return;
+      const freshKey = serializeAnnotationsForKey(annotationsRef.current);
+      if (freshKey !== lastPersistedAnnotationsKeyRef.current) {
+        triggerAnnotationsSaveRef.current();
+      }
+    })();
+  }, [persistAnnotations, serializeAnnotationsForKey]);
+
+  // Ref с последней версией триггера (см. triggerFieldsSaveRef).
+  useEffect(() => {
+    triggerAnnotationsSaveRef.current = triggerAnnotationsSave;
+  }, [triggerAnnotationsSave]);
+
+  useEffect(() => {
+    const key = serializeAnnotationsForKey(state.annotations);
+    if (prevAnnotationsKeyRef.current === '') {
+      prevAnnotationsKeyRef.current = key;
+      lastPersistedAnnotationsKeyRef.current = key;
+      return;
+    }
+    if (key === prevAnnotationsKeyRef.current) return;
+    prevAnnotationsKeyRef.current = key;
     if (annotationSaveTimeoutRef.current) window.clearTimeout(annotationSaveTimeoutRef.current);
     annotationSaveTimeoutRef.current = window.setTimeout(() => {
-      prevAnnotationsRef.current = key;
-      void persistAnnotations(state.annotations);
+      annotationSaveTimeoutRef.current = null;
+      if (mountedRef.current) {
+        triggerAnnotationsSave();
+      }
     }, 800);
-    return () => { if (annotationSaveTimeoutRef.current) window.clearTimeout(annotationSaveTimeoutRef.current); };
-  }, [state.annotations, persistAnnotations]);
+    // Cleanup сбрасывает ТОЛЬКО debounce-таймер — retry живёт отдельно до размонтирования.
+    return () => {
+      if (annotationSaveTimeoutRef.current) window.clearTimeout(annotationSaveTimeoutRef.current);
+    };
+  }, [state.annotations, triggerAnnotationsSave, serializeAnnotationsForKey]);
 
   // Also persist value changes without debounce? Handled via same debounced persist; fill mode values also go through UPDATE_FIELD_VALUE
 
@@ -318,6 +569,12 @@ export function InteractivePdfFullscreenEditor({
   const [textBoxRequest, setTextBoxRequest] = useState<TextBoxPlacementRequest | null>(null);
   const textBoxNonceRef = useRef(0);
 
+  // Selected TEXT_BOX mirrored from the annotation layer (per-page layers
+  // report here): the toolbar shows its font size and edits apply to it.
+  // Объявлено ДО обработчиков аннотаций — handleAnnotationDelete сбрасывает
+  // выделение, а сеттер должен быть уже объявлен (react-hooks/immutability).
+  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
+
   const handleAnnotationCommit = useCallback((annotation: PdfAnnotation) => {
     dispatch({ type: 'ADD_ANNOTATION', annotation });
     if (annotation.type === 'TEXT_BOX') {
@@ -342,9 +599,6 @@ export function InteractivePdfFullscreenEditor({
     setSelectedTextBoxId((prev) => (prev === annotationId ? null : prev));
   }, []);
 
-  // Selected TEXT_BOX mirrored from the annotation layer (per-page layers
-  // report here): the toolbar shows its font size and edits apply to it.
-  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
   const handleTextBoxSelectionChange = useCallback((annotationId: string | null) => {
     setSelectedTextBoxId(annotationId);
   }, []);
@@ -475,17 +729,22 @@ export function InteractivePdfFullscreenEditor({
   }, [pdf, state.fields, state.sourcePageIndices]);
 
   const handleDeletePageRequest = useCallback((sourcePageIndex: number) => {
+    // Структурный лок: удаление заблокировано на время слияния страниц.
+    if (isAddingPages) return;
     setPendingDeletePageIndex(sourcePageIndex);
     setDeletePageConfirmOpen(true);
-  }, []);
+  }, [isAddingPages]);
 
   const handleDeletePageConfirm = useCallback(() => {
+    // Структурный лок: подтверждение, вооружённое до старта мержа, не должно
+    // применяться посреди слияния и быть молча перезаписанным stale-снимком ADD_PAGES.
+    if (isAddingPages) return;
     if (pendingDeletePageIndex != null) {
       dispatch({ type: 'DELETE_PAGE', sourcePageIndex: pendingDeletePageIndex });
     }
     setDeletePageConfirmOpen(false);
     setPendingDeletePageIndex(null);
-  }, [pendingDeletePageIndex]);
+  }, [pendingDeletePageIndex, isAddingPages]);
 
   const handleDeletePageCancel = useCallback(() => {
     setDeletePageConfirmOpen(false);
@@ -542,15 +801,18 @@ export function InteractivePdfFullscreenEditor({
       try {
         const selectedBytes = pendingAddPagesBytes;
         const currentBytes = await pdf.getData();
+        // Физическое число страниц стабильно на время мержа (байты меняются
+        // только через updateDocumentFile ниже), поэтому остаётся пред-await снимком.
         const oldOriginalCount = pdf.numPages;
-        const effectiveBefore = state.sourcePageIndices != null ? state.sourcePageIndices.length : oldOriginalCount;
-        const firstAddedExerciseIndex = effectiveBefore;
         const { mergedBytes, addedPageCount, mergedPageCount } = await mergePdfBuffersSelected(
           currentBytes as unknown as Uint8Array,
           selectedBytes,
           selectedIndices,
         );
-        const currentEffective = state.sourcePageIndices;
+        // Актуальный логический маппинг ПОСЛЕ асинхронной части (не замыкание
+        // до await): вкупе с локом isAddingPages это defense-in-depth — даже если
+        // удаление проскочит посреди мержа, оно сохранится, а не воскреснет.
+        const currentEffective = sourcePageIndicesRef.current;
         let newSourceIndices: number[] | null;
         let newTotalPages: number;
         if (currentEffective != null) {
@@ -566,7 +828,9 @@ export function InteractivePdfFullscreenEditor({
         const file = new File([mergedArrayBuffer], pdfDocument.id + '.pdf', { type: 'application/pdf' });
         await pdfExerciseDocumentApi.updateDocumentFile(exerciseId, pdfDocument.id, file, mergedPageCount, newSourceIndices);
         dispatch({ type: 'ADD_PAGES', sourcePageIndices: newSourceIndices, totalPages: newTotalPages });
-        const targetIndex = Math.min(firstAddedExerciseIndex, Math.max(0, newTotalPages - 1));
+        // Целевой индекс — динамически от финального маппинга (первая добавленная
+        // страница), чтобы параллельное структурное изменение не сдвигало переход.
+        const targetIndex = Math.max(0, newTotalPages - addedPageCount);
         dispatch({ type: 'SET_CURRENT_PAGE', pageIndex: targetIndex });
         setAddPagesSuccess(`Добавлено страниц: ${addedPageCount} (всего ${newTotalPages})`);
         setAddPagesDialogOpen(false);
@@ -579,42 +843,60 @@ export function InteractivePdfFullscreenEditor({
         setIsAddingPages(false);
       }
     },
-    [pdf, pendingAddPagesBytes, state.sourcePageIndices, exerciseId, pdfDocument.id, queryClient],
+    [pdf, pendingAddPagesBytes, exerciseId, pdfDocument.id, queryClient],
   );
 
   const handlePreview = useCallback(async () => {
+    const generation = ++previewGenerationRef.current;
+    if (!mountedRef.current) return;
     setPreviewOpen(true);
     setIsPreviewGenerating(true);
     setPreviewError(null);
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
+    // Синхронное владение URL: отзыв и обнуление ref — сразу, без отдельного эффекта.
+    const prevOwned = previewUrlRef.current;
+    if (prevOwned) {
+      URL.revokeObjectURL(prevOwned);
+      previewUrlRef.current = null;
+    }
+    setPreviewUrl(null);
     try {
       const snapshot = {
         fields: structuredClone(state.fields),
         sourcePageIndices: state.sourcePageIndices,
       };
       const data = await serializePdf(await pdf.getData(), snapshot, 'FLATTEN');
+      if (!mountedRef.current || generation !== previewGenerationRef.current) return;
       const blob = new Blob([data as BlobPart], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
+      if (!mountedRef.current || generation !== previewGenerationRef.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      previewUrlRef.current = url;
       setPreviewUrl(url);
     } catch (err) {
+      if (!mountedRef.current || generation !== previewGenerationRef.current) return;
       const msg = err instanceof Error ? err.message : 'Предпросмотр не удался';
       setPreviewError(msg);
     } finally {
-      setIsPreviewGenerating(false);
+      if (mountedRef.current && generation === previewGenerationRef.current) {
+        setIsPreviewGenerating(false);
+      }
     }
   }, [pdf, state.fields, state.sourcePageIndices]);
 
   const handlePreviewClose = useCallback(() => {
+    // Инвалидировать незавершённую генерацию, затем освободить актуальный URL из ref
+    previewGenerationRef.current += 1;
     setPreviewOpen(false);
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
+    const url = previewUrlRef.current;
+    if (url) {
+      URL.revokeObjectURL(url);
+      previewUrlRef.current = null;
     }
+    setPreviewUrl(null);
     setPreviewError(null);
-  }, [previewUrl]);
+  }, []);
 
   const handlePreviewDownload = useCallback(() => {
     if (!previewUrl) return;
@@ -626,11 +908,25 @@ export function InteractivePdfFullscreenEditor({
 
   const selectedField = useMemo(() => state.fields.find((f) => f.id === state.selectedFieldId) ?? null, [state.fields, state.selectedFieldId]);
 
+  // Scoped PDF shell theme (Phase 1 provider, Phase 2 builder, same contract
+  // as PdfEditorCore): always-mounted provider (no remount on switch),
+  // `system` passes the live app theme through, forced modes reuse the base
+  // theme with the live user accent and ruRU re-applied. Canvas untouched.
+  const appTheme = useTheme();
+  const pdfTheme = usePdfTheme();
+  // Page night mode (Phase 3): independent boolean, canvas-only presentation.
+  const pdfNight = usePdfNightMode();
+  const scopedPdfTheme = useMemo(
+    () => buildPdfShellTheme(pdfTheme.preference, pdfTheme.effective, appTheme),
+    [pdfTheme.preference, pdfTheme.effective, appTheme],
+  );
+
   const effectiveSourcePageIndices = state.sourcePageIndices ?? Array.from({ length: pdf.numPages }, (_, i) => i);
   const effectivePageCount = effectiveSourcePageIndices.length;
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', bgcolor: 'background.default', overflow: 'hidden' }}>
+    <MuiThemeProvider theme={scopedPdfTheme}>
+    <Box data-pdf-theme={pdfTheme.effective} sx={{ display: 'flex', flexDirection: 'column', height: '100vh', bgcolor: 'background.default', overflow: 'hidden' }}>
       {/* Fullscreen header — minimal: only × on right */}
       <Box
         sx={{
@@ -672,7 +968,7 @@ export function InteractivePdfFullscreenEditor({
         isDetecting={isDetecting}
         onDetectFields={handleDetectFields}
         sourcePageIndices={state.sourcePageIndices}
-        onDeletePage={handleDeletePageRequest}
+        onDeletePage={isAddingPages ? undefined : handleDeletePageRequest}
         onAddPages={handleAddPagesTrigger}
         isAddingPages={isAddingPages}
         onPreview={handlePreview}
@@ -690,6 +986,10 @@ export function InteractivePdfFullscreenEditor({
         onTextBoxFontSizeChange={handleTextBoxFontSizeChange}
         textBoxColor={effectiveTextBoxColor}
         onTextBoxColorChange={handleTextBoxColorChange}
+        pdfThemePreference={pdfTheme.preference}
+        onPdfThemePreferenceChange={pdfTheme.setPreference}
+        pdfNightMode={pdfNight.enabled}
+        onPdfNightModeChange={pdfNight.setEnabled}
       />
       <input ref={addPagesInputRef} type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={handleAddPagesFileSelected} />
       {(exportError || saveError) && (
@@ -699,6 +999,15 @@ export function InteractivePdfFullscreenEditor({
       )}
 
       {/* Main 3-col layout */}
+      {/* Exercise audio transplant target: the owning card's single panel
+          instance is moved here while fullscreen is open (no second mount,
+          playback and position preserved). Presentation-only — no runtime,
+          no data fetching; empty when the exercise has no audio. */}
+      <Box
+        {...{ [EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR]: '' }}
+        data-testid="exercise-audio-fullscreen-target"
+        sx={{ px: 2, pt: 1, bgcolor: 'background.paper', '&:empty': { display: 'none' } }}
+      />
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
         {/* Left pages sidebar */}
         <Paper
@@ -796,6 +1105,7 @@ export function InteractivePdfFullscreenEditor({
             placementRequest={textBoxRequest}
             onPlacementCancel={handleTextBoxCancel}
             onTextBoxSelectionChange={handleTextBoxSelectionChange}
+            nightMode={pdfNight.enabled}
           />
         </Box>
 
@@ -847,8 +1157,9 @@ export function InteractivePdfFullscreenEditor({
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       />
       {saveError && (
-        <Snackbar open={!!saveError} autoHideDuration={3000} onClose={() => setSaveError(null)} message={saveError} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} />
+        <Snackbar open={!!saveError} autoHideDuration={3000} onClose={clearSaveErrors} message={saveError} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} />
       )}
     </Box>
+    </MuiThemeProvider>
   );
 }

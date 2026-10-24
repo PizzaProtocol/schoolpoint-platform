@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PdfBlockEditor } from './PdfBlock';
 import { requestPdfPick } from './pdfPickRequest';
 import { createPdfBlock, documentToPayload } from '../../model/adapters';
@@ -30,6 +31,7 @@ let uploadError = false;
 vi.mock('../../hooks/useLessonAsset', () => ({
   useLessonAssetUpload: () => ({
     mutate: mutateMock,
+    mutateAsync: vi.fn(),
     isPending: false,
     // Read at render time so a test can flip the failed-upload state before
     // rendering the editor (mirrors useMutation's isError after onError).
@@ -40,6 +42,10 @@ vi.mock('../../hooks/useLessonAsset', () => ({
   // Committed-block path downloads through the shared cache; the loader
   // stays stubbed below so bytes never reach pdf.js in these tests.
   downloadAssetBufferShared: () => Promise.resolve(new ArrayBuffer(8)),
+}));
+
+vi.mock('../../../pdf-form/api/textLayerClient', () => ({
+  fetchTextLayer: () => Promise.resolve({ pages: [] }),
 }));
 
 // Phase 4 loads real PDF.js documents for committed blocks; these upload-flow
@@ -73,9 +79,11 @@ function setShellDocument(): PdfBlock {
 
 function renderEditor(block: PdfBlock): void {
   render(
-    <LessonEditorContext.Provider value={CONTEXT_VALUE}>
-      <PdfBlockEditor block={block} />
-    </LessonEditorContext.Provider>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <LessonEditorContext.Provider value={CONTEXT_VALUE}>
+        <PdfBlockEditor block={block} />
+      </LessonEditorContext.Provider>
+    </QueryClientProvider>,
   );
 }
 
@@ -189,26 +197,34 @@ describe('PDF upload flow — success and persistence (Phase 3)', () => {
 describe('PDF upload flow — cancel and errors (Phase 3)', () => {
   it('cancel of a fresh pick removes the shell: no block is created', async () => {
     const shell = setShellDocument();
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
-    requestPdfPick(shell.id);
-    renderEditor(shell);
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      requestPdfPick(shell.id);
+      renderEditor(shell);
 
-    // Dismissing the native dialog fires `cancel` on the Add-flow input.
-    fireEvent(modulePickerInputs()[0]!, new Event('cancel'));
+      // Dismissing the native dialog fires `cancel` on the Add-flow input.
+      fireEvent(modulePickerInputs()[0]!, new Event('cancel'));
 
-    await waitFor(() => expect(useEditorStore.getState().document.blocks).toHaveLength(0));
-    expect(documentToPayload(useEditorStore.getState().document).blocks).toHaveLength(0);
+      await waitFor(() => expect(useEditorStore.getState().document.blocks).toHaveLength(0));
+      expect(documentToPayload(useEditorStore.getState().document).blocks).toHaveLength(0);
+    } finally {
+      clickSpy.mockRestore();
+    }
   });
 
   it('dismiss reported as an empty change removes the fresh shell', async () => {
     const shell = setShellDocument();
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
-    requestPdfPick(shell.id);
-    renderEditor(shell);
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      requestPdfPick(shell.id);
+      renderEditor(shell);
 
-    fireEvent.change(modulePickerInputs()[0]!, { target: { files: [] } });
+      fireEvent.change(modulePickerInputs()[0]!, { target: { files: [] } });
 
-    await waitFor(() => expect(useEditorStore.getState().document.blocks).toHaveLength(0));
+      await waitFor(() => expect(useEditorStore.getState().document.blocks).toHaveLength(0));
+    } finally {
+      clickSpy.mockRestore();
+    }
   });
 
   it('wrong file type shows an error and never starts the upload', () => {
@@ -255,47 +271,33 @@ describe('PDF upload flow — rapid double Add and replace semantics', () => {
     const shellB = createPdfBlock();
     useEditorStore.getState().reset();
     useEditorStore.getState().setDocument({ schemaVersion: 1, blocks: [shellA, shellB] });
-    // Capture programmatic picker clicks via the dispatched click event
-    // (avoids prototype-spy stacking across tests in this file).
-    const seen: string[] = [];
-    const capture = (event: Event): void => {
-      const target = event.target as HTMLElement;
-      if (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'file') {
-        seen.push(
-          `${document.body.contains(target) ? 'BODY' : 'DETACHED'}:${(target as HTMLInputElement).accept}:${new Error().stack?.split('\n').slice(2, 6).join(' | ')}`,
-        );
-      }
-    };
-    document.addEventListener('click', capture, true);
-    try {
-      requestPdfPick(shellA.id);
-      requestPdfPick(shellB.id);
-      render(
+    requestPdfPick(shellA.id);
+    requestPdfPick(shellB.id);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <LessonEditorContext.Provider value={CONTEXT_VALUE}>
           <PdfBlockEditor block={shellA} />
           <PdfBlockEditor block={shellB} />
-        </LessonEditorContext.Provider>,
-      );
-      const [inputA, inputB] = modulePickerInputs();
-      mutateMock.mockImplementation((_file: File, opts?: { onSuccess?: (asset: MediaAssetDto) => void }) => {
-        opts?.onSuccess?.(assetDto());
-      });
+        </LessonEditorContext.Provider>
+      </QueryClientProvider>,
+    );
+    const [inputA, inputB] = modulePickerInputs();
+    mutateMock.mockImplementation((_file: File, opts?: { onSuccess?: (asset: MediaAssetDto) => void }) => {
+      opts?.onSuccess?.(assetDto());
+    });
 
-      // B receives a file → only B commits; A stays an asset-less shell.
-      fireEvent.change(inputB!, {
-        target: { files: [new File(['%PDF-1.4'], 'b.pdf', { type: 'application/pdf' })] },
-      });
-      await waitFor(() => expect(storePdf(shellB.id).data.assetId).toBe(ASSET_UUID));
-      expect(mutateMock).toHaveBeenCalledTimes(1);
-      expect(storePdf(shellA.id).data.assetId).toBe('');
+    // B receives a file → only B commits; A stays an asset-less shell.
+    fireEvent.change(inputB!, {
+      target: { files: [new File(['%PDF-1.4'], 'b.pdf', { type: 'application/pdf' })] },
+    });
+    await waitFor(() => expect(storePdf(shellB.id).data.assetId).toBe(ASSET_UUID));
+    expect(mutateMock).toHaveBeenCalledTimes(1);
+    expect(storePdf(shellA.id).data.assetId).toBe('');
 
-      // A is cancelled → only the fresh shell vanishes, the committed B stays.
-      fireEvent(inputA!, new Event('cancel'));
-      await waitFor(() => expect(useEditorStore.getState().document.blocks).toHaveLength(1));
-      expect(storePdf(shellB.id).data.assetId).toBe(ASSET_UUID);
-    } finally {
-      document.removeEventListener('click', capture, true);
-    }
+    // A is cancelled → only the fresh shell vanishes, the committed B stays.
+    fireEvent(inputA!, new Event('cancel'));
+    await waitFor(() => expect(useEditorStore.getState().document.blocks).toHaveLength(1));
+    expect(storePdf(shellB.id).data.assetId).toBe(ASSET_UUID);
   });
 
   it('cancel of Replace on a committed PDF keeps the existing asset', () => {

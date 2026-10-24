@@ -61,15 +61,15 @@ const serverDocWithBlock = () => {
 };
 
 /** Mirrors LessonEditorPage.applyServerDraft. */
-const applyServerDraft = (version: number, content: unknown, setExpectedVersion: (v: number | null, capturedLifecycle: { lessonId: number; generation: number }) => void) => {
+const applyServerDraft = (version: number, content: unknown, setExpectedVersion: (v: number | null, capturedLifecycle: { topicId: number; lessonId: number; generation: number }) => void) => {
   useEditorStore.getState().setDocument(content as never);
-  setExpectedVersion(version, { lessonId: 1, generation: 0 });
+  setExpectedVersion(version, { topicId: 1, lessonId: 1, generation: 0 });
 };
 
 describe('REPRO: page composition — hydration arrives before first edit', () => {
   it('hydrate → edit → PUT fires (reference path)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(2));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
 
     applyServerDraft(1, serverDocWithBlock(), result.current.setExpectedVersion);
     await flush();
@@ -96,7 +96,7 @@ describe('REPRO: page composition — hydration arrives before first edit', () =
 describe('REPRO: page composition — hydration arrives AFTER first edit', () => {
   it('edit → late hydration must NOT swallow the pending PUT', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(2));
-    const { result } = renderHook(() => useLessonAutosave({ lessonId: 1 }), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });
 
     // User adds a block before the document query resolves.
     useEditorStore.getState().insertBlock('TEXT');
@@ -104,8 +104,12 @@ describe('REPRO: page composition — hydration arrives AFTER first edit', () =>
     expect(useEditorStore.getState().revision).toBe(1);
     expect(result.current.hasUnsavedChanges).toBe(true);
 
-    // Late hydration (slow GET): same path as applyServerDraft.
-    applyServerDraft(1, serverDocWithBlock(), result.current.setExpectedVersion);
+    // Late hydration (slow GET) while the store is dirty: the page skips the
+    // server content (dirty-skip) but installs the server version via the
+    // version-only path — explicitly NOT the content-apply baseline of 894.
+    act(() => {
+      result.current.syncServerVersion(1, { topicId: 1, lessonId: 1, generation: 0 });
+    });
     await flush();
 
     vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
@@ -114,7 +118,7 @@ describe('REPRO: page composition — hydration arrives AFTER first edit', () =>
     // A PUT must still be sent for the local revision (1) — hydration must
     // not mark the stale revision as saved and swallow the debounced save.
     expect(saveDraftMock).toHaveBeenCalledTimes(1);
-    expect(saveDraftMock).toHaveBeenCalledWith(1, {
+    expect(saveDraftMock).toHaveBeenCalledWith(1, 1, {
       expectedDocumentVersion: 1,
       content: expect.objectContaining({ schemaVersion: 1 }),
     });

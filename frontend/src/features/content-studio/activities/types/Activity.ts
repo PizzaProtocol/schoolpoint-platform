@@ -43,6 +43,12 @@ export interface UpdateActivityRequest {
   activityType: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
+  /**
+   * Backend PUT (ActivityCommandService.update) replaces the linkage:
+   * `null` detaches the exercise, a value attaches/replaces it. Required —
+   * an omitted JSON field would be read as `null` and silently detach.
+   */
+  exerciseId: number | null;
   difficulty: ContentDifficulty;
   basePoints: number;
   sortOrder: number;
@@ -54,6 +60,11 @@ export interface ActivityPatchRequest {
   activityType?: ActivityType;
   quizId?: string | null;
   mediaId?: number | null;
+  /**
+   * Backend PATCH presence semantics (ActivityPatchRequest):
+   * absent → unchanged; present + `null` → detach; present + id → attach.
+   */
+  exerciseId?: number | null;
   difficulty?: ContentDifficulty | null;
   basePoints?: number | null;
   sortOrder?: number;

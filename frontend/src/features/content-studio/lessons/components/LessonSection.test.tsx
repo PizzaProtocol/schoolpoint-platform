@@ -28,7 +28,15 @@ vi.mock('react-router-dom', async () => {
   return {
     ...actual,
     useNavigate: () => fixture.navigate,
-    useSearchParams: () => [fixture.searchParams, fixture.setSearchParams],
+    // Stateful mock: компонент держит выбор темы в URL (single source of truth),
+    // поэтому setSearchParams реально обновляет fixture.searchParams.
+    useSearchParams: () => [
+      fixture.searchParams,
+      (params: URLSearchParams, ...rest: unknown[]) => {
+        fixture.searchParams = new URLSearchParams(params.toString());
+        fixture.setSearchParams(params, ...rest);
+      },
+    ],
   };
 });
 
@@ -46,7 +54,10 @@ vi.mock('@/shared/design-system/components/ConfirmDialog', () => ({
 
 vi.mock('../../topics/hooks/useTopics', () => ({
   useTopics: () => ({ data: fixture.state.topics, isLoading: false, isError: false }),
-  useTopicDetail: () => ({ data: fixture.state.detailTopic }),
+  // Резолвит тему по id из URL (как реальный бэкенд); fallback — явно заданный detailTopic.
+  useTopicDetail: (_context: unknown, topicId: number) => ({
+    data: fixture.state.topics.find((t) => t.id === topicId) ?? fixture.state.detailTopic,
+  }),
 }));
 
 vi.mock('../../lessons/hooks/useLessons', () => ({
@@ -92,12 +103,18 @@ const makeTopic = (overrides: Partial<Topic> = {}): Topic => ({
 
 const context = {} as TopicContext;
 
-function renderSection(): void {
-  render(<LessonSection context={context} defaultTopicId={307} locked />);
+function renderSection() {
+  return render(<LessonSection context={context} defaultTopicId={307} locked />);
 }
 
-function renderUnlocked(): void {
-  render(<LessonSection context={context} />);
+function renderUnlocked() {
+  return render(<LessonSection context={context} />);
+}
+
+function rerenderUnlocked(view: ReturnType<typeof render>) {
+  // Мок setSearchParams не триггерит ререндер сам — обновляем дерево вручную,
+  // чтобы компонент перечитал ?topicId= из URL.
+  view.rerender(<LessonSection context={context} />);
 }
 
 beforeEach(() => {
@@ -187,14 +204,15 @@ describe('LessonSection — список Draft-уроков', () => {
     expect(fixture.navigate).toHaveBeenCalledWith('/content/topics/307/lessons/42');
   });
 
-  it('клик по «Редактировать» ведёт в редактор урока и не вызывает переход строки', async () => {
+  it('клик по строке-кнопке «Открыть урок» ведёт на детальную страницу (один переход)', async () => {
     const user = userEvent.setup();
     fixture.state.lessons = [makeLesson({ title: 'Сложение чисел' })];
     renderSection();
 
-    await user.click(screen.getByRole('button', { name: 'Редактировать урок Сложение чисел' }));
+    // Отдельной кнопки «Редактировать» в проде нет: вся строка — ButtonBase «Открыть урок: X».
+    await user.click(screen.getByRole('button', { name: 'Открыть урок: Сложение чисел' }));
     expect(fixture.navigate).toHaveBeenCalledTimes(1);
-    expect(fixture.navigate).toHaveBeenCalledWith('/content/topics/307/lessons/42/edit');
+    expect(fixture.navigate).toHaveBeenCalledWith('/content/topics/307/lessons/42');
   });
 
   it('клик по «Удалить» открывает подтверждение и НЕ инициирует переход строки', async () => {
@@ -202,7 +220,7 @@ describe('LessonSection — список Draft-уроков', () => {
     fixture.state.lessons = [makeLesson({ title: 'Сложение чисел' })];
     renderSection();
 
-    await user.click(screen.getByRole('button', { name: 'Удалить урок Сложение чисел' }));
+    await user.click(screen.getByRole('button', { name: 'Удалить урок: Сложение чисел' }));
     expect(fixture.navigate).not.toHaveBeenCalled();
   });
 });
@@ -219,10 +237,11 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
   it('выбор темы через picker синхронизирует URL (?topicId=) и запрашивает уроки', async () => {
     fixture.state.topics = [makeTopic()];
     const user = userEvent.setup();
-    renderUnlocked();
+    const view = renderUnlocked();
 
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: /Сложение и вычитание/ }));
+    rerenderUnlocked(view);
 
     expect(fixture.setSearchParams).toHaveBeenCalledTimes(1);
     const [params] = fixture.setSearchParams.mock.calls[0];
@@ -230,26 +249,29 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
     expect(fixture.state.lastTopicId).toBe(307);
   });
 
-  it('topicId из URL выбирается автоматически (refresh сохраняет выбор) и показывает контекст предмета', () => {
+  it('topicId из URL выбирается автоматически (refresh сохраняет выбор)', () => {
     fixture.searchParams = new URLSearchParams('topicId=308');
     fixture.state.detailTopic = makeTopic({ id: 308, title: 'Числа от 1 до 10' });
     renderUnlocked();
 
     expect(fixture.state.lastTopicId).toBe(308);
     expect(screen.getByDisplayValue('Числа от 1 до 10')).toBeInTheDocument();
-    expect(screen.getByText('Математика · 1 класс')).toBeInTheDocument();
+    // Контекст предмета («Математика · 1 класс») рендерится на уровне страницы,
+    // а не внутри секции — здесь проверяем только выбранную тему.
   });
 
   it('clear убирает тему: уроки не запрашиваются, topicId удаляется из URL, пустое состояние', async () => {
     fixture.state.topics = [makeTopic()];
     const user = userEvent.setup();
-    renderUnlocked();
+    const view = renderUnlocked();
 
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: /Сложение и вычитание/ }));
+    rerenderUnlocked(view);
     expect(fixture.state.lastTopicId).toBe(307);
 
     await user.click(screen.getByRole('button', { name: 'Clear' }));
+    rerenderUnlocked(view);
 
     expect(fixture.state.lastTopicId).toBeNull();
     const lastCall = fixture.setSearchParams.mock.calls[fixture.setSearchParams.mock.calls.length - 1];
@@ -262,10 +284,11 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
     fixture.state.topics = [makeTopic(), makeTopic({ id: 308, title: 'Числа от 1 до 10' })];
     fixture.state.lessons = [makeLesson({ title: 'Сложение чисел' })];
     const user = userEvent.setup();
-    renderUnlocked();
+    const view = renderUnlocked();
 
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: /Сложение и вычитание/ }));
+    rerenderUnlocked(view);
     expect(fixture.state.lastTopicId).toBe(307);
     expect(screen.getByText('Сложение чисел')).toBeInTheDocument();
 
@@ -273,6 +296,7 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
     fixture.state.isLoading = true;
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: /Числа от 1 до 10/ }));
+    rerenderUnlocked(view);
 
     expect(fixture.state.lastTopicId).toBe(308);
     expect(screen.queryByText('Сложение чисел')).not.toBeInTheDocument();
@@ -282,10 +306,14 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
   it('«Создать урок» на незакреплённой странице использует выбранную тему и открывает редактор по response.id', async () => {
     fixture.state.topics = [makeTopic()];
     const user = userEvent.setup();
-    renderUnlocked();
+    const view = renderUnlocked();
+
+    // Без выбранной темы кнопки создания нет
+    expect(screen.queryByRole('button', { name: 'Создать урок' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: /Сложение и вычитание/ }));
+    rerenderUnlocked(view);
     expect(fixture.state.createTopicId).toBe(307);
 
     await user.click(screen.getByRole('button', { name: 'Создать урок' }));
@@ -298,10 +326,11 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
   it('readOnly: выбор темы доступен, создание урока скрыто', async () => {
     fixture.state.topics = [makeTopic()];
     const user = userEvent.setup();
-    render(<LessonSection context={context} readOnly />);
+    const view = render(<LessonSection context={context} readOnly />);
 
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: /Сложение и вычитание/ }));
+    view.rerender(<LessonSection context={context} readOnly />);
 
     expect(fixture.state.lastTopicId).toBe(307);
     expect(screen.queryByRole('button', { name: 'Создать урок' })).not.toBeInTheDocument();

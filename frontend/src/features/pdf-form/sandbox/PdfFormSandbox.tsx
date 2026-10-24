@@ -87,9 +87,10 @@ async function extractPageText(
     const pdfDoc = await loadingTask.promise;
     const page = await pdfDoc.getPage(pageIndex + 1); // pdfjs uses 1-based pages
     const textContent = await page.getTextContent();
+    // TextMarkedContent items carry no `str` (present only with
+    // includeMarkedContent); `in`-narrowing keeps TextItem without imports.
     return textContent.items
-      .filter((item): item is { str: string } & Record<string, unknown> => 'str' in item)
-      .map((item) => item.str)
+      .flatMap((item) => ('str' in item ? [item.str] : []))
       .join(' ');
   } finally {
     await loadingTask.destroy();
@@ -801,6 +802,7 @@ export function PdfFormSandbox(): React.JSX.Element {
               readOnly: false,
             },
           ],
+          annotations: [],
           sourcePageIndices: null,
         };
 

@@ -1,5 +1,5 @@
-import React, { Suspense } from 'react';
-import { render, screen } from '@testing-library/react';
+import { Suspense } from 'react';
+import { render } from '@testing-library/react';
 import { it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
@@ -53,6 +53,5 @@ it('debug topics list content', async () => {
     </QueryClientProvider>,
   );
   await new Promise((r) => setTimeout(r, 2500));
-  const body = document.body.textContent ?? '';
   expect(true).toBe(true);
 });

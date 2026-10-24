@@ -24,3 +24,36 @@ export function useTaskDocument(exerciseId: number) {
     staleTime: Infinity,
   });
 }
+
+/**
+ * True when TaskEditor can hydrate this question onto the task canvas.
+ * INTERACTIVE_PDF/IMAGE, MATCHING, ORDERING have `content == null` (never
+ * serialized to the task document) and must not be treated as an empty
+ * exercise — they are listed in ActivityQuestionsPanel instead.
+ */
+export function canHydrateInTaskEditor(question: {
+  currentVersion?: {
+    questionType?: string | null;
+    content?: unknown;
+    sentenceBuilderContent?: { tokens?: unknown[] } | null;
+  } | null;
+}): boolean {
+  const v = question.currentVersion;
+  if (!v) return false;
+  if (v.questionType === 'SENTENCE_BUILDER') {
+    return (v.sentenceBuilderContent?.tokens?.length ?? 0) > 0;
+  }
+  return v.content != null;
+}
+
+/**
+ * Which question (if any) to hydrate into TaskEditor.
+ * Explicit selection only — opening an activity never auto-opens questions[0].
+ */
+export function resolveHydrationQuestion<T extends { id?: string | null }>(
+  allQuestions: readonly T[],
+  selectedQuestionId: string | null,
+): T | null {
+  if (selectedQuestionId == null) return null;
+  return allQuestions.find((q) => q.id === selectedQuestionId) ?? null;
+}

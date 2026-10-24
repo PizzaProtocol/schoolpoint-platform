@@ -61,8 +61,11 @@ export function LessonEditorPage() {
   // eslint-disable-next-line react-hooks/refs -- intentional: render-time read of the observed-lesson set
   const hasSeenLesson = lessonId != null && seenLessonIdsRef.current.has(lessonId);
 
-  const publishing = useLessonPublishing(topicId ?? -1, lessonId ?? -1);
-  const published = publishing.published;
+  // Lifecycle-статус урока берётся из уже существующего запроса useLesson
+  // (lesson.status) — это источник истины.  Локальное состояние мутаций его
+  // не подменяет: урок, архивированный в другой сессии, открывается сразу в
+  // read-only, а не как «Черновик».
+  const publishing = useLessonPublishing(topicId ?? -1, lessonId ?? -1, lesson?.status);
   const archived = publishing.archived;
   const lifecycleBusy =
     publishing.publishPending ||
@@ -75,7 +78,13 @@ export function LessonEditorPage() {
   const canArchive = hasPermission(PermissionCode.LESSON_ARCHIVE) && !academicReadOnly;
   const canRestore = hasPermission(PermissionCode.LESSON_RESTORE) && !academicReadOnly;
 
-  const disabled = archived || !canEdit;
+  // FAIL CLOSED: пока lifecycle-статус не подтверждён сервером, урок НЕ
+  // считается редактируемым — он может оказаться архивным (статус ещё не
+  // загружен / запрос не завершён). Отсутствие статуса не равно DRAFT, поэтому
+  // опасные действия (правка документа, ввод в поля вопроса, локальные
+  // lifecycle-операции) остаются закрытыми до прихода `lesson.status`.
+  const lifecycleStatusUnknown = publishing.status == null;
+  const disabled = archived || lifecycleStatusUnknown || !canEdit;
   const editorReadOnly = disabled || lessonId == null;
 
   // ── Title autosave (debounced PATCH {title}, latest wins) ──────────────
@@ -213,7 +222,7 @@ export function LessonEditorPage() {
       }
     },
   });
-  const { setExpectedVersion, flush: flushDocument } = autosave;
+  const { setExpectedVersion, flush: flushDocument, syncServerVersion } = autosave;
 
   // Ref to track the latest autosave state values.  handleSaveAndExit is an
   // async function that spans multiple renders — reading autosave.lastError /
@@ -439,6 +448,14 @@ export function LessonEditorPage() {
       return;
     }
     if (localDirty || serverIsStale) {
+      // Version/content split (409 root-cause fix): a stale server echo
+      // carries nothing new — skip entirely. A dirty store MUST keep its
+      // local content, but the server version is still installed so the
+      // pending autosave carries a real expectedDocumentVersion instead of
+      // the pre-hydration null. Content, revision and dirty flag untouched.
+      if (!serverIsStale) {
+        syncServerVersion(serverVersion, capturedLifecycle);
+      }
       return;
     }
 
@@ -461,7 +478,7 @@ export function LessonEditorPage() {
     } else {
       // Own-save echo already applied: nothing to do.
     }
-  }, [document, document?.draft, document?.lessonId, lessonId, applyServerDraft, setExpectedVersion, isCurrentLifecycle]);
+  }, [document, document?.draft, document?.lessonId, lessonId, applyServerDraft, setExpectedVersion, syncServerVersion, isCurrentLifecycle]);
 
   // read-only binding (archived / no edit permission / no lesson)
   useEffect(() => {
@@ -530,8 +547,7 @@ export function LessonEditorPage() {
         <LessonEditorHeader
           lessonTitle={lesson?.title ?? null}
           topicTitle={lesson?.topicTitle}
-          published={published}
-          archived={archived}
+          status={publishing.status}
           canPublish={canPublish}
           lifecycleBusy={lifecycleBusy}
           saveState={autosave.saveState}

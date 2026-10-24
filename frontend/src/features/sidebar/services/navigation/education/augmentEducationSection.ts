@@ -46,8 +46,12 @@ const REFERENCE_TARGETS = new Set([
 /**
  * Retired navigation targets that the backend may still return but which no
  * longer have a frontend screen. They must never survive in the sidebar.
+ * Kept as plain wire strings on purpose: the canonical NavigationTarget
+ * union only names targets with a frontend screen, and adding a retired
+ * code there would make it resolvable to a route (see
+ * NavigationRouteResolver, which falls back to null for unknown targets).
  */
-const RETIRED_TARGETS = new Set<NavigationTarget>(['REFERENCE_GRADE_SUBJECTS']);
+export const RETIRED_TARGETS: ReadonlySet<string> = new Set(['REFERENCE_GRADE_SUBJECTS']);
 
 function hasReferenceTarget(node: NavigationNode): boolean {
   return !!node.target && REFERENCE_TARGETS.has(node.target);
@@ -103,7 +107,7 @@ function collectEducationNodes(
 
 function removeNodesByTargets(
   children: NavigationNode[],
-  targets: Set<NavigationTarget>,
+  targets: ReadonlySet<string>,
 ): void {
   let i = 0;
   while (i < children.length) {

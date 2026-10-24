@@ -17,7 +17,7 @@ function pWithInlineAnswer(text: string, answerId: string, answerType: InputType
     type: 'paragraph',
     children: [
       { type: 'text', text },
-      { type: 'inline-answer', id: answerId, answerType, correctAnswers: [], caseSensitive: false },
+      { type: 'inline-answer', id: answerId, answerType },
     ],
   };
 }
@@ -679,8 +679,6 @@ describe('serializeDocumentToContent – lossless serialization', () => {
                     type: 'inline-answer',
                     id: 'inline_1',
                     answerType: 'TEXT',
-                    correctAnswers: ['сумма'],
-                    caseSensitive: false,
                   },
                   { type: 'text', text: ' не меняется' },
                 ],

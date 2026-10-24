@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -104,9 +104,14 @@ vi.mock('@/shared/api/client/ApiClient', () => ({
 vi.mock('@/shared/rbac/hooks/usePermissions', () => ({
   usePermissions: () => ({
     hasPermission: fixture.hasPermission,
-    hasAnyPermission: fixture.hasPermission,
-    hasAllPermissions: fixture.hasPermission,
-    isAuthorized: fixture.hasPermission,
+    hasAnyPermission: (codes: string[]) => codes.some((c) => fixture.hasPermission(c)),
+    hasAllPermissions: (codes: string[]) => codes.every((c) => fixture.hasPermission(c)),
+    isAuthorized: (required: string | string[], mode?: 'ANY' | 'ALL') => {
+      const codes = Array.isArray(required) ? required : [required];
+      return mode === 'ALL'
+        ? codes.every((c) => fixture.hasPermission(c))
+        : codes.some((c) => fixture.hasPermission(c));
+    },
     permissions: [],
   }),
 }));
@@ -268,6 +273,10 @@ function renderContentAt(path: string) {
           <LocationProbe />
         </>
       ),
+    },
+    {
+      path: '/access-denied',
+      element: <div>Access Denied</div>,
     }],
     { initialEntries: [path] },
   );
@@ -289,6 +298,7 @@ function renderContentAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.hasPermission.mockImplementation(() => true);
   mockGetById.mockResolvedValue(fixture.exercise);
   mockCreate.mockResolvedValue(fixture.createdExercise);
   mockUpdate.mockResolvedValue(fixture.exercise);
@@ -299,8 +309,11 @@ describe('ExerciseEditorPage', () => {
     it('рендерит форму с кнопкой «Создать» и НЕ делает GET-запрос', async () => {
       renderContentAt('/content/exercises/new');
 
-      // Ждём пока lazy-компонент загрузится и покажет кнопку «Создать»
-      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
+      // Ждём пока lazy-компонент загрузится и покажет кнопку «Создать и добавить вопросы»
+      // (первый тест в файле несёт стоимость холодной трансформации lazy-импорта — увеличенный таймаут)
+      expect(
+        await screen.findByRole('button', { name: 'Создать и добавить вопросы' }, { timeout: 15_000 }),
+      ).toBeInTheDocument();
 
       // Кнопка «Сохранить» отсутствует (режим CREATE)
       expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
@@ -321,14 +334,14 @@ describe('ExerciseEditorPage', () => {
       const { router } = renderContentAt('/content/exercises/new');
 
       // Ждём загрузки lazy-компонента
-      await screen.findByRole('button', { name: /^Создать$/ });
+      await screen.findByRole('button', { name: 'Создать и добавить вопросы' });
 
       // Заполняем название (пустое название блокирует отправку)
       const titleInput = screen.getAllByRole('textbox')[0];
       await user.type(titleInput, 'Моё упражнение');
 
       // Кликаем «Создать»
-      await user.click(screen.getByRole('button', { name: /^Создать$/ }));
+      await user.click(screen.getByRole('button', { name: 'Создать и добавить вопросы' }));
 
       // POST вызван с правильными данными
       await waitFor(() => {
@@ -387,7 +400,7 @@ describe('ExerciseEditorPage', () => {
 
       // exerciseId == null → isCreateMode = true → форма CREATE рендерится
       // (не ошибка "Некорректный ID" — компонент корректно обрабатывает "abc" как create mode)
-      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Создать и добавить вопросы' })).toBeInTheDocument();
     });
 
     it('несуществующий ID → ошибка загрузки', async () => {
@@ -407,19 +420,19 @@ describe('ExerciseEditorPage', () => {
 
   describe('Inline tag creation', () => {
     it('shows + button when user has TAG_MANAGE', async () => {
-      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE' || code === 'EXERCISE_VIEW');
       renderContentAt('/content/exercises/42/edit');
 
       await waitFor(() => {
         expect(mockGetById).toHaveBeenCalledWith(42);
       });
 
-      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Сохранить' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Создать тег' })).toBeInTheDocument();
     });
 
     it('hides + button when user lacks TAG_MANAGE', async () => {
-      fixture.hasPermission.mockReturnValue(false);
+      fixture.hasPermission.mockImplementation((code: string) => code !== 'TAG_MANAGE');
       renderContentAt('/content/exercises/42/edit');
 
       await waitFor(() => {
@@ -432,7 +445,7 @@ describe('ExerciseEditorPage', () => {
 
     it('clicking + opens Create Tag dialog', async () => {
       const user = userEvent.setup();
-      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE' || code === 'EXERCISE_VIEW');
       renderContentAt('/content/exercises/42/edit');
 
       await waitFor(() => {
@@ -443,13 +456,13 @@ describe('ExerciseEditorPage', () => {
 
       await user.click(screen.getByRole('button', { name: 'Создать тег' }));
 
-      expect(screen.getByTestId('tag-dialog')).toBeInTheDocument();
-      expect(screen.getByText('Создать тег')).toBeInTheDocument();
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByText('tags.createTitle')).toBeInTheDocument();
     });
 
     it('successful POST creates tag and auto-selects it', async () => {
       const user = userEvent.setup();
-      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE' || code === 'EXERCISE_VIEW');
       fixture.createTagMutate.mockImplementation((_data: unknown, options: { onSuccess: (tag: { id: string; name: string }) => void }) => {
         options.onSuccess({ id: 'new-tag-1', name: 'Новый тег' });
       });
@@ -463,24 +476,32 @@ describe('ExerciseEditorPage', () => {
       expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Создать тег' }));
+      await screen.findByRole('dialog');
 
-      expect(screen.getByTestId('tag-dialog')).toBeInTheDocument();
+      await user.type(screen.getByLabelText('tags.fieldName'), 'Новый тег');
 
-      await user.click(screen.getByText('Создать'));
+      await user.click(screen.getByRole('button', { name: 'tags.fieldColor' }));
+      const hexInput = await screen.findByLabelText('HEX-код цвета');
+      fireEvent.change(hexInput, { target: { value: '#FF0000' } });
+      await user.keyboard('{Escape}');
 
-      expect(fixture.createTagMutate).toHaveBeenCalledWith(
-        { name: 'Новый тег', color: '#FF0000' },
-        expect.objectContaining({ onSuccess: expect.any(Function) }),
-      );
+      await user.click(screen.getByRole('button', { name: 'tags.saveButton' }));
 
       await waitFor(() => {
-        expect(screen.queryByTestId('tag-dialog')).not.toBeInTheDocument();
+        expect(fixture.createTagMutate).toHaveBeenCalledWith(
+          { name: 'Новый тег', color: '#FF0000' },
+          expect.objectContaining({ onSuccess: expect.any(Function) }),
+        );
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
     });
 
     it('Exercise update is NOT called immediately after tag creation', async () => {
       const user = userEvent.setup();
-      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE' || code === 'EXERCISE_VIEW');
       fixture.createTagMutate.mockImplementation((_data: unknown, options: { onSuccess: (tag: { id: string; name: string }) => void }) => {
         options.onSuccess({ id: 'new-tag-1', name: 'Новый тег' });
       });
@@ -494,10 +515,13 @@ describe('ExerciseEditorPage', () => {
       expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Создать тег' }));
-      await user.click(screen.getByText('Создать'));
+      await screen.findByRole('dialog');
+
+      await user.type(screen.getByLabelText('tags.fieldName'), 'Новый тег');
+      await user.click(screen.getByRole('button', { name: 'tags.saveButton' }));
 
       await waitFor(() => {
-        expect(screen.queryByTestId('tag-dialog')).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
 
       expect(mockUpdate).not.toHaveBeenCalled();
@@ -505,7 +529,7 @@ describe('ExerciseEditorPage', () => {
 
     it('error 403 displays "Нет прав для создания тегов"', async () => {
       const user = userEvent.setup();
-      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE');
+      fixture.hasPermission.mockImplementation((code: string) => code === 'TAG_MANAGE' || code === 'EXERCISE_VIEW');
       fixture.createTagMutate.mockImplementation((_data: unknown, options: { onError: (error: { response: { status: number } }) => void }) => {
         options.onError({ response: { status: 403 } });
       });
@@ -519,7 +543,10 @@ describe('ExerciseEditorPage', () => {
       expect(await screen.findByText('Тестовое упражнение')).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Создать тег' }));
-      await user.click(screen.getByText('Создать'));
+      await screen.findByRole('dialog');
+
+      await user.type(screen.getByLabelText('tags.fieldName'), 'Новый тег');
+      await user.click(screen.getByRole('button', { name: 'tags.saveButton' }));
 
       expect(await screen.findByText('Нет прав для создания тегов')).toBeInTheDocument();
     });
@@ -557,7 +584,7 @@ describe('ExerciseEditorPage', () => {
     it('Export PDF button is NOT rendered in CREATE mode', async () => {
       renderContentAt('/content/exercises/new');
 
-      expect(await screen.findByRole('button', { name: /^Создать$/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Создать и добавить вопросы' })).toBeInTheDocument();
       expect(screen.queryByTestId('export-pdf-button')).not.toBeInTheDocument();
     });
 

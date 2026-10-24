@@ -52,10 +52,12 @@ public final class MeaningfulContentPolicy {
             case MATH -> nonBlank(data.get("latex"));
             case YOUTUBE -> nonBlank(data.get("url")) || nonBlank(data.get("videoId"));
             case IMAGE, FILE, AUDIO -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
-            // PDF содержателен при наличии ссылки на asset — как IMAGE/FILE/AUDIO.
-            // Постраничное авторское состояние (fields/annotations) на meaningful
+            // PDF/EPUB содержательны при наличии ссылки на asset — как IMAGE/FILE/AUDIO.
+            // Постраничное авторское состояние PDF (fields/annotations) на meaningful
             // не влияет: пустой PDF-документ без аннотаций уже является контентом.
-            case PDF -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
+            // У EPUB авторского состояния в документе нет вовсе (только assetId
+            // + title + initialEpubLocation; прогресс чтения — в lesson_editor_state).
+            case PDF, EPUB -> data.hasNonNull("assetId") && !data.get("assetId").asText().isBlank();
             case DRAWING -> hasMeaningfulDrawing(data);
             case ACTIVITY_REFERENCE -> hasMeaningfulActivityReference(data);
             case QUESTION_REFERENCE -> hasMeaningfulQuestionReference(data);

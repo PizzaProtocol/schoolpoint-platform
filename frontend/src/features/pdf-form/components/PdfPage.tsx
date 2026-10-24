@@ -66,6 +66,12 @@ interface PdfPageProps {
   onPlacementCancel?: () => void;
   /** Fired whenever the selected TEXT_BOX changes on this page. */
   onTextBoxSelectionChange?: (annotationId: string | null) => void;
+  /**
+   * Page-content night mode (Phase 3). Consumed only as a
+   * `data-pdf-night` DOM attribute driving a canvas-scoped CSS filter —
+   * never a React `key`, never a PDF.js option, DOM/SVG layers untouched.
+   */
+  nightMode?: boolean;
 }
 
 const DEFAULT_PDF_SCALE = 1.5;
@@ -137,6 +143,7 @@ export function PdfPage({
   placementRequest = null,
   onPlacementCancel,
   onTextBoxSelectionChange,
+  nightMode = false,
 }: PdfPageProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -336,6 +343,7 @@ export function PdfPage({
     >
       <div
         ref={containerRef}
+        data-pdf-night={nightMode ? 'on' : undefined}
         style={{
           position: 'relative',
           display: 'inline-block',
@@ -426,6 +434,7 @@ export function PdfPage({
           onClearActiveField={onFillClearActiveField}
           selectedFieldId={selectedFieldId}
           onFieldSelect={onFieldSelect}
+          nightMode={nightMode}
         />
       )}
       {viewport && !isStudentPreview && mode === 'DESIGN' && (

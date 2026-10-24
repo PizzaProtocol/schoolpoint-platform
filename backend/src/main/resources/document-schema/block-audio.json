@@ -10,6 +10,10 @@
       "type": "string",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
-    "title": { "type": "string", "maxLength": 255 }
+    "title": { "type": "string", "maxLength": 255 },
+    "pinned": {
+      "type": "boolean",
+      "description": "Размещение аудиоблока: true = закреплённая область редактора (вне canvas), false/отсутствует = обычный canvas-блок. Presentation-флаг, на asset-ссылки, meaningful-политику и ownership-валидацию не влияет."
+    }
   }
 }

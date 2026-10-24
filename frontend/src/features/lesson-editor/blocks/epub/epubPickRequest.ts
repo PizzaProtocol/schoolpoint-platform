@@ -1,0 +1,94 @@
+import { EPUB_FILE_ACCEPT } from './epubValidation';
+
+/**
+ * One-click EPUB flow (PDF `pdfPickRequest` precedent): the palette/canvas
+ * toolbar creates an empty EPUB block and opens the native file picker
+ * immediately, so the user does not need a second click inside the block.
+ *
+ * Browser user activation is mandatory for the native file picker: the
+ * programmatic `input.click()` MUST run synchronously inside the toolbar
+ * click handler. A deferred click (mount `useEffect`, `setTimeout`,
+ * `requestAnimationFrame`, promise continuation) runs outside the transient
+ * activation and Chrome rejects it with "File chooser dialog can only be
+ * shown with a user activation."
+ *
+ * Therefore the picker input is owned by this module, not by the block
+ * editor: `requestEpubPick` creates an ephemeral hidden `<input type="file">`,
+ * clicks it synchronously, and records a per-block promise with the outcome.
+ * The freshly created shell editor mounts (as before) and consumes that
+ * promise — starting validation/upload needs no user activation, and the
+ * editor itself never calls `input.click()` outside explicit user gestures
+ * (dropzone click, Replace button).
+ */
+
+export type EpubPickOutcome = { readonly status: 'file'; readonly file: File } | { readonly status: 'cancelled' };
+
+const pendingOutcomes = new Map<string, Promise<EpubPickOutcome>>();
+
+function settle(input: HTMLInputElement, outcome: EpubPickOutcome, resolve: (outcome: EpubPickOutcome) => void): void {
+  input.remove();
+  resolve(outcome);
+}
+
+/**
+ * Toolbar side: open the native EPUB picker for the new block. MUST be called
+ * synchronously from the user-gesture handler (palette / canvas Add menu) —
+ * the `input.click()` below is the user-activation-sensitive call.
+ *
+ * Cancel semantics: dismissing the dialog resolves `{status: 'cancelled'}`;
+ * the shell editor deletes the block only while it is still asset-less, so a
+ * committed EPUB is never affected.
+ */
+export function requestEpubPick(blockId: string): void {
+  if (typeof document === 'undefined') return;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = EPUB_FILE_ACCEPT;
+  input.hidden = true;
+  input.setAttribute('aria-hidden', 'true');
+  input.tabIndex = -1;
+
+  const outcome = new Promise<EpubPickOutcome>((resolve) => {
+    const onChange = (): void => {
+      const file = input.files?.[0];
+      cleanup();
+      // Some browsers fire `change` with an empty file list on dismiss —
+      // treat it exactly like the `cancel` event.
+      settle(input, file != null ? { status: 'file', file } : { status: 'cancelled' }, resolve);
+    };
+    const onCancel = (): void => {
+      cleanup();
+      settle(input, { status: 'cancelled' }, resolve);
+    };
+    const cleanup = (): void => {
+      input.removeEventListener('change', onChange);
+      input.removeEventListener('cancel', onCancel as EventListener);
+    };
+    input.addEventListener('change', onChange);
+    // `cancel` fires when the native dialog is dismissed without a choice.
+    // If an exotic browser fires neither `change` nor `cancel`, the shell
+    // simply stays as a clickable dropzone (retry or delete) — no crash, no
+    // data loss.
+    input.addEventListener('cancel', onCancel as EventListener);
+  });
+
+  // A re-request for the same block replaces the stale one (rapid double
+  // Add → EPUB): each dialog owns its input, and native dialogs are modal so
+  // the two picks settle strictly sequentially in practice.
+  pendingOutcomes.set(blockId, outcome);
+  // The input must be connected for the programmatic click to be trusted.
+  document.body.appendChild(input);
+  input.click();
+}
+
+/**
+ * Editor side: returns the pending pick outcome for this block exactly once
+ * (single-shot by construction), or `null` when no Add-flow pick was
+ * requested (reload, committed block, duplicated block). Never opens the
+ * picker itself.
+ */
+export function consumeEpubPick(blockId: string): Promise<EpubPickOutcome> | null {
+  const outcome = pendingOutcomes.get(blockId) ?? null;
+  if (outcome != null) pendingOutcomes.delete(blockId);
+  return outcome;
+}

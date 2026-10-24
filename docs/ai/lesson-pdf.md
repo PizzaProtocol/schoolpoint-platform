@@ -106,7 +106,7 @@ backend mirror: `backend/src/main/resources/document-schema/block-pdf.json`
 | `pageCount` | no, 1..2000 | Cached page count. Absent = unknown. Deliberately **not** synced back after load (avoids revision/autosave churn). |
 | `sourcePageIndices` | no (absent/null = all pages) | Subset of source pages, unique entries, each < `pageCount` when `pageCount` is known. Single normalization point; logical ↔ physical mapping lives in the adapter. |
 | `initialPageIndex` | no, logical | Authoring default for the first visible page. **Not** the runtime current page. |
-| `fields` | array, ≤1000 | Authored form fields (see §9). Each: `id` UUID, `pageIndex`, `rect`, `fieldType` (`TEXT`/`CHECKBOX`), `name` 1..128, optional `required`/`readOnly`/`value` (string ≤2000 / boolean). |
+| `fields` | array, ≤1000 | Authored form fields (see §9). Each: `id` UUID, `pageIndex`, `rect`, `fieldType` (`TEXT`/`CHECKBOX`), `name` 1..128, optional `required`/`readOnly`/`value` (string ≤2000 / boolean) / `fontSize` (positive finite ≤200; UI clamps 8..48) / `textColor` (1..64). |
 | `annotations` | array, ≤2000 | Authored annotations (see §9). Each: `id` UUID, `pageIndex`, `type` (`PENCIL`/`BRUSH`/`HIGHLIGHT`/`TEXT_BOX`), `color`, `opacity` 0..1, optional `width`/`points`/`rects`/`text`/`fontSize`, `sortOrder`. Budgets: ≤5000 points/annotation, ≤500 rects/annotation, ≤20000 points total, TEXT_BOX `text` 1..2000 (required non-blank), coordinates within ±100000. |
 
 Geometry is always canonical `PdfRect` in **PDF page coordinates (points,
@@ -138,9 +138,19 @@ Three states, never mixed:
 - **During drag:** frames go overlay → node; on drag-stop the commit goes
   through the canonical `setBlockPositions()` path (same path used by the
   «Переместить наверх» command, `blocks/pdf/pdfMoveToTop.ts` — pure
-  resolver: `targetY = min(others.y) − PLACEMENT_STEP`, X preserved, `null`
-  when already topmost). The caller then merges the result into the layout
-  overlay (entry merged, never replaced by a bare position).
+  resolver: the card goes to the padded top-left corner of the CURRENT visible
+  React Flow pane (`visiblePaneRect` → `visiblePaneInterior`,
+  `INSERTION_PADDING` = 16) and the first FREE row scanning down; every
+  overlapping rect pushes the candidate below its bottom edge plus `STACK_GAP`
+  (16), clamped to the pane's last valid row, so existing blocks never overlap
+  and are never moved. The pane DOM excludes the sidebar/header/toolbar and the
+  px → flow conversion inverts pan/zoom, so flow `x = 0` is not the visible
+  left edge. Without live pane geometry (preview/unit surfaces) the legacy
+  content-origin fallback is preserved. Real size precedence: live measured
+  card size → overlay size → per-type floor; height is used to clear a lower
+  block inside the candidate's span. An already-reached target returns `null`,
+  so repeated presses are a no-op). The caller then merges the result into the
+  layout overlay (entry merged, never replaced by a bare position).
 - **What is saved:** `block.position` via the document PUT.
   **What is NOT saved:** overlay x/y at rest, ReactFlow viewport, PDF
   internal zoom/page (§10).
@@ -224,7 +234,7 @@ All under `frontend/src/features/pdf-form/`:
 
 | Piece | File | Lesson usage |
 |---|---|---|
-| Runtime assembly | `components/PdfEditorCore.tsx` | Rendered directly. Lesson passes `initialMode="DESIGN"`, `fillPersistence="ephemeral"`, no `enableExerciseActions` (export/detect/add-pages UI stays hidden; Exercise callers are byte-identical), `onRuntimeSliceChange`, external overrides. |
+| Runtime assembly | `components/PdfEditorCore.tsx` | Rendered directly. Lesson passes `initialMode="DESIGN"`, `fillPersistence="ephemeral"`, `enableLessonActions` (the same authoring sections as Exercise — detect, add/delete pages, export/preview, field properties; TRUE_FALSE excluded via `allowedTypes`; `readOnly` ⇒ `false` so read-only sessions stay view-only; Exercise callers are byte-identical), `textLayer` (search/selection), `onPdfBytesChange` (add-pages asset swap), `onRuntimeSliceChange`, external overrides. |
 | State machine | `model/editorReducer.ts` | Used as-is (see action list in §5.6). |
 | Toolbar | `components/PdfToolbar.tsx` | Reused directly; no `LessonPdfToolbar` exists. Export actions are optional props — omitted ⇒ section hidden. |
 | Viewer | `components/PdfViewer.tsx` | Continuous page container; props: `pdf`, `fields`, `annotations`, `mode`, `sourcePageIndices`, `currentPageIndex`, field/annotation/fill callbacks, `zoom`, `annotationTool`, placement requests. |
@@ -234,8 +244,10 @@ All under `frontend/src/features/pdf-form/`:
 | Fill values | `hooks/usePdfFormFill.ts` | Ephemeral `FillValuesMap` keyed by field id; reset on field-composition change. |
 | History | `hooks/usePdfHistory.ts` | Cmd+Z / Cmd+Shift+Z over the reducer. |
 | Coordinates | `pdf/pdfCoordinates.ts` | Single conversion authority: `pdfRectToDomRect`, `domRectToPdfRect`, `domDragToPdfRect`, `domResizeToPdfRect`, `domMoveToPdfRect`, `clampRectToPage`, `pdfPageDimensions`, `pdfPointToViewportPoint`, … No inline coordinate math in components. |
-| Serialization | `pdf/pdfSerializer.ts` | Fillable/flatten export (Exercise surface only; Lesson omits the callbacks). |
-| Detection client | `api/detectorClient.ts` | Exercise auto-field search (Lesson does not call it). |
+| Serialization | `pdf/pdfSerializer.ts` | Fillable/flatten export + preview — shared surface, enabled for Lesson through `enableLessonActions`. |
+| Detection client | `api/detectorClient.ts` | Auto-field search — shared surface, enabled for Lesson through `enableLessonActions` (results cross the adapter as `TEXT`/`CHECKBOX` only). |
+| Text layer client | `api/textLayerClient.ts` | `LessonPdfHost` fetches the layer once per asset (react-query, content-addressed cache) and forwards it as `textLayer` — search/selection work in the Lesson viewer (incl. read-only). |
+| Page merge | `pdf/pdfMerger.ts` + `components/AddPagesDialog.tsx` | "Add pages" merge — shared surface; the host uploads the merged bytes as a new asset and commits `assetId`/`pageCount`/`sourcePageIndices` together (`commitPdfBlockMergedPages`). |
 
 Constraint: changes to any shared file must stay backward-compatible
 with **both** consumers (Lesson host + Exercise composer/card). See §15.
@@ -329,19 +341,60 @@ Three concepts, three storages — do not conflate:
   `nodrag nopan`. The asset-less shell is fully `nodrag` (the dropzone IS
   the control). Breaking this contract freezes PDF gestures into node
   drags or makes buttons drag the canvas.
-- «Переместить наверх» (`pdfMoveToTop.ts` + `PdfBlockEditor.moveToTop`):
-  canonical `setBlockPositions()` + overlay merge, X preserved, sizes and
-  runtime untouched, read-only guarded.
+- «Переместить наверх» (`pdfMoveToTop.ts` → shared `commitMoveToTop`):
+  canonical `setBlockPositions()` + overlay merge, sizes and runtime
+  untouched, read-only guarded. The command places the card at the padded
+  top-left corner of the CURRENT visible React Flow pane (`visiblePaneRect` →
+  `visiblePaneInterior`, `INSERTION_PADDING` = 16), then the first free row
+  scanning down. The pane already excludes the sidebar/header/toolbar and the
+  transform inverts pan/zoom, so neither the card's previous `x` nor flow
+  `x = 0` (a document coordinate that can be off-screen/under the sidebar)
+  determines the result. Collisions are cleared by pushing the candidate below
+  the bottom edge of every overlapped rect plus `STACK_GAP`; when that row
+  would leave the working area, a free slot inside the pane is searched first
+  and only then the row below the content is used (the no-overlap invariant
+  wins over the "inside the pane" preference — the canvas is pannable). Only
+  the selected block moves. Without live pane geometry the legacy
+  content-origin fallback remains. The resolver reads the live measured card
+  size first, so a tall card cannot overlap a lower block that sits inside its
+  span; a neighbour whose painted size is UNKNOWN is never shrunk to its
+  per-type floor (the question card paints far taller than its 640 × 400
+  floor) — it is extended to the tallest measured card of its type and down to
+  the bottom of the known content (`conservativeCollisionRects`). A card that
+  paints in another plane (the pinned band, the panel's expanded PDF) occupies
+  no canvas space and is excluded via `options.isCanvasBlock`. A pinned
+  SENTENCE_BUILDER (flex `order = position.y`, no canvas node) uses the
+  pinned-specific branch: above the current top row, `x` preserved, so the
+  command never moves it DOWN the pinned order. Shared by the canvas cards that
+  expose the button (`PDF`, `QUESTION_REFERENCE`, `ACTIVITY_REFERENCE`,
+  `EPUB`); the interactive-PDF/Image pin is presentation-only and is NOT routed
+  here (see §10a).
+
+### 10a. Two PDF scenarios — do not mix the models
+
+| | Standalone Lesson PDF | Interactive PDF inside an exercise |
+|---|---|---|
+| Canvas block | `type: 'PDF'` (`PdfBlockData`: `assetId`, fields, annotations) | `type: 'QUESTION_REFERENCE'` (`activityId` + `questionId` only) |
+| PDF bytes / fields | Lesson media asset + `PdfBlockData` | Exercise (`question.exerciseId` + `pdf_exercise_documents`); never in `lesson_document` |
+| Renderer | `PdfNode` → `PdfBlockEditor` → `LessonPdfHost` | `QuestionReferenceNode` (anchor only) + `InteractivePdfOverlayLayer` → `InteractivePdfCard` |
+| Pin / move-top | «Переместить наверх» (`ArrowUpward`) → `commitMoveToTop` — writes canonical `block.position` + `saveBlockLayout` | Pin (`PushPin` «Закрепить PDF сверху») → `PdfCardStateContext.togglePinned` — presentation only: card between overlay anchor and the pinned area; enables the full editor workspace; never writes `block.position` / `blockLayout` |
+| Wrong coupling | — | Wiring this pin to `commitMoveToTop` would move the *exercise question card* as if it were a PDF block (or an invisible 2×2 pinned placeholder) — the wrong object |
+
+Interactive Image uses the same presentation pin (`togglePinned`) and is
+unrelated to `commitMoveToTop`.
 
 ### 11. Panel (`pdfPanelStore` + `PdfPanelDock` + `LessonEditor`)
 
-**Store** (`model/pdfPanelStore.ts`, Zustand, ephemeral UI state — never
-document state, never touches `editorStore`, never bumps `revision`):
+**Store** (`model/pdfPanelStore.ts`, Zustand, optimistic local mirror of the
+server editor state — never document state, never touches `editorStore`,
+never bumps `revision`):
 
 - Exactly one expanded PDF per lesson: `open(blockId)` replaces the
-  previous id. `expandedBlockId: string | null` is the single source of
-  truth for "open in panel" (read by `PdfNode`, `PdfBlockEditor`,
-  `LessonPdfHost`, `LessonEditor`).
+  previous id. `expandedBlockId: string | null` is the single in-memory
+  source of truth for "open in panel" (read by `PdfNode`, `PdfBlockEditor`,
+  `LessonPdfHost`, `LessonEditor`); the durable source of truth is the
+  backend per-user editor state (`lesson_editor_state`, one row per
+  (user, lesson), see `hooks/useLessonEditorStateSync.ts`).
 - `dock: 'LEFT' | 'RIGHT' | 'TOP'` (default `'RIGHT'`).
 - `panelEl: HTMLDivElement | null` — portal target owned by `PdfPanelDock`;
   runtime-only, never persisted (explicit field selection in `persist()`).
@@ -351,20 +404,30 @@ document state, never touches `editorStore`, never bumps `revision`):
   - `MAXIMIZED` — `{true, false}` → panel 100% (takeover), canvas wrapper
     stays mounted with `display: none` (ReactFlow instance, nodes,
     viewport survive; no viewport operation fires);
-  - `COLLAPSED` — `{false, true}` → header-only strip, content
-    `display: none`, canvas takes the freed space.
+  - `COLLAPSED` — `{false, true}` → dock unmounted; the block renders as
+    an ordinary compact canvas node (48px strip in the chain, tight
+    adjacency below its neighbours — no panel strip anywhere), while the
+    viewer runtime parks invisibly through the transplant fallback (no
+    remount, page/zoom/annotations/fields/history survive).
 - Transitions: `NORMAL → MAXIMIZED` via `toggleMaximized()`;
   `MAXIMIZED → COLLAPSED` via `collapsePanel()` (atomic
   `{isMaximized: false, isCollapsed: true}` — deliberately NOT a toggle);
   `COLLAPSED → MAXIMIZED` via `expandPanel()`; anything → closed via
   `close()` (resets both flags). Opening a block from the node
   (`toggleExpanded`) calls `open(id)` + `setMaximized(true)`.
-- **Persistence:** localStorage per lesson,
-  key `schoolpoint:lesson-pdf-panel:{lessonId}`, stores **only**
-  `{expandedBlockId, dock}`. `isMaximized`/`isCollapsed` are never
+- **Persistence:** server per-user editor state (`GET/PUT
+  /api/v1/topics/{topicId}/lessons/{lessonId}/editor-state`,
+  `LESSON_VIEW` + readable lesson; missing row reads as collapsed).
+  `open()`/`close()` apply instantly and sync via a chained PUT
+  (`useLessonEditorStateSync`: server value applied once per lesson unless
+  locally touched; responses never overwrite local state; failures surface
+  as `syncError` in the dock and retry on the next toggle). localStorage
+  per lesson, key `schoolpoint:lesson-pdf-panel:{lessonId}`, stores **only**
+  `{dock}` (per-browser chrome). `isMaximized`/`isCollapsed` are never
   persisted — reload reopens in NORMAL split. `bindLesson(lessonId)` loads
-  the entry and resets presentation flags; best-effort (storage errors
-  swallowed).
+  the dock entry and resets presentation flags; best-effort (storage errors
+  swallowed). Legacy `{expandedBlockId, dock}` entries are migrated
+  one-way on bind (expanded id dropped, dock preserved).
 
 **State diagram (verified against the store):**
 
@@ -372,7 +435,7 @@ document state, never touches `editorStore`, never bumps `revision`):
 CLOSED (expandedBlockId = null)
   │ open(id) + setMaximized(true)   [node toggle]
   ▼
-MAXIMIZED ── collapsePanel() ──► COLLAPSED (header only)
+MAXIMIZED ── collapsePanel() ──► COLLAPSED (inline compact node)
   │ ▲                              │ │
   │ └── expandPanel() ─────────────┘ │
   │ close()                            │ close()
@@ -389,20 +452,32 @@ not NORMAL — NORMAL is reached after reload or `toggleMaximized()`.)
 
 **Dock** (`components/PdfPanelDock.tsx`, presentation only, owns no
 runtime): header (title, ⋮ menu with Replace/Delete via the **same**
-`pdfBlockCommands` functions as the node — never a second implementation),
+`pdfBlockCommands` functions as the node — never a second implementation;
+toolbar-visibility toggle `isToolbarHidden`, persisted per lesson),
 presentation-state buttons, error line, and the portal target
-(`data-testid="pdf-panel-target"`). A deleted/unknown block auto-collapses.
-COLLAPSED keeps the target **mounted** with `display: none` — runtime,
-page, zoom, annotations, fields, history all survive.
+(`data-testid="pdf-panel-target"`). Hiding the toolbar unmounts only the
+`PdfToolbar` subtree inside the docked viewer (`PdfEditorCore`
+`toolbarHidden` prop) so the document takes the freed space — page, zoom,
+tool, annotations and fields stay mounted and return untouched. A deleted/unknown block auto-collapses
+while the dock is mounted; deleting the expanded block ALSO closes the
+panel from the shared `deletePdfBlock` command (the dock is unmounted in
+COLLAPSED, so its guard cannot run there — no stale expanded id lingers).
+COLLAPSED unmounts the dock — runtime, page, zoom, annotations, fields,
+history all survive parked invisibly in the inline anchor (transplant
+fallback, no remount).
 
 **Slot** (`components/LessonEditor.tsx`): the panel slot is a flex sibling
-of the canvas (never an overlay, never a ReactFlow node): NORMAL
-`flex: 0 1 40%`, takeover `1 1 100%`, collapsed `0 0 auto` (header natural
-height). Exactly ONE `PdfPanelDock` at a stable tree position (first child
-of the content row/column); dock placement is CSS only (`flexDirection` +
-`order`) so switching docks never remounts the dock nor flaps `panelEl`.
-COLLAPSED presentation is always TOP (visual mapping only — stored `dock`
-untouched). Canvas keeps its key/position in every state.
+of the canvas (never an overlay, never a ReactFlow node), rendered only
+while docked (expanded, not collapsed): NORMAL `flex: 0 1 40%`, takeover
+`1 1 100%`. Exactly ONE `PdfPanelDock` at a stable tree position (first
+child of the content row/column) while docked; dock placement is CSS only
+(`flexDirection` + `order`) so switching docks never remounts the dock nor
+flaps `panelEl`. COLLAPSED renders no slot at all — the block lives as a
+compact canvas node in document order (an audio node above the PDF block
+stays visually above it, zero panel chrome). Collapse/expand remounts the
+dock itself, which is safe by design: the viewer lives in the host-owned
+stable portal box, so only the target div identity changes. Canvas keeps
+its key/position in every state.
 
 ### 12. Portal / presentation architecture
 
@@ -430,9 +505,12 @@ verified against the installed React reconciler and covered by
   no flash). The move is idempotent (`parentNode` check, StrictMode-safe);
   unmount detaches the div.
 - The inline anchor (`data-testid="lesson-pdf-inline-target"`) is
-  `display: none` while expanded; the dock target is `display: none`
-  while collapsed — both stay mounted, so neither transition touches the
-  runtime.
+  permanently `display: none`: a closed block renders as a compact strip
+  (placeholder + controls), so a never-expanded PDF can never overlap its
+  neighbours. The viewer parks invisibly there whenever it is not in the
+  dock — closed AND collapsed alike (the same parked mode, full runtime
+  preserved across close/open without remount or re-download). The dock
+  target exists only while docked. Neither transition touches the runtime.
 
 ### 13. Multiple blocks, lesson switching, deletion
 
@@ -462,7 +540,8 @@ verified against the installed React reconciler and covered by
 | Layer | Stored where | Content |
 |---|---|---|
 | Lesson document | `lesson_document.content` JSONB via `PUT …/document` (optimistic `expectedDocumentVersion`, 409 on mismatch; autosave debounced 500 ms on `revision` change) | `PdfBlockData` (§3) + canonical `block.position`. Asset-less shells omitted. |
-| Panel | `localStorage schoolpoint:lesson-pdf-panel:{lessonId}` | `{expandedBlockId, dock}` only. |
+| Panel expanded id | `lesson_editor_state` per (user, lesson) via `GET/PUT …/editor-state` (`LESSON_VIEW` + readable; missing row = collapsed; chained PUT, last-wins, no versioning) | `expandedPdfBlockId` (UUID string or null). Unknown/missing blocks collapse the panel. |
+| Panel chrome | `localStorage schoolpoint:lesson-pdf-panel:{lessonId}` | `{dock}` only (per-browser placement). |
 | Runtime | nowhere | §3 “RUNTIME-ONLY” list. |
 | Canvas size | `blockLayout` localStorage overlay | Width/height (client-side; canonical position restored from document at rest). |
 
@@ -494,6 +573,15 @@ verified against the installed React reconciler and covered by
   failure); server rejects with validation errors (400-shape) or 409 on
   version conflict (`ConflictDialog`); asset-less shells can never 400 the
   whole document because they are omitted from the payload.
+- **Add pages:** the shared core merges the selected pages client-side
+  (`pdfMerger.ts`), then the host uploads the merged bytes as a NEW asset
+  (same `POST /lessons/{lessonId}/assets` as Replace) and commits
+  `assetId` + `pageCount` + `sourcePageIndices` in ONE store write
+  (`commitPdfBlockMergedPages`) — the validator cross-checks
+  `sourcePageIndices[i] < pageCount`, so a split commit could 400. The
+  assetId change remounts the host (keyed by block+asset), which
+  re-downloads and reseeds from the committed data. The pre-merge asset
+  is orphaned (platform-wide, same as Replace).
 
 ### 16. ReadOnly behavior
 
@@ -503,10 +591,11 @@ Verified in `PdfBlock.tsx` / `LessonPdfHost.tsx` / `PdfEditorCore.tsx` /
 - No picker, no dropzone affordance (same visual shell, no click target).
 - No Replace/Delete/MoveTop controls; node delete button hidden.
 - No resize handles; store writes are no-ops under `readOnly`.
-- Viewer works (pages, navigation, zoom, text selection, search); toolbar
-  stays for navigation/zoom; runtime is forced to `VIEW` so every
-  structural dispatch is a no-op — no authoring, no field edits, no
-  annotation mutations, no commits.
+- Viewer works (pages, navigation, zoom, text selection, search — the
+  text layer is fetched regardless of `readOnly`); toolbar stays for
+  navigation/zoom; runtime is forced to `VIEW` and `enableLessonActions`
+  is `false`, so every structural dispatch is a no-op — no authoring, no
+  field edits, no annotation mutations, no commits.
 
 ### 17. Security / authorization boundaries
 
@@ -607,7 +696,7 @@ Explicit rules (all verified in code):
 | Lesson commands | `…/blocks/pdf/pdfBlockCommands.ts` | Single `deletePdfBlock` / `commitPdfBlockAsset` for node + panel |
 | Lesson validation | `…/blocks/pdf/pdfValidation.ts` | Extension + size client check |
 | Lesson pick flow | `…/blocks/pdf/pdfPickRequest.ts` | Sync native picker + per-block outcome handoff |
-| Lesson move-top | `…/blocks/pdf/pdfMoveToTop.ts` | Pure topmost-position resolver |
+| Lesson move-top | `…/blocks/pdf/pdfMoveToTop.ts` | Pure visible-pane move-to-top resolver (content-origin fallback) |
 | Lesson portal | `…/blocks/pdf/pdfPortalTransplant.ts` | `useStablePortalBox` — stable container + DOM transplant |
 | Canvas node | `…/components/PdfNode.tsx` | ReactFlow node, permanent editor host, resize, hidden-while-expanded |
 | Panel dock | `…/components/PdfPanelDock.tsx` | Presentation-only dock: header, menus, states, portal target |
@@ -720,8 +809,10 @@ Verified against current code — do not silently break:
     `key={block.id:assetId}` + private buffer copies.
 11. No asset-less block ever reaches the backend (payload omission +
     `isLocalOnlyBlock` + shell preservation).
-12. Panel state is ephemeral UI state (persisted: only id + dock per
-    lesson); it never bumps `revision` and never triggers autosave.
+12. Panel expanded id is per-user server state (`lesson_editor_state`);
+  it never enters the lesson document, never bumps `revision`, never
+  triggers the document autosave and never reaches published snapshots
+  (dock placement stays per-browser localStorage).
 
 ### 23. Common pitfalls (verified only)
 
@@ -841,23 +932,14 @@ Verified against current code — do not silently break:
 
 ## Known Issues
 
-- Lesson `fontSize`/`textColor` on fields round-trip through the adapter
-  but the backend `block-pdf.json` field schema declares
-  `additionalProperties: false` without these keys — persisting a field
-  with non-`undefined` typography requires an additive backend schema
-  change. All lesson-authored fields currently leave them `undefined`
-  (verified in `model/types.ts`).
 - No orphan-asset cleanup exists platform-wide (documented, same for
-  IMAGE/AUDIO/FILE) — deleting a PDF block leaves the asset row.
+  IMAGE/AUDIO/FILE) — deleting a PDF block leaves the asset row; the
+  add-pages merge also orphans the pre-merge asset (same as Replace).
 - PDF is excluded from lesson export by design (backend throws,
   frontend skips).
 
 ## Needs Verification
 
-- Exact `PdfToolbar` button inventory for the Lesson surface (audited only
-  to the level: shared toolbar reused, export sections hidden because
-  `onSaveFillable`/`onSaveFlatten` are omitted, `enableExerciseActions`
-  is false).
 - Live browser behavior (expansion animation smoothness, large-PDF
   raster performance budgets) — not measured in this audit; no claims
   made above depend on it.

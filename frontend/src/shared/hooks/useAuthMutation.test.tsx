@@ -24,13 +24,13 @@ const { mockPost, mockClear, mockEmit, mockLogin, mockLogout, mockRefreshUser, m
   }));
 
 const DEFAULT_SETTINGS: UserSettings = {
-  language: 'ru',
+  language: 'RU',
   theme: 'light',
   timezone: 'UTC',
   emailNotificationsEnabled: true,
   pushNotificationsEnabled: false,
   dateFormat: 'DD_MM_YYYY',
-  sidebarMode: 'EXPANDED',
+  sidebarCollapsed: false,
   accentColor: 'GREEN',
 };
 

@@ -8,7 +8,7 @@ export interface BulkDeleteResult {
   failed: { id: number; status?: number; message?: string }[];
 }
 
-export interface ExerciseFilters {
+export type ExerciseFilters = {
   search?: string;
   type?: string;
   difficulty?: string;
@@ -16,7 +16,7 @@ export interface ExerciseFilters {
   topicId?: number;
   subjectId?: number;
   gradeId?: number;
-}
+};
 
 export const exercisesApi = {
   list: async (params?: ExerciseFilters & { page?: number; size?: number }): Promise<PageResponse<Exercise>> => {

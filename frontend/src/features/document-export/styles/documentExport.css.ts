@@ -349,6 +349,83 @@ code {
   font-weight: 600;
 }
 
+/* ── Фирменная идентификация документа ───────────────────────────────────── */
+
+.document-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.document-brand-logo {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.document-brand-name {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  color: #333;
+}
+
+/* ── QUESTION_REFERENCE — задание, встроенное в урок ─────────────────────── */
+
+/*
+ * Задание печатается как обычный блок учебного листа — без карточки,
+ * рамки и скруглений (тот же приём, что у вопросов упражнения: .question).
+ * Между соседними заданиями остаётся вертикальный отступ, а снизу —
+ * тонкий разделитель, как у вопросов упражнения.
+ */
+.question-reference-block {
+  margin: 16px 0;
+  padding: 12px 0;
+  border-bottom: 1px solid #eee;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.question-reference-block:last-child {
+  border-bottom: none;
+}
+
+.question-reference-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.question-reference-title {
+  font-weight: 600;
+}
+
+.question-reference-points {
+  color: #666;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.question-reference-instruction {
+  margin: 0 0 4px;
+  color: #444;
+}
+
+/*
+ * Линия для письменного ответа (задание «Соберите предложение»).
+ * Печатная линия, а не поле ввода: ответ ученик пишет от руки.
+ */
+.question-reference-answer-line {
+  margin-top: 24px;
+  margin-bottom: 12px;
+  height: 0;
+  border-bottom: 1.5px solid #222;
+}
+
 /* ── Input fields ───────────────────────────────────────────────────────── */
 
 .input-fields {

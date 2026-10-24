@@ -1,9 +1,7 @@
 import { FormControl, InputLabel, MenuItem, Select } from '@mui/material';
 import type { SxProps } from '@mui/material';
-import {
-  VISIBILITY_SCOPE_OPTIONS,
-  type VisibilityScope,
-} from '../types/Exercise';
+import { VISIBILITY_SCOPE_OPTIONS } from '../types/Exercise';
+import type { VisibilityScope } from '../../topics/types/Topic';
 
 interface VisibilitySelectProps {
   value: VisibilityScope;

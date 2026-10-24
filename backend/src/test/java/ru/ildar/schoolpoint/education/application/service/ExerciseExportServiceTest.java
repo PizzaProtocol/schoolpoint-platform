@@ -107,7 +107,7 @@ class ExerciseExportServiceTest {
         }
 
         @Test
-        @DisplayName("STUDENT export falls back to currentVersion when no published version")
+        @DisplayName("STUDENT export omits a choice question without a published version")
         void studentExportSkipsUnpublishedQuestion() {
             Exercise exercise = makeExercise("Test", "Desc", ExerciseType.QUIZ);
 
@@ -124,10 +124,9 @@ class ExerciseExportServiceTest {
             ExportDocumentResponse doc = service.toExportDocument(exercise, List.of(qr), ExportAudience.STUDENT);
 
             var exerciseDoc = (ExportDocumentResponse.ExerciseDocument) doc;
-            // Service falls back to currentVersion for STUDENT when publishedVersion is null
-            assertThat(exerciseDoc.questions()).hasSize(1);
-            var q = (ExportQuestionResponse.ChoiceQuestion) exerciseDoc.questions().get(0);
-            assertThat(q.correctIndices()).isNull();
+            // Ученик работает с опубликованной версией; черновик не подставляется
+            // автоматически — без опубликованной версии вопрос в выдачу не попадает.
+            assertThat(exerciseDoc.questions()).isEmpty();
         }
 
         @Test
@@ -186,7 +185,7 @@ class ExerciseExportServiceTest {
         }
 
         @Test
-        @DisplayName("STUDENT export falls back to currentVersion for open question with no published version")
+        @DisplayName("STUDENT export omits an open question without a published version")
         void studentExportSkipsUnpublishedOpenQuestion() {
             Exercise exercise = makeExercise("Test", null, ExerciseType.TASK);
 
@@ -199,9 +198,9 @@ class ExerciseExportServiceTest {
             ExportDocumentResponse doc = service.toExportDocument(exercise, List.of(qr), ExportAudience.STUDENT);
 
             var exerciseDoc = (ExportDocumentResponse.ExerciseDocument) doc;
-            assertThat(exerciseDoc.questions()).hasSize(1);
-            var q = (ExportQuestionResponse.OpenQuestion) exerciseDoc.questions().get(0);
-            assertThat(q.correctAnswer()).isNull();
+            // Черновик ученику не подставляется — вопрос без опубликованной версии
+            // в выдачу не попадает.
+            assertThat(exerciseDoc.questions()).isEmpty();
         }
 
         @Test
@@ -255,7 +254,7 @@ class ExerciseExportServiceTest {
         }
 
         @Test
-        @DisplayName("STUDENT export falls back to currentVersion for input question with no published version")
+        @DisplayName("STUDENT export omits an input question without a published version")
         void studentExportSkipsUnpublishedInputQuestion() {
             Exercise exercise = makeExercise("Test", null, ExerciseType.QUIZ);
 
@@ -273,9 +272,9 @@ class ExerciseExportServiceTest {
             ExportDocumentResponse doc = service.toExportDocument(exercise, List.of(qr), ExportAudience.STUDENT);
 
             var exerciseDoc = (ExportDocumentResponse.ExerciseDocument) doc;
-            assertThat(exerciseDoc.questions()).hasSize(1);
-            var q = (ExportQuestionResponse.InputQuestion) exerciseDoc.questions().get(0);
-            assertThat(q.correctAnswersByPlaceholder()).isNull();
+            // Черновик ученику не подставляется — вопрос без опубликованной версии
+            // в выдачу не попадает.
+            assertThat(exerciseDoc.questions()).isEmpty();
         }
 
         @Test

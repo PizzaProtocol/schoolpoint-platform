@@ -4,10 +4,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import ru.ildar.schoolpoint.assessment.application.dto.InputAnswerResult;
-import ru.ildar.schoolpoint.assessment.application.dto.input.InputDefinition;
-import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionContent;
 import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
-import ru.ildar.schoolpoint.assessment.domain.EvaluationMode;
 import ru.ildar.schoolpoint.assessment.domain.InputEvaluationStatus;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEvaluationStatus;
 
@@ -19,11 +16,18 @@ import ru.ildar.schoolpoint.assessment.domain.QuestionEvaluationStatus;
  *
  * <p>Правила:
  * <ul>
- *   <li>{@code IMMEDIATE} — ученик видит результат сразу (pass-through).</li>
- *   <li>{@code CREATOR_ONLY} — ученик не видит результат; все статусы маскируются в HIDDEN.</li>
- *   <li>{@code AFTER_COMPLETION} — результат скрыт до завершения задания (так же как CREATOR_ONLY
- *       до появления механизма completion).</li>
+ *   <li>{@code IMMEDIATE} — вердикт виден сразу (pass-through).</li>
+ *   <li>{@code AFTER_COMPLETION} — вердикт скрыт до подтверждённого завершения всей
+ *       назначенной работы; после завершения раскрывается вместе с авторской
+ *       обратной связью.</li>
+ *   <li>{@code CREATOR_ONLY} — ученик не видит результат никогда; все статусы
+ *       маскируются в HIDDEN.</li>
  * </ul>
+ *
+ * <p>Авторская обратная связь (объяснение) раскрывается ученику только после
+ * подтверждённого завершения работы и только когда режим не {@code CREATOR_ONLY}.
+ * Это серверный источник истины: клиент не может раскрыть уровень 2, изменив
+ * локальное состояние.
  *
  * <p>Важно: {@code NOT_EVALUATED} (от {@code NO_EVALUATION}) никогда не маскируется в HIDDEN.
  * Это разные понятия: HIDDEN = оценка есть, но скрыта; NOT_EVALUATED = оценка не проводилась.
@@ -34,21 +38,39 @@ public class AnswerFeedbackModePolicy {
     /**
      * Applies feedback masking to the real evaluation result.
      *
-     * @param realResult the real evaluation result (always computed and saved)
-     * @param mode       the feedback mode configured on the question version
+     * @param realResult          the real evaluation result (always computed and saved)
+     * @param mode                the feedback mode configured on the question version
+     * @param assignmentCompleted confirmed completion of the whole assigned work
      * @return masked result safe for student response
      */
-    public InputAnswerResult applyPolicy(InputAnswerResult realResult, AnswerFeedbackMode mode) {
-        if (mode == AnswerFeedbackMode.IMMEDIATE) {
-            return realResult;
+    public InputAnswerResult applyPolicy(
+            InputAnswerResult realResult, AnswerFeedbackMode mode, boolean assignmentCompleted) {
+
+        boolean revealVerdict = mode == AnswerFeedbackMode.IMMEDIATE
+                || (mode == AnswerFeedbackMode.AFTER_COMPLETION && assignmentCompleted);
+
+        // Level 2 — the author's feedback — opens only after the confirmed completion
+        // of the whole assignment and never in CREATOR_ONLY mode.
+        String disclosedExplanation = discloseExplanation(
+                realResult.explanation(), mode, assignmentCompleted);
+
+        if (revealVerdict) {
+            return new InputAnswerResult(
+                    realResult.questionVersionId(),
+                    realResult.evaluationStatus(),
+                    realResult.inputStatuses(),
+                    realResult.correct(),
+                    realResult.earnedPoints(),
+                    realResult.maxPoints(),
+                    assignmentCompleted,
+                    disclosedExplanation
+            );
         }
 
-        // CREATOR_ONLY and AFTER_COMPLETION: mask all feedback
-        Map<String, InputEvaluationStatus> maskedStatuses = maskStatuses(
-                realResult.inputStatuses(), mode);
+        // CREATOR_ONLY and not-yet-completed AFTER_COMPLETION: mask all feedback
+        Map<String, InputEvaluationStatus> maskedStatuses = maskStatuses(realResult.inputStatuses());
 
-        QuestionEvaluationStatus maskedStatus = maskEvaluationStatus(
-                realResult.evaluationStatus(), mode);
+        QuestionEvaluationStatus maskedStatus = maskEvaluationStatus(realResult.evaluationStatus());
 
         return new InputAnswerResult(
                 realResult.questionVersionId(),
@@ -56,19 +78,44 @@ public class AnswerFeedbackModePolicy {
                 maskedStatuses,
                 null, // correct hidden
                 null, // earnedPoints hidden
-                realResult.maxPoints()
+                realResult.maxPoints(),
+                assignmentCompleted,
+                disclosedExplanation
         );
     }
 
     /**
-     * Masks per-input statuses according to the feedback mode.
+     * Decides whether the author's explanation (level 2 of the feedback) may be
+     * disclosed to the student.
+     *
+     * <p>The rule is the same for every student-facing response: the explanation is
+     * disclosed only after the confirmed completion of the whole assigned work and
+     * never in {@code CREATOR_ONLY} mode.
+     *
+     * @param explanation         the authored explanation (may be null)
+     * @param mode                the feedback mode configured on the question version
+     * @param assignmentCompleted confirmed completion of the whole assigned work
+     * @return the explanation to send to the student, or {@code null}
+     */
+    public String discloseExplanation(
+            String explanation, AnswerFeedbackMode mode, boolean assignmentCompleted) {
+        if (explanation == null || explanation.isBlank()) {
+            return null;
+        }
+        if (mode == AnswerFeedbackMode.CREATOR_ONLY) {
+            return null;
+        }
+        return assignmentCompleted ? explanation : null;
+    }
+
+    /**
+     * Masks per-input statuses.
      *
      * <p>NOT_EVALUATED stays NOT_EVALUATED (evaluation didn't happen).
-     * CORRECT/INCORRECT → HIDDEN for CREATOR_ONLY/AFTER_COMPLETION.
+     * CORRECT/INCORRECT → HIDDEN while the verdict is not revealed.
      */
     private Map<String, InputEvaluationStatus> maskStatuses(
-            Map<String, InputEvaluationStatus> raw,
-            AnswerFeedbackMode mode) {
+            Map<String, InputEvaluationStatus> raw) {
         return raw.entrySet().stream()
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,
@@ -77,28 +124,18 @@ public class AnswerFeedbackModePolicy {
                             if (status == InputEvaluationStatus.NOT_EVALUATED) {
                                 return InputEvaluationStatus.NOT_EVALUATED;
                             }
-                            if (mode == AnswerFeedbackMode.IMMEDIATE) {
-                                return status;
-                            }
-                            // CREATOR_ONLY / AFTER_COMPLETION → HIDDEN
                             return InputEvaluationStatus.HIDDEN;
                         }));
     }
 
     /**
      * Masks aggregate evaluation status.
-     * For CREATOR_ONLY/AFTER_COMPLETION, returns PENDING (result exists but is not revealed).
+     * While the verdict is not revealed the status is PENDING (the result exists but is not shown).
      */
-    private QuestionEvaluationStatus maskEvaluationStatus(
-            QuestionEvaluationStatus real,
-            AnswerFeedbackMode mode) {
-        if (mode == AnswerFeedbackMode.IMMEDIATE) {
-            return real;
-        }
+    private QuestionEvaluationStatus maskEvaluationStatus(QuestionEvaluationStatus real) {
         if (real == QuestionEvaluationStatus.NOT_EVALUATED) {
             return QuestionEvaluationStatus.NOT_EVALUATED;
         }
-        // For CREATOR_ONLY/AFTER_COMPLETION: hide the result
         return QuestionEvaluationStatus.PENDING;
     }
 }

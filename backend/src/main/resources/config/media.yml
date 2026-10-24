@@ -11,6 +11,12 @@ schoolpoint:
       file-max-bytes:  ${MEDIA_FILE_MAX_BYTES:52428800}
       video-max-bytes: ${MEDIA_VIDEO_MAX_BYTES:104857600}
       audio-max-bytes: ${MEDIA_AUDIO_MAX_BYTES:52428800}
+    gc:
+      enabled: ${MEDIA_GC_ENABLED:true}
+      dry-run: ${MEDIA_GC_DRY_RUN:true}
+      grace-period: ${MEDIA_GC_GRACE_PERIOD:30d}
+      batch-size: ${MEDIA_GC_BATCH_SIZE:500}
+      cron: "${MEDIA_GC_CRON:0 0 4 * * ?}"
 
 spring:
   servlet:

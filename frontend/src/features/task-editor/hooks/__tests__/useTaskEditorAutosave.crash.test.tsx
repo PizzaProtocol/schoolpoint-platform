@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
-import React, { StrictMode } from 'react';
+import { StrictMode } from 'react';
 import { useTaskEditorAutosave } from '../useTaskEditorAutosave';
 import { useTaskEditorStore } from '../../model/editorStore';
 

@@ -13,7 +13,6 @@ interface TaskAnswerInputProps {
 }
 
 export function TaskAnswerInput({
-  inputNode,
   inputDef,
   isSelected = false,
   readOnly = false,

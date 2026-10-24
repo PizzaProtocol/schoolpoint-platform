@@ -124,6 +124,8 @@ describe('annotationToDto — annotation persistence save path (Phase 9 M3.5 §1
         { x: 3, y: 4 },
       ]),
       rects: null,
+      textContent: null,
+      fontSize: null,
     });
   });
 
@@ -135,7 +137,7 @@ describe('annotationToDto — annotation persistence save path (Phase 9 M3.5 §1
         type: 'HIGHLIGHT',
         color: '#ffff00',
         opacity: 0.3,
-        width: null,
+        width: undefined,
         rects: [{ x: 10, y: 20, width: 30, height: 40 }],
         sortOrder: 0,
         createdAt: 1,
@@ -154,7 +156,7 @@ describe('annotationToDto — annotation persistence save path (Phase 9 M3.5 §1
       type,
       color: '#123456',
       opacity: 1,
-      width: type === 'HIGHLIGHT' ? null : 2,
+      width: type === 'HIGHLIGHT' ? undefined : 2,
       points: type === 'HIGHLIGHT' ? undefined : [{ x: 5, y: 6 }],
       rects: type === 'HIGHLIGHT' ? [{ x: 5, y: 6, width: 7, height: 8 }] : undefined,
       sortOrder: 0,

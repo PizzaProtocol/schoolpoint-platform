@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { NavigationTarget } from '../../../../shared/navigation/NavigationTarget';
 import { augmentEducationSection } from '../navigation';
+import { RETIRED_TARGETS } from '../navigation/education/augmentEducationSection';
 import type { NavigationNode } from '../../api/navigationApi';
 
 function makeModule(code: string, children: NavigationNode[] = []): NavigationNode {
@@ -57,12 +58,13 @@ const EXPECTED_ITEMS_WITH_SEPARATORS: (NavigationTarget | 'divider')[] = [
   'REFERENCE_LEARNING_AREAS',
   'REFERENCE_SUBJECTS',
   'REFERENCE_SUBJECT_TYPES',
+  'REFERENCE_TAGS',
   'PROGRAMS',
 ];
 
 describe('augmentEducationSection', () => {
   describe('education group creation', () => {
-    it('creates education group with all 5 children and 1 divider when all backend nodes are present', () => {
+    it('creates education group with all children and 1 divider when all backend nodes are present', () => {
       const tree = [
         makeModule('dictionaries', [
           makeItem('edu_systems', 'REFERENCE_EDUCATION_SYSTEMS'),
@@ -84,8 +86,8 @@ describe('augmentEducationSection', () => {
       expect(educationGroup.titleKey).toBe('navigation.education');
       expect(educationGroup.icon).toBe('hub');
 
-      // 5 menu items + 1 divider = 6 total children
-      expect(educationGroup.children).toHaveLength(6);
+      // Menu items + 1 divider = 7 total children
+      expect(educationGroup.children).toHaveLength(7);
     });
 
     it('creates education group with mixed backend and injected nodes', () => {
@@ -101,8 +103,7 @@ describe('augmentEducationSection', () => {
       const module = result[0];
       const educationGroup = module.children[0];
 
-      // 5 menu items + 1 divider = 6 total children
-      expect(educationGroup.children).toHaveLength(6);
+      expect(educationGroup.children).toHaveLength(7);
 
       const items = educationGroup.children.map((c) =>
         c.nodeType === 'divider' ? 'divider' : c.target
@@ -182,7 +183,8 @@ describe('augmentEducationSection', () => {
       expect(targets[1]).toBe('REFERENCE_LEARNING_AREAS');
       expect(targets[2]).toBe('REFERENCE_SUBJECTS');
       expect(targets[3]).toBe('REFERENCE_SUBJECT_TYPES');
-      expect(targets[4]).toBe('PROGRAMS');
+      expect(targets[4]).toBe('REFERENCE_TAGS');
+      expect(targets[5]).toBe('PROGRAMS');
     });
   });
 
@@ -252,7 +254,7 @@ describe('augmentEducationSection', () => {
       const educationGroup = module.children[0];
 
       const menuItems = educationGroup.children.filter((c) => c.nodeType !== 'divider');
-      expect(menuItems).toHaveLength(5);
+      expect(menuItems).toHaveLength(6);
 
       const targetCounts = menuItems.reduce(
         (acc, c) => {
@@ -392,7 +394,7 @@ describe('augmentEducationSection', () => {
       const result = augmentEducationSection(tree);
 
       const module = result[0];
-      expect(module.children.some((c) => c.target === 'REFERENCE_GRADE_SUBJECTS')).toBe(false);
+      expect(module.children.some((c) => c.target != null && RETIRED_TARGETS.has(c.target))).toBe(false);
     });
   });
 

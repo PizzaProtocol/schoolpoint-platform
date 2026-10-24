@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DrawingBlock, DrawingStroke } from './drawing';
+import type { DrawingBlockContent, DrawingStroke } from './drawing';
 import {
   DEFAULT_STROKE_COLOR,
   DEFAULT_STROKE_WIDTH,
@@ -14,7 +14,7 @@ import {
   strokeBounds,
   strokePathD,
 } from './drawing';
-import { clearDrawings, drawingsStorageKey, loadDrawings, saveDrawings } from './drawingPersistence';
+import { clearDrawings, drawingsStorageKey, loadDrawings } from './drawingPersistence';
 
 function stroke(points: Array<{ x: number; y: number }>): DrawingStroke {
   return { id: 's1', points, color: '#123456', width: 3 };
@@ -31,7 +31,7 @@ describe('drawing model — bounds', () => {
   });
 
   it('derives node size from the union of all strokes', () => {
-    const drawing: DrawingBlock = {
+    const drawing: DrawingBlockContent = {
       id: 'd1',
       strokes: [
         stroke([
@@ -44,15 +44,15 @@ describe('drawing model — bounds', () => {
         ]),
       ],
     };
-    const bounds = drawingBounds(drawing);
+    const bounds = drawingBounds(drawing.strokes);
     expect(bounds).toEqual({ minX: 100, minY: 100, maxX: 210, maxY: 320 });
     expect(drawingWidth(bounds)).toBe(110);
     expect(drawingHeight(bounds)).toBe(220);
   });
 
   it('bounds are derived data — points stay the source of truth', () => {
-    const drawing: DrawingBlock = { id: 'd1', strokes: [stroke([{ x: 5, y: 5 }])] };
-    const bounds = drawingBounds(drawing);
+    const drawing: DrawingBlockContent = { id: 'd1', strokes: [stroke([{ x: 5, y: 5 }])] };
+    const bounds = drawingBounds(drawing.strokes);
     bounds.minX = 9999; // mutating derived data must not affect the model
     expect(drawing.strokes[0].points[0]).toEqual({ x: 5, y: 5 });
   });
@@ -169,7 +169,7 @@ describe('drawingPersistence (localStorage overlay)', () => {
   });
 
   it('round-trips committed drawings', () => {
-    const drawings: DrawingBlock[] = [
+    const drawings: DrawingBlockContent[] = [
       {
         id: 'd1',
         strokes: [
@@ -185,14 +185,14 @@ describe('drawingPersistence (localStorage overlay)', () => {
         ],
       },
     ];
-    saveDrawings(42, drawings);
+    localStorage.setItem(drawingsStorageKey(42), JSON.stringify(drawings));
     expect(loadDrawings(42)).toEqual(drawings);
     // The raw payload is an array keyed per lesson.
     expect(localStorage.getItem(drawingsStorageKey(42))).toContain('"id":"d1"');
   });
 
   it('isolates drawings per lesson', () => {
-    saveDrawings(1, [{ id: 'd1', strokes: [{ id: 's1', points: [{ x: 0, y: 0 }], color: '#000000', width: 1 }] }]);
+    localStorage.setItem(drawingsStorageKey(1), JSON.stringify([{ id: 'd1', strokes: [{ id: 's1', points: [{ x: 0, y: 0 }], color: '#000000', width: 1 }] }]));
     expect(loadDrawings(2)).toEqual([]);
     expect(loadDrawings(1)).toHaveLength(1);
   });
@@ -205,7 +205,7 @@ describe('drawingPersistence (localStorage overlay)', () => {
   });
 
   it('keeps valid drawings when the stored payload contains garbage entries', () => {
-    const drawing: DrawingBlock = {
+    const drawing: DrawingBlockContent = {
       id: 'd1',
       strokes: [{ id: 's1', points: [{ x: 1, y: 1 }], color: '#000000', width: 1 }],
     };
@@ -214,7 +214,7 @@ describe('drawingPersistence (localStorage overlay)', () => {
   });
 
   it('clearDrawings removes the lesson key', () => {
-    saveDrawings(42, [{ id: 'd1', strokes: [{ id: 's1', points: [{ x: 0, y: 0 }], color: '#000000', width: 1 }] }]);
+    localStorage.setItem(drawingsStorageKey(42), JSON.stringify([{ id: 'd1', strokes: [{ id: 's1', points: [{ x: 0, y: 0 }], color: '#000000', width: 1 }] }]));
     clearDrawings(42);
     expect(loadDrawings(42)).toEqual([]);
     expect(localStorage.getItem(drawingsStorageKey(42))).toBeNull();

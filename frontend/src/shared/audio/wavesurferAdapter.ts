@@ -23,6 +23,11 @@
  * wavesurfer.js is used for rendering and for click/drag seeking only:
  * play/pause and keyboard seeking go straight to the media element, so a
  * renderer failure can never break playback.
+ *
+ * Consumers with their own progress visualization pass
+ * `renderWaveform: false`: peaks, the lazy import and the renderer are
+ * skipped entirely while the transport, `seekToSeconds`/`seekToRatio` and
+ * the snapshot (including `currentTime` at ~10 Hz) behave identically.
  */
 
 import type WaveSurfer from 'wavesurfer.js';
@@ -54,6 +59,29 @@ function clampRatio(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+function clampVolume(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
+function clampRate(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  return Math.min(4, Math.max(0.25, value));
+}
+
+/**
+ * Clamps a seek target into `[0, duration]` — or to `>= 0` while the
+ * duration is still unknown (no defined end to clamp against yet).
+ *
+ * Pure and exported for unit tests. This is the SINGLE clamping point for
+ * every seek intent (transport buttons, progress slider, keyboard); callers
+ * pass raw intents and never clamp themselves.
+ */
+export function clampSeekTarget(seconds: number, duration: number): number {
+  if (!(duration > 0)) return Math.max(seconds, 0);
+  return Math.min(Math.max(seconds, 0), duration);
+}
+
 function sameSnapshot(a: AudioPlaybackSnapshot, b: AudioPlaybackSnapshot): boolean {
   return (
     a.status === b.status
@@ -63,6 +91,9 @@ function sameSnapshot(a: AudioPlaybackSnapshot, b: AudioPlaybackSnapshot): boole
     && a.waveformLoading === b.waveformLoading
     && a.waveformReady === b.waveformReady
     && a.failure === b.failure
+    && a.volume === b.volume
+    && a.muted === b.muted
+    && a.rate === b.rate
   );
 }
 
@@ -102,13 +133,23 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
   private wavesurfer: WaveSurfer | null = null;
   private wavesurferModule: WaveSurferConstructor | null = null;
   private peaksData: PeaksResult | null = null;
+  /**
+   * Current waveform mount point. Mutable (not only `options.container`):
+   * the player density toggle swaps the JSX branch hosting the wave canvas
+   * without touching the transport, so the renderer must follow the new
+   * element — see `setWaveformContainer`.
+   */
+  private waveformContainer: HTMLElement | undefined;
 
   private pendingTime: number | null = null;
   private timeTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  /** Initial position is applied once, on the first usable duration gate. */
+  private initialPositionApplied = false;
 
   constructor(options: AudioPlaybackAdapterOptions) {
     this.options = options;
+    this.waveformContainer = options.container;
   }
 
   getSnapshot(): AudioPlaybackSnapshot {
@@ -168,7 +209,7 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
     if (this.destroyed) return;
 
     const duration = this.resolveDuration();
-    const target = duration > 0 ? Math.min(Math.max(seconds, 0), duration) : Math.max(seconds, 0);
+    const target = clampSeekTarget(seconds, duration);
 
     if (this.wavesurfer) {
       // Keeps the canvas playhead in sync while paused.
@@ -181,6 +222,49 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
       }
     }
     this.queueTime(target);
+  }
+
+  setVolume(volume: number): void {
+    const media = this.mediaElement;
+    if (media == null || this.destroyed) return;
+    media.volume = clampVolume(volume);
+    // The `volumechange` bridge syncs the snapshot (async in browsers).
+  }
+
+  setMuted(muted: boolean): void {
+    const media = this.mediaElement;
+    if (media == null || this.destroyed) return;
+    media.muted = muted;
+    // The `volumechange` bridge syncs the snapshot (async in browsers).
+  }
+
+  setRate(rate: number): void {
+    const media = this.mediaElement;
+    if (media == null || this.destroyed) return;
+    media.playbackRate = clampRate(rate);
+    // The `ratechange` bridge syncs the snapshot (async in browsers).
+  }
+
+  /**
+   * Moves the waveform renderer to a new mount element. Destroys only the
+   * wavesurfer.js renderer instance (never the transport: MediaSource, media
+   * element, position and playback state survive) and re-creates it from the
+   * already-loaded peaks through the usual `maybeCreateRenderer` gate, so a
+   * layout swap never interrupts playback. No-op when the element is
+   * identical or when the consumer owns no renderer
+   * (`renderWaveform === false`).
+   */
+  setWaveformContainer(container: HTMLElement | null): void {
+    if (this.destroyed || this.options.renderWaveform === false) return;
+    const next = container ?? undefined;
+    if (next === this.waveformContainer) return;
+    this.waveformContainer = next;
+    if (this.wavesurfer) {
+      this.wavesurfer.destroy();
+      this.wavesurfer = null;
+      this.patch({ waveformReady: false });
+    }
+    this.maybeCreateRenderer();
   }
 
   destroy(): void {
@@ -221,31 +305,40 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
     });
     this.stream = stream;
     this.attachMediaListeners(stream.media);
-    this.patch({ waveformLoading: true });
+    // Without a waveform renderer there is nothing to prepare: the consumer
+    // draws progress itself from the snapshot, so no whole-file peaks
+    // download/decode and no lazy wavesurfer.js import happen at all.
+    const renderWaveform = this.options.renderWaveform ?? true;
+    this.patch({ waveformLoading: renderWaveform });
 
     const knownDuration = this.options.knownDurationSeconds ?? 0;
     if (knownDuration > 0) this.patch({ duration: knownDuration, canPlay: true });
 
     const peaksProvider = this.options.peaksProvider ?? clientSidePeaksProvider;
 
-    // Three independent tracks: streaming transport, lazy renderer module, peaks.
+    // Independent tracks: the streaming transport always runs; the lazy
+    // renderer module and the peaks fetch only run in waveform mode.
     const streamTask = stream
       .start()
       .catch((error: unknown) => {
         this.fail({ reason: classify(error), detail: describe(error) });
       });
-    const moduleTask = import('wavesurfer.js')
-      .then((module) => {
-        this.wavesurferModule = module.default;
-        this.maybeCreateRenderer();
-      })
-      .catch(() => {
-        // The waveform is a display aid; playback keeps working without it.
-        this.patch({ waveformLoading: false });
-      });
-    const peaksTask = this.loadPeaks(peaksProvider);
+    const auxiliaryTasks: Array<Promise<unknown>> = [streamTask];
+    if (renderWaveform) {
+      const moduleTask = import('wavesurfer.js')
+        .then((module) => {
+          this.wavesurferModule = module.default;
+          this.maybeCreateRenderer();
+        })
+        .catch(() => {
+          // The waveform is a display aid; playback keeps working without it.
+          this.patch({ waveformLoading: false });
+        });
+      const peaksTask = this.loadPeaks(peaksProvider);
+      auxiliaryTasks.push(moduleTask, peaksTask);
+    }
 
-    await Promise.all([streamTask, moduleTask, peaksTask]);
+    await Promise.all(auxiliaryTasks);
     this.maybeCreateRenderer();
   }
 
@@ -272,19 +365,23 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
 
   /**
    * Creates the renderer once both hard prerequisites are met: a peak array and a
-   * positive duration. Safe to call repeatedly.
+   * positive duration. Safe to call repeatedly. No-op when the consumer owns
+   * its own progress visualization (`renderWaveform === false`): the
+   * transport, seek and snapshot keep working without peaks or wavesurfer.
    */
   private maybeCreateRenderer(): void {
+    if (this.options.renderWaveform === false) return;
     if (this.destroyed || this.wavesurfer || !this.wavesurferModule || !this.peaksData) return;
+    const container = this.waveformContainer;
     const media = this.mediaElement;
-    if (!media) return;
+    if (!media || !container) return;
 
     const duration = this.resolveDuration();
     if (duration <= 0) return;
 
     try {
       const instance = new this.wavesurferModule({
-        container: this.options.container,
+        container,
         // The transport's element, already bound to the MediaSource.
         media,
         peaks: this.peaksData.peaks,
@@ -336,6 +433,8 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
       ['timeupdate', this.onTimeUpdate],
       ['seeked', this.onSeeked],
       ['ended', this.onEnded],
+      ['volumechange', this.onVolumeChange],
+      ['ratechange', this.onRateChange],
     ];
   }
 
@@ -344,6 +443,7 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
     for (const [type, handler] of this.mediaListenerEntries()) {
       media.addEventListener(type, handler);
     }
+    this.syncVolumeSnapshot();
   }
 
   private detachMediaListeners(): void {
@@ -364,6 +464,7 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
     const patch: Partial<AudioPlaybackSnapshot> = { canPlay: true };
     if (this.snapshot.status === 'loading' && this.snapshot.duration > 0) patch.status = 'ready';
     this.patch(patch);
+    this.maybeApplyInitialPosition();
   };
 
   private readonly onPlay = (): void => {
@@ -397,6 +498,28 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
     this.patch({ status: 'ready', currentTime: this.resolveDuration() });
   };
 
+  private readonly onVolumeChange = (): void => {
+    this.syncVolumeSnapshot();
+  };
+
+  /** Mirrors the media element's volume state into the snapshot. */
+  private syncVolumeSnapshot(): void {
+    const media = this.mediaElement;
+    if (!media) return;
+    this.patch({ volume: clampVolume(media.volume), muted: media.muted });
+  }
+
+  private readonly onRateChange = (): void => {
+    this.syncRateSnapshot();
+  };
+
+  /** Mirrors the media element's playback rate into the snapshot. */
+  private syncRateSnapshot(): void {
+    const media = this.mediaElement;
+    if (!media) return;
+    this.patch({ rate: clampRate(media.playbackRate) });
+  }
+
   // --- state ----------------------------------------------------------------------
 
   private resolveDuration(): number {
@@ -412,7 +535,36 @@ class WavesurferAudioPlayback implements AudioPlaybackHandle {
     const patch: Partial<AudioPlaybackSnapshot> = { duration, canPlay: true };
     if (this.snapshot.status === 'loading') patch.status = 'ready';
     this.patch(patch);
+    this.maybeApplyInitialPosition();
     this.maybeCreateRenderer();
+  }
+
+  /**
+   * Linear-progress mode has no renderer to carry the initial position
+   * (`maybeCreateRenderer` applies it via `setTime` in waveform mode), so
+   * the adapter seeks the media element itself on the first usable
+   * duration gate. Idempotent; a metadata race retries on the next gate.
+   * Waveform mode keeps its existing renderer path untouched.
+   */
+  private maybeApplyInitialPosition(): void {
+    if (this.options.renderWaveform !== false) return;
+    if (this.initialPositionApplied || this.destroyed) return;
+    const initial = this.options.initialPositionSeconds ?? 0;
+    if (!(initial > 0)) {
+      this.initialPositionApplied = true;
+      return;
+    }
+    const media = this.mediaElement;
+    const duration = this.resolveDuration();
+    if (!media || !(duration > 0)) return;
+    try {
+      const target = Math.min(initial, duration);
+      media.currentTime = target;
+      this.initialPositionApplied = true;
+      this.queueTime(target);
+    } catch {
+      // Metadata race — the next duration/canplay gate retries.
+    }
   }
 
   private fail(failure: { reason: AudioFailureReason; detail?: string }): void {

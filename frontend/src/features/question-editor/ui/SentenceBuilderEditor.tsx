@@ -1,18 +1,41 @@
 import React, { useState, useMemo } from 'react';
 import { Box, Typography, TextField, Button, IconButton } from '@mui/material';
-import { Delete as DeleteIcon, AutoFixHigh as SplitIcon, Add as AddIcon } from '@mui/icons-material';
+import {
+  Delete as DeleteIcon,
+  AutoFixHigh as SplitIcon,
+  Add as AddIcon,
+  Shuffle as ShuffleIcon,
+} from '@mui/icons-material';
 import { Reorder } from 'framer-motion';
 import type { SentenceToken } from '@/entities/question/model/types';
-import { tokenizeSentence, validateSentenceTokens } from '../lib/sentenceBuilderUtils';
+import {
+  normalizePresentationOrder,
+  orderTokens,
+  shuffleTokens,
+  tokenizeSentence,
+  validateSentenceTokens,
+} from '../lib/sentenceBuilderUtils';
+
+export interface SentenceBuilderEditorChange {
+  /** Canonical answer — its order is what the student's sentence is checked against. */
+  tokens: SentenceToken[];
+  /**
+   * Display order as token ids, or `null` while the question still uses the
+   * legacy random presentation (no explicit order authored).
+   */
+  presentationOrder: string[] | null;
+}
 
 export interface SentenceBuilderEditorProps {
   tokens: SentenceToken[];
-  onChange: (tokens: SentenceToken[]) => void;
+  presentationOrder?: string[] | null;
+  onChange: (next: SentenceBuilderEditorChange) => void;
   readOnly?: boolean;
 }
 
 export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
   tokens,
+  presentationOrder = null,
   onChange,
   readOnly = false,
 }) => {
@@ -20,11 +43,20 @@ export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
   const [singleWordInput, setSingleWordInput] = useState('');
 
   const validation = useMemo(() => validateSentenceTokens(tokens), [tokens]);
+  const presentationTokens = useMemo(
+    () => orderTokens(tokens, presentationOrder),
+    [tokens, presentationOrder],
+  );
 
   const handleSplit = () => {
     if (!inputText.trim()) return;
     const newTokens = tokenizeSentence(inputText);
-    onChange(newTokens);
+    // A fresh split defines the answer (canonical) and starts with a shuffled
+    // word bank: showing the words in the answer order would make the task trivial.
+    onChange({
+      tokens: newTokens,
+      presentationOrder: shuffleTokens(newTokens).map((t) => t.id),
+    });
     setInputText('');
   };
 
@@ -32,12 +64,38 @@ export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
     const word = singleWordInput.trim();
     if (!word) return;
     const newToken: SentenceToken = { id: crypto.randomUUID(), text: word };
-    onChange([...tokens, newToken]);
+    onChange({
+      tokens: [...tokens, newToken],
+      presentationOrder: presentationOrder == null
+        ? null
+        : [...normalizePresentationOrder(tokens, presentationOrder), newToken.id],
+    });
     setSingleWordInput('');
   };
 
   const handleRemoveToken = (id: string) => {
-    onChange(tokens.filter((t) => t.id !== id));
+    onChange({
+      tokens: tokens.filter((t) => t.id !== id),
+      presentationOrder: presentationOrder == null
+        ? null
+        : normalizePresentationOrder(tokens, presentationOrder).filter((tokenId) => tokenId !== id),
+    });
+  };
+
+  const handleReorder = (reordered: SentenceToken[]) => {
+    // Manual drag changes only the display order. `tokens` stays untouched.
+    onChange({
+      tokens,
+      presentationOrder: reordered.map((t) => t.id),
+    });
+  };
+
+  const handleShuffle = () => {
+    const shuffled = shuffleTokens(presentationTokens);
+    onChange({
+      tokens,
+      presentationOrder: shuffled.map((t) => t.id),
+    });
   };
 
   return (
@@ -84,9 +142,26 @@ export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
       )}
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography variant="caption" sx={{ color: '#94A3B8', fontWeight: 600, textTransform: 'uppercase' }}>
-          Слова предложения (задайте правильный порядок перетаскиванием):
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Typography variant="caption" sx={{ color: '#94A3B8', fontWeight: 600, textTransform: 'uppercase' }}>
+            Слова предложения (порядок предъявления):
+          </Typography>
+          {!readOnly && tokens.length > 1 && (
+            <Button
+              size="small"
+              startIcon={<ShuffleIcon sx={{ fontSize: 16 }} />}
+              onClick={handleShuffle}
+              sx={{
+                textTransform: 'none',
+                color: '#4ADE80',
+                whiteSpace: 'nowrap',
+                '&:hover': { bgcolor: 'rgba(74, 222, 128, 0.1)' },
+              }}
+            >
+              Перемешать
+            </Button>
+          )}
+        </Box>
 
         {tokens.length === 0 ? (
           <Box sx={{ py: 3, textAlign: 'center', border: '1px dashed rgba(255,255,255,0.1)', borderRadius: '8px' }}>
@@ -97,8 +172,8 @@ export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
         ) : (
           <Reorder.Group
             axis="x"
-            values={tokens}
-            onReorder={onChange}
+            values={presentationTokens}
+            onReorder={handleReorder}
             style={{
               display: 'flex',
               flexWrap: 'wrap',
@@ -108,7 +183,7 @@ export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
               listStyle: 'none',
             }}
           >
-            {tokens.map((token) => (
+            {presentationTokens.map((token) => (
               <Reorder.Item
                 key={token.id}
                 value={token}
@@ -158,6 +233,18 @@ export const SentenceBuilderEditor: React.FC<SentenceBuilderEditorProps> = ({
               </Reorder.Item>
             ))}
           </Reorder.Group>
+        )}
+
+        <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.72rem' }}>
+          Эталонный ответ задаётся исходным предложением после «Разбить на слова» и не меняется
+          перетаскиванием. Перетаскивание и «Перемешать» задают только порядок показа ученику.
+        </Typography>
+
+        {presentationOrder == null && tokens.length > 1 && !readOnly && (
+          <Typography variant="caption" sx={{ color: '#FBBF24', fontSize: '0.72rem' }}>
+            Для этого вопроса порядок показа ещё не зафиксирован: ученику слова перемешиваются
+            автоматически. Перетащите слово или нажмите «Перемешать», чтобы сохранить порядок.
+          </Typography>
         )}
       </Box>
 

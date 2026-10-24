@@ -74,7 +74,7 @@ export interface CrudMessages {
   description: string;
 }
 
-export interface CrudDefaultFilters {
+export type CrudDefaultFilters = {
   search?: string;
   active?: boolean | null;
   page: number;

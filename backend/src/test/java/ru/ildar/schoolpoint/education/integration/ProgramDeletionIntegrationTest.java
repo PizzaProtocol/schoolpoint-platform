@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import ru.ildar.schoolpoint.support.BaseIntegrationTest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -16,13 +15,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * ADR-014 Copy-on-Write: удаление программы определяется её статусом.
+ * Phase 5.7: удаление программы — soft-delete по контракту API.
  * <p>
  * <ul>
- *   <li>DRAFT / ARCHIVED — полное каскадное удаление иерархии
- *       {@code Program → ProgramGrade → ProgramGradeSubject → Topic → Lesson → Activity}, {@code 204}</li>
- *   <li>PUBLISHED — запрещено, {@code 409 PROGRAM_DELETE_PUBLISHED_FORBIDDEN}</li>
+ *   <li>DRAFT / ARCHIVED без активного содержимого — soft-delete
+ *       ({@code is_deleted=true}, строка остаётся, дети нетронуты), {@code 204};</li>
+ *   <li>программа с активными топиками/уроками — {@code 409 RESOURCE_HAS_ACTIVE_CHILDREN},
+ *       без мутаций;</li>
+ *   <li>PUBLISHED — запрещено, {@code 409 PROGRAM_DELETE_PUBLISHED_FORBIDDEN};</li>
+ *   <li>удалённая программа восстанавливается штатным restore.</li>
  * </ul>
+ * Hard-delete каскад удалён: дети (топики, уроки, документы, homework, assets)
+ * имеют собственный lifecycle и остаются нетронутыми.
  */
 class ProgramDeletionIntegrationTest extends BaseIntegrationTest {
 
@@ -205,8 +209,8 @@ class ProgramDeletionIntegrationTest extends BaseIntegrationTest {
     private Long insertLesson(Long topicId) {
         String code = "l" + uniqueCode();
         em.createNativeQuery("""
-            INSERT INTO lesson (topic_id, code, title, sort_order, current_version, is_deleted, version, created_by, updated_by, created_at, updated_at)
-            VALUES (:topicId, :code, 'Deletion Lesson', 1, 1, false, 0, :userId, :userId, NOW(), NOW())
+            INSERT INTO lesson (topic_id, code, title, status, sort_order, current_version, is_deleted, version, created_by, updated_by, created_at, updated_at)
+            VALUES (:topicId, :code, 'Deletion Lesson', 'DRAFT', 1, 1, false, 0, :userId, :userId, NOW(), NOW())
             """)
                 .setParameter("topicId", topicId)
                 .setParameter("code", code)
@@ -304,46 +308,108 @@ class ProgramDeletionIntegrationTest extends BaseIntegrationTest {
         return countRows("SELECT COUNT(*) FROM education_program WHERE id = :programId", programId);
     }
 
+    private boolean isProgramDeleted(Long programId) {
+        return (Boolean) em.createNativeQuery(
+                        "SELECT is_deleted FROM education_program WHERE id = :programId")
+                .setParameter("programId", programId)
+                .getSingleResult();
+    }
+
+    private int countDocuments(Long lessonId) {
+        return ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM lesson_document WHERE lesson_id = :lessonId AND is_deleted = false")
+                .setParameter("lessonId", lessonId)
+                .getSingleResult()).intValue();
+    }
+
+    private void insertTextDocument(Long lessonId) {
+        em.createNativeQuery("""
+                INSERT INTO lesson_document
+                    (lesson_id, document_version, lock_version, schema_version, status, content,
+                     created_by, updated_by, created_at, updated_at, is_deleted)
+                VALUES (:lessonId, 1, 0, 1, 'DRAFT',
+                    '{"schemaVersion": 1, "blocks": []}',
+                    :userId, :userId, NOW(), NOW(), false)
+                """)
+                .setParameter("lessonId", lessonId)
+                .setParameter("userId", userId)
+                .executeUpdate();
+    }
+
+    private void deleteProgramExpectingConflict(Long programId) throws Exception {
+        mockMvc.perform(delete("/api/v1/programs/{id}", programId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESOURCE_HAS_ACTIVE_CHILDREN"));
+        em.flush();
+    }
+
     // ── DRAFT ─────────────────────────────────────────────────────────
 
     @Test
-    void deleteEmptyDraft_returns204AndRemovesProgram() throws Exception {
+    void deleteEmptyDraft_returns204AndSoftDeletesProgram() throws Exception {
         Long emptyProgramId = insertProgram(educationSystemId, userId);
 
         deleteProgram(emptyProgramId);
 
-        assertEquals(0, countProgramRows(emptyProgramId));
+        assertEquals(1, countProgramRows(emptyProgramId));
+        assertEquals(true, isProgramDeleted(emptyProgramId));
         mockMvc.perform(get("/api/v1/programs/{id}", emptyProgramId)
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void deleteDraftWithFullHierarchy_removesAllChildrenAndLeavesNoOrphans() throws Exception {
+    void deleteDraftWithContent_returns409AndKeepsEverything() throws Exception {
         Long topicId = insertTopic(programGradeSubjectId);
         Long lessonId = insertLesson(topicId);
         insertActivity(lessonId);
+        insertTextDocument(lessonId);
 
-        assertEquals(1, countProgramGrades(programId));
-        assertEquals(1, countSubjects(programId));
+        assertEquals(1, countTopics(programId));
+        assertEquals(1, countLessons(programId));
+        assertEquals(1, countDocuments(lessonId));
+
+        deleteProgramExpectingConflict(programId);
+
+        assertEquals(1, countProgramRows(programId));
+        assertEquals(false, isProgramDeleted(programId));
         assertEquals(1, countTopics(programId));
         assertEquals(1, countLessons(programId));
         assertEquals(1, countActivities(programId));
+        assertEquals(1, countDocuments(lessonId));
+    }
 
-        deleteProgram(programId);
+    @Test
+    void deleteThenRestore_roundtripPreservesHierarchy() throws Exception {
+        Long emptyProgramId = insertProgram(educationSystemId, userId);
+        deleteProgram(emptyProgramId);
+        assertEquals(true, isProgramDeleted(emptyProgramId));
 
-        assertEquals(0, countProgramRows(programId));
-        assertEquals(0, countProgramGrades(programId));
-        assertEquals(0, countSubjects(programId));
-        assertEquals(0, countTopics(programId));
-        assertEquals(0, countLessons(programId));
-        assertEquals(0, countActivities(programId));
+        mockMvc.perform(post("/api/v1/programs/{id}/restore", emptyProgramId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+
+        assertEquals(false, isProgramDeleted(emptyProgramId));
+        mockMvc.perform(get("/api/v1/programs/{id}", emptyProgramId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void deleteTwice_secondReturns404() throws Exception {
+        Long emptyProgramId = insertProgram(educationSystemId, userId);
+        deleteProgram(emptyProgramId);
+
+        mockMvc.perform(delete("/api/v1/programs/{id}", emptyProgramId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isNotFound());
     }
 
     // ── ARCHIVED ──────────────────────────────────────────────────────
 
     @Test
-    void deleteArchivedProgram_returns204AndRemovesHierarchy() throws Exception {
+    void deleteArchivedProgram_returns204AndSoftDeletes() throws Exception {
         Long archivedProgramId = insertProgram(educationSystemId, userId);
         Long archivedGradeLevelId = insertGradeLevel(educationSystemId, userId);
         insertProgramGrade(archivedProgramId, archivedGradeLevelId, userId);
@@ -355,39 +421,28 @@ class ProgramDeletionIntegrationTest extends BaseIntegrationTest {
 
         deleteProgram(archivedProgramId);
 
-        assertEquals(0, countProgramRows(archivedProgramId));
-        assertEquals(0, countProgramGrades(archivedProgramId));
+        assertEquals(1, countProgramRows(archivedProgramId));
+        assertEquals(true, isProgramDeleted(archivedProgramId));
+        assertEquals(1, countProgramGrades(archivedProgramId));
     }
 
     @Test
-    void deleteArchivedProgramWithFullHierarchy_removesAllChildren() throws Exception {
-        Long topicId = insertTopic(programGradeSubjectId);
-        Long lessonId = insertLesson(topicId);
-        insertActivity(lessonId);
+    void deleteArchivedProgramWithContent_returns409() throws Exception {
+        insertTopic(programGradeSubjectId);
         publishProgram(programId);
 
         JsonNode draft = createDraft(programId);
-        Long draftId = draft.get("id").asLong();
-        publishProgram(draftId);
+        publishProgram(draft.get("id").asLong());
 
         mockMvc.perform(get("/api/v1/programs/{id}", programId)
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ARCHIVED"));
 
-        deleteProgram(programId);
+        deleteProgramExpectingConflict(programId);
 
-        assertEquals(0, countProgramRows(programId));
-        assertEquals(0, countProgramGrades(programId));
-        assertEquals(0, countSubjects(programId));
-        assertEquals(0, countTopics(programId));
-        assertEquals(0, countLessons(programId));
-        assertEquals(0, countActivities(programId));
-
-        assertNull(em.createNativeQuery(
-                        "SELECT copied_from_program_id FROM education_program WHERE id = :draftId")
-                .setParameter("draftId", draftId)
-                .getSingleResult());
+        assertEquals(false, isProgramDeleted(programId));
+        assertEquals(1, countTopics(programId));
     }
 
     // ── PUBLISHED ─────────────────────────────────────────────────────

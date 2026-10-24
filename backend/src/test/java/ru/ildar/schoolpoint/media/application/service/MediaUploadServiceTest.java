@@ -18,6 +18,7 @@ import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +27,8 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -251,6 +254,44 @@ class MediaUploadServiceTest {
         assertThat(response.getSha256()).isEqualTo(sha256Hex(content));
     }
 
+    // ── EPUB ───────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("Валидный EPUB сохраняется как FILE с MIME application/epub+zip")
+    void validEpubUploadSucceeds() {
+        byte[] content = epubBytes();
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson()));
+        mockSaveAndResponse();
+
+        MediaAssetResponse response = service.upload(LESSON_ID,
+                new MockMultipartFile("file", "book.epub", "application/epub+zip", content), USER_ID);
+
+        assertThat(response.getAssetType()).isEqualTo(AssetType.FILE);
+        assertThat(response.getMimeType()).isEqualTo("application/epub+zip");
+        assertThat(response.getOriginalName()).isEqualTo("book.epub");
+    }
+
+    @Test
+    @DisplayName("ZIP без OCF-структуры под видом EPUB отклоняется")
+    void zipWithoutEpubStructureRejected() {
+        byte[] content = zipBytes("notes.txt", "plain text, not a book");
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson()));
+
+        assertThatThrownBy(() -> service.upload(LESSON_ID,
+                new MockMultipartFile("file", "fake.epub", "application/epub+zip", content), USER_ID))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("PDF-содержимое под EPUB-расширением отклоняется (magic mismatch)")
+    void pdfContentAsEpubRejected() {
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson()));
+
+        assertThatThrownBy(() -> service.upload(LESSON_ID,
+                new MockMultipartFile("file", "fake.epub", "application/epub+zip", pdfBytes()), USER_ID))
+                .isInstanceOf(BusinessException.class);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     private static Lesson lesson() {
@@ -282,6 +323,35 @@ class MediaUploadServiceTest {
 
     private static byte[] webmBytes() {
         return new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3, 0x01, 0x00};
+    }
+
+    /** Минимальный корректный EPUB: mimetype первым, container.xml, OPF. */
+    private static byte[] epubBytes() {
+        return zipBytes(
+                "mimetype", "application/epub+zip",
+                "META-INF/container.xml",
+                "<?xml version=\"1.0\"?><container version=\"1.0\" "
+                        + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
+                        + "<rootfiles><rootfile full-path=\"OEBPS/content.opf\" "
+                        + "media-type=\"application/oebps-package+xml\"/></rootfiles></container>",
+                "OEBPS/content.opf",
+                "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"></package>");
+    }
+
+    private static byte[] zipBytes(String... nameAndContent) {
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+                for (int i = 0; i + 1 < nameAndContent.length; i += 2) {
+                    zip.putNextEntry(new ZipEntry(nameAndContent[i]));
+                    zip.write(nameAndContent[i + 1].getBytes(StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
+            }
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String sha256Hex(byte[] content) {

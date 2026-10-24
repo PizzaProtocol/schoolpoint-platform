@@ -23,6 +23,27 @@ export interface PdfFormFillLayerProps {
   /** Authoring selection: highlights field when sidebar open */
   selectedFieldId?: string | null;
   onFieldSelect?: (fieldId: string | null) => void;
+  /**
+   * Page-content night mode (Phase 3). Display-only presentation inherited
+   * from `PdfPage` (`data-pdf-night`): switches the default answer-text tone
+   * to a light readable value. Custom author `textColor` is preserved.
+   * Optional for backward compatibility (defaults to light theme).
+   */
+  nightMode?: boolean;
+}
+
+const NIGHT_FILL_TEXT_COLOR = '#F5F5F5';
+
+function isDefaultDarkTextColor(textColor: string | undefined): boolean {
+  if (textColor == null) return true;
+  const c = textColor.trim().toLowerCase();
+  return c === '#000000' || c === '#000';
+}
+
+function resolveFillTextColor(textColor: string | undefined, nightMode: boolean): string {
+  if (!nightMode) return textColor ?? '#000000';
+  if (isDefaultDarkTextColor(textColor)) return NIGHT_FILL_TEXT_COLOR;
+  return textColor as string;
 }
 
 export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
@@ -38,6 +59,7 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
   onClearActiveField,
   selectedFieldId,
   onFieldSelect,
+  nightMode = false,
 }) => {
   const pageFields = useMemo(
     () => fields.filter((field) => field.pageIndex === pageIndex),
@@ -199,37 +221,30 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
         // FILL toggle is handled by hit-area, not by inner input. Visual is pointerEvents none, hit-area does toggle.
         if (field.type === 'CHECKBOX') {
           const isChecked = value === true;
+          if (!isActive && !isChecked) return null;
           return (
-            <div
+            <input
+              type="checkbox"
               key={`visual-${field.id}`}
               data-field-id={field.id}
-              data-fill-visual={isActive ? '' : undefined}
-              data-fill-preview={!isActive ? '' : undefined}
+              data-fill-visual={isActive ? "" : undefined}
+              data-fill-preview={!isActive ? "" : undefined}
               aria-label={field.name}
+              checked={isChecked}
+              readOnly
               style={{
-                position: 'absolute',
+                position: "absolute",
                 left: `${displayRect.left}px`,
                 top: `${displayRect.top}px`,
                 width: `${displayRect.width}px`,
                 height: `${displayRect.height}px`,
-                boxSizing: 'border-box',
-                pointerEvents: 'none',
+                boxSizing: "border-box",
+                pointerEvents: "none",
                 zIndex: 2,
-                border: '1.5px solid #222',
-                backgroundColor: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 1,
+                margin: 0,
                 opacity: field.readOnly ? 0.7 : 1,
               }}
-            >
-              {isChecked && (
-                <svg viewBox="0 0 24 24" width="70%" height="70%" style={{ display: 'block' }} aria-hidden>
-                  <path d="M5 13l4 4L19 7" stroke="#1976d2" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </div>
+            />
           );
         }
 
@@ -270,6 +285,7 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
         const isActiveText = isActive && field.type === 'TEXT';
 
         if (isActiveText) {
+          const fillColor = resolveFillTextColor(field.textColor, nightMode);
           return (
             <input
               key={`visual-${field.id}`}
@@ -294,13 +310,16 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
                 boxSizing: 'border-box',
                 pointerEvents: 'auto',
                 zIndex: 2,
-                border: '1px solid #0066cc',
-                outline: '2px solid rgba(0, 102, 204, 0.5)',
+                border: nightMode ? '1px solid #60A5FA' : '1px solid #0066cc',
+                outline: nightMode ? '2px solid rgba(147, 197, 253, 0.55)' : '2px solid rgba(0, 102, 204, 0.5)',
                 outlineOffset: '-1px',
                 // Transparent fill: the native PDF answer line must show
                 // through while typing (opaque white used to paint over it).
-                backgroundColor: field.readOnly ? 'transparent' : 'rgba(0, 102, 204, 0.05)',
-                color: field.textColor ?? '#000000',
+                // In night mode the raster below is dark, so the tint is
+                // slightly stronger but still translucent.
+                backgroundColor: field.readOnly ? 'transparent' : nightMode ? 'rgba(147, 197, 253, 0.18)' : 'rgba(0, 102, 204, 0.05)',
+                color: fillColor,
+                caretColor: fillColor,
                 paddingTop: 2,
                 paddingRight: 6,
                 paddingBottom: 2,
@@ -319,6 +338,7 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
         if (field.type === 'TEXT') {
           const textValue = typeof value === 'string' ? value : '';
           if (!textValue) return null;
+          const previewColor = resolveFillTextColor(field.textColor, nightMode);
           return (
             <div
               key={`preview-${field.id}`}
@@ -339,7 +359,7 @@ export const PdfFormFillLayer: React.FC<PdfFormFillLayerProps> = ({
                 // Transparent: typed text lies over the native PDF line
                 // instead of hiding it behind a white block.
                 backgroundColor: 'transparent',
-                color: field.textColor ?? '#000000',
+                color: previewColor,
                 paddingTop: 2,
                 paddingRight: 6,
                 paddingBottom: 2,

@@ -2,6 +2,16 @@ export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 
 
 export type InputType = 'TEXT' | 'NUMBER' | 'DECIMAL';
 
+/**
+ * Per-input evaluation mode (mirrors the backend `EvaluationMode`).
+ *
+ * The authoring UI never writes this field, so new questions always carry
+ * `undefined` (backend default: IMMEDIATE). Legacy/hand-edited versions can
+ * still contain it, and the local lesson preview must respect it instead of
+ * guessing: `NO_EVALUATION` inputs are "not evaluated", not "incorrect".
+ */
+export type EvaluationMode = 'IMMEDIATE' | 'DEFERRED' | 'NO_EVALUATION';
+
 export type QuestionStatus = 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
 
 export type AnswerFeedbackMode = 'CREATOR_ONLY' | 'IMMEDIATE' | 'AFTER_COMPLETION';
@@ -25,6 +35,19 @@ export interface AnswerPlaceholderContentBlock {
   type: 'answer_placeholder';
   id: string;
   expectedType: 'NUMBER' | 'EXPRESSION' | 'TEXT' | 'DECIMAL';
+  /**
+   * Исходный текст, закрытый пропуском (текст автора до разбиения блока).
+   *
+   * Нужен, чтобы удаление пропуска восстановило предложение ТОЧНО ТАК, как
+   * оно было написано: «правильный ответ» автор может изменить (синоним,
+   * допустимые варианты), и восстановление ответа искажало бы предложение.
+   *
+   * Поле НЕ сериализуется на бэкенд (`serializeContentBlocks` читает только
+   * `id`/`expectedType`) — контракт payload не меняется. Для вопросов,
+   * загруженных с сервера, поле отсутствует: там используется первый вариант
+   * ответа.
+   */
+  sourceText?: string;
 }
 
 export interface ImageContentBlock {
@@ -95,6 +118,8 @@ export interface InputDefinition {
   trimWhitespace?: boolean | null;
   normalizeWhitespace?: boolean | null;
   normalizeYo?: boolean | null;
+  /** Optional in the authored payload; `undefined` means IMMEDIATE (backend default). */
+  evaluationMode?: EvaluationMode | null;
 }
 
 export interface InputQuestionContent {
@@ -133,7 +158,14 @@ export interface SentenceToken {
 }
 
 export interface SentenceBuilderContent {
+  /** Canonical answer: the array order is the correct sentence. */
   tokens: SentenceToken[];
+  /**
+   * Token ids in the order shown to the student. Optional for legacy questions:
+   * missing/invalid means the backend keeps the historical random shuffle.
+   * This field never changes the canonical answer.
+   */
+  presentationOrder?: string[] | null;
 }
 
 export interface SentenceBuilderAnswer {

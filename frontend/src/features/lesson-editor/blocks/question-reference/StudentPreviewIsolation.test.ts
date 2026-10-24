@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
 import React from 'react';
 
@@ -26,13 +26,13 @@ describe('Student Preview pure FILL — regression for InteractivePdfCard', () =
     expect(selected).toBe('field-1');
   });
   it('right field editor is not rendered for STUDENT (simulated)', () => {
-    const previewRole = 'STUDENT';
+    const previewRole: string = 'STUDENT';
     const selectedField = { id: 'f1' };
     const shouldRender = previewRole !== 'STUDENT' && !!selectedField;
     expect(shouldRender).toBe(false);
   });
   it('CONTENT_MANAGER right panel remains available', () => {
-    const previewRole = 'CONTENT_MANAGER';
+    const previewRole: string = 'CONTENT_MANAGER';
     const selectedField = { id: 'f1' };
     const shouldRender = previewRole !== 'STUDENT' && !!selectedField;
     expect(shouldRender).toBe(true);
@@ -55,7 +55,7 @@ describe('Student Preview pure FILL — regression for InteractivePdfCard', () =
     expect(shouldShowDelete).toBe(false);
   });
   it('click focuses input (STUDENT) – textarea receives focus', () => {
-    const { container } = render(React.createElement('textarea', { 'data-testid': 'fill-input', placeholder: 'Введите текст' }));
+    render(React.createElement('textarea', { 'data-testid': 'fill-input', placeholder: 'Введите текст' }));
     const input = screen.getByTestId('fill-input') as HTMLTextAreaElement;
     input.focus();
     expect(document.activeElement).toBe(input);
@@ -69,14 +69,14 @@ describe('Student Preview pure FILL — regression for InteractivePdfCard', () =
     expect(fillValues['f1']).toBe('Hello SchoolPoint');
   });
   it('paste changes field value (simulated onChange)', () => {
-    const { container } = render(React.createElement('textarea', { 'data-testid': 'paste-input' }));
+    render(React.createElement('textarea', { 'data-testid': 'paste-input' }));
     const input = screen.getByTestId('paste-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'Hello SchoolPoint' } });
     expect(input.value).toBe('Hello SchoolPoint');
   });
   it('multiline paste works', () => {
     const txt = 'This is a long answer\nthat contains multiple lines.';
-    const { container } = render(React.createElement('textarea', { 'data-testid': 'ml-input' }));
+    render(React.createElement('textarea', { 'data-testid': 'ml-input' }));
     const input = screen.getByTestId('ml-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: txt } });
     expect(input.value).toBe(txt);
@@ -107,7 +107,7 @@ describe('Student Preview pure FILL — regression for InteractivePdfCard', () =
     expect(shouldShow).toBe(false);
   });
   it('CONTENT_MANAGER correct answers remain available', () => {
-    const previewRole = 'CONTENT_MANAGER';
+    const previewRole: string = 'CONTENT_MANAGER';
     const correctAnswers = ['Answer1'];
     const shouldShow = previewRole !== 'STUDENT' && correctAnswers.length > 0;
     expect(shouldShow).toBe(true);

@@ -58,24 +58,24 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const queryClient = createTestQueryClient();
 
     const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
       {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
-        initialProps: { lessonId: 403 },
+        initialProps: { topicId: 1, lessonId: 403 },
       },
     );
 
     // Set cache for both lessons (simulating same documentVersion)
-    queryClient.setQueryData(lessonDocumentKeys.document(403), draftResponseFor(403, 1));
-    queryClient.setQueryData(lessonDocumentKeys.document(404), draftResponseFor(404, 1));
+    queryClient.setQueryData(lessonDocumentKeys.document(1, 403), draftResponseFor(403, 1));
+    queryClient.setQueryData(lessonDocumentKeys.document(1, 404), draftResponseFor(404, 1));
 
     // Navigate 403 → 404
-    act(() => rerender({ lessonId: 404 }));
+    act(() => rerender({ topicId: 1, lessonId: 404 }));
     await flush();
 
     // Both cache entries exist independently
-    const cache403 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(403));
-    const cache404 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(404));
+    const cache403 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(1, 403));
+    const cache404 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(1, 404));
     expect(cache403).toBeDefined();
     expect(cache404).toBeDefined();
     expect(cache403!.lessonId).toBe(403);
@@ -87,13 +87,15 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const queryClient = createTestQueryClient();
     saveDraftMock.mockResolvedValue(draftResponseFor(403, 1));
 
-    const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
+    const { result, rerender } = renderHook(
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
       {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
-        initialProps: { lessonId: 403 },
+        initialProps: { topicId: 1, lessonId: 403 },
       },
     );
+    // Simulate completed hydration for 403 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 403, generation: 0 }));
 
     // Save lesson 403
     useEditorStore.getState().insertBlock('TEXT');
@@ -102,18 +104,18 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     await flush();
 
     // Cache should have 403's data
-    expect(queryClient.getQueryData(lessonDocumentKeys.document(403))).toBeDefined();
+    expect(queryClient.getQueryData(lessonDocumentKeys.document(1, 403))).toBeDefined();
 
     // Navigate to 404 — state resets
-    act(() => rerender({ lessonId: 404 }));
+    act(() => rerender({ topicId: 1, lessonId: 404 }));
     await flush();
 
     // Navigate back to 403
-    act(() => rerender({ lessonId: 403 }));
+    act(() => rerender({ topicId: 1, lessonId: 403 }));
     await flush();
 
     // 403's cache is still intact
-    const cache403 = queryClient.getQueryData(lessonDocumentKeys.document(403));
+    const cache403 = queryClient.getQueryData(lessonDocumentKeys.document(1, 403));
     expect(cache403).toBeDefined();
   });
 
@@ -122,26 +124,26 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const queryClient = createTestQueryClient();
 
     const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
       {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
-        initialProps: { lessonId: 403 },
+        initialProps: { topicId: 1, lessonId: 403 },
       },
     );
 
     // Navigate to 404 before 403's data arrives
-    act(() => rerender({ lessonId: 404 }));
+    act(() => rerender({ topicId: 1, lessonId: 404 }));
     await flush();
 
     // 404 data arrives fast
-    queryClient.setQueryData(lessonDocumentKeys.document(404), draftResponseFor(404, 1));
+    queryClient.setQueryData(lessonDocumentKeys.document(1, 404), draftResponseFor(404, 1));
 
     // 403 data arrives late — this is a separate cache key, no overwrite
-    queryClient.setQueryData(lessonDocumentKeys.document(403), draftResponseFor(403, 1));
+    queryClient.setQueryData(lessonDocumentKeys.document(1, 403), draftResponseFor(403, 1));
 
     // Both cache entries exist independently
-    expect(queryClient.getQueryData(lessonDocumentKeys.document(403))).toBeDefined();
-    expect(queryClient.getQueryData(lessonDocumentKeys.document(404))).toBeDefined();
+    expect(queryClient.getQueryData(lessonDocumentKeys.document(1, 403))).toBeDefined();
+    expect(queryClient.getQueryData(lessonDocumentKeys.document(1, 404))).toBeDefined();
   });
 
   // ── Test D: Reverse race — 404 delayed, 403 fast ───────────────────────
@@ -149,29 +151,29 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const queryClient = createTestQueryClient();
 
     const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
       {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
-        initialProps: { lessonId: 403 },
+        initialProps: { topicId: 1, lessonId: 403 },
       },
     );
 
     // 403 data arrives fast
-    queryClient.setQueryData(lessonDocumentKeys.document(403), draftResponseFor(403, 1));
+    queryClient.setQueryData(lessonDocumentKeys.document(1, 403), draftResponseFor(403, 1));
 
     // Navigate to 404
-    act(() => rerender({ lessonId: 404 }));
+    act(() => rerender({ topicId: 1, lessonId: 404 }));
     await flush();
 
     // 404 data arrives late
-    queryClient.setQueryData(lessonDocumentKeys.document(404), draftResponseFor(404, 1));
+    queryClient.setQueryData(lessonDocumentKeys.document(1, 404), draftResponseFor(404, 1));
 
     // Navigate back to 403
-    act(() => rerender({ lessonId: 403 }));
+    act(() => rerender({ topicId: 1, lessonId: 403 }));
     await flush();
 
     // 403 cache still has its data
-    const cache403 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(403));
+    const cache403 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(1, 403));
     expect(cache403).toBeDefined();
     expect(cache403!.lessonId).toBe(403);
   });
@@ -185,10 +187,12 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 403, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 403, lifecycleGeneration: 0 } },
     );
 
+    // Simulate completed hydration for 403 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 403, generation: 0 }));
     // Edit on 403 and trigger save
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -198,7 +202,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     // 403 PUT is in flight — navigate to 404 (bump generation)
     gen += 1;
-    act(() => rerender({ lessonId: 404, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 404, lifecycleGeneration: gen }));
     await flush();
 
     // 404 state should be clean after navigation
@@ -219,13 +223,15 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     const queryClient = createTestQueryClient();
     saveDraftMock.mockResolvedValue(draftResponseFor(403, 1));
 
-    const { rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
+    const { result, rerender } = renderHook(
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
       {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children),
-        initialProps: { lessonId: 403 },
+        initialProps: { topicId: 1, lessonId: 403 },
       },
     );
+    // Simulate completed hydration for 403 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 403, generation: 0 }));
 
     // Save lesson 403
     useEditorStore.getState().insertBlock('TEXT');
@@ -234,8 +240,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     await flush();
 
     // Navigate to 404
-    act(() => rerender({ lessonId: 404 }));
+    act(() => rerender({ topicId: 1, lessonId: 404 }));
     await flush();
+    // Simulate completed hydration for 404 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 404, generation: 0 }));
 
     // Save lesson 404
     saveDraftMock.mockResolvedValueOnce(draftResponseFor(404, 1));
@@ -245,8 +253,8 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     await flush();
 
     // Both cache entries exist with correct lessonIds
-    const cache403 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(403));
-    const cache404 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(404));
+    const cache403 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(1, 403));
+    const cache404 = queryClient.getQueryData<LessonDocumentResponseDto>(lessonDocumentKeys.document(1, 404));
     expect(cache403).toBeDefined();
     expect(cache404).toBeDefined();
     expect(cache403!.lessonId).toBe(403);
@@ -262,10 +270,12 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 403, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 403, lifecycleGeneration: 0 } },
     );
 
+    // Simulate completed hydration for 403 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 403, generation: 0 }));
     // Edit and save 403
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -274,7 +284,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     // Navigate to 404 while 403's PUT is in flight (bump generation)
     gen += 1;
-    act(() => rerender({ lessonId: 404, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 404, lifecycleGeneration: gen }));
     await flush();
 
     // 404 should start fresh — no in-flight from 403
@@ -294,8 +304,8 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
     let gen = 0;
     const { rerender, unmount } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit lesson 1
@@ -306,7 +316,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     // Reset the store like LessonEditorPage does when lessonId changes
     useEditorStore.getState().reset();
     gen += 1;
-    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Unmount — should NOT save lesson 1's changes
@@ -322,8 +332,8 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
     let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit lesson 1
@@ -333,8 +343,10 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     // Navigate to lesson 2 (bump generation, reset store like page does)
     useEditorStore.getState().reset();
     gen += 1;
-    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 2, lifecycleGeneration: gen }));
     await flush();
+    // Simulate completed hydration for lesson 2 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 2, generation: gen }));
 
     // Flush should return true (no unsaved changes for lesson 2)
     const flushResult = await act(async () => result.current.flush());
@@ -346,20 +358,23 @@ describe('Lesson lifecycle isolation — regression tests', () => {
   it('J. setExpectedVersion: setting for old lesson does not affect new lesson', async () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1 } },
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1 } },
     );
 
     // Set expected version for lesson 1
-    act(() => result.current.setExpectedVersion(5, { lessonId: 1, generation: 0 }));
+    act(() => result.current.setExpectedVersion(5, { topicId: 1, lessonId: 1, generation: 0 }));
     expect(result.current.saveState).toBe('saved');
 
     // Navigate to lesson 2 — state resets
-    act(() => rerender({ lessonId: 2 }));
+    act(() => rerender({ topicId: 1, lessonId: 2 }));
     await flush();
 
     expect(result.current.saveState).toBe('idle');
     expect(result.current.hasUnsavedChanges).toBe(false);
+
+    // Simulate completed hydration for lesson 2 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 2, generation: 0 }));
 
     // Edit lesson 2 — should use null expectedVersion (fresh lesson)
     saveDraftMock.mockResolvedValueOnce(draftResponseFor(2, 1));
@@ -369,7 +384,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     await flush();
 
     // Lesson 2's first save should carry expectedDocumentVersion=null
-    expect(saveDraftMock).toHaveBeenLastCalledWith(2, {
+    expect(saveDraftMock).toHaveBeenLastCalledWith(1, 2, {
       expectedDocumentVersion: null,
       content: expect.objectContaining({ schemaVersion: 1 }),
     });
@@ -378,13 +393,13 @@ describe('Lesson lifecycle isolation — regression tests', () => {
   // ── Test K: Rapid navigation — no cross-contamination ───────────────────
   it('K. Rapid navigation: 403→404→403 in quick succession — state stays clean', async () => {
     const { result, rerender } = renderHook(
-      ({ lessonId }) => useLessonAutosave({ lessonId }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 403 } },
+      ({ topicId, lessonId }) => useLessonAutosave({ topicId, lessonId }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 403 } },
     );
 
     // Rapid navigation: 403 → 404 → 403
-    act(() => rerender({ lessonId: 404 }));
-    act(() => rerender({ lessonId: 403 }));
+    act(() => rerender({ topicId: 1, lessonId: 404 }));
+    act(() => rerender({ topicId: 1, lessonId: 403 }));
     await flush();
 
     // State should be clean for 403
@@ -406,10 +421,12 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, lifecycleGeneration: 0 } },
     );
 
+    // Simulate completed hydration for lesson 1 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
     // Edit and save lesson 1
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -418,7 +435,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     // Navigate to lesson 2 while lesson 1's PUT is in flight (bump generation)
     gen += 1;
-    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Reject lesson 1's PUT with a conflict error — should not affect lesson 2
@@ -439,10 +456,12 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, lifecycleGeneration: 0 } },
     );
 
+    // Simulate completed hydration for lesson 1 (no draft yet).
+    act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
     // Edit and save lesson 1
     useEditorStore.getState().insertBlock('TEXT');
     await flush();
@@ -451,7 +470,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     // Navigate to lesson 2 while lesson 1's PUT is in flight (bump generation)
     gen += 1;
-    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // Reject lesson 1's PUT with a network error — should not affect lesson 2
@@ -468,8 +487,8 @@ describe('Lesson lifecycle isolation — regression tests', () => {
     saveDraftMock.mockResolvedValue(draftResponseFor(1, 1));
     let gen = 0;
     const { result, rerender } = renderHook(
-      ({ lessonId, lifecycleGeneration }) => useLessonAutosave({ lessonId, lifecycleGeneration }),
-      { wrapper: createWrapper(), initialProps: { lessonId: 1, lifecycleGeneration: 0 } },
+      ({ topicId, lessonId, lifecycleGeneration }) => useLessonAutosave({ topicId, lessonId, lifecycleGeneration }),
+      { wrapper: createWrapper(), initialProps: { topicId: 1, lessonId: 1, lifecycleGeneration: 0 } },
     );
 
     // Edit lesson 1 — debounce timer is scheduled
@@ -479,7 +498,7 @@ describe('Lesson lifecycle isolation — regression tests', () => {
 
     // Navigate to lesson 2 BEFORE the timer fires (bump generation)
     gen += 1;
-    act(() => rerender({ lessonId: 2, lifecycleGeneration: gen }));
+    act(() => rerender({ topicId: 1, lessonId: 2, lifecycleGeneration: gen }));
     await flush();
 
     // State should be reset for lesson 2

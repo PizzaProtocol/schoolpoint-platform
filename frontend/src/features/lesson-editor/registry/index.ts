@@ -19,11 +19,12 @@ import { imageBlockDefinition } from '../blocks/image/ImageBlock';
 import { fileBlockDefinition } from '../blocks/file/FileBlock';
 import { audioBlockDefinition } from '../blocks/audio/AudioBlock';
 import { pdfBlockDefinition } from '../blocks/pdf/PdfBlock';
+import { epubBlockDefinition } from '../blocks/epub/EpubBlock';
 import { drawingBlockDefinition } from '../blocks/drawing/DrawingBlock';
 import { activityReferenceBlockDefinition } from '../blocks/activity-reference/ActivityReferenceBlock';
 import { questionReferenceBlockDefinition } from '../blocks/question-reference/QuestionReferenceBlock';
 
-let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof audioBlockDefinition | typeof pdfBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition)[] | null = null;
+let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof audioBlockDefinition | typeof pdfBlockDefinition | typeof epubBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition)[] | null = null;
 
 /**
  * Lazily-built ordered definitions list. Accessing this after all block
@@ -43,6 +44,7 @@ export function getRegisteredDefinitions() {
       fileBlockDefinition,
       audioBlockDefinition,
       pdfBlockDefinition,
+      epubBlockDefinition,
       drawingBlockDefinition,
       activityReferenceBlockDefinition,
       questionReferenceBlockDefinition,
@@ -68,6 +70,7 @@ export {
   fileBlockDefinition,
   audioBlockDefinition,
   pdfBlockDefinition,
+  epubBlockDefinition,
   drawingBlockDefinition,
   activityReferenceBlockDefinition,
   questionReferenceBlockDefinition,
@@ -99,6 +102,7 @@ export function registerAllBlocks(): void {
   defineBlock(fileBlockDefinition);
   defineBlock(audioBlockDefinition);
   defineBlock(pdfBlockDefinition);
+  defineBlock(epubBlockDefinition);
   defineBlock(drawingBlockDefinition);
   defineBlock(activityReferenceBlockDefinition);
   defineBlock(questionReferenceBlockDefinition);

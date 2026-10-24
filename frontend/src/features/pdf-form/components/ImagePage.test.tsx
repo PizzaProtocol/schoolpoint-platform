@@ -931,13 +931,17 @@ describe('ImagePage — TEXT_BOX click-to-create', () => {
     });
   }
 
-  it('click with TEXT_BOX tool opens the inline input (placement layer mounted)', () => {
+  it('click with TEXT_BOX tool creates nothing (COMMAND model: creation only via placementRequest)', () => {
     mockMeasuredWidth();
-    renderTextPage();
+    const onAnnotationAdd = vi.fn();
+    renderTextPage({ onAnnotationAdd });
     const layer = document.querySelector('[data-text-placement-layer]');
     expect(layer).not.toBeNull();
     fireEvent.pointerDown(layer!, { button: 0, clientX: 100, clientY: 100 });
-    expect(screen.getByRole('textbox', { name: 'Новый текстовый блок' })).toBeInTheDocument();
+    // Canvas clicks never create TEXT_BOX — empty area only deselects.
+    expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-text-box-id]')).toBeNull();
+    expect(onAnnotationAdd).not.toHaveBeenCalled();
   });
 
   it('without onAnnotationUpdate the text layer is not mounted (no click-to-create)', () => {
@@ -1001,34 +1005,41 @@ describe('ImagePage — TEXT_BOX instant-create via placementRequest', () => {
     );
   }
 
-  it('placementRequest opens the inline input without a canvas click', () => {
-    mockMeasuredWidth();
-    renderInstant();
-    expect(screen.getByRole('textbox', { name: 'Новый текстовый блок' })).toBeInTheDocument();
-  });
-
-  it('typing + Enter commits a single TEXT_BOX annotation', () => {
-    mockMeasuredWidth();
-    const onAnnotationAdd = vi.fn();
-    renderInstant({ onAnnotationAdd });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Новый текстовый блок' }), {
-      target: { value: 'Привет' },
-    });
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Новый текстовый блок' }), { key: 'Enter' });
-    expect(onAnnotationAdd).toHaveBeenCalledTimes(1);
-    const created = onAnnotationAdd.mock.calls[0][0] as PdfAnnotation;
-    expect(created.type).toBe('TEXT_BOX');
-    expect(created.text).toBe('Привет');
-    expect(created.points?.[0]).toEqual({ x: 400, y: 300 });
-  });
-
-  it('Escape cancels the request without committing', () => {
+  it('placementRequest directly commits a TEXT_BOX without a canvas click', () => {
     mockMeasuredWidth();
     const onAnnotationAdd = vi.fn();
     const onPlacementCancel = vi.fn();
     renderInstant({ onAnnotationAdd, onPlacementCancel });
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Новый текстовый блок' }), { key: 'Escape' });
-    expect(onAnnotationAdd).not.toHaveBeenCalled();
+    // COMMAND model: no draft inputs ever appear.
+    expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument();
+    // …but the real annotation is committed immediately with default text.
+    expect(onAnnotationAdd).toHaveBeenCalledTimes(1);
+    const created = onAnnotationAdd.mock.calls[0][0] as PdfAnnotation;
+    expect(created.type).toBe('TEXT_BOX');
+    expect(created.text).toBe('Текст');
+    expect(created.points?.[0]).toEqual({ x: 400, y: 300 });
+    expect(onPlacementCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('typing + Enter has no draft to commit (creation is already committed)', () => {
+    mockMeasuredWidth();
+    const onAnnotationAdd = vi.fn();
+    renderInstant({ onAnnotationAdd });
+    expect(screen.queryByRole('textbox', { name: 'Новый текстовый блок' })).not.toBeInTheDocument();
+    expect(onAnnotationAdd).toHaveBeenCalledTimes(1);
+    const created = onAnnotationAdd.mock.calls[0][0] as PdfAnnotation;
+    expect(created.type).toBe('TEXT_BOX');
+    expect(created.text).toBe('Текст');
+    expect(created.points?.[0]).toEqual({ x: 400, y: 300 });
+  });
+
+  it('Escape without an open edit commits nothing extra', () => {
+    mockMeasuredWidth();
+    const onAnnotationAdd = vi.fn();
+    const onPlacementCancel = vi.fn();
+    renderInstant({ onAnnotationAdd, onPlacementCancel });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onAnnotationAdd).toHaveBeenCalledTimes(1);
     expect(onPlacementCancel).toHaveBeenCalledTimes(1);
   });
 });
@@ -1066,13 +1077,16 @@ describe('ImagePage — TEXT_BOX edit flow (shared layer)', () => {
     });
   }
 
-  it('click without drag opens edit; Enter commits the update once', () => {
+  it('double-click opens edit; Enter commits the update once', () => {
     mockMeasuredWidth();
     const onAnnotationUpdate = vi.fn();
     renderWithBox({ onAnnotationUpdate });
     const box = document.querySelector('[data-text-box-id="box-1"]') as HTMLElement;
+    // COMMAND model: plain click selects only — edit opens via double-click.
     fireEvent.pointerDown(box, { pointerId: 7, clientX: 300, clientY: 200, button: 0 });
     fireEvent.pointerUp(window, { pointerId: 7, clientX: 300, clientY: 200 });
+    expect(screen.queryByRole('textbox', { name: 'Редактирование текста' })).not.toBeInTheDocument();
+    fireEvent.doubleClick(box);
     const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
     fireEvent.change(edit, { target: { value: 'Edited' } });
     fireEvent.keyDown(edit, { key: 'Enter' });
@@ -1087,8 +1101,7 @@ describe('ImagePage — TEXT_BOX edit flow (shared layer)', () => {
     const onAnnotationUpdate = vi.fn();
     renderWithBox({ onAnnotationUpdate });
     const box = document.querySelector('[data-text-box-id="box-1"]') as HTMLElement;
-    fireEvent.pointerDown(box, { pointerId: 7, clientX: 300, clientY: 200, button: 0 });
-    fireEvent.pointerUp(window, { pointerId: 7, clientX: 300, clientY: 200 });
+    fireEvent.doubleClick(box);
     const edit = screen.getByRole('textbox', { name: 'Редактирование текста' });
     fireEvent.change(edit, { target: { value: 'Discarded' } });
     fireEvent.keyDown(edit, { key: 'Escape' });

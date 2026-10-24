@@ -51,7 +51,7 @@ export function toCrudConfig<
       delete: entity.permissions.delete,
     } : undefined,
     pageSize: entity.pagination?.defaultPageSize ?? 10,
-    name: (item: TEntity) => String(item.name ?? item.id),
+    name: (item: TEntity) => String((item as { name?: unknown }).name ?? item.id),
     messages: () => messages,
     plugins: entity.plugins,
   } as EntityConfig<TEntity, TFilters>;

@@ -321,8 +321,18 @@ describe('QuestionComposer', () => {
   });
 
   describe('Fraction hint (числитель / знаменатель)', () => {
-    async function openMathEditorWithFraction() {
-      const user = userEvent.setup();
+    /**
+     * Canvas formula preview: первый в DOM-порядке (левая колонка раньше
+     * KaTeX-превью правой колонки) — тот же подход, что canvasPreview()
+     * в MathCalculatedVsCorrectAnswer.test.tsx.
+     */
+    function canvasPreview(): HTMLElement {
+      const all = screen.getAllByTestId('equation-preview');
+      if (all.length === 0) throw new Error('no equation-preview found');
+      return all[0]!;
+    }
+
+    async function openMathEditorWithFraction() {      const user = userEvent.setup();
       mockGetQuestion.mockReturnValue(numberQuestion);
       renderInRouter(<QuestionComposer {...defaultProps} questionId="q1" />);
       await waitFor(() => {
@@ -336,6 +346,14 @@ describe('QuestionComposer', () => {
       await waitFor(() => {
         expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
       });
+      // Вставка через тулбар не фокусирует блок сама: поле ввода и хинт
+      // рендерятся только в фокусе — кликаем по KaTeX-превью блока.
+      await user.click(canvasPreview());
+      await waitFor(() => {
+        expect(
+          screen.getByPlaceholderText('Введите пример, например: 10 + x = 15'),
+        ).toBeInTheDocument();
+      });
       return user;
     }
 
@@ -348,8 +366,10 @@ describe('QuestionComposer', () => {
       expect(getFractionHintPart(latex, null)).toBe('fraction');
       expect(getFractionHintPart('10+x=12', 2)).toBeNull();
       // Вложенные скобки: курсор внутри a^{2} — всё ещё числитель.
+      // (indexOf без скобок нашёл бы 'a' в имени команды \frac — берём позицию
+      // открывающей скобки числителя, как в проверках выше.)
       const nested = '\\frac{a^{2}}{b}';
-      expect(getFractionHintPart(nested, nested.indexOf('a') + 1)).toBe('numerator');
+      expect(getFractionHintPart(nested, nested.indexOf('{a^{2}}') + 1)).toBe('numerator');
       expect(getFractionHintPart(nested, nested.indexOf('{b}') + 1)).toBe('denominator');
       // Незакрытая конструкция не роняет парсер.
       expect(getFractionHintPart('\\frac{a}{b', 7)).toBe('fraction');
@@ -361,8 +381,9 @@ describe('QuestionComposer', () => {
       expect(hint.textContent).toContain('Замените a на числитель, а b — на знаменатель');
       expect(hint.textContent).toContain('a/b → 3/5');
       expect(hint.textContent).not.toContain('\\frac');
-      // Подсказка — отдельный элемент, математическое выражение не изменено.
-      expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+      // Подсказка — отдельный элемент, математическое выражение не изменено
+      // (canvasPreview: справа тоже могут быть KaTeX-превью результата).
+      expect(canvasPreview().textContent).toContain('\\frac{a}{b}');
     });
 
     it('контекстно показывает «Числитель» / «Знаменатель» по позиции курсора', async () => {
@@ -563,7 +584,13 @@ describe('QuestionComposer', () => {
       expect(answerInput.value).toBe('');
       await user.type(answerInput, '42');
 
-      await user.click(screen.getByRole('button', { name: 'Создать' }));
+      // Кнопка может быть временно disabled (живой переанализ/загрузка) —
+      // ждём доступности перед кликом.
+      const submitButton = screen.getByRole('button', { name: 'Создать' });
+      await waitFor(() => {
+        expect(submitButton).not.toBeDisabled();
+      });
+      await user.click(submitButton);
       await waitFor(() => {
         expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
       });
@@ -841,6 +868,67 @@ describe('QuestionComposer', () => {
       await user.click(screen.getByRole('button', { name: /вид автора/i }));
       expect(screen.getByText('Правильные ответы по полям')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Москва')).toBeInTheDocument();
+    });
+  });
+
+  describe('FILL_GAPS — восстановление исходного текста пропуска', () => {
+    // jsdom не реализует Range.getBoundingClientRect — редактор вызывает его,
+    // чтобы поставить плавающую кнопку «Сделать пропуск». Заглушка нужна
+    // только окружению тестов; в браузере метод есть.
+    beforeEach(() => {
+      Range.prototype.getBoundingClientRect = () => ({
+        top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, x: 0, y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    });
+
+    // Регрессия: пропуск хранит ИСХОДНЫЙ текст закрытого слова (sourceText).
+    // Если автор изменит правильный ответ, удаление пропуска должно вернуть
+    // исходный текст предложения, а не изменённый ответ.
+    it('восстанавливает исходный текст пропуска, а не изменённый правильный ответ', async () => {
+      const user = userEvent.setup();
+      mockGetQuestion.mockReturnValue(fillGapsQuestion);
+      renderInRouter(<QuestionComposer {...defaultProps} questionId="q3" />);
+      await waitFor(() => {
+        expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+      });
+
+      const canvas = screen.getByTestId('fill-gaps-inline-editor');
+      const firstTextBlock = canvas.querySelector('span[data-block-id]') as HTMLElement;
+      const textNode = firstTextBlock.firstChild as Text;
+      const gapWord = 'России';
+      const wordStart = (firstTextBlock.textContent ?? '').indexOf(gapWord);
+      const range = document.createRange();
+      range.setStart(textNode, wordStart);
+      range.setEnd(textNode, wordStart + gapWord.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      fireEvent.mouseUp(canvas);
+
+      await waitFor(() => {
+        expect(screen.getAllByText('Сделать пропуск').length).toBeGreaterThan(0);
+      });
+      await user.click(screen.getAllByText('Сделать пропуск')[0]);
+
+      // Пропуск создан из слова «России»: пропусков стало три.
+      await waitFor(() => {
+        expect(screen.getAllByLabelText('Удалить пропуск')).toHaveLength(3);
+      });
+
+      // Автор меняет правильный ответ на синоним — исходный текст при этом не меняется.
+      const answerInput = screen.getByDisplayValue(gapWord);
+      await user.clear(answerInput);
+      await user.type(answerInput, 'Столица');
+
+      // Удаление пропуска возвращает ИСХОДНЫЙ текст, а не изменённый ответ.
+      await user.click(screen.getAllByLabelText('Удалить пропуск')[0]);
+
+      await waitFor(() => {
+        expect(canvas.textContent).toContain('В столице России — ');
+      });
+      expect(canvas.textContent).not.toContain('Столица');
     });
   });
 
@@ -1192,5 +1280,199 @@ describe('QuestionComposer', () => {
       expect(payload.correctAnswer).toBe('6/35');
       expect('content' in payload).toBe(false);
     });
+  });
+});
+
+describe('QuestionComposer SENTENCE_BUILDER ordering', () => {
+  const sentenceTokens = [
+    { id: 's1', text: 'Альфа' },
+    { id: 's2', text: 'Бета' },
+    { id: 's3', text: 'Гамма' },
+  ];
+
+  const sentenceVersion = (presentationOrder?: string[]) => ({
+    id: 'v-sb',
+    title: 'Соберите предложение',
+    questionType: 'SENTENCE_BUILDER',
+    questionText: 'Альфа Бета Гамма',
+    explanation: '',
+    points: 1,
+    difficultyLevel: 3,
+    status: 'DRAFT',
+    version: 1,
+    options: [],
+    content: null,
+    sentenceBuilderContent: {
+      tokens: sentenceTokens,
+      ...(presentationOrder ? { presentationOrder } : {}),
+    },
+  });
+
+  async function openAndSave(questionId: string) {
+    mockUpdateQuestion.mockResolvedValue(undefined);
+    renderInRouter(<QuestionComposer open exerciseId={42} questionId={questionId} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(mockUpdateQuestion).toHaveBeenCalledTimes(1));
+    return mockUpdateQuestion.mock.calls[0][0];
+  }
+
+  it('restores the stored presentation order and saves it without rewriting tokens', async () => {
+    mockGetQuestion.mockReturnValue({
+      id: 'q-sb',
+      currentVersion: sentenceVersion(['s3', 's1', 's2']),
+    });
+
+    const payload = await openAndSave('q-sb');
+
+    expect(payload.data.sentenceBuilderContent).toEqual({
+      tokens: sentenceTokens,
+      presentationOrder: ['s3', 's1', 's2'],
+    });
+    // The canonical sentence (and therefore the header) is not reordered.
+    expect(payload.data.questionText).toBe('Альфа Бета Гамма');
+  });
+
+  it('keeps a legacy question legacy on save (no invented presentation order)', async () => {
+    mockGetQuestion.mockReturnValue({
+      id: 'q-legacy',
+      currentVersion: sentenceVersion(),
+    });
+
+    const payload = await openAndSave('q-legacy');
+
+    expect(payload.data.sentenceBuilderContent).toEqual({ tokens: sentenceTokens });
+    expect('presentationOrder' in payload.data.sentenceBuilderContent).toBe(false);
+  });
+});
+
+describe('QuestionComposer — поле количества баллов', () => {
+  const POINTS_LABEL = 'Количество баллов, которое можно получить';
+  const POINTS_ERROR = 'Укажите количество баллов — целое число больше нуля';
+
+  const pointsQuestion = {
+    id: 'q-points',
+    currentVersion: {
+      id: 'v-points',
+      title: 'Вопрос с баллами',
+      questionType: 'SINGLE_CHOICE',
+      questionText: 'Сколько будет два плюс два?',
+      explanation: '',
+      points: 10,
+      difficultyLevel: 3,
+      status: 'DRAFT',
+      version: 1,
+      content: null,
+      options: [
+        { id: 'o1', text: '4', correct: true, orderNumber: 0 },
+        { id: 'o2', text: '5', correct: false, orderNumber: 1 },
+      ],
+    },
+  };
+
+  async function openComposer() {
+    const user = userEvent.setup();
+    mockGetQuestion.mockReturnValue(pointsQuestion);
+    renderInRouter(
+      <QuestionComposer open exerciseId={42} questionId="q-points" onClose={vi.fn()} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+    const input = screen.getByRole('spinbutton', { name: POINTS_LABEL });
+    return { user, input };
+  }
+
+  it('показывает подпись перед числовым полем и текущее значение', async () => {
+    const { input } = await openComposer();
+
+    expect(screen.getByText(POINTS_LABEL)).toBeInTheDocument();
+    expect(input).toHaveValue(10);
+  });
+
+  it('позволяет полностью очистить поле — значение не восстанавливается само', async () => {
+    const { user, input } = await openComposer();
+
+    await user.clear(input);
+
+    expect((input as HTMLInputElement).value).toBe('');
+    // Поле остаётся пустым после перерисовки.
+    await waitFor(() => {
+      expect((screen.getByRole('spinbutton', { name: POINTS_LABEL }) as HTMLInputElement).value).toBe('');
+    });
+  });
+
+  it('сохраняет новое значение, введённое с клавиатуры', async () => {
+    const { user, input } = await openComposer();
+    mockUpdateQuestion.mockResolvedValue(undefined);
+
+    await user.clear(input);
+    await user.type(input, '25');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(mockUpdateQuestion).toHaveBeenCalledTimes(1));
+    const payload = mockUpdateQuestion.mock.calls[0][0];
+    expect(payload.data.points).toBe(25);
+  });
+
+  it('не сохраняет вопрос с пустым полем и объясняет, что исправить', async () => {
+    const { user, input } = await openComposer();
+
+    await user.clear(input);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      // Сообщение показывается и у поля, и в нижней панели диалога.
+      expect(screen.getAllByText(POINTS_ERROR).length).toBeGreaterThan(0);
+    });
+    expect(mockUpdateQuestion).not.toHaveBeenCalled();
+    expect(mockCreateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('не сохраняет недопустимое значение (0)', async () => {
+    const { user, input } = await openComposer();
+
+    await user.clear(input);
+    await user.type(input, '0');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      // Сообщение показывается и у поля, и в нижней панели диалога.
+      expect(screen.getAllByText(POINTS_ERROR).length).toBeGreaterThan(0);
+    });
+    expect(mockUpdateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('восстанавливает сохранённое значение при повторном открытии вопроса', async () => {
+    mockGetQuestion.mockReturnValue({
+      ...pointsQuestion,
+      currentVersion: { ...pointsQuestion.currentVersion, points: 25 },
+    });
+    renderInRouter(
+      <QuestionComposer open exerciseId={42} questionId="q-points" onClose={vi.fn()} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('spinbutton', { name: POINTS_LABEL })).toHaveValue(25);
+  });
+
+  it('не затрагивает остальные настройки вопроса', async () => {
+    const { user, input } = await openComposer();
+    mockUpdateQuestion.mockResolvedValue(undefined);
+
+    await user.clear(input);
+    await user.type(input, '7');
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(mockUpdateQuestion).toHaveBeenCalledTimes(1));
+    const payload = mockUpdateQuestion.mock.calls[0][0];
+    expect(payload.data.points).toBe(7);
+    expect(payload.data.difficultyLevel).toBe(3);
+    expect(payload.data.questionType).toBe('SINGLE_CHOICE');
+    expect(payload.data.questionText).toBe('Сколько будет два плюс два?');
   });
 });
