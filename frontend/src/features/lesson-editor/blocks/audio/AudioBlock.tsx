@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip, Menu, MenuItem, ListItemIcon } from '@mui/material';
+import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, Dialog, DialogTitle, DialogContent, DialogActions, TextField, List, ListItem, ListItemButton, ListItemText, Button } from '@mui/material';
 import {
   GraphicEq as AudioIcon,
   PushPin as UnpinIcon,
@@ -130,17 +130,36 @@ export function AudioBlockEditor({
   };
 
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [availableAssets, setAvailableAssets] = useState<Array<{assetStorageKey:string; title:string; mimeType:string}>>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [availableAssets, setAvailableAssets] = useState<Array<{assetStorageKey:string; title:string; mimeType:string; sizeBytes?:number}>>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerError, setPickerError] = useState<string | null>(null);
+
+  const loadAvailableAssets = async (search: string) => {
+    setPickerLoading(true); setPickerError(null);
+    try {
+      const res = await fetch(`/api/v1/assets/available-audio?search=${encodeURIComponent(search)}`, { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) throw new Error('Ошибка загрузки');
+      const data = await res.json();
+      setAvailableAssets(Array.isArray(data) ? data : []);
+    } catch (e: any) {
+      setPickerError(e?.message || 'Не удалось загрузить список');
+      setAvailableAssets([]);
+    } finally { setPickerLoading(false); }
+  };
 
   const openExistingPicker = async () => {
-    setPickerOpen(true);
-    try {
-      const res = await fetch(`/api/v1/assets/available-audio?search=`, { headers: { 'Accept': 'application/json' } });
-      const data = await res.json();
-      setAvailableAssets(data || []);
-    } catch {
-      setAvailableAssets([]);
-    }
+    setPickerOpen(true); setSearchQuery('');
+    await loadAvailableAssets('');
+  };
+
+  const handleSelectAsset = (asset: typeof availableAssets[0]) => {
+    commitAudioData((current) => ({
+      assetId: asset.assetStorageKey,
+      title: asset.title || 'Аудио',
+      ...(current.pinned === true ? { pinned: true as const } : {}),
+    }));
+    setPickerOpen(false);
   };
 
   const pickFile = (): void => fileInputRef.current?.click();
@@ -450,6 +469,39 @@ export function AudioBlockEditor({
         <Alert severity="error" sx={{ py: 0.25 }}>
           Не удалось загрузить аудио. Проверьте размер и формат или повторите попытку.
         </Alert>
+      )}
+      {pickerOpen && (
+        <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Выбрать существующее аудио</DialogTitle>
+          <DialogContent>
+            <TextField
+              size="small"
+              fullWidth
+              placeholder="Поиск по названию..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); loadAvailableAssets(e.target.value); }}
+              variant="outlined"
+              sx={{ mb: 2 }}
+            />
+            {pickerLoading && <CircularProgress size={20} />}
+            {pickerError && <Alert severity="error">{pickerError}</Alert>}
+            {!pickerLoading && !pickerError && availableAssets.length === 0 && (
+              <Typography variant="body2" color="text.secondary">Нет доступных аудиофайлов.</Typography>
+            )}
+            <List>
+              {availableAssets.map((asset) => (
+                <ListItem key={asset.assetStorageKey} divider>
+                  <ListItemButton onClick={() => handleSelectAsset(asset)}>
+                    <ListItemText primary={asset.title || 'Аудио'} secondary={asset.mimeType} />
+                  </ListItemButton>
+                </ListItem>
+              ))}
+            </List>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => { setPickerOpen(false); setSearchQuery(''); }}>Отмена</Button>
+          </DialogActions>
+        </Dialog>
       )}
     </Box>
   );
