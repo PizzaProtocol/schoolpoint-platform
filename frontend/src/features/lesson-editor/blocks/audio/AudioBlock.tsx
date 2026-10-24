@@ -129,6 +129,20 @@ export function AudioBlockEditor({
     useEditorStore.getState().updateBlock(block.id, (current) => compute(current as AudioBlock['data']));
   };
 
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [availableAssets, setAvailableAssets] = useState<Array<{assetStorageKey:string; title:string; mimeType:string}>>([]);
+
+  const openExistingPicker = async () => {
+    setPickerOpen(true);
+    try {
+      const res = await fetch(`/api/v1/assets/available-audio?search=`, { headers: { 'Accept': 'application/json' } });
+      const data = await res.json();
+      setAvailableAssets(data || []);
+    } catch {
+      setAvailableAssets([]);
+    }
+  };
+
   const pickFile = (): void => fileInputRef.current?.click();
 
   // One-click flow: the palette/canvas toolbar requested an immediate picker
@@ -267,6 +281,11 @@ export function AudioBlockEditor({
           }}
           aria-label={readOnly ? undefined : 'Загрузить аудио'}
         >
+          <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
+            <Typography variant="caption" component="button" onClick={openExistingPicker} sx={{ color: 'primary.main', cursor: 'pointer', textDecoration: 'underline', bgcolor: 'transparent', border: 'none', p: 0 }}>
+              Выбрать существующее аудио
+            </Typography>
+          </Box>
           {pending ? <CircularProgress size={24} /> : readOnly ? <AudioIcon /> : <UploadIcon />}
           <Typography variant="body2">
             {pending ? 'Загрузка…' : readOnly ? 'Аудио' : 'Загрузить аудио'}

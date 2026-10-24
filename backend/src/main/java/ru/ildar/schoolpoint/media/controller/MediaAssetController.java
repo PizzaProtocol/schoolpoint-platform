@@ -25,6 +25,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.application.service.AudioStreamAccessPolicy;
+import ru.ildar.schoolpoint.media.application.service.MediaAssetQueryService;
 import ru.ildar.schoolpoint.media.application.service.MediaDownloadService;
 import ru.ildar.schoolpoint.media.application.service.MediaUploadService;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
@@ -45,6 +46,7 @@ public class MediaAssetController {
     private final MediaUploadService mediaUploadService;
     private final MediaDownloadService mediaDownloadService;
     private final AudioStreamAccessPolicy audioStreamAccessPolicy;
+    private final MediaAssetQueryService mediaAssetQueryService;
 
     @PostMapping("/lessons/{lessonId}/assets")
     @Operation(summary = "Upload lesson asset",
@@ -73,6 +75,20 @@ public class MediaAssetController {
         MediaAsset asset = mediaDownloadService.requireAccessibleAsset(
                 assetId, lessonId, topicId, currentUser.userId());
         return streamAsset(asset);
+    }
+
+    @GetMapping("/assets/available-audio")
+    @Operation(summary = "List available audio assets for lesson picker", description = "Audio-only, user-owned, lesson-less uploads. Returns metadata (no file bytes, no internal paths).")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public List<ru.ildar.schoolpoint.education.application.dto.audio.AvailableAudioAssetDto> availableAudioAssets(
+            @RequestParam(required = false) String search,
+            CurrentUser currentUser
+    ) {
+        List<MediaAsset> assets = mediaAssetQueryService.findAvailableUploads(
+                currentUser.userId(), ru.ildar.schoolpoint.media.domain.model.AssetType.AUDIO, search);
+        return assets.stream().map(a -> new ru.ildar.schoolpoint.education.application.dto.audio.AvailableAudioAssetDto(
+                a.getStorageKey().toString(), a.getOriginalName(), a.getSizeBytes(), a.getMimeType(), false
+        )).toList();
     }
 
     @GetMapping("/assets/{assetUuid}/download")
