@@ -55,4 +55,20 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     List<MediaAsset> findAvailableUploads(@Param("userId") Long userId,
                                          @Param("assetType") AssetType assetType,
                                          @Param("search") String search);
+
+    /**
+     * Picker support (lesson editor): assets already owned by the given lesson
+     * of the given type — a re-pick of a file uploaded into this same lesson
+     * earlier. Such references are already valid for the document save pipeline
+     * ({@code LessonDocumentAssetValidationService} checks lesson ownership),
+     * so the picker marks them and the client commits them without an import.
+     * Same search semantics as {@link #findAvailableUploads}.
+     */
+    @Query("SELECT m FROM MediaAsset m WHERE m.isDeleted = false AND m.lesson.id = :lessonId "
+            + "AND m.assetType = :assetType "
+            + "AND (:search IS NULL OR LOWER(m.originalName) LIKE :search) "
+            + "ORDER BY LOWER(m.originalName) ASC, m.id ASC")
+    List<MediaAsset> findLessonAssets(@Param("lessonId") Long lessonId,
+                                      @Param("assetType") AssetType assetType,
+                                      @Param("search") String search);
 }

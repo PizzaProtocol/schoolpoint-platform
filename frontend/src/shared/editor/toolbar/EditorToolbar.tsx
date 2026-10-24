@@ -7,6 +7,10 @@ import {
   Portal,
   Popover,
   Tooltip,
+  Menu,
+  MenuItem,
+  ListItemIcon,
+  ListItemText,
   useTheme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -20,12 +24,15 @@ import {
   ChevronLeft as CollapseIcon,
   MoreVert as MoreIcon,
   AutoAwesome as AiIcon,
+  Upload as UploadIcon,
+  LibraryMusic as LibraryIcon,
 } from '@mui/icons-material';
 
 import { ToolbarToolButton } from './ToolbarToolButton';
 import { ToolbarSettingsMenu } from './ToolbarSettingsMenu';
 import { AddBlockPopover } from './AddBlockPopover';
 import { useDraggableToolbar } from './useDraggableToolbar';
+import { setPendingAudioFile, requestAudioPick } from '../../../features/lesson-editor/blocks/audio/audioPickRequest';
 import type { AddBlockTool, EditorContext } from './blockToolTypes';
 
 // ---------------------------------------------------------------------------
@@ -139,6 +146,9 @@ export function EditorToolbar({
   const theme = useTheme();
   const accentBackground = alpha(theme.palette.primary.main, 0.12);
   const accentBorder = alpha(theme.palette.primary.main, 0.35);
+
+  const [audioMenuAnchor, setAudioMenuAnchor] = useState<HTMLElement | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Block menu state ────────────────────────────────────
   const [addMenuAnchor, setAddMenuAnchor] = useState<HTMLButtonElement | null>(null);
@@ -276,8 +286,38 @@ export function EditorToolbar({
 
   const handleSelectBlockTool = useCallback(
     (tool: AddBlockTool) => {
+      if (tool === 'AUDIO') {
+        // Open source menu instead of immediate creation
+        setAudioMenuAnchor(addButtonRef.current);
+        return;
+      }
       handleCloseAddMenu();
       onAddBlock(tool);
+    },
+    [onAddBlock, handleCloseAddMenu, addButtonRef],
+  );
+
+  const handleNativeAudioFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      setPendingAudioFile(file);
+      onAddBlock('AUDIO');
+    },
+    [onAddBlock],
+  );
+
+  const handleAudioSourceSelect = useCallback(
+    (source: 'upload' | 'existing') => {
+      setAudioMenuAnchor(null);
+      handleCloseAddMenu();
+      if (source === 'upload') {
+        audioFileInputRef.current?.click();
+      } else {
+        requestAudioPick(undefined, 'existing');
+        onAddBlock('AUDIO');
+      }
     },
     [onAddBlock, handleCloseAddMenu],
   );
@@ -650,6 +690,38 @@ export function EditorToolbar({
           editorContext={editorContext}
           onSelect={handleSelectBlockTool}
           disabled={disabled}
+        />
+
+        <Menu
+          anchorEl={audioMenuAnchor}
+          open={Boolean(audioMenuAnchor)}
+          onClose={() => setAudioMenuAnchor(null)}
+          anchorOrigin={{ vertical: 'center', horizontal: 'right' }}
+          transformOrigin={{ vertical: 'center', horizontal: 'left' }}
+          slotProps={{
+            paper: { sx: { minWidth: 220, borderRadius: 2, boxShadow: 3 } },
+          }}
+        >
+          <MenuItem onClick={() => handleAudioSourceSelect('upload')}>
+            <ListItemIcon>
+              <UploadIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary="Загрузить с компьютера" />
+          </MenuItem>
+          <MenuItem onClick={() => handleAudioSourceSelect('existing')}>
+            <ListItemIcon>
+              <LibraryIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary="Выбрать из упражнения" />
+          </MenuItem>
+        </Menu>
+
+        <input
+          ref={audioFileInputRef}
+          type="file"
+          accept="audio/*,.mp3,.wav,.ogg,.m4a,.weba"
+          style={{ display: 'none' }}
+          onChange={handleNativeAudioFileChange}
         />
       </>
     </Portal>

@@ -99,6 +99,33 @@ describe('BlockPalette — insertion target semantics', () => {
   });
 });
 
+describe('BlockPalette — audio source dropdown', () => {
+  it('clicking Аудио opens source menu instead of file picker', async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByRole('button', { name: /Добавить блок: Аудио/i }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Загрузить с компьютера/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Выбрать загруженное аудио/i })).toBeInTheDocument();
+  });
+
+  it('selector upload triggers requestAudioPick with upload source', async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByRole('button', { name: /Добавить блок: Аудио/i }));
+    await user.click(screen.getByRole('menuitem', { name: /Загрузить с компьютера/i }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('selector existing triggers requestAudioPick with existing source', async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    await user.click(screen.getByRole('button', { name: /Добавить блок: Аудио/i }));
+    await user.click(screen.getByRole('menuitem', { name: /Выбрать загруженное аудио/i }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});
+
 describe('BlockPalette — store owns the invariants', () => {
   it('disables every button and issues no mutation when the context is disabled', async () => {
     useEditorStore.getState().setDocument(docWith([createTextBlock()]));

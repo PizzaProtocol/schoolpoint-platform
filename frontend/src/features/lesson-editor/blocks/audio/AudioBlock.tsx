@@ -14,11 +14,12 @@ import { alpha } from '@mui/material/styles';
 import type { AudioBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { createAudioBlock } from '../../model/adapters';
+import { saveBlockLayout } from '../../model/blockLayout';
 import { useEditorStore } from '../../model/editorStore';
 import { useLessonAssetUpload } from '../../hooks/useLessonAsset';
 import { useLessonEditorContext } from '../../components/LessonEditorContext';
 import { SchoolPointAudioPlayer } from '../../../../shared/audio';
-import { consumeAudioPick } from './audioPickRequest';
+import { consumeAudioPick, consumeExistingAudioPick, subscribeAudioSource, consumePendingAudioFile } from './audioPickRequest';
 import { AUDIO_FILE_ACCEPT, MAX_AUDIO_BYTES, audioValidationMessage, validateAudioFileMeta } from './audioValidation';
 
 /**
@@ -164,14 +165,113 @@ export function AudioBlockEditor({
 
   const pickFile = (): void => fileInputRef.current?.click();
 
+  // Guaranteed delivery: if the menu command arrives after mount (or while
+  // the block is already present), handle it synchronously with user activation.
+  useEffect(() => {
+    if (readOnly || block.data.assetId) return;
+    const unsub = subscribeAudioSource((id, source) => {
+      if (id !== block.id || block.data.assetId) return;
+      if (source === 'upload') {
+        const file = consumePendingAudioFile();
+        if (file) {
+          upload.mutate(file, {
+            onSuccess: (asset) => {
+              commitAudioData((current) => ({
+                assetId: asset.assetUuid,
+                title: file.name.slice(0, 255),
+                ...(current.pinned === true ? { pinned: true as const } : {}),
+              }));
+            },
+          });
+        } else {
+          if (fileInputRef.current) {
+            consumeAudioPick(id);
+            fileInputRef.current.click();
+          }
+        }
+      } else if (source === 'existing') {
+        consumeExistingAudioPick(id);
+        openExistingPicker();
+      }
+    });
+    return () => unsub();
+    // Listener identity is stable; we only care about block.id changes implicitly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [block.id, readOnly, block.data.assetId]);
+
   // One-click flow: the palette/canvas toolbar requested an immediate picker
   // for this freshly created block — open it on mount (same user activation).
+  const uploadStartedRef = useRef(false);
+
   useEffect(() => {
-    if (!readOnly && !block.data.assetId && consumeAudioPick(block.id)) {
-      fileInputRef.current?.click();
+    if (readOnly || block.data.assetId) return;
+
+    const file = consumePendingAudioFile();
+    if (file && !uploadStartedRef.current) {
+      uploadStartedRef.current = true;
+      console.log('[AudioBlock] Начинаем загрузку файла из тулбара:', file.name, file.size, file.type);
+
+      const metaError = validateAudioFileMeta(file);
+      if (metaError) {
+        console.error('[AudioBlock] Ошибка валидации файла:', metaError);
+        setError(audioValidationMessage(metaError));
+        return;
+      }
+      setError(null);
+
+      (async () => {
+        try {
+          console.log('[AudioBlock] Отправляем HTTP-запрос на сервер...');
+          const asset: any = await upload.mutateAsync(file);
+          console.log('[AudioBlock] Ответ сервера (asset):', asset);
+
+          const assetUuid = asset?.assetUuid || asset?.id || asset?.assetStorageKey || asset?.uuid;
+          if (!assetUuid) {
+            console.error('[AudioBlock] В ответе сервера нет UUID ассета! Объект:', asset);
+            return;
+          }
+
+          commitAudioData((current) => ({
+            ...current,
+            assetId: assetUuid,
+            title: file.name.slice(0, 255),
+            pinned: true, // <-- ЗАКРЕПЛЕНО к верхнему блоку
+          }));
+
+          const store = useEditorStore.getState();
+          if (typeof store.setAudioPinned === 'function') {
+            store.setAudioPinned(block.id, true);
+          }
+
+          const targetY = 750;
+          const newPosition = { x: 0, y: targetY };
+          store.setBlockPositions([{ id: block.id, ...newPosition }]);
+
+          try {
+            saveBlockLayout(lessonId, block.id, newPosition);
+          } catch {
+            // Игнорируем ошибку сохранения макета
+          }
+
+          setTimeout(() => {
+            const nodeEl = document.querySelector(`[data-id="${block.id}"]`) || document.querySelector('.react-flow__node-audio');
+            if (nodeEl) {
+              nodeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }, 100);
+
+          console.log('[AudioBlock] Плеер размещён в видимой зоне y =', targetY);
+        } catch (err: any) {
+          console.error('[AudioBlock] Ошибка при загрузке аудио:', err);
+          setError(err?.message || 'Не удалось загрузить аудио на сервер');
+        }
+      })();
+      return;
     }
-    // Mount-only: the request is single-shot by construction.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    if (consumeExistingAudioPick(block.id)) {
+      void openExistingPicker();
+    }
   }, []);
 
   const onFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -243,6 +343,44 @@ export function AudioBlockEditor({
     pickFile();
   };
 
+  // Extracted so BOTH the empty-block shell and the loaded-player branch can
+  // render it. Previously the dialog lived only in the player branch, so on a
+  // fresh block (no assetId yet) `openExistingPicker()` set state but nothing
+  // rendered — the picker never appeared. Keep this single definition.
+  const pickerDialog = pickerOpen ? (
+    <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} maxWidth="sm" fullWidth aria-labelledby="audio-picker-title">
+      <DialogTitle id="audio-picker-title">Выбрать существующее аудио</DialogTitle>
+      <DialogContent>
+        <TextField
+          size="small"
+          fullWidth
+          placeholder="Поиск по названию..."
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); loadAvailableAssets(e.target.value); }}
+          variant="outlined"
+          sx={{ mb: 2 }}
+        />
+        {pickerLoading && <CircularProgress size={20} />}
+        {pickerError && <Alert severity="error">{pickerError}</Alert>}
+        {!pickerLoading && !pickerError && availableAssets.length === 0 && (
+          <Typography variant="body2" color="text.secondary">Нет доступных аудиофайлов.</Typography>
+        )}
+        <List>
+          {availableAssets.map((asset) => (
+            <ListItem key={asset.assetStorageKey} divider>
+              <ListItemButton onClick={() => handleSelectAsset(asset)}>
+                <ListItemText primary={asset.title || 'Аудио'} secondary={asset.mimeType} />
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => { setPickerOpen(false); setSearchQuery(''); }}>Отмена</Button>
+      </DialogActions>
+    </Dialog>
+  ) : null;
+
   if (!block.data.assetId) {
     // An asset-less shell is a transient editor state (fresh block, cancelled
     // picker, upload never completed) and is omitted from the save payload, so
@@ -300,11 +438,14 @@ export function AudioBlockEditor({
           }}
           aria-label={readOnly ? undefined : 'Загрузить аудио'}
         >
-          <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
-            <Typography variant="caption" component="button" onClick={(e: any) => { e.stopPropagation(); openExistingPicker(); }} sx={{ color: 'primary.main', cursor: 'pointer', textDecoration: 'underline', bgcolor: 'transparent', border: 'none', p: 0 }}>
-              Выбрать существующее аудио
-            </Typography>
-          </Box>
+          <Button
+            size="small"
+            variant="text"
+            onClick={(e) => { e.stopPropagation(); void openExistingPicker(); }}
+            sx={{ textTransform: 'none', mt: 0.25 }}
+          >
+            Выбрать существующее аудио
+          </Button>
           {pending ? <CircularProgress size={24} /> : readOnly ? <AudioIcon /> : <UploadIcon />}
           <Typography variant="body2">
             {pending ? 'Загрузка…' : readOnly ? 'Аудио' : 'Загрузить аудио'}
@@ -325,6 +466,7 @@ export function AudioBlockEditor({
             Не удалось загрузить аудио. Проверьте размер и формат или повторите попытку.
           </Alert>
         )}
+        {pickerDialog}
       </Box>
     );
   }
@@ -470,39 +612,7 @@ export function AudioBlockEditor({
           Не удалось загрузить аудио. Проверьте размер и формат или повторите попытку.
         </Alert>
       )}
-      {pickerOpen && (
-        <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>Выбрать существующее аудио</DialogTitle>
-          <DialogContent>
-            <TextField
-              size="small"
-              fullWidth
-              placeholder="Поиск по названию..."
-              value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); loadAvailableAssets(e.target.value); }}
-              variant="outlined"
-              sx={{ mb: 2 }}
-            />
-            {pickerLoading && <CircularProgress size={20} />}
-            {pickerError && <Alert severity="error">{pickerError}</Alert>}
-            {!pickerLoading && !pickerError && availableAssets.length === 0 && (
-              <Typography variant="body2" color="text.secondary">Нет доступных аудиофайлов.</Typography>
-            )}
-            <List>
-              {availableAssets.map((asset) => (
-                <ListItem key={asset.assetStorageKey} divider>
-                  <ListItemButton onClick={() => handleSelectAsset(asset)}>
-                    <ListItemText primary={asset.title || 'Аудио'} secondary={asset.mimeType} />
-                  </ListItemButton>
-                </ListItem>
-              ))}
-            </List>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => { setPickerOpen(false); setSearchQuery(''); }}>Отмена</Button>
-          </DialogActions>
-        </Dialog>
-      )}
+      {pickerDialog}
     </Box>
   );
 }

@@ -3,11 +3,15 @@ package ru.ildar.schoolpoint.media.application.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.common.util.SearchPatternUtil;
+import ru.ildar.schoolpoint.education.domain.model.Lesson;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -18,6 +22,7 @@ import java.util.List;
 public class MediaAssetQueryService {
 
     private final MediaAssetRepository mediaAssetRepository;
+    private final EducationLessonRepository lessonRepository;
 
     public MediaAssetResponse toResponse(MediaAsset asset) {
         return new MediaAssetResponse(
@@ -58,5 +63,29 @@ public class MediaAssetQueryService {
      */
     public List<MediaAsset> findAvailableUploads(Long userId, AssetType assetType, String searchPattern) {
         return mediaAssetRepository.findAvailableUploads(userId, assetType, searchPattern);
+    }
+
+    /**
+     * Candidates for the lesson-editor existing-audio picker: the caller's own
+     * lesson-less {@code AUDIO} uploads plus — when a {@code lessonId} is
+     * supplied — the {@code AUDIO} assets already owned by that lesson.
+     * <p>
+     * The lesson (when given) must exist and be editable (archived lessons are
+     * rejected — fail closed, same rule as the upload pipeline). The raw search
+     * string is normalized here into a safe {@code LIKE} pattern
+     * ({@link SearchPatternUtil}), the single normalization point for this
+     * endpoint.
+     */
+    public List<MediaAsset> findAvailableAudioForLessonPicker(Long userId, Long lessonId, String rawSearch) {
+        String pattern = SearchPatternUtil.normalizeSearchPattern(rawSearch);
+        List<MediaAsset> candidates = new ArrayList<>(
+                mediaAssetRepository.findAvailableUploads(userId, AssetType.AUDIO, pattern));
+        if (lessonId != null) {
+            Lesson lesson = lessonRepository.findByIdAndIsDeletedFalse(lessonId)
+                    .orElseThrow(() -> new NotFoundException("Lesson not found: " + lessonId));
+            lesson.ensureEditable();
+            candidates.addAll(mediaAssetRepository.findLessonAssets(lessonId, AssetType.AUDIO, pattern));
+        }
+        return candidates;
     }
 }

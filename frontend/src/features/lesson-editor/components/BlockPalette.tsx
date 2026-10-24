@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { Box, Tooltip, Typography } from '@mui/material';
+import type { ReactNode, MouseEvent } from 'react';
+import { useState } from 'react';
+import { Box, Tooltip, Typography, Menu, MenuItem } from '@mui/material';
 import { getPaletteDefinitions } from '../registry/blockRegistry';
 import { useEditorStore } from '../model/editorStore';
 import type { LessonBlockType } from '../model/types';
@@ -28,8 +29,11 @@ import { usePdfPanelStore } from '../model/pdfPanelStore';
 export function BlockPalette(): ReactNode {
   const definitions = getPaletteDefinitions();
   const { disabled, lessonId } = useLessonEditorContext();
+  const [audioMenuAnchor, setAudioMenuAnchor] = useState<HTMLElement | null>(null);
+  const [pendingAudioId, setPendingAudioId] = useState<string | null>(null);
+  const audioMenuOpen = audioMenuAnchor != null;
 
-  const insertAfterSelection = (type: LessonBlockType): void => {
+  const insertAfterSelection = (type: LessonBlockType, event?: MouseEvent<HTMLElement>): void => {
     const { document, selectedBlockId, insertBlockAt } = useEditorStore.getState();
     const blocks = document.blocks;
     // Anchor = explicit selection, else the LAST canvas block (pinned AUDIO
@@ -80,9 +84,13 @@ export function BlockPalette(): ReactNode {
     if (type === 'IMAGE' && id != null) {
       requestImagePick(id);
     }
-    // Same one-click flow for AUDIO.
+    // AUDIO shows a source-selection menu instead of opening picker immediately.
     if (type === 'AUDIO' && id != null) {
-      requestAudioPick(id);
+      if (event?.currentTarget) {
+        setPendingAudioId(id);
+        setAudioMenuAnchor(event.currentTarget as HTMLElement);
+      }
+      return;
     }
     // Same one-click flow for PDF. `requestPdfPick` opens the native picker
     // synchronously and MUST stay in this click handler: moving it into an
@@ -140,7 +148,7 @@ export function BlockPalette(): ReactNode {
               type="button"
               disabled={disabled}
               aria-label={`Добавить блок: ${definition.label}`}
-              onClick={() => insertAfterSelection(definition.type)}
+              onClick={(e: MouseEvent<HTMLElement>) => insertAfterSelection(definition.type, e)}
               sx={{
                 display: 'flex',
                 alignItems: 'center',
@@ -179,6 +187,32 @@ export function BlockPalette(): ReactNode {
           </Box>
         </Tooltip>
       ))}
+
+      {/* Audio source selection menu */}
+      <Menu open={audioMenuOpen} anchorEl={audioMenuAnchor} onClose={() => setAudioMenuAnchor(null)}>
+        <MenuItem
+          onClick={() => {
+            setAudioMenuAnchor(null);
+            if (pendingAudioId) {
+              requestAudioPick(pendingAudioId, 'upload');
+              setPendingAudioId(null);
+            }
+          }}
+        >
+          Загрузить с компьютера
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setAudioMenuAnchor(null);
+            if (pendingAudioId) {
+              requestAudioPick(pendingAudioId, 'existing');
+              setPendingAudioId(null);
+            }
+          }}
+        >
+          Выбрать загруженное аудио
+        </MenuItem>
+      </Menu>
     </Box>
   );
 }

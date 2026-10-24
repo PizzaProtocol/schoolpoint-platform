@@ -1,12 +1,17 @@
 package ru.ildar.schoolpoint.media.application.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+import ru.ildar.schoolpoint.context.SchoolContext;
+import ru.ildar.schoolpoint.education.application.port.out.ExerciseAudioDocumentPersistencePort;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
+import ru.ildar.schoolpoint.education.domain.model.audio.ExerciseAudioDocumentEntity;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
@@ -40,6 +45,9 @@ public class MediaUploadService {
     private final MediaStorage mediaStorage;
     private final MediaProperties mediaProperties;
     private final MediaAssetQueryService mediaAssetQueryService;
+    private final ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    private final ExercisePersistencePort exercisePersistencePort;
+    private final SchoolContext schoolContext;
 
     @Transactional
     public MediaAssetResponse upload(Long lessonId, MultipartFile file, Long userId) {

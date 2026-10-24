@@ -25,7 +25,6 @@ import type { AddBlockTool } from '../../../shared/editor/toolbar';
 import { CanvasControls, CanvasZoomInput, stepZoom } from '../../../shared/editor/canvas';
 import { addBlockToolToLessonType } from './addBlockToolAdapter';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
-import { requestAudioPick } from '../blocks/audio/audioPickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 import { requestEpubPick } from '../blocks/epub/epubPickRequest';
 import { TextNode, TEXT_NODE_INITIAL_WIDTH, TEXT_NODE_INITIAL_HEIGHT } from './TextNode';
@@ -2302,15 +2301,20 @@ function CanvasContent(): ReactNode {
       // overlay sizes. The new block itself is excluded by construction.
       const prevBlocks = store.document.blocks;
       const id = store.insertBlockAt(type, store.document.blocks.length);
-      // One-click media flows (IMAGE/AUDIO/PDF): open the native picker
+      // One-click media flows (IMAGE/PDF): open the native picker
       // synchronously in this click handler — the `input.click()` MUST stay
       // here (user activation); moving it into an effect/async continuation
       // makes Chrome reject the dialog. Same contract as BlockPalette.
       if (type === 'IMAGE' && id != null) {
         requestImagePick(id);
       }
+      // AUDIO does NOT auto-open the file picker here. The source-selection
+      // menu (rendered by BlockPalette) is the single entry point for choosing
+      // between upload and existing-asset. Creating the block without calling
+      // requestAudioPick keeps the file picker closed until the user explicitly
+      // picks a source from the menu or interacts with the block dropzone.
       if (type === 'AUDIO' && id != null) {
-        requestAudioPick(id);
+        // Intentionally no requestAudioPick call here.
       }
       if (type === 'PDF' && id != null) {
         requestPdfPick(id);

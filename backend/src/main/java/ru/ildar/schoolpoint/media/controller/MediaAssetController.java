@@ -78,17 +78,39 @@ public class MediaAssetController {
     }
 
     @GetMapping("/assets/available-audio")
-    @Operation(summary = "List available audio assets for lesson picker", description = "Audio-only, user-owned, lesson-less uploads. Returns metadata (no file bytes, no internal paths).")
+    @Operation(summary = "List available audio assets for lesson picker",
+            description = "Audio-only picker candidates for the lesson editor: the caller's own lesson-less "
+                    + "uploads plus (when lessonId is given) the AUDIO assets already owned by that lesson. "
+                    + "Returns metadata (no file bytes, no internal paths); lessonOwned tells the client "
+                    + "which candidates can be committed into a document block without a server-side import.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
     public List<ru.ildar.schoolpoint.education.application.dto.audio.AvailableAudioAssetDto> availableAudioAssets(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long lessonId,
             CurrentUser currentUser
     ) {
-        List<MediaAsset> assets = mediaAssetQueryService.findAvailableUploads(
-                currentUser.userId(), ru.ildar.schoolpoint.media.domain.model.AssetType.AUDIO, search);
+        List<MediaAsset> assets = mediaAssetQueryService
+                .findAvailableAudioForLessonPicker(currentUser.userId(), lessonId, search);
         return assets.stream().map(a -> new ru.ildar.schoolpoint.education.application.dto.audio.AvailableAudioAssetDto(
-                a.getStorageKey().toString(), a.getOriginalName(), a.getSizeBytes(), a.getMimeType(), false
+                a.getStorageKey().toString(), a.getOriginalName(), a.getSizeBytes(), a.getMimeType(), false,
+                a.getLesson() != null
         )).toList();
+    }
+
+    @PostMapping("/lessons/{lessonId}/assets/import-audio")
+    @Operation(summary = "Import existing audio into the lesson",
+            description = "Copies an existing lesson-less AUDIO asset (the caller's own upload or one referenced "
+                    + "by a visible exercise audio document) into the lesson as a NEW lesson-owned media asset. "
+                    + "The copy runs server-side — no bytes are sent from the client — and the response uses the "
+                    + "same shape as the upload endpoint, so the lesson document can reference the returned "
+                    + "assetUuid like any uploaded file. Lesson-owned assets of OTHER lessons are never importable.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
+    public MediaAssetResponse importAudio(
+            @PathVariable Long lessonId,
+            @RequestParam("assetStorageKey") String assetStorageKey,
+            CurrentUser currentUser
+    ) {
+        return mediaUploadService.importAudioAsset(lessonId, assetStorageKey, currentUser.userId());
     }
 
     @GetMapping("/assets/{assetUuid}/download")
