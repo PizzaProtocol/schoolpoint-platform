@@ -116,6 +116,8 @@ export const SYSTEM_ROUTES = {
   settings:         `${ROUTES.system}/settings` as const,
   staff:            `${ROUTES.system}/staff` as const,
   accessRecovery:   `${ROUTES.system}/access-recovery` as const,
+  mediaLibrary:     `${ROUTES.system}/media` as const,
+  mediaAssets:      `${ROUTES.system}/media/assets` as const,
 } as const;
 
 /**

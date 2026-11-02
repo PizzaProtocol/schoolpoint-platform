@@ -284,6 +284,9 @@ public final class PermissionCode {
     public static final String SYSTEM_WORKSPACE_ACCESS = "SYSTEM_WORKSPACE_ACCESS";
     public static final String ADMIN_WORKSPACE_ACCESS = "ADMIN_WORKSPACE_ACCESS";
     public static final String CONTENT_WORKSPACE_ACCESS = "CONTENT_WORKSPACE_ACCESS";
+    public static final String MEDIA_ASSET_VIEW = "MEDIA_ASSET_VIEW";
+    public static final String MEDIA_ASSET_DELETE = "MEDIA_ASSET_DELETE";
+    public static final String MEDIA_ASSET_MANAGE = "MEDIA_ASSET_MANAGE";
     public static final String TEACHER_WORKSPACE_ACCESS = "TEACHER_WORKSPACE_ACCESS";
     public static final String STUDENT_WORKSPACE_ACCESS = "STUDENT_WORKSPACE_ACCESS";
     public static final String PARENT_WORKSPACE_ACCESS = "PARENT_WORKSPACE_ACCESS";

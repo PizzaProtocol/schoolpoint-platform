@@ -48,6 +48,7 @@ import ViewListIcon from '@mui/icons-material/ViewList';
 import FunctionsIcon from '@mui/icons-material/Functions';
 import ShieldIcon from '@mui/icons-material/Shield';
 import ConstructionIcon from '@mui/icons-material/Construction';
+import DescriptionIcon from '@mui/icons-material/Description';
 
 const ICON_MAP: Record<string, SvgIconComponent> = {
   dashboard: DashboardIcon,
@@ -101,6 +102,7 @@ const ICON_MAP: Record<string, SvgIconComponent> = {
   stairs: FunctionsIcon,
   construction: ConstructionIcon,
   build: ConstructionIcon,
+  description: DescriptionIcon,
 };
 
 export function getIconByName(name: string | undefined): SvgIconComponent | null {

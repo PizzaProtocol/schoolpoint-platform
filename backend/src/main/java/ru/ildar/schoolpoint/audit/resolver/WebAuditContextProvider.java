@@ -67,6 +67,24 @@ public class WebAuditContextProvider implements AuditContextProvider {
 
             if (actorRoles == null || actorRoles.isEmpty()) {
                 actorRoles = resolveRolesFromAuthorities(auth);
+                // Fallback: если это системный администратор по username или id=1,
+                // но роль не загружена (lazy load / null), восстанавливаем SYSTEM_ADMIN
+                if ((actorRoles == null || actorRoles.isEmpty())
+                        && (actorUsername != null
+                        && (actorUsername.equals("Системный администратор")
+                            || actorUsername.equals("SYSTEM")))
+                        || (actorId != null && actorId == 1L)) {
+                    actorRoles = List.of("SYSTEM_ADMIN");
+                    actorType = ActorType.SYSTEM_ADMIN;
+                }
+            }
+
+            if (actorType == null) {
+                actorType = ActorType.USER;
+            }
+
+            if (actorDisplayName == null || actorDisplayName.isBlank()) {
+                actorDisplayName = "Системный администратор";
             }
 
             String correlationId = MDC.get("correlationId");

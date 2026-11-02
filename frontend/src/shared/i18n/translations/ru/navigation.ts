@@ -21,6 +21,8 @@ export const navigation = {
   contentDashboard: 'Дашборд контента',
   educationalStructure: 'Образовательная структура',
   media: 'Медиа',
+  mediaAssets: 'Файлы / Медиа-активы',
+  exerciseDocuments: 'Документы упражнений',
   publication: 'Публикация',
   dashboard: 'Главная',
   myDashboard: 'Обзор системы',

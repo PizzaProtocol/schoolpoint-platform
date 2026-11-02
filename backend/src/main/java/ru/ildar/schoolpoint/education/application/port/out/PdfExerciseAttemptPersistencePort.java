@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.education.application.port.out;
 
+import java.util.UUID;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseAttemptEntity;
 
 /**
@@ -10,4 +11,8 @@ import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseAttemptEntity;
 public interface PdfExerciseAttemptPersistencePort {
 
     <S extends PdfExerciseAttemptEntity> S save(S attempt);
+
+    long countByPdfDocumentId(UUID pdfDocumentId);
+
+    java.util.List<DocumentAttemptCountProjection> countByPdfDocumentIds(java.util.List<java.util.UUID> pdfDocumentIds);
 }

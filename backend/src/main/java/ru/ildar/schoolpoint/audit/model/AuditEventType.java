@@ -436,6 +436,26 @@ public enum AuditEventType {
     GRADE_LEVEL_DELETED(AuditEventCategory.REFERENCE_DATA),
     GRADE_LEVEL_DELETE_FAILED(AuditEventCategory.REFERENCE_DATA),
 
+    MEDIA_ASSET_HARD_DELETE_REQUESTED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_HARD_DELETED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_HARD_DELETE_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_SOFT_DELETED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_RESTORED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_DETACH_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_DETACHED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_ATTACH_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_ATTACHED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_CREATED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_CREATE_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_DELETED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    MEDIA_ASSET_DELETE_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+
+    PDF_EXERCISE_DOCUMENT_SOFT_DELETED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    PDF_EXERCISE_DOCUMENT_RESTORED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    IMAGE_EXERCISE_DOCUMENT_SOFT_DELETED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    IMAGE_EXERCISE_DOCUMENT_RESTORED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    EXERCISE_AUDIO_DOCUMENT_SOFT_DELETED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
+    EXERCISE_AUDIO_DOCUMENT_RESTORED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM),
     OPERATION_FAILED(AuditEventCategory.SYSTEM, RiskLevel.MEDIUM);
 
     private final AuditEventCategory category;

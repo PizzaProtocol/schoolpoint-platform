@@ -20,6 +20,9 @@ import ru.ildar.schoolpoint.education.domain.document.BlockType;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.education.domain.model.ExerciseStatus;
 import ru.ildar.schoolpoint.education.domain.model.audio.ExerciseAudioDocumentEntity;
+import ru.ildar.schoolpoint.audit.dsl.Audit;
+import ru.ildar.schoolpoint.audit.model.AuditEventType;
+import ru.ildar.schoolpoint.audit.model.StringAuditDetails;
 import ru.ildar.schoolpoint.media.application.service.MediaAssetQueryService;
 import ru.ildar.schoolpoint.media.application.service.MediaUploadService;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
@@ -54,6 +57,7 @@ public class ExerciseAudioService {
     private final PermissionResolver permissionResolver;
     private final MediaAssetQueryService mediaAssetQueryService;
     private final MediaUploadService mediaUploadService;
+    private final Audit audit;
 
     // ── Read ─────────────────────────────────────────────────────────────
 
@@ -187,6 +191,12 @@ public class ExerciseAudioService {
         } catch (IllegalArgumentException e) {
             throw new BusinessException(e.getMessage());
         }
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_ATTACHED,
+                        "MEDIA_ASSET", String.valueOf(mediaAsset.getId()), mediaAsset.getOriginalName(),
+                        new StringAuditDetails("{\"linkType\":\"AUDIO_DOCUMENT\",\"targetEntityId\":\"" + exerciseId + "\"}"))
+                .by(currentUserId, null, null, null)
+                .commit();
         return mapDocumentToDto(saved);
     }
 
@@ -211,7 +221,10 @@ public class ExerciseAudioService {
                                                    String title, Long currentUserId) {
         Exercise exercise = requireExerciseEditable(exerciseId, currentUserId);
 
-        MediaAsset mediaAsset = mediaAssetQueryService.requireAssetByStorageKey(assetStorageKey);
+        MediaAsset mediaAsset = mediaAssetQueryService.requireAssetByStorageKeyWithLock(assetStorageKey);
+        if (mediaAsset.isDeleted()) {
+            throw new NotFoundException("Media asset not found: " + assetStorageKey);
+        }
         requireCompatibleAsset(mediaAsset);
         requireAssetAvailableToUser(mediaAsset, currentUserId);
 
@@ -224,6 +237,12 @@ public class ExerciseAudioService {
         } catch (IllegalArgumentException e) {
             throw new BusinessException(e.getMessage());
         }
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_ATTACHED,
+                        "MEDIA_ASSET", String.valueOf(mediaAsset.getId()), mediaAsset.getOriginalName(),
+                        new StringAuditDetails("{\"linkType\":\"AUDIO_DOCUMENT\",\"targetEntityId\":\"" + exerciseId + "\"}"))
+                .by(currentUserId, null, null, null)
+                .commit();
         return mapDocumentToDto(saved);
     }
 
@@ -312,7 +331,14 @@ public class ExerciseAudioService {
         requireExerciseEditable(exerciseId, currentUserId);
         ExerciseAudioDocumentEntity document = requireDocumentInExercise(exerciseId, audioId);
         document.markDeleted(currentUserId);
-        audioDocumentPort.save(document);
+        ExerciseAudioDocumentEntity saved = audioDocumentPort.save(document);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_DETACHED,
+                        "MEDIA_ASSET", String.valueOf(saved.getMediaAsset() != null ? saved.getMediaAsset().getId() : null),
+                        saved.getMediaAsset() != null ? saved.getMediaAsset().getOriginalName() : null,
+                        new StringAuditDetails("{\"linkType\":\"AUDIO_DOCUMENT\",\"targetEntityId\":\"" + exerciseId + "\"}"))
+                .by(currentUserId, null, null, null)
+                .commit();
     }
 
     // ── Authorization ────────────────────────────────────────────────────

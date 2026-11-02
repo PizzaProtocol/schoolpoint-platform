@@ -14,6 +14,10 @@ import { AuditEventsPage } from '../audit/pages/AuditEventsPage';
 import { SystemHealthPage } from '../system-admin/health/pages/SystemHealthPage';
 import { PlatformSettingsPage } from '../settings/pages/PlatformSettingsPage';
 import { AccessRecoveryPage } from '../access-recovery/pages/AccessRecoveryPage';
+import { AdminMediaAssetsPage } from '../media/pages/AdminMediaAssetsPage';
+import { MediaManagementPage } from '../media/pages/MediaManagementPage';
+import { AdminMediaStoragePage } from '../media/pages/AdminMediaStoragePage';
+import { AdminMediaDocumentPage } from '../media/pages/AdminMediaDocumentPage';
 
 const systemAdminRoutes: RouteObject[] = [
   { index: true, element: <PermissionGuard permission={PermissionCode.DASHBOARD_VIEW} behavior="redirect"><SystemAdminDashboardPage /></PermissionGuard> },
@@ -28,6 +32,14 @@ const systemAdminRoutes: RouteObject[] = [
   { path: 'system-health', element: <PermissionGuard permission={PermissionCode.SYSTEM_HEALTH_VIEW} behavior="redirect"><SystemHealthPage /></PermissionGuard> },
   { path: 'settings', element: <PermissionGuard permission={PermissionCode.SETTINGS_VIEW} behavior="redirect"><PlatformSettingsPage /></PermissionGuard> },
   { path: 'access-recovery', element: <PermissionGuard permission={PermissionCode.ACCESS_RECOVERY_VIEW} behavior="redirect"><AccessRecoveryPage /></PermissionGuard> },
+  { path: 'media/assets', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaAssetsPage /></PermissionGuard> },
+  { path: 'media', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><MediaManagementPage /></PermissionGuard> },
+  { path: 'media/images', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaAssetsPage /></PermissionGuard> },
+  { path: 'media/audio', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaAssetsPage /></PermissionGuard> },
+  { path: 'media/video', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaAssetsPage /></PermissionGuard> },
+  { path: 'media/documents', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaAssetsPage /></PermissionGuard> },
+  { path: 'media/exercise-documents', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaDocumentPage /></PermissionGuard> },
+  { path: 'media/storage', element: <PermissionGuard permission={PermissionCode.MEDIA_ASSET_VIEW} behavior="redirect"><AdminMediaStoragePage /></PermissionGuard> },
   {
     path: 'developer',
     element: <DeveloperLayout />,

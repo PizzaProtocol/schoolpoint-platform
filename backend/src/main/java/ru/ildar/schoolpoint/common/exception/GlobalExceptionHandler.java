@@ -13,6 +13,8 @@ import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import ru.ildar.schoolpoint.common.exception.StorageConflictException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
@@ -169,6 +171,21 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.CONFLICT)
                 .body(new ErrorResponse("Resource was modified by another user. Please refresh and retry.",
                         "optimistic-lock"));
+    }
+
+    @ExceptionHandler(StorageConflictException.class)
+    public ResponseEntity<ErrorResponse> handleConflict(StorageConflictException ex) {
+        log.warn("Conflict: {} (code={})", ex.getMessage(), ex.getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse(ex.getMessage(), ex.getCode(), null, null, null, null, ex.getDetails()));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResourceFound(NoResourceFoundException ex) {
+        log.warn("Resource not found: {}", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse("Resource not found", "NOT_FOUND"));
     }
 
     @ExceptionHandler(Exception.class)

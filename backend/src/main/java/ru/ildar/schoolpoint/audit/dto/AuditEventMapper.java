@@ -30,9 +30,16 @@ public class AuditEventMapper {
     }
 
     public AuditEventResponse toResponse(AuditEventEntity entity) {
-        String targetType = entity.getTargetType() != null
-            ? ResourceTypeConverter.fromValue(entity.getTargetType()).name()
-            : null;
+        // Derive canonical resource type from targetType (string) to keep
+        // historical events consistent when entity.getResourceType() is stale.
+        ru.ildar.schoolpoint.audit.model.ResourceType derivedResourceType =
+            entity.getTargetType() != null
+                ? ResourceTypeConverter.fromValue(entity.getTargetType())
+                : entity.getResourceType();
+
+        String targetType = derivedResourceType != null
+            ? derivedResourceType.name()
+            : (entity.getTargetType() != null ? ResourceTypeConverter.fromValue(entity.getTargetType()).name() : null);
 
         TargetDto target = new TargetDto(
             targetType,
@@ -42,7 +49,7 @@ public class AuditEventMapper {
         );
 
         String targetDisplay = resourceTypeFormatter.format(
-            entity.getResourceType(), target
+            derivedResourceType, target
         );
 
         String eventDisplayName = eventNameResolver.resolveDisplayName(entity.getEventType());
@@ -58,11 +65,11 @@ public class AuditEventMapper {
         );
 
         String entityDisplayName = resourceTypeFormatter.resolveEntityDisplayName(
-            entity.getResourceType(), target
+            derivedResourceType, target
         );
 
         String entityDisplayType = resourceTypeFormatter.resolveEntityDisplayType(
-            entity.getResourceType()
+            derivedResourceType
         );
 
         List<ChangeEntry> changeSet = changeSetBuilder.build(entity.getDetails());
@@ -78,7 +85,7 @@ public class AuditEventMapper {
             new AuditActorDto(entity.getActorId(), entity.getActorUsername(),
                 entity.getActorDisplayName(), entity.getActorRoles()),
             entity.getActorType(),
-            entity.getResourceType(),
+            derivedResourceType,
             target,
             eventDisplayName,
             resultDisplay,

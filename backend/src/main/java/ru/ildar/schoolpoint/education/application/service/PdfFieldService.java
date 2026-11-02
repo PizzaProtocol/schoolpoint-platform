@@ -25,6 +25,9 @@ import ru.ildar.schoolpoint.education.domain.document.BlockType;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseAnnotationEntity;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseDocumentEntity;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseFieldEntity;
+import ru.ildar.schoolpoint.audit.dsl.Audit;
+import ru.ildar.schoolpoint.audit.model.AuditEventType;
+import ru.ildar.schoolpoint.audit.model.StringAuditDetails;
 import ru.ildar.schoolpoint.media.application.service.MediaStorage;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
@@ -57,6 +60,7 @@ public class PdfFieldService {
     private final PermissionResolver permissionResolver;
     private final MediaAssetRepository mediaAssetRepository;
     private final MediaStorage mediaStorage;
+    private final Audit audit;
 
     // ── Read ─────────────────────────────────────────────────────────────
 
@@ -160,8 +164,11 @@ public class PdfFieldService {
         Exercise exercise = exercisePersistencePort.findByIdAndSchoolId(exerciseId, resolveSchoolId())
                 .orElseThrow(() -> new NotFoundException("Exercise not found: " + exerciseId));
 
-        MediaAsset mediaAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
+        MediaAsset mediaAsset = mediaAssetRepository.findByIdWithLock(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        if (mediaAsset.isDeleted()) {
+            throw new NotFoundException("Media asset not found: " + mediaAssetId);
+        }
         requireCompatibleAsset(mediaAsset, BlockType.PDF);
 
         PdfExerciseDocumentEntity document = new PdfExerciseDocumentEntity(
@@ -185,6 +192,12 @@ public class PdfFieldService {
         }
 
         PdfExerciseDocumentEntity saved = pdfDocumentPort.save(document);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_ATTACHED,
+                        "MEDIA_ASSET", String.valueOf(mediaAsset.getId()), mediaAsset.getOriginalName(),
+                        new StringAuditDetails("{\"linkType\":\"PDF_DOCUMENT\",\"targetEntityId\":\"" + exerciseId + "\"}"))
+                .by(currentUserId, null, null, null)
+                .commit();
         return mapDocumentToDto(saved, List.of());
     }
 
@@ -203,8 +216,11 @@ public class PdfFieldService {
         Exercise exercise = exercisePersistencePort.findByIdAndSchoolId(exerciseId, resolveSchoolId())
                 .orElseThrow(() -> new NotFoundException("Exercise not found: " + exerciseId));
 
-        MediaAsset mediaAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
+        MediaAsset mediaAsset = mediaAssetRepository.findByIdWithLock(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        if (mediaAsset.isDeleted()) {
+            throw new NotFoundException("Media asset not found: " + mediaAssetId);
+        }
         requireCompatibleAsset(mediaAsset, BlockType.IMAGE);
         if (mediaAsset.getMimeType() == null || !mediaAsset.getMimeType().startsWith("image/")) {
             throw new BusinessException("Media asset is not an image: " + mediaAssetId);
@@ -234,6 +250,12 @@ public class PdfFieldService {
         }
 
         PdfExerciseDocumentEntity saved = pdfDocumentPort.save(document);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_ATTACHED,
+                        "MEDIA_ASSET", String.valueOf(mediaAsset.getId()), mediaAsset.getOriginalName(),
+                        new StringAuditDetails("{\"linkType\":\"PDF_DOCUMENT\",\"targetEntityId\":\"" + exerciseId + "\"}"))
+                .by(currentUserId, null, null, null)
+                .commit();
         return mapDocumentToDto(saved, List.of());
     }
 
@@ -332,8 +354,11 @@ public class PdfFieldService {
         if (document.isImage()) {
             throw new BusinessException("Use the image file endpoint for IMAGE documents");
         }
-        MediaAsset newAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
+        MediaAsset newAsset = mediaAssetRepository.findByIdWithLock(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        if (newAsset.isDeleted()) {
+            throw new NotFoundException("Media asset not found: " + mediaAssetId);
+        }
         requireCompatibleAsset(newAsset, BlockType.PDF);
         document.updateFile(newAsset, pageCount, currentUserId);
         if (sourcePageIndices != null) {
@@ -359,8 +384,11 @@ public class PdfFieldService {
         if (!document.isImage()) {
             throw new BusinessException("Use the PDF file endpoint for PDF documents");
         }
-        MediaAsset newAsset = mediaAssetRepository.findByIdAndIsDeletedFalse(mediaAssetId)
+        MediaAsset newAsset = mediaAssetRepository.findByIdWithLock(mediaAssetId)
                 .orElseThrow(() -> new NotFoundException("Media asset not found: " + mediaAssetId));
+        if (newAsset.isDeleted()) {
+            throw new NotFoundException("Media asset not found: " + mediaAssetId);
+        }
         requireCompatibleAsset(newAsset, BlockType.IMAGE);
         if (newAsset.getMimeType() == null || !newAsset.getMimeType().startsWith("image/")) {
             throw new BusinessException("Media asset is not an image: " + mediaAssetId);

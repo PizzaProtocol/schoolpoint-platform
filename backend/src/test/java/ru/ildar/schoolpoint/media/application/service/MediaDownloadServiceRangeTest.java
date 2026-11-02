@@ -9,6 +9,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.service.LessonAccessGuard;
 
+import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,6 +33,8 @@ class MediaDownloadServiceRangeTest {
     private MediaStorage mediaStorage;
     @Mock
     private LessonAccessGuard lessonAccessGuard;
+    @Mock
+    private MediaAssetRepository mediaAssetRepository;
 
     private MediaDownloadService service;
 
@@ -91,7 +95,7 @@ class MediaDownloadServiceRangeTest {
                 new ru.ildar.schoolpoint.media.config.MediaProperties();
         properties.setStoragePath(tempDir.toString());
         ru.ildar.schoolpoint.media.infrastructure.storage.LocalFileStorage realStorage =
-                new ru.ildar.schoolpoint.media.infrastructure.storage.LocalFileStorage(properties);
+                new ru.ildar.schoolpoint.media.infrastructure.storage.LocalFileStorage(properties, mediaAssetRepository);
         MediaDownloadService realService =
                 new MediaDownloadService(mediaAssetQueryService, realStorage, lessonAccessGuard);
 

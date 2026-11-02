@@ -21,6 +21,7 @@ registerRenderer('role_assignment', RoleAssignmentRenderer);
 registerRenderer('error_details', ErrorRenderer);
 registerRenderer('content_details', ContentRenderer);
 registerRenderer('legacy_string', StringRenderer);
+registerRenderer('legacy_string@1', StringRenderer);
 
 interface AuditDetailsRendererProps {
   details: Record<string, unknown> | null;

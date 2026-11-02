@@ -94,6 +94,9 @@ function buildRequestConfig(options?: RequestOptions): AxiosRequestConfig {
     }
     config.params = cleaned;
   }
+  if (options?.data !== undefined) {
+    config.data = options.data;
+  }
   return config;
 }
 

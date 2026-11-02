@@ -3,9 +3,13 @@ package ru.ildar.schoolpoint.media.infrastructure.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.stereotype.Repository;
+import ru.ildar.schoolpoint.media.application.dto.AdminMediaAssetRegistryItem;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 
@@ -31,17 +35,41 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
      */
     List<MediaAsset> findByStorageKeyInAndIsDeletedFalse(Collection<String> storageKeys);
 
+    /**
+     * Batch-загрузка всех storage_key (без full entities) для пакетного
+     * сопоставления при инвентаризации (Task 2, no N+1).
+     */
+    @Query(value = "SELECT (SELECT COUNT(*) FROM pdf_exercise_documents WHERE media_asset_id = :id AND is_deleted = false) + (SELECT COUNT(*) FROM exercise_audio_documents WHERE media_asset_id = :id AND is_deleted = false)", nativeQuery = true)
+    int countReferences(@Param("id") Long id);
+
+    @Query(value = "SELECT COUNT(*) FROM pdf_exercise_documents WHERE media_asset_id = :id", nativeQuery = true)
+    int countPhysicalPdfReferences(@Param("id") Long id);
+
+    @Query(value = "SELECT COUNT(*) FROM exercise_audio_documents WHERE media_asset_id = :id", nativeQuery = true)
+    int countPhysicalAudioReferences(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM MediaAsset m WHERE m.id = :id")
+    Optional<MediaAsset> findByIdWithLock(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM MediaAsset m WHERE m.storageKey = :storageKey AND m.isDeleted = false")
+    Optional<MediaAsset> findByStorageKeyWithLock(@Param("storageKey") String storageKey);
+
+    @Query("SELECT m.storageKey FROM MediaAsset m WHERE m.isDeleted = false")
+    List<String> findAllStorageKeys();
+
     boolean existsByStorageKeyAndLessonIdAndIsDeletedFalse(String storageKey, Long lessonId);
 
     /**
      * GC candidate scan (Phase 5.4): active assets ordered by id for stable pagination.
      */
-    Page<MediaAsset> findByIsDeletedFalseOrderByIdAsc(boolean isDeleted, Pageable pageable);
+    Page<MediaAsset> findByIsDeletedFalseOrderByIdAsc(Pageable pageable);
 
     /**
      * GC grace-expired scan (Phase 5.4): active assets marked before the threshold.
      */
-    Page<MediaAsset> findByIsDeletedFalseAndOrphanedAtBefore(boolean isDeleted, Instant threshold, Pageable pageable);
+    Page<MediaAsset> findByIsDeletedFalseAndOrphanedAtBefore(Instant threshold, Pageable pageable);
 
     /**
      * Picker for exercise-audio attach: lesson-less uploads of the user of the
@@ -71,4 +99,20 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     List<MediaAsset> findLessonAssets(@Param("lessonId") Long lessonId,
                                       @Param("assetType") AssetType assetType,
                                       @Param("search") String search);
+
+    @Query(value = "SELECT new ru.ildar.schoolpoint.media.application.dto.AdminMediaAssetRegistryItem(" +
+            "m.id, m.originalName, m.storageKey, m.createdBy, null, " +
+            "m.isDeleted, m.createdAt, m.lesson.id, m.sizeBytes, m.mimeType, " +
+            "CASE WHEN m.isDeleted = true THEN 'DELETED' WHEN m.orphanedAt IS NOT NULL THEN 'PENDING_DELETE' ELSE 'ACTIVE' END, " +
+            "m.assetType, m.orphanedAt, l.title) " +
+            "FROM MediaAsset m LEFT JOIN m.lesson l WHERE m.isDeleted = false AND m.assetType = :assetType " +
+            "AND (:pattern = '' OR LOWER(CAST(m.originalName AS text)) LIKE LOWER(CONCAT('%', :pattern, '%'))) " +
+            "ORDER BY m.createdAt DESC",
+            countQuery = "SELECT COUNT(m) FROM MediaAsset m WHERE m.isDeleted = false AND m.assetType = :assetType AND (:pattern = '' OR LOWER(CAST(m.originalName AS text)) LIKE LOWER(CONCAT('%', :pattern, '%')))")
+    Page<AdminMediaAssetRegistryItem> findAdminAudioRegistry(
+            @Param("assetType") AssetType assetType,
+            @Param("pattern") String pattern,
+            Pageable pageable
+    );
+
 }

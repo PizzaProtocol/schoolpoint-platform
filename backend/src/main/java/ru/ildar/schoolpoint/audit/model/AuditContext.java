@@ -52,7 +52,7 @@ public record AuditContext(
 
     // ───────────── Constants ─────────────
 
-    public static final AuditContext SYSTEM = new AuditContext(null, "SYSTEM", null, null, ActorType.SYSTEM, null, null, null);
+    public static final AuditContext SYSTEM = new AuditContext(null, "SYSTEM", "Системный администратор", null, ActorType.SYSTEM, null, null, null);
 
     public static final AuditContext UNAUTHORIZED = new AuditContext(null, "Неавторизованный пользователь", null, null, ActorType.UNAUTHORIZED, null, null, null);
 }

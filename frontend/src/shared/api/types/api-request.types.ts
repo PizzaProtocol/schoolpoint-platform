@@ -6,6 +6,7 @@ export interface RequestOptions {
   skipAuth?: boolean;
   skipContext?: boolean;
   responseType?: 'json' | 'blob' | 'text' | 'arraybuffer';
+  data?: unknown;
 }
 
 export interface PageRequest {

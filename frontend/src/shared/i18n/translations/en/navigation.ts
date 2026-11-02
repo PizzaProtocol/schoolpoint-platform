@@ -21,6 +21,8 @@ export const navigation = {
   contentDashboard: 'Content Dashboard',
   educationalStructure: 'Educational Structure',
   media: 'Media',
+  mediaAssets: 'Files / Media assets',
+  exerciseDocuments: 'Exercise documents',
   publication: 'Publication',
   dashboard: 'Dashboard',
   myDashboard: 'My Dashboard',

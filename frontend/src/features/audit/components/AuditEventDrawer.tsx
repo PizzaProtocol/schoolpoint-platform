@@ -134,7 +134,7 @@ export const AuditEventDrawer: React.FC<AuditEventDrawerProps> = ({ event, onClo
           <SectionTitle>{t('audit.sectionTarget')}</SectionTitle>
           <Box sx={{ mb: 2 }}>
             <FieldRow label={t('audit.filterTargetType')} value={event.resourceType ?? event.target?.type ?? '—'} />
-            <FieldRow label={t('audit.targetName')} value={event.targetDisplay ?? event.target?.name ?? '—'} />
+            <FieldRow label={t('audit.targetName')} value={(event.target?.name && event.target.name.trim() ? event.target.name : event.entityDisplayName) || '—'} />
             <FieldRow label={t('audit.targetId')} value={event.target?.id ?? '—'} mono />
             <FieldRow label={t('audit.targetCode')} value={event.target?.code ?? '—'} mono />
             {event.target?.id && (
@@ -153,6 +153,87 @@ export const AuditEventDrawer: React.FC<AuditEventDrawerProps> = ({ event, onClo
           {/* Details */}
           <SectionTitle>{t('audit.sectionAdditional')}</SectionTitle>
           <Box sx={{ mb: 2 }}>
+            {(() => {
+              const d = event.details;
+              const msgStr = (d && typeof d === 'object' && 'message' in d && d.message) ? String(d.message) : null;
+              let reason: string | null = null;
+              let explanation: string | null = null;
+              let linkType: string | null = null;
+              let targetEntityId: string | null = null;
+              let isTechnicalJson = false;
+
+              if (msgStr) {
+                // Try legacy audit message format: reason=...;explanation=...;mediaAssetId=...
+                let legacyReason: string | null = null;
+                let legacyExplanation: string | null = null;
+                let legacyAssetId: string | null = null;
+                const hasLegacy = msgStr.includes('reason=') || msgStr.includes('explanation=') || msgStr.includes('mediaAssetId=');
+                if (hasLegacy && msgStr.indexOf(';') >= 0) {
+                  const pairs = msgStr.split(';');
+                  for (const pair of pairs) {
+                    const idx = pair.indexOf('=');
+                    if (idx >= 0) {
+                      const k = pair.substring(0, idx).trim();
+                      const v = pair.substring(idx + 1);
+                      if (k === 'reason') legacyReason = v;
+                      else if (k === 'explanation') legacyExplanation = v;
+                      else if (k === 'mediaAssetId') legacyAssetId = v;
+                    } else if (pair.trim() !== '') {
+                      // unknown pair without = — treat as explanation fragment
+                      legacyExplanation = (legacyExplanation ? legacyExplanation + ';' + pair : pair).trim();
+                    }
+                  }
+                }
+                if (legacyReason !== null || legacyExplanation !== null) {
+                  reason = legacyReason;
+                  explanation = legacyExplanation || null;
+                  // Technical mediaAssetId should not be treated as explanation; show separately if needed
+                  if (legacyAssetId) {
+                    // We could show mediaAssetId in technical section, but for now don't add extra rows to avoid scope expansion.
+                    // It is acceptable to ignore it here because the event's target/resource already shows asset info.
+                  }
+                } else {
+                  try {
+                    const parsed = JSON.parse(msgStr);
+                    if (parsed && typeof parsed === 'object' && ('linkType' in parsed || 'targetEntityId' in parsed)) {
+                      isTechnicalJson = true;
+                      linkType = parsed.linkType ?? null;
+                      targetEntityId = parsed.targetEntityId ?? null;
+                    } else {
+                      explanation = msgStr;
+                    }
+                  } catch {
+                    explanation = msgStr;
+                  }
+                }
+              }
+
+              // Reason from direct reason field (e.g., ErrorAuditDetails or custom)
+              if (d && typeof d === 'object' && 'reason' in d && d.reason) {
+                reason = String(d.reason);
+              }
+
+              const localizedReason = reason ? (
+                reason === 'INCORRECT_UPLOAD' ? t('audit.deleteReasonIncorrectUpload') :
+                reason === 'DUPLICATE' ? t('audit.deleteReasonDuplicate') :
+                reason === 'IRRELEVANT' ? t('audit.deleteReasonIrrelevant') :
+                reason === 'OTHER' ? t('audit.deleteReasonOther') :
+                reason
+              ) : null;
+
+              return (
+                <>
+                  {localizedReason && <FieldRow label={t('audit.reason')} value={localizedReason} />}
+                  {explanation && <FieldRow label={t('audit.explanation')} value={explanation} />}
+                  {isTechnicalJson && (
+                    <>
+                      {linkType && <FieldRow label={t('audit.linkType')} value={linkType} />}
+                      {targetEntityId && <FieldRow label={t('audit.targetEntityId')} value={targetEntityId} mono />}
+                    </>
+                  )}
+                </>
+              );
+            })()}
             <AuditDetailsRenderer details={event.details} />
             {event.errorDescription && (
               <FieldRow label={t('audit.reason')} value={event.errorDescription} />

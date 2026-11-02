@@ -43,13 +43,20 @@ public class MediaAssetQueryService {
     }
 
     /**
-     * Resolves an asset by its server-generated storage key (the UUID the
-     * lesson document persists as the block's {@code assetId}).
+     * Resolves an asset by its server-generated storage key with PESSIMISTIC_WRITE lock.
      *
      * @throws NotFoundException no non-deleted asset owns this storage key
      */
     public MediaAsset requireAssetByStorageKey(String storageKey) {
         return mediaAssetRepository.findByStorageKeyAndIsDeletedFalse(storageKey)
+                .orElseThrow(() -> new NotFoundException("Media asset not found for storage key: " + storageKey));
+    }
+
+    /**
+     * Locking variant for concurrent-safe reference creation.
+     */
+    public MediaAsset requireAssetByStorageKeyWithLock(String storageKey) {
+        return mediaAssetRepository.findByStorageKeyWithLock(storageKey)
                 .orElseThrow(() -> new NotFoundException("Media asset not found for storage key: " + storageKey));
     }
 

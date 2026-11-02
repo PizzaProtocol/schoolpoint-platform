@@ -15,6 +15,11 @@ import ru.ildar.schoolpoint.education.infrastructure.repository.LessonDocumentRe
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
 /**
  * Единая точка обнаружения domain references на MediaAsset (Phase 5.4).
  * <p>
@@ -40,6 +45,7 @@ public class MediaAssetReferenceService {
     private final LessonDocumentRepository lessonDocumentRepository;
     private final PdfExerciseDocumentPersistencePort pdfDocumentPort;
     private final ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    private final ObjectMapper objectMapper;
 
     /**
      * Полный снимок referenced storage keys (для mark-фазы GC).
@@ -91,7 +97,19 @@ public class MediaAssetReferenceService {
      * Ключ server-generated UUID; параметр связанный (bound) — не интерполяция
      * в SQL, поэтому инъекция невозможна по построению.
      */
-    static String fragmentFor(String storageKey) {
-        return "{\"blocks\": [{\"data\": {\"assetId\": \"" + storageKey + "\"}}]}";
+    public String fragmentFor(String storageKey) {
+        try {
+            ObjectNode root = objectMapper.createObjectNode();
+            ArrayNode blocks = objectMapper.createArrayNode();
+            ObjectNode block = objectMapper.createObjectNode();
+            ObjectNode data = objectMapper.createObjectNode();
+            data.put("assetId", storageKey);
+            block.set("data", data);
+            blocks.add(block);
+            root.set("blocks", blocks);
+            return objectMapper.writeValueAsString(root);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize JSONB reference fragment", e);
+        }
     }
 }

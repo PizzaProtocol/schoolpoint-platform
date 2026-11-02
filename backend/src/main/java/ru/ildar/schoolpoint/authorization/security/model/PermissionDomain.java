@@ -33,6 +33,7 @@ public enum PermissionDomain {
     SETTINGS,
     INFRASTRUCTURE,
     SYSTEM,
+    MEDIA,
     ORGANIZATION,
     IDENTITY,
     ONBOARDING,

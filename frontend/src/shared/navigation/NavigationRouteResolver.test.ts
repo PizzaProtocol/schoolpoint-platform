@@ -26,6 +26,14 @@ describe('resolveNavigationTarget', () => {
       expect(resolveNavigationTarget(NT.PROGRAMS, 'admin')).toBe('/admin/programs');
       expect(resolveNavigationTarget(NT.PROGRAMS, 'content')).toBe('/admin/programs');
     });
+
+    it('keeps the physical media registry and the exercise-document registry on distinct routes', () => {
+      expect(resolveNavigationTarget(NT.MEDIA_MANAGEMENT, 'system')).toBe('/system/media');
+      expect(resolveNavigationTarget(NT.ADMIN_MEDIA_ASSETS, 'system')).toBe('/system/media/assets');
+      expect(resolveNavigationTarget(NT.ADMIN_MEDIA_DOCUMENTS, 'system')).toBe(
+        '/system/media/exercise-documents',
+      );
+    });
   });
 
   describe('workspace-relative targets — SYSTEM workspace', () => {

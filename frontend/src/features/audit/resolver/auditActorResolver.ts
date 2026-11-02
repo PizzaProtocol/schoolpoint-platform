@@ -85,7 +85,7 @@ export function resolveActorDisplay(
   }
 
   return {
-    displayName: t('audit.deletedUser'),
+    displayName: 'Системный администратор',
     tooltip: null,
     avatar: { type: 'icon', value: '\u003F', color: '#9CA3AF' },
   };

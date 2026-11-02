@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseDocumentEntity;
 
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,5 +48,26 @@ public interface PdfExerciseDocumentPersistencePort {
             + "AND (d.question IS NULL OR d.question.isDeleted = false)")
     boolean existsActiveReference(@Param("storageKey") String storageKey);
 
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.mediaAsset.storageKey = :storageKey AND d.isDeleted = false AND (d.question IS NULL OR d.question.isDeleted = false)")
+    List<PdfExerciseDocumentEntity> findActiveByStorageKey(@Param("storageKey") String storageKey);
+
     <S extends PdfExerciseDocumentEntity> S save(S entity);
+
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.mediaAsset.id = :mediaAssetId")
+    List<PdfExerciseDocumentEntity> findByMediaAssetId(@Param("mediaAssetId") Long mediaAssetId);
+
+    @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.id = :docId")
+    Optional<PdfExerciseDocumentEntity> findByIdWithLock(@Param("docId") UUID docId);
+
+    @Query("SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM PdfExerciseAttemptEntity a WHERE a.pdfDocumentId = :docId")
+    boolean existsAttemptsByPdfDocumentId(@Param("docId") UUID docId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM PdfExerciseFieldEntity f WHERE f.pdfDocument.id = :docId")
+    int deleteFieldsByPdfDocumentId(@Param("docId") UUID docId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM PdfExerciseDocumentEntity d WHERE d.id = :docId AND d.isDeleted = true AND d.mediaAsset.id = :mediaAssetId")
+    int deleteSoftDeletedDocument(@Param("docId") UUID docId, @Param("mediaAssetId") Long mediaAssetId);
 }

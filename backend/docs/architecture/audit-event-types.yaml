@@ -1588,6 +1588,61 @@ categories:
         risk: HIGH
         description: "System setting update failed"
 
+      - code: MEDIA_ASSET_CREATED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset created"
+
+      - code: MEDIA_ASSET_RESTORED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset restored"
+
+      - code: MEDIA_ASSET_DETACHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset detached from document"
+
+      - code: MEDIA_ASSET_DETACH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Media asset detachment failed"
+
+      - code: MEDIA_ASSET_ATTACHED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset attached to document"
+
+      - code: MEDIA_ASSET_ATTACH_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Media asset attachment failed"
+
+      - code: MEDIA_ASSET_CREATE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Media asset creation failed"
+
+      - code: MEDIA_ASSET_HARD_DELETE_REQUESTED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset hard delete requested"
+
+      - code: MEDIA_ASSET_HARD_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset hard deleted"
+
+      - code: MEDIA_ASSET_HARD_DELETE_FAILED
+        kind: FAILED
+        risk: MEDIUM
+        description: "Media asset hard delete failed"
+
+      - code: MEDIA_ASSET_SOFT_DELETED
+        kind: SUCCESS
+        risk: MEDIUM
+        description: "Media asset soft deleted"
+
       - code: SMTP_CONFIGURATION_UPDATED
         kind: SUCCESS
         risk: CRITICAL

@@ -66,6 +66,8 @@ class PdfExerciseAssetIntegrityTest {
     private MediaStorage mediaStorage;
     @Mock
     private AssessmentQuestionRepository questionRepository;
+    @Mock
+    private ru.ildar.schoolpoint.audit.dsl.Audit audit;
 
     private PdfFieldService service;
     private Exercise exercise;
@@ -74,7 +76,7 @@ class PdfExerciseAssetIntegrityTest {
     void setUp() {
         service = new PdfFieldService(
                 pdfDocumentPort, pdfFieldPort, pdfAnnotationPort, exercisePersistencePort, questionRepository,
-                schoolContext, permissionResolver, mediaAssetRepository, mediaStorage);
+                schoolContext, permissionResolver, mediaAssetRepository, mediaStorage, audit);
         exercise = mock(Exercise.class);
         lenient().when(exercise.getId()).thenReturn(EXERCISE_ID);
         lenient().when(exercise.getSchoolId()).thenReturn(SCHOOL_ID);
@@ -89,7 +91,6 @@ class PdfExerciseAssetIntegrityTest {
                 .thenReturn(Optional.of(exercise));
         lenient().when(pdfDocumentPort.save(any(PdfExerciseDocumentEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
-        lenient().when(pdfFieldPort.findByPdfDocumentId(any())).thenReturn(List.of());
         lenient().when(pdfFieldPort.findByPdfDocumentId(any())).thenReturn(List.of());
     }
 

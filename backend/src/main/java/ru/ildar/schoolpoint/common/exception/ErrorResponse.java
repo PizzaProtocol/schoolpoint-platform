@@ -8,22 +8,23 @@ public record ErrorResponse(
         String resource,
         String childResource,
         List<FieldError> errors,
-        Long existingDraftId
+        Long existingDraftId,
+        java.util.Map<String, Object> details
 ) {
     public ErrorResponse(String message, String code) {
-        this(message, code, null, null, null, null);
+        this(message, code, null, null, null, null, null);
     }
 
     public ErrorResponse(String message, String code, String resource, String childResource) {
-        this(message, code, resource, childResource, null, null);
+        this(message, code, resource, childResource, null, null, null);
     }
 
     public ErrorResponse(String message, String code, Long existingDraftId) {
-        this(message, code, null, null, null, existingDraftId);
+        this(message, code, null, null, null, existingDraftId, null);
     }
 
     public static ErrorResponse validation(List<FieldError> errors) {
-        return new ErrorResponse("Validation failed", "VALIDATION_ERROR", null, null, errors, null);
+        return new ErrorResponse("Validation failed", "VALIDATION_ERROR", null, null, errors, null, null);
     }
 
     public static ErrorResponse of(String type, String title, int status, String detail, String instance) {

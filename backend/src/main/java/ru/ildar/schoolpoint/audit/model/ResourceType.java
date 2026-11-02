@@ -48,6 +48,9 @@ public enum ResourceType {
     EXPORT,
     BACKUP,
     INVITATION,
+    MEDIA_ASSET,
+    PDF_EXERCISE_DOCUMENT,
+    AUDIO_DOCUMENT,
     SYSTEM,
     UNKNOWN,
     EDUCATION_SYSTEM;

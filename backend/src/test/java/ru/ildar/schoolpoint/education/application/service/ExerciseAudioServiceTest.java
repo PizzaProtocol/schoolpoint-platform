@@ -2,6 +2,7 @@ package ru.ildar.schoolpoint.education.application.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
@@ -26,6 +27,8 @@ import ru.ildar.schoolpoint.education.domain.model.audio.ExerciseAudioDocumentEn
 import ru.ildar.schoolpoint.media.application.service.MediaAssetQueryService;
 import ru.ildar.schoolpoint.media.application.service.MediaUploadService;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
+import ru.ildar.schoolpoint.audit.dsl.Audit;
+import ru.ildar.schoolpoint.audit.dsl.AuditDsl;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 
 import java.util.List;
@@ -63,6 +66,8 @@ class ExerciseAudioServiceTest {
     private MediaAssetQueryService mediaAssetQueryService;
     @Mock
     private MediaUploadService mediaUploadService;
+    @Mock
+    private Audit audit;
 
     private ExerciseAudioService service;
     private Exercise exercise;
@@ -71,7 +76,9 @@ class ExerciseAudioServiceTest {
     void setUp() {
         service = new ExerciseAudioService(
                 audioDocumentPort, exercisePersistencePort, schoolContext, permissionResolver,
-                mediaAssetQueryService, mediaUploadService);
+                mediaAssetQueryService, mediaUploadService, audit);
+        lenient().when(audit.record()).thenReturn(mock(AuditDsl.class, Mockito.RETURNS_SELF));
+
         exercise = mock(Exercise.class);
         lenient().when(exercise.getId()).thenReturn(EXERCISE_ID);
         lenient().when(exercise.getSchoolId()).thenReturn(SCHOOL_ID);
@@ -446,7 +453,7 @@ class ExerciseAudioServiceTest {
         String key = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
         MediaAsset asset = ownAsset(201L, key);
         ExerciseAudioDocumentEntity existing = audioDoc(UUID.randomUUID(), 0);
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key)))
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key)))
                 .thenReturn(asset);
         when(audioDocumentPort.findByExerciseIdAndIsDeletedFalseOrderBySortOrder(eq(EXERCISE_ID)))
                 .thenReturn(List.of(existing));
@@ -464,7 +471,7 @@ class ExerciseAudioServiceTest {
     void attachAllowsDuplicateReference() {
         String key = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
         MediaAsset asset = ownAsset(202L, key);
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key)))
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key)))
                 .thenReturn(asset);
         lenient().when(audioDocumentPort.findByExerciseIdAndIsDeletedFalseOrderBySortOrder(eq(EXERCISE_ID)))
                 .thenReturn(List.of());
@@ -482,7 +489,7 @@ class ExerciseAudioServiceTest {
     @DisplayName("Attach: неизвестный storage key → NotFoundException, save НЕ вызывается")
     void attachRejectsUnknownStorageKey() {
         String key = "ffffffff-ffff-4fff-8fff-ffffffffffff";
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key)))
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key)))
                 .thenThrow(new NotFoundException("Media asset not found for storage key: " + key));
 
         assertThatThrownBy(() -> service.attachDocument(EXERCISE_ID, key, null, USER_ID))
@@ -496,7 +503,7 @@ class ExerciseAudioServiceTest {
         String key = "11111111-2222-4333-8444-555555555555";
         MediaAsset asset = lessonBoundAsset(203L, AssetType.AUDIO, key);
         lenient().when(asset.getCreatedBy()).thenReturn(USER_ID);
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key))).thenReturn(asset);
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key))).thenReturn(asset);
 
         assertThatThrownBy(() -> service.attachDocument(EXERCISE_ID, key, null, USER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -510,7 +517,7 @@ class ExerciseAudioServiceTest {
         String key = "22222222-3333-4444-8555-666666666666";
         MediaAsset asset = lessonLessAsset(204L, AssetType.IMAGE, key);
         lenient().when(asset.getCreatedBy()).thenReturn(USER_ID);
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key))).thenReturn(asset);
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key))).thenReturn(asset);
 
         assertThatThrownBy(() -> service.attachDocument(EXERCISE_ID, key, null, USER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -523,7 +530,7 @@ class ExerciseAudioServiceTest {
     void attachRejectsUnavailableAsset() {
         String key = "33333333-4444-4555-8666-777777777777";
         MediaAsset asset = foreignAsset(205L, key);
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key)))
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key)))
                 .thenReturn(asset);
         lenient().when(audioDocumentPort.findActiveByStorageKey(eq(key)))
                 .thenReturn(List.of());
@@ -538,7 +545,7 @@ class ExerciseAudioServiceTest {
     void attachAcceptsAssetReferencedByVisibleExercise() {
         String key = "44444444-5555-4666-8777-888888888888";
         MediaAsset asset = foreignAsset(206L, key);
-        when(mediaAssetQueryService.requireAssetByStorageKey(eq(key)))
+        when(mediaAssetQueryService.requireAssetByStorageKeyWithLock(eq(key)))
                 .thenReturn(asset);
         Exercise otherExercise = mock(Exercise.class);
         lenient().when(otherExercise.getId()).thenReturn(20L);
@@ -562,7 +569,7 @@ class ExerciseAudioServiceTest {
     void attachRejectsStrangerOnDraftWithoutLookup() {
         assertThatThrownBy(() -> service.attachDocument(EXERCISE_ID, "55555555-6666-4777-8888-999999999999", null, STRANGER_ID))
                 .isInstanceOf(AccessDeniedException.class);
-        verify(mediaAssetQueryService, never()).requireAssetByStorageKey(any());
+        verify(mediaAssetQueryService, never()).requireAssetByStorageKeyWithLock(any());
         verify(audioDocumentPort, never()).save(any(ExerciseAudioDocumentEntity.class));
     }
 

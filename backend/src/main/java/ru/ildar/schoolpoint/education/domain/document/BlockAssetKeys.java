@@ -12,6 +12,8 @@ import java.util.List;
  * ссылаться на файлы, загруженные в другой урок (cross-lesson access), и на
  * активы несоответствующего типа (см. {@link BlockAssetTypes}).
  */
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 public final class BlockAssetKeys {
 
     private BlockAssetKeys() {

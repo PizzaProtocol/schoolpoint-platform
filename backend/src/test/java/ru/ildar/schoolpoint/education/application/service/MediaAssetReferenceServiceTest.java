@@ -46,7 +46,7 @@ class MediaAssetReferenceServiceTest {
     private ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
 
     private MediaAssetReferenceService referenceService() {
-        return new MediaAssetReferenceService(lessonDocumentRepository, pdfDocumentPort, exerciseAudioDocumentPort);
+        return new MediaAssetReferenceService(lessonDocumentRepository, pdfDocumentPort, exerciseAudioDocumentPort, MAPPER);
     }
 
     @Test

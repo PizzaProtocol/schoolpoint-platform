@@ -129,7 +129,15 @@ public class ExerciseAudioDocumentEntity {
         this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");
     }
 
+    public void restore(Long userId) {
+        java.util.Objects.requireNonNull(userId, "userId must not be null");
+        this.isDeleted = false;
+        this.deletedAt = null;
+        this.updatedBy = userId;
+    }
+
     public void markDeleted(Long userId) {
+        java.util.Objects.requireNonNull(userId, "userId must not be null");
         this.deletedAt = Instant.now();
         this.isDeleted = true;
         this.updatedBy = userId;

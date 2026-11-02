@@ -39,7 +39,8 @@ public enum PermissionCategory {
     REPORTS("permission.category.reports"),
     INFRASTRUCTURE("permission.category.infrastructure"),
     EDUCATION_SYSTEM("permission.category.education_system"),
-    CONTENT("permission.category.content");
+    CONTENT("permission.category.content"),
+    MEDIA("permission.category.media");
 
     private final String code;
     private final String translationKey;

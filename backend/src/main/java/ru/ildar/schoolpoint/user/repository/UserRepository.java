@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
 import ru.ildar.schoolpoint.user.entity.UserStatus;
+import ru.ildar.schoolpoint.user.infrastructure.projection.UsernameProjection;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -126,4 +127,11 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
 
     @Query("SELECT u.id, u.displayName FROM UserEntity u WHERE u.id IN :ids")
     List<Object[]> findDisplayNamesByIds(@Param("ids") Set<Long> ids);
+
+    /**
+     * Single-query batch lookup of usernames used by the cross-module
+     * {@code UserQueryPort} adapter (avoids N+1).
+     */
+    @Query("SELECT u.id AS id, u.username AS username FROM UserEntity u WHERE u.id IN :ids")
+    List<UsernameProjection> findUsernamesByIds(@Param("ids") Collection<Long> ids);
 }

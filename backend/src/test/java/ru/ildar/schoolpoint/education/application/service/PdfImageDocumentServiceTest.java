@@ -58,6 +58,8 @@ class PdfImageDocumentServiceTest {
     private MediaStorage mediaStorage;
     @Mock
     private AssessmentQuestionRepository questionRepository;
+    @Mock
+    private ru.ildar.schoolpoint.audit.dsl.Audit audit;
 
     private PdfFieldService service;
 
@@ -71,7 +73,7 @@ class PdfImageDocumentServiceTest {
     void setUp() {
         service = new PdfFieldService(
                 pdfDocumentPort, pdfFieldPort, pdfAnnotationPort, exercisePersistencePort, questionRepository,
-                schoolContext, permissionResolver, mediaAssetRepository, mediaStorage);
+                schoolContext, permissionResolver, mediaAssetRepository, mediaStorage, audit);
         exercise = mock(Exercise.class);
         lenient().when(exercise.getId()).thenReturn(EXERCISE_ID);
         lenient().when(exercise.getSchoolId()).thenReturn(SCHOOL_ID);

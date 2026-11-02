@@ -8,6 +8,18 @@ import { usersRoutes } from './usersRoutes';
 import { referenceRoutes } from './referenceRoutes';
 import { educationSystemRoutes } from './educationSystemRoutes';
 
+// Legacy /admin/media/* redirects to the current /system/media/* workspace.
+const legacyMediaRedirects: RouteObject[] = [
+  { path: 'media/assets', element: <Navigate to="/system/media/assets" replace /> },
+  { path: 'media', element: <Navigate to="/system/media" replace /> },
+  { path: 'media/images', element: <Navigate to="/system/media/images" replace /> },
+  { path: 'media/audio', element: <Navigate to="/system/media/audio" replace /> },
+  { path: 'media/video', element: <Navigate to="/system/media/video" replace /> },
+  { path: 'media/documents', element: <Navigate to="/system/media/documents" replace /> },
+  { path: 'media/storage', element: <Navigate to="/system/media/storage" replace /> },
+  { path: 'media/exercise-documents', element: <Navigate to="/system/media/exercise-documents" replace /> },
+];
+
 const ProgramsListPage = React.lazy(() => import('../platform-administration/programs/pages/ProgramsListPage'));
 const ProgramDetailsPage = React.lazy(() => import('../platform-administration/programs/pages/ProgramDetailsPage'));
 const ProgramOverviewTab = React.lazy(() => import('../platform-administration/programs/pages/ProgramOverviewTab'));
@@ -34,6 +46,7 @@ const platformAdminRoutes: RouteObject[] = [
         element: <Navigate to={ADMIN_ROUTES.referenceEducationSystems} replace />,
       },
       ...educationSystemRoutes,
+      ...legacyMediaRedirects,
       {
         path: ADMIN_PATH_SEGMENTS.programs,
         element: <ProgramsListPage />,

@@ -135,7 +135,7 @@ public class MediaAssetGarbageCollector {
         Pageable pageable = PageRequest.of(0, batchSize);
         Page<MediaAsset> page;
         do {
-            page = mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(false, pageable);
+            page = mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(pageable);
             List<MediaAsset> content = page.getContent();
             scanned += content.size();
             if (dryRun) {
@@ -209,7 +209,7 @@ public class MediaAssetGarbageCollector {
         Pageable pageable = PageRequest.of(0, batchSize);
         Page<MediaAsset> page;
         do {
-            page = mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(false, threshold, pageable);
+            page = mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(threshold, pageable);
             List<MediaAsset> content = page.getContent();
             if (!content.isEmpty()) {
                 transactionTemplate.executeWithoutResult(status -> {

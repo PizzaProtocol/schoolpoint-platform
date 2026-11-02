@@ -8,6 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -27,7 +28,6 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -83,7 +83,7 @@ class MediaAssetGarbageCollectorTest {
         MediaAsset resurrected = asset(REFERENCED_KEY);
         resurrected.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
         MediaAsset healthy = asset("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(anyBoolean(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan, resurrected, healthy),
                         PageRequest.of(0, 10), 3));
 
@@ -104,7 +104,7 @@ class MediaAssetGarbageCollectorTest {
     @DisplayName("markPhase в DRY_RUN не меняет orphaned_at")
     void markPhaseDryRunMutatesNothing() {
         MediaAsset orphan = asset(ORPHAN_KEY);
-        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(anyBoolean(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
 
         MediaAssetGarbageCollector.MarkResult result =
@@ -119,7 +119,7 @@ class MediaAssetGarbageCollectorTest {
     void deletePhaseDeletesExpiredOrphan() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         orphan.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
         when(referenceService.isReferenced(ORPHAN_KEY)).thenReturn(false);
         when(mediaStorage.exists(ORPHAN_KEY)).thenReturn(true, false);
@@ -141,7 +141,7 @@ class MediaAssetGarbageCollectorTest {
     void deletePhaseDryRunReportsOnly() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         orphan.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
         when(referenceService.isReferenced(ORPHAN_KEY)).thenReturn(false);
         when(mediaStorage.exists(ORPHAN_KEY)).thenReturn(true);
@@ -162,7 +162,7 @@ class MediaAssetGarbageCollectorTest {
     void finalRecheckResurrectsCandidate() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         orphan.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
         when(referenceService.isReferenced(ORPHAN_KEY)).thenReturn(true);
         when(mediaStorage.inventory()).thenReturn(emptyInventory());
@@ -182,7 +182,7 @@ class MediaAssetGarbageCollectorTest {
     void missingFileUnreferencedRowFinalized() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         orphan.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
         when(referenceService.isReferenced(ORPHAN_KEY)).thenReturn(false);
         when(mediaStorage.exists(ORPHAN_KEY)).thenReturn(false);
@@ -201,7 +201,7 @@ class MediaAssetGarbageCollectorTest {
     void physicalDeleteFailureKeepsRow() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         orphan.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
         when(referenceService.isReferenced(ORPHAN_KEY)).thenReturn(false);
         when(mediaStorage.exists(ORPHAN_KEY)).thenReturn(true, true);
@@ -222,7 +222,7 @@ class MediaAssetGarbageCollectorTest {
         Instant old = Instant.now().minus(Duration.ofDays(60));
         MediaStorage.StorageInventory inventory = new MediaStorage.StorageInventory(
                 Map.of(PHYSICAL_ORPHAN_KEY, old), List.of("weird.tmp"));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
         when(mediaAssetRepository.findByStorageKeyInAndIsDeletedFalse(any()))
                 .thenReturn(List.of());
@@ -251,7 +251,7 @@ class MediaAssetGarbageCollectorTest {
     void freshPhysicalOrphanSkipped() {
         MediaStorage.StorageInventory inventory = new MediaStorage.StorageInventory(
                 Map.of(PHYSICAL_ORPHAN_KEY, Instant.now()), List.of());
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
         when(mediaAssetRepository.findByStorageKeyInAndIsDeletedFalse(any()))
                 .thenReturn(List.of());
@@ -268,7 +268,7 @@ class MediaAssetGarbageCollectorTest {
     @Test
     @DisplayName("Referenced ключ без файла → integrity issue, row не удаляется")
     void referencedMissingFileReportedAndKept() {
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
         when(mediaStorage.inventory()).thenReturn(emptyInventory());
 
@@ -282,7 +282,7 @@ class MediaAssetGarbageCollectorTest {
     @Test
     @DisplayName("Пустой прогон: нули, без ошибок и удалений")
     void emptyRunIsNoop() {
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
         when(mediaStorage.inventory()).thenReturn(emptyInventory());
 
@@ -299,7 +299,7 @@ class MediaAssetGarbageCollectorTest {
     void dryRunReportsWouldBeMarkedWithoutMutation() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         MediaAsset referenced = asset(REFERENCED_KEY);
-        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(anyBoolean(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan, referenced),
                         PageRequest.of(0, 10), 2));
 
@@ -319,7 +319,7 @@ class MediaAssetGarbageCollectorTest {
     void dryRunReportsWouldBeClearedWithoutMutation() {
         MediaAsset resurrected = asset(REFERENCED_KEY);
         resurrected.markOrphaned(Instant.now().minus(Duration.ofDays(40)));
-        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(anyBoolean(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(resurrected), PageRequest.of(0, 10), 1));
 
         MediaAssetGarbageCollector.MarkResult result =
@@ -336,7 +336,7 @@ class MediaAssetGarbageCollectorTest {
         MediaAsset orphan1 = asset(ORPHAN_KEY);
         MediaAsset orphan2 = asset("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
         MediaAsset shared = asset(REFERENCED_KEY);
-        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(anyBoolean(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(any(Pageable.class)))
                 .thenReturn(
                         new PageImpl<>(List.of(orphan1, shared), PageRequest.of(0, 2), 3),
                         new PageImpl<>(List.of(orphan2), PageRequest.of(1, 2), 3));
@@ -357,9 +357,9 @@ class MediaAssetGarbageCollectorTest {
     void collectOnceDryRunEndToEnd() {
         MediaAsset orphan = asset(ORPHAN_KEY);
         when(referenceService.findAllReferencedKeys(10)).thenReturn(Set.of());
-        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(anyBoolean(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseOrderByIdAsc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orphan), PageRequest.of(0, 10), 1));
-        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(anyBoolean(), any(), any()))
+        when(mediaAssetRepository.findByIsDeletedFalseAndOrphanedAtBefore(any(Instant.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
         when(mediaStorage.inventory()).thenReturn(emptyInventory());
 

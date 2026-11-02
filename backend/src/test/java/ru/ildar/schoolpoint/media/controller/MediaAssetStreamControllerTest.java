@@ -68,13 +68,16 @@ class MediaAssetStreamControllerTest {
     private MediaDownloadService mediaDownloadService;
     @Mock
     private AudioStreamAccessPolicy audioStreamAccessPolicy;
+    @Mock
+    private ru.ildar.schoolpoint.media.application.service.MediaAssetQueryService mediaAssetQueryService;
 
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         MediaAssetController controller =
-                new MediaAssetController(mediaUploadService, mediaDownloadService, audioStreamAccessPolicy);
+                new MediaAssetController(mediaUploadService, mediaDownloadService,
+                        audioStreamAccessPolicy, mediaAssetQueryService);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(new ErrorCodeHttpStatusResolver(),
                         Mockito.mock(AuthorizationDiagnosticService.class),

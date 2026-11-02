@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
@@ -34,7 +35,15 @@ class ExerciseAudioUploadTest {
     @Mock
     private MediaStorage mediaStorage;
     @Mock
+    private Audit audit;
+    @Mock
     private MediaAssetQueryService mediaAssetQueryService;
+    @Mock
+    private ru.ildar.schoolpoint.education.application.port.out.ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    @Mock
+    private ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort exercisePersistencePort;
+    @Mock
+    private ru.ildar.schoolpoint.context.SchoolContext schoolContext;
 
     private MediaProperties mediaProperties;
     private MediaUploadService service;
@@ -42,8 +51,18 @@ class ExerciseAudioUploadTest {
     @BeforeEach
     void setUp() {
         mediaProperties = new MediaProperties();
+        ru.ildar.schoolpoint.audit.dsl.AuditDsl mockDsl = org.mockito.Mockito.mock(ru.ildar.schoolpoint.audit.dsl.AuditDsl.class, org.mockito.Mockito.RETURNS_SELF);
+        org.mockito.Mockito.lenient().when(audit.record()).thenReturn(mockDsl);
         service = new MediaUploadService(
-                lessonRepository, mediaAssetRepository, mediaStorage, mediaProperties, mediaAssetQueryService);
+                audit,
+                lessonRepository,
+                mediaAssetRepository,
+                mediaStorage,
+                mediaProperties,
+                mediaAssetQueryService,
+                exerciseAudioDocumentPort,
+                exercisePersistencePort,
+                schoolContext);
         try {
             lenient().doAnswer(inv -> {
                 try (InputStream in = inv.getArgument(1)) {

@@ -27,7 +27,9 @@ public final class ResourceTypeConverter {
         Map.entry("CurriculumGrade", ResourceType.GRADE),
         Map.entry("CurriculumGradeSubject", ResourceType.GRADE_SUBJECT),
         Map.entry("Topic", ResourceType.TOPIC),
-        Map.entry("TopicProposal", ResourceType.TOPIC_PROPOSAL)
+        Map.entry("TopicProposal", ResourceType.TOPIC_PROPOSAL),
+        Map.entry("PDF_DOCUMENT", ResourceType.PDF_EXERCISE_DOCUMENT),
+        Map.entry("AUDIO_DOCUMENT", ResourceType.AUDIO_DOCUMENT)
     );
 
     private ResourceTypeConverter() {

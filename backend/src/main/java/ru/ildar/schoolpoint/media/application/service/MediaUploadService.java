@@ -1,6 +1,5 @@
 package ru.ildar.schoolpoint.media.application.service;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +18,9 @@ import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 import ru.ildar.schoolpoint.media.domain.policy.EpubStructureValidator;
 import ru.ildar.schoolpoint.media.domain.policy.FileTypePolicy;
+import ru.ildar.schoolpoint.audit.dsl.Audit;
+import ru.ildar.schoolpoint.audit.model.AuditEventType;
+import ru.ildar.schoolpoint.audit.model.StringAuditDetails;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
 import java.io.IOException;
@@ -37,8 +39,9 @@ import java.util.UUID;
  * UUID storage key → SHA-256 → create MediaAsset.
  */
 @Service
-@RequiredArgsConstructor
 public class MediaUploadService {
+
+    private final Audit audit;
 
     private final EducationLessonRepository lessonRepository;
     private final MediaAssetRepository mediaAssetRepository;
@@ -48,6 +51,26 @@ public class MediaUploadService {
     private final ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
     private final ExercisePersistencePort exercisePersistencePort;
     private final SchoolContext schoolContext;
+
+    public MediaUploadService(Audit audit,
+                              EducationLessonRepository lessonRepository,
+                              MediaAssetRepository mediaAssetRepository,
+                              MediaStorage mediaStorage,
+                              MediaProperties mediaProperties,
+                              MediaAssetQueryService mediaAssetQueryService,
+                              ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort,
+                              ExercisePersistencePort exercisePersistencePort,
+                              SchoolContext schoolContext) {
+        this.audit = audit;
+        this.lessonRepository = lessonRepository;
+        this.mediaAssetRepository = mediaAssetRepository;
+        this.mediaStorage = mediaStorage;
+        this.mediaProperties = mediaProperties;
+        this.mediaAssetQueryService = mediaAssetQueryService;
+        this.exerciseAudioDocumentPort = exerciseAudioDocumentPort;
+        this.exercisePersistencePort = exercisePersistencePort;
+        this.schoolContext = schoolContext;
+    }
 
     @Transactional
     public MediaAssetResponse upload(Long lessonId, MultipartFile file, Long userId) {
@@ -72,7 +95,14 @@ public class MediaUploadService {
         MediaAsset asset = new MediaAsset(lesson, assetType,
                 sanitizeFilename(file.getOriginalFilename()), storageKey,
                 mime, file.getSize(), sha256, userId);
-        return mediaAssetQueryService.toResponse(mediaAssetRepository.save(asset));
+        MediaAsset saved = mediaAssetRepository.save(asset);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_CREATED,
+                        "MEDIA_ASSET", String.valueOf(saved.getId()), saved.getOriginalName(),
+                        new StringAuditDetails("{\"originalName\":\"" + saved.getOriginalName() + "\",\"assetType\":\"" + saved.getAssetType() + "\",\"mimeType\":\"" + saved.getMimeType() + "\",\"sizeBytes\":" + saved.getSizeBytes() + "}"))
+                .by(userId, null, null, null)
+                .commit();
+        return mediaAssetQueryService.toResponse(saved);
     }
 
     @Transactional
@@ -94,7 +124,14 @@ public class MediaUploadService {
         MediaAsset asset = new MediaAsset(assetType,
                 sanitizeFilename(file.getOriginalFilename()), storageKey,
                 mime, file.getSize(), sha256, userId);
-        return mediaAssetRepository.save(asset);
+        MediaAsset saved = mediaAssetRepository.save(asset);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_CREATED,
+                        "MEDIA_ASSET", String.valueOf(saved.getId()), saved.getOriginalName(),
+                        new StringAuditDetails("{\"originalName\":\"" + saved.getOriginalName() + "\",\"assetType\":\"" + saved.getAssetType() + "\",\"mimeType\":\"" + saved.getMimeType() + "\",\"sizeBytes\":" + saved.getSizeBytes() + "}"))
+                .by(userId, null, null, null)
+                .commit();
+        return saved;
     }
 
     /**
@@ -150,7 +187,14 @@ public class MediaUploadService {
         MediaAsset asset = new MediaAsset(assetType,
                 sanitizeFilename(file.getOriginalFilename()), storageKey,
                 mime, file.getSize(), sha256, userId);
-        return new ExerciseImageUpload(mediaAssetRepository.save(asset), dims.width(), dims.height());
+        MediaAsset saved = mediaAssetRepository.save(asset);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_CREATED,
+                        "MEDIA_ASSET", String.valueOf(saved.getId()), saved.getOriginalName(),
+                        new StringAuditDetails("{\"originalName\":\"" + saved.getOriginalName() + "\",\"assetType\":\"" + saved.getAssetType() + "\",\"mimeType\":\"" + saved.getMimeType() + "\",\"sizeBytes\":" + saved.getSizeBytes() + "}"))
+                .by(userId, null, null, null)
+                .commit();
+        return new ExerciseImageUpload(saved, dims.width(), dims.height());
     }
 
     /**
@@ -181,7 +225,14 @@ public class MediaUploadService {
         MediaAsset asset = new MediaAsset(assetType,
                 sanitizeFilename(file.getOriginalFilename()), storageKey,
                 mime, file.getSize(), sha256, userId);
-        return mediaAssetRepository.save(asset);
+        MediaAsset saved = mediaAssetRepository.save(asset);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_CREATED,
+                        "MEDIA_ASSET", String.valueOf(saved.getId()), saved.getOriginalName(),
+                        new StringAuditDetails("{\"originalName\":\"" + saved.getOriginalName() + "\",\"assetType\":\"" + saved.getAssetType() + "\",\"mimeType\":\"" + saved.getMimeType() + "\",\"sizeBytes\":" + saved.getSizeBytes() + "}"))
+                .by(userId, null, null, null)
+                .commit();
+        return saved;
     }
 
     private void enforceSizeLimit(AssetType type, long sizeBytes) {
@@ -235,7 +286,7 @@ public class MediaUploadService {
         }
         String name = original.substring(original.lastIndexOf('/') + 1);
         name = name.substring(name.lastIndexOf('\\') + 1);
-        name = name.replaceAll("[^\\p{L}\\p{N}._\\- ]", "_").trim();
+        name = name.replaceAll("[^\\p{L}\\p{N}._-]", "_").trim();
         return name.length() > 250 ? name.substring(0, 250) : name;
     }
 

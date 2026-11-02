@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import ru.ildar.schoolpoint.media.application.service.MediaStorage;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
+import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
 import jakarta.annotation.PostConstruct;
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -42,6 +44,7 @@ import java.util.stream.Stream;
 public class LocalFileStorage implements MediaStorage {
 
     private final Path root;
+    private final MediaAssetRepository mediaAssetRepository;
 
     /**
      * Canonical subdirectory for physical media objects. Domain context
@@ -50,8 +53,22 @@ public class LocalFileStorage implements MediaStorage {
      */
     private static final String ASSETS_DIRECTORY = "assets";
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public LocalFileStorage(MediaProperties mediaProperties,
+                            MediaAssetRepository mediaAssetRepository) {
+        this.root = Path.of(mediaProperties.getStoragePath()).toAbsolutePath().normalize();
+        this.mediaAssetRepository = mediaAssetRepository;
+    }
+
     public LocalFileStorage(MediaProperties mediaProperties) {
         this.root = Path.of(mediaProperties.getStoragePath()).toAbsolutePath().normalize();
+        this.mediaAssetRepository = null;
+    }
+
+    // Обратная совместимость для старых вызовов / тестов / сервисов с 1 аргументом (репозиторий)
+    public LocalFileStorage(MediaAssetRepository mediaAssetRepository) {
+        this.root = Path.of("data/media/assets").toAbsolutePath().normalize();
+        this.mediaAssetRepository = mediaAssetRepository;
     }
 
     @PostConstruct
@@ -95,18 +112,149 @@ public class LocalFileStorage implements MediaStorage {
 
     @Override
     public StorageInventory inventory() {
+        // --- Existential & access checks (NO realPath before these pass) ---
+        boolean directoryExists = Files.exists(root);
+        boolean isDirectory = Files.isDirectory(root);
+        boolean isReadable = directoryExists && isDirectory && Files.isReadable(root);
+
+        log.info("Starting media storage inventory");
+        log.info("Config storage path: {}", root);
+        log.info("Absolute path: {}", root.toAbsolutePath().normalize());
+        log.info("Directory exists: {}", directoryExists);
+        log.info("Is directory: {}", isDirectory);
+        log.info("Is readable: {}", isReadable);
+
+        if (!directoryExists) {
+            log.error("Storage directory does not exist: {}", root);
+            throw new IllegalStateException("Storage directory does not exist: " + root);
+        }
+        if (!isDirectory) {
+            log.error("Storage path is not a directory: {}", root);
+            throw new IllegalStateException("Storage path is not a directory: " + root);
+        }
+        if (!isReadable) {
+            log.error("Storage directory is not readable: {}", root);
+            throw new IllegalStateException("Storage directory is not readable: " + root);
+        }
+
+        // --- Safe toRealPath after checks pass ---
+        Path realRootPath;
+        try {
+            realRootPath = root.toRealPath();
+        } catch (IOException e) {
+            log.error("Failed to resolve real path for storage directory: {}", root, e);
+            throw new IllegalStateException("Failed to resolve real path for storage directory: " + root, e);
+        }
+        log.info("Real path: {}", realRootPath);
+
+        // --- Load DB storage_keys batch (no N+1) ---
+        List<String> dbKeys = null;
+        if (mediaAssetRepository == null) {
+            log.warn("mediaAssetRepository is null — inventory will not match physical files against DB records");
+            dbKeys = List.of();
+        } else {
+            try {
+                dbKeys = mediaAssetRepository.findAllStorageKeys();
+            } catch (RuntimeException e) {
+                log.error("Failed to batch-load storage keys from database", e);
+                dbKeys = List.of();  // graceful degradation: proceed with empty set
+            }
+        }
+        Set<String> dbKeySet = new java.util.LinkedHashSet<>();
+        for (String key : dbKeys) {
+            if (key != null && !key.isBlank()) {
+                dbKeySet.add(key);
+            } else {
+                log.warn("Anomaly: DB record with null or blank storage_key detected; logged for diagnostic.");
+            }
+        }
+
+        // --- Detect duplicate keys in DB (count occurrences) ---
+        Map<String, Integer> keyOccurrenceCount = new java.util.HashMap<>();
+        for (String key : dbKeys) {
+            if (key != null && !key.isBlank()) {
+                keyOccurrenceCount.merge(key, 1, Integer::sum);
+            }
+        }
+        Map<String, String> duplicateKeyReport = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, Integer> entry : keyOccurrenceCount.entrySet()) {
+            if (entry.getValue() > 1) {
+                duplicateKeyReport.put(entry.getKey(), String.valueOf(entry.getValue()));
+                log.warn("Anomaly: duplicate storage_key found in DB {}x (key={})",
+                        entry.getValue(), entry.getKey());
+            }
+        }
+
+        // --- Walk filesystem safely: no symlink following, toRealPath verification, separator normalization ---
         Map<String, Instant> storedKeys = new LinkedHashMap<>();
         List<String> unknownLocations = new ArrayList<>();
-        if (!Files.isDirectory(root)) {
-            return new StorageInventory(storedKeys, unknownLocations);
+        List<String> orphanedFiles = new ArrayList<>();   // disk present, no DB record
+        List<String> missingRecords = new ArrayList<>(); // DB present, file absent
+        List<String> outsideRootFiles = new ArrayList<>(); // security violation: resolved outside root
+
+        try (Stream<Path> walk = Files.walk(realRootPath)) {
+            walk.filter(p -> !Files.isDirectory(p))                              // skip directories only
+                    .filter(this::notSymlink)                                    // protection A: reject symlinks
+                    .forEach(rawPath -> {                                         // B: per-file toRealPath + startsWith guard
+                        Path realFilePath;
+                        try {
+                            realFilePath = rawPath.toRealPath();
+                        } catch (IOException e) {
+                            log.error("Failed to resolve real path for file at: {}", rawPath, e);
+                            return;  // treat as unknown — but don't pollute storedKeys
+                        }
+                        if (!realFilePath.startsWith(realRootPath)) {           // protection C: path-traversal guard
+                            log.error("Safety violation: file resolved outside root: {}", realFilePath);
+                            outsideRootFiles.add(rawPath.toString().replace('\\', '/'));
+                            return;
+                        }
+                        Path relPath = realRootPath.relativize(realFilePath);
+                        String relative = relPath.toString().replace('\\', '/');
+                        String fileName = realFilePath.getFileName() != null
+                                ? realFilePath.getFileName().toString() : "";
+                        if (isUuidKey(fileName)
+                                && (relPath.getNameCount() == 1
+                                    || (relPath.getNameCount() == 3
+                                        && ASSETS_DIRECTORY.equals(relPath.getName(0).toString())
+                                        && relPath.getName(1).toString().equalsIgnoreCase(shardOf(fileName))))) {
+                            storedKeys.putIfAbsent(fileName, modifiedAt(realFilePath));
+                            if (!dbKeySet.contains(fileName)) {
+                                orphanedFiles.add(fileName);
+                            }
+                        } else {
+                            unknownLocations.add(relative);
+                        }
+                    });
+        } catch (IOException | java.io.UncheckedIOException e) {
+            log.error("Failed to inventory media storage at: {}", realRootPath, e);
+            throw new RuntimeException("Failed to inventory media storage", e);
         }
-        try (Stream<Path> walk = Files.walk(root)) {
-            walk.filter(path -> !Files.isDirectory(path))
-                    .forEach(path -> classify(root, path, storedKeys, unknownLocations));
-        } catch (IOException e) {
-            log.warn("Failed to inventory media storage at: {}", root, e);
+
+        // --- Categorise: missing = DB key present, physical absent ---
+        for (String key : dbKeySet) {
+            if (!storedKeys.containsKey(key)) {
+                missingRecords.add(key);
+            }
         }
+
+        log.info("Inventory complete");
+        log.info("Discovered physical files on disk: {}", storedKeys.size());
+        log.info("Physical files with no matching DB record (orphaned): {}", orphanedFiles.size());
+        log.info("DB records without physical file (missing): {}", missingRecords.size());
+        log.info("DB duplicate keys detected: {} (total={}", duplicateKeyReport.size(),
+                String.join(", ", duplicateKeyReport.values()));
+        log.info("Security violations / files outside root: {}", outsideRootFiles.size());
+
         return new StorageInventory(storedKeys, unknownLocations);
+    }
+
+    /** Reject symbolic links during walk to prevent indirection escape. */
+    private boolean notSymlink(Path p) {
+        try {
+            return !Files.isSymbolicLink(p);
+        } catch (SecurityException e) {
+            return false;
+        }
     }
 
     /**

@@ -12,11 +12,15 @@ import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
+import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
+import ru.ildar.schoolpoint.education.application.port.out.ExerciseAudioDocumentPersistencePort;
+import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePort;
+import ru.ildar.schoolpoint.context.SchoolContext;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -54,6 +58,14 @@ class MediaUploadServiceTest {
     private MediaStorage mediaStorage;
     @Mock
     private MediaAssetQueryService mediaAssetQueryService;
+    @Mock
+    private Audit audit;
+    @Mock
+    private ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    @Mock
+    private ExercisePersistencePort exercisePersistencePort;
+    @Mock
+    private SchoolContext schoolContext;
 
     private MediaProperties mediaProperties;
     private MediaUploadService service;
@@ -61,8 +73,11 @@ class MediaUploadServiceTest {
     @BeforeEach
     void setUp() {
         mediaProperties = new MediaProperties();
+        ru.ildar.schoolpoint.audit.dsl.AuditDsl mockDsl = org.mockito.Mockito.mock(ru.ildar.schoolpoint.audit.dsl.AuditDsl.class, org.mockito.Mockito.RETURNS_SELF);
+        org.mockito.Mockito.lenient().when(audit.record()).thenReturn(mockDsl);
         service = new MediaUploadService(
-                lessonRepository, mediaAssetRepository, mediaStorage, mediaProperties, mediaAssetQueryService);
+                audit, lessonRepository, mediaAssetRepository, mediaStorage, mediaProperties,
+                mediaAssetQueryService, exerciseAudioDocumentPort, exercisePersistencePort, schoolContext);
     }
 
     private void mockSaveAndResponse() {
