@@ -8,7 +8,7 @@
 //
 //   backend/src/main/java/ru/ildar/schoolpoint/authorization/security/model/PermissionCode.java
 //
-// Source Hash: 9d194f45f7643cf92aba968e234b2b2d7a3c203131b57e051ec99adbb2473c05
+// Source Hash: 1609c6c3d6b423f23bff4ece21a3a5d4d39b9c36d3515420b09ae81a31578d54
 //
 // Regenerate with:
 //
@@ -133,6 +133,7 @@ export {
   LESSON_PUBLISH,
   LESSON_RESTORE,
   LESSON_VIEW,
+  MEDIA_ASSET_DELETE,
   MEDIA_ASSET_MANAGE,
   MEDIA_ASSET_VIEW,
   MEMBERSHIP_CREATE,
