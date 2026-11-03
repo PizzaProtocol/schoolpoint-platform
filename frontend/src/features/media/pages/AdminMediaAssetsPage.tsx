@@ -136,10 +136,6 @@ export const AdminMediaAssetsPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteReason, setDeleteReason] = useState<string>('OTHER');
   const [deleteExplanation, setDeleteExplanation] = useState('');
-  const [selectedRows, setSelectedRows] = useState<Array<{ type: string; id: string }>>([]);
-  const [isSoftDeleteDialogOpen, setIsSoftDeleteDialogOpen] = useState(false);
-  const [softDeleteReason, setSoftDeleteReason] = useState('OTHER');
-  const [softDeleteExplanation, setSoftDeleteExplanation] = useState('');
   const [notification, setNotification] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
   const [detailItem, setDetailItem] = useState<RegistryItem | null>(null);
 
@@ -276,31 +272,6 @@ export const AdminMediaAssetsPage: React.FC = () => {
       }
     } finally {
       setIsDeleting(false);
-    }
-  };
-
-  const handleBulkSoftDelete = async (reason: string) => {
-    try {
-      await apiClient.post('/api/admin/media/documents/bulk-soft-delete', {
-        targets: selectedRows.map((r) => ({ type: r.type, id: r.id })),
-        reason,
-      });
-      setNotification({ message: 'Выбранные документы успешно удалены', severity: 'success' });
-      setSelectedRows([]);
-      setIsSoftDeleteDialogOpen(false);
-      setSoftDeleteReason('OTHER');
-      setSoftDeleteExplanation('');
-      refetch();
-    } catch (error) {
-      setNotification({ message: 'Ошибка при массовом удалении документов', severity: 'error' });
-    }
-  };
-
-  const handleCloseSoftDeleteDialog = () => {
-    if (!isDeleting) {
-      setIsSoftDeleteDialogOpen(false);
-      setSoftDeleteReason('OTHER');
-      setSoftDeleteExplanation('');
     }
   };
 

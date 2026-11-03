@@ -1,12 +1,20 @@
 import { useState, useMemo } from 'react';
 import {
   Box, Typography, TextField, CircularProgress, Alert, Pagination, Snackbar,
-  Checkbox, Button, IconButton, Dialog, DialogTitle, DialogContent, DialogActions, Tooltip
+  Checkbox, Button, IconButton, Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SchoolPointAudioPlayer } from '../../../shared/audio';
 import { apiClient } from '../../../shared/api/client/ApiClient';
+import type { PageResponse } from '../../../shared/api/types';
+
+interface MyAudioItem {
+  assetStorageKey: string;
+  title?: string | null;
+  mimeType?: string;
+  sizeBytes?: number;
+}
 
 export const MyAudioPage: React.FC = () => {
   const [search, setSearch] = useState('');
@@ -18,7 +26,7 @@ export const MyAudioPage: React.FC = () => {
   const size = 20;
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error } = useQuery<PageResponse<MyAudioItem>>({
     queryKey: ['my-audio', search, page],
     queryFn: async () => {
       const query = new URLSearchParams();
@@ -54,8 +62,8 @@ export const MyAudioPage: React.FC = () => {
     },
   });
 
-  const allIds = useMemo(() => (Array.isArray(data?.content) ? data.content.map((a: any) => a.assetStorageKey).filter(Boolean) : []), [data]);
-  const allSelected = allIds.length > 0 && allIds.every(id => selectedKeys.has(id));
+  const allIds = useMemo(() => (Array.isArray(data?.content) ? data.content.map((a: MyAudioItem) => a.assetStorageKey).filter((key): key is string => Boolean(key)) : []), [data]);
+  const allSelected = allIds.length > 0 && allIds.every((id: string) => selectedKeys.has(id));
 
   const toggleSelect = (key: string) => {
     const next = new Set(selectedKeys);
@@ -111,7 +119,7 @@ export const MyAudioPage: React.FC = () => {
           {Array.isArray(data.content) && data.content.length === 0 && (
             <Typography color="text.secondary">Аудиофайлов пока нет.</Typography>
           )}
-          {data.content?.map((asset: any) => (
+          {data.content.map((asset: MyAudioItem) => (
             <Box key={asset.assetStorageKey} sx={{ mb: 2, border: 1, borderColor: 'divider', borderRadius: 1, p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Checkbox
@@ -125,7 +133,7 @@ export const MyAudioPage: React.FC = () => {
                 </IconButton>
               </Box>
               <Typography variant="body2" color="text.secondary">{asset.mimeType} · {asset.sizeBytes ? `${asset.sizeBytes} B` : '—'}</Typography>
-              <SchoolPointAudioPlayer assetUuid={asset.assetStorageKey} title={asset.title} />
+              <SchoolPointAudioPlayer assetUuid={asset.assetStorageKey} title={asset.title ?? undefined} />
             </Box>
           ))}
           {isBulkConfirmOpen && (

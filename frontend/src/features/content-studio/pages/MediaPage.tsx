@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Box, Typography, TextField, CircularProgress, Alert, Pagination } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { SchoolPointAudioPlayer } from '../../../../shared/audio';
+import { SchoolPointAudioPlayer } from '../../../shared/audio';
 
 export const MediaPage: React.FC = () => {
   const [search, setSearch] = useState('');
@@ -44,7 +44,7 @@ export const MediaPage: React.FC = () => {
             <Box key={asset.assetStorageKey} sx={{ mb: 2, border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
               <Typography variant="subtitle1">{asset.title || 'Без названия'}</Typography>
               <Typography variant="body2" color="text.secondary">{asset.mimeType} · {asset.sizeBytes ? `${asset.sizeBytes} B` : '—'}</Typography>
-              <SchoolPointAudioPlayer storageKey={asset.assetStorageKey} title={asset.title} />
+              <SchoolPointAudioPlayer assetUuid={asset.assetStorageKey} title={asset.title ?? undefined} />
             </Box>
           ))}
           {data.totalPages > 1 && (

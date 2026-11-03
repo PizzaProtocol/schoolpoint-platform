@@ -35,7 +35,7 @@ export function consumePendingAudioFile(): File | null {
 }
 
 export function consumeAudioPick(blockId?: string): boolean {
-  if (pendingSource === 'upload') {
+  if (pendingSource === 'upload' && (pendingBlockId === null || pendingBlockId === blockId)) {
     pendingSource = null;
     return true;
   }
@@ -43,7 +43,7 @@ export function consumeAudioPick(blockId?: string): boolean {
 }
 
 export function consumeExistingAudioPick(blockId?: string): boolean {
-  if (pendingSource === 'existing') {
+  if (pendingSource === 'existing' && (pendingBlockId === null || pendingBlockId === blockId)) {
     pendingSource = null;
     return true;
   }

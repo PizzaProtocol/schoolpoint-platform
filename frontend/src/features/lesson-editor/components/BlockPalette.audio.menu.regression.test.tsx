@@ -5,9 +5,6 @@ import { BlockPalette } from './BlockPalette';
 import { LessonEditorContext } from './LessonEditorContext';
 import type { LessonEditorContextValue } from './LessonEditorContext';
 import { useEditorStore } from '../model/editorStore';
-import { getPaletteDefinitions } from '../registry/blockRegistry';
-import { createTextBlock } from '../model/adapters';
-import type { EditorDocument, LessonBlock } from '../model/types';
 
 // Mock external picker requests so we can assert isolated calls
 vi.mock('../blocks/audio/audioPickRequest', () => ({
@@ -31,10 +28,6 @@ const CONTEXT_VALUE: LessonEditorContextValue = {
   canRestore: true,
   canUnpublish: true,
 };
-
-function docWith(blocks: LessonBlock[]): EditorDocument {
-  return { schemaVersion: 1, blocks };
-}
 
 function renderPalette(overrides: Partial<LessonEditorContextValue> = {}): void {
   render(

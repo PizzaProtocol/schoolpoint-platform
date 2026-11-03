@@ -19,7 +19,6 @@ interface ActorCellProps {
 export const ActorCell: React.FC<ActorCellProps> = ({ actor, actorType, actorDisplay }) => {
   const { t } = useTranslation();
   const info = resolveActorDisplay(t, actorType, actorDisplay, actor);
-  const safeDisplay = (actorDisplay && actorDisplay !== 'audit.deletedUser' && actorDisplay !== 'deletedUser' && actorDisplay !== 'Администратор' && actorDisplay.trim() !== '') ? info.displayName : 'Системный администратор';
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

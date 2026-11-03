@@ -5,7 +5,12 @@ import { useViewport, useReactFlow } from '@xyflow/react';
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 2;
 
-export function CanvasZoomInput() {
+interface CanvasZoomInputProps {
+  minZoom?: number;
+  maxZoom?: number;
+}
+
+export function CanvasZoomInput({ minZoom = MIN_ZOOM, maxZoom = MAX_ZOOM }: CanvasZoomInputProps) {
   const { zoom, x, y } = useViewport();
   const { setViewport } = useReactFlow();
   const [draft, setDraft] = useState('');
@@ -15,22 +20,24 @@ export function CanvasZoomInput() {
 
   const apply = useCallback(
     (value: string) => {
+      const minPercent = Math.round(minZoom * 100);
+      const maxPercent = Math.round(maxZoom * 100);
       const raw = value.replace(/[^0-9]/g, '');
       const num = raw === '' ? NaN : parseInt(raw, 10);
-      if (Number.isNaN(num) || num < 10 || num > 200) {
+      if (Number.isNaN(num) || num < minPercent || num > maxPercent) {
         // invalid / out of range: revert to current
         setEditing(false);
         setDraft('');
         return;
       }
       const newZoom = num / 100;
-      const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
+      const clamped = Math.max(minZoom, Math.min(maxZoom, newZoom));
       // Preserve center using current viewport position
       setViewport({ x, y, zoom: clamped }, { duration: 200 });
       setEditing(false);
       setDraft('');
     },
-    [setViewport, x, y]
+    [setViewport, x, y, minZoom, maxZoom]
   );
 
   useEffect(() => {
