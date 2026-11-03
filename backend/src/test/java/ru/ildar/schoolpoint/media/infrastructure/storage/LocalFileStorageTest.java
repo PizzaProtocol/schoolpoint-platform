@@ -236,4 +236,56 @@ class LocalFileStorageTest {
         properties.setStoragePath(tempDir.resolve("no-such-dir").toString());
         assertThat(new LocalFileStorage(properties).inventory().keys()).isEmpty();
     }
+
+    @Test
+    @DisplayName("getPhysicalSize читает реальный размер ненулевого файла (canonical layout)")
+    void getPhysicalSizeReadsNonZeroSize() throws IOException {
+        String key = UUID.randomUUID().toString();
+        byte[] content = "hello media".getBytes();
+        storage.save(key, new ByteArrayInputStream(content));
+
+        assertThat(storage.getPhysicalSize(key)).isEqualTo(content.length);
+    }
+
+    @Test
+    @DisplayName("getPhysicalSize читает размер legacy-файла без миграции")
+    void getPhysicalSizeReadsLegacyFile() throws IOException {
+        String key = UUID.randomUUID().toString();
+        byte[] content = "legacy bytes".getBytes();
+        Files.write(tempDir.resolve(key), content);
+
+        assertThat(storage.getPhysicalSize(key)).isEqualTo(content.length);
+    }
+
+    @Test
+    @DisplayName("getPhysicalSize возвращает 0 для пустого файла (не путать с ошибкой I/O)")
+    void getPhysicalSizeReturnsZeroForEmptyFile() throws IOException {
+        String key = UUID.randomUUID().toString();
+        storage.save(key, new ByteArrayInputStream(new byte[0]));
+
+        assertThat(storage.getPhysicalSize(key)).isZero();
+    }
+
+    @Test
+    @DisplayName("getPhysicalSize возвращает -1 при отсутствии файла (не 0)")
+    void getPhysicalSizeReturnsMinusOneForMissingFile() {
+        String key = UUID.randomUUID().toString();
+        assertThat(storage.getPhysicalSize(key)).isEqualTo(-1L);
+    }
+
+    @Test
+    @DisplayName("getPhysicalSize отклоняет небезопасный ключ (path traversal)")
+    void getPhysicalSizeRejectsUnsafeKey() {
+        assertThatThrownBy(() -> storage.getPhysicalSize("../secret"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("getPhysicalSize отклоняет пустой/null ключ")
+    void getPhysicalSizeRejectsBlankKeys() {
+        assertThatThrownBy(() -> storage.getPhysicalSize(""))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> storage.getPhysicalSize(null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

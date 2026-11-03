@@ -35,6 +35,9 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
      */
     List<MediaAsset> findByStorageKeyInAndIsDeletedFalse(Collection<String> storageKeys);
 
+    /** For admin inventory — includes deleted/orphaned records so status (DELETED/PENDING_DELETE) is visible. */
+    List<MediaAsset> findByStorageKeyIn(Collection<String> storageKeys);
+
     /**
      * Batch-загрузка всех storage_key (без full entities) для пакетного
      * сопоставления при инвентаризации (Task 2, no N+1).

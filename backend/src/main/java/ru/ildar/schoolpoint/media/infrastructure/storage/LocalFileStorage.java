@@ -101,6 +101,21 @@ public class LocalFileStorage implements MediaStorage {
     }
 
     @Override
+    public long getPhysicalSize(String storageKey) {
+        requireKey(storageKey);
+        try {
+            Path target = resolveNew(storageKey);
+            if (!Files.exists(target)) {
+                target = resolveLegacy(storageKey);
+            }
+            return Files.size(target);
+        } catch (IOException e) {
+            log.error("Failed to read physical file size for key={}", storageKey, e);
+            return -1L; // не 0: ошибка ввода-вывода отличается от пустого файла
+        }
+    }
+
+    @Override
     public void delete(String storageKey) {
         try {
             Files.deleteIfExists(resolveNew(storageKey));
@@ -124,17 +139,10 @@ public class LocalFileStorage implements MediaStorage {
         log.info("Is directory: {}", isDirectory);
         log.info("Is readable: {}", isReadable);
 
-        if (!directoryExists) {
-            log.error("Storage directory does not exist: {}", root);
-            throw new IllegalStateException("Storage directory does not exist: " + root);
-        }
-        if (!isDirectory) {
-            log.error("Storage path is not a directory: {}", root);
-            throw new IllegalStateException("Storage path is not a directory: " + root);
-        }
-        if (!isReadable) {
-            log.error("Storage directory is not readable: {}", root);
-            throw new IllegalStateException("Storage directory is not readable: " + root);
+        if (!directoryExists || !isDirectory || !isReadable) {
+            log.warn("Storage directory unavailable (exists={}, isDir={}, readable={}): {}. Returning empty inventory.",
+                    directoryExists, isDirectory, isReadable, root);
+            return new StorageInventory(Map.of(), List.of());
         }
 
         // --- Safe toRealPath after checks pass ---
@@ -142,8 +150,8 @@ public class LocalFileStorage implements MediaStorage {
         try {
             realRootPath = root.toRealPath();
         } catch (IOException e) {
-            log.error("Failed to resolve real path for storage directory: {}", root, e);
-            throw new IllegalStateException("Failed to resolve real path for storage directory: " + root, e);
+            log.warn("Failed to resolve real path for storage directory: {}. Returning empty inventory.", root, e);
+            return new StorageInventory(Map.of(), List.of());
         }
         log.info("Real path: {}", realRootPath);
 
