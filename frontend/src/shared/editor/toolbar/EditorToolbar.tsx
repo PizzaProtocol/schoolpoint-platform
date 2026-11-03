@@ -32,7 +32,7 @@ import { ToolbarToolButton } from './ToolbarToolButton';
 import { ToolbarSettingsMenu } from './ToolbarSettingsMenu';
 import { AddBlockPopover } from './AddBlockPopover';
 import { useDraggableToolbar } from './useDraggableToolbar';
-import { setPendingAudioFile, requestAudioPick } from '../../../features/lesson-editor/blocks/audio/audioPickRequest';
+import { setPendingAudioFile, requestAudioPick } from '../../../shared/editor/audioPickRequest';
 import type { AddBlockTool, EditorContext } from './blockToolTypes';
 
 // ---------------------------------------------------------------------------

@@ -39,16 +39,24 @@ import { apiClient } from '../../../shared/api/client/ApiClient';
 
 interface StorageFileItem {
   shard: string;
-  storageKey: string;
-  sizeBytes: number;
-  lastModified: string | null;
-  assetId: number | null;
+  storageKey: string; // UUID на диске
+  sizeBytes: number | null;
   originalName: string | null;
-  assetType: string | null;
-  status: string | null;
+  assetId: number | null; // mediaAssetId
+  assetType: string | null; // format
+  status: string | null; // DB status (ACTIVE / DELETED / PENDING_DELETE / UNKNOWN)
   isDeleted: boolean | null;
   existsInDb: boolean;
   hasActiveReferences: boolean;
+  fileStatus: 'FOUND' | 'MISSING';
+  usageCount: number;
+  sizeMismatch: boolean;
+  associatedEntities: string[];
+  mimeType: string | null;
+  lastModified: string | null;
+  physicalSizeBytes: number | null;
+  createdAt: string | null;
+  updatedAt: string | null;
 }
 
 function formatBytes(bytes: number): string {
@@ -284,12 +292,14 @@ export const AdminMediaStoragePage: React.FC = () => {
                   </TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>ШАРД</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>UUID НА ДИСКЕ</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>ЗАПИСЬ В БД</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>ТИП</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>СТАТУС В БД</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>МЕТКА</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>ФОРМАТ</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>DB СТАТУС</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>ДИСК</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>РАЗМЕР</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }}>ИЗМЕНЁН</TableCell>
-                  <TableCell sx={{ fontWeight: 600 }} align="center">ДЕЙСТВИЯ</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>ИСПОЛЬЗУЕТСЯ</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>СВЯЗАНЫ</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>ДЕЙСТВИЯ</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -362,7 +372,7 @@ export const AdminMediaStoragePage: React.FC = () => {
                         )}
                       </TableCell>
 
-                      <TableCell>{formatBytes(item.sizeBytes)}</TableCell>
+                      <TableCell>{formatBytes(item.sizeBytes ?? 0)}</TableCell>
 
                       <TableCell sx={{ fontSize: '0.85rem', color: 'text.secondary' }}>
                         {item.lastModified ? new Date(item.lastModified).toLocaleString('ru-RU') : '—'}
