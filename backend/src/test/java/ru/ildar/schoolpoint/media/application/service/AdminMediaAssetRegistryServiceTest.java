@@ -133,7 +133,10 @@ class AdminMediaAssetRegistryServiceTest {
                 null,
                 null,
                 null,
-                new java.util.ArrayList<>()
+                new java.util.ArrayList<>(),
+                0,
+                new java.util.ArrayList<>(),
+                null, null, null
         );
     }
 }
