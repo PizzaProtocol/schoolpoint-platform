@@ -21,6 +21,8 @@ public interface ExerciseAudioDocumentPersistencePort {
 
     Optional<ExerciseAudioDocumentEntity> findByIdAndExerciseIdAndIsDeletedFalse(UUID audioId, Long exerciseId);
 
+    Optional<ExerciseAudioDocumentEntity> findByIdAndExerciseId(UUID audioId, Long exerciseId);
+
     List<ExerciseAudioDocumentEntity> findByExerciseIdAndIsDeletedFalseOrderBySortOrder(Long exerciseId);
 
     /**
@@ -39,6 +41,8 @@ public interface ExerciseAudioDocumentPersistencePort {
     List<ExerciseAudioDocumentEntity> findByMediaAssetId(Long mediaAssetId);
 
     ExerciseAudioDocumentEntity save(ExerciseAudioDocumentEntity entity);
+
+    void delete(ExerciseAudioDocumentEntity entity);
 
     List<MediaAsset> findActiveAssetsByExerciseIds(List<Long> ids, AssetType type, String keyword);
 

@@ -335,9 +335,24 @@ public class ExerciseAudioService {
     @Transactional
     public void deleteDocument(Long exerciseId, UUID audioId, Long currentUserId) {
         requireExerciseEditable(exerciseId, currentUserId);
-        ExerciseAudioDocumentEntity document = requireDocumentInExercise(exerciseId, audioId);
+
+        // Ищем документ в упражнении (включая tombstone)
+        ExerciseAudioDocumentEntity document = audioDocumentPort.findByIdAndExerciseId(audioId, exerciseId)
+                .orElseThrow(() -> new NotFoundException(
+                        "Exercise audio not found: " + audioId + " in exercise " + exerciseId));
+
+        // Если документ уже был удален администратором (Tombstone) — физически удаляем карточку из упражнения
+        if (Boolean.TRUE.equals(document.getIsDeleted()) 
+                || Boolean.FALSE.equals(document.getBinaryAvailable()) 
+                || document.getMediaAsset() == null) {
+            audioDocumentPort.delete(document);
+            return;
+        }
+
+        // Иначе это обычное удаление активного файла учителем (soft-delete)
         document.markDeleted(currentUserId);
         ExerciseAudioDocumentEntity saved = audioDocumentPort.save(document);
+
         audit.record()
                 .custom(AuditEventType.MEDIA_ASSET_DETACHED,
                         "MEDIA_ASSET", String.valueOf(saved.getMediaAsset() != null ? saved.getMediaAsset().getId() : null),
@@ -390,7 +405,7 @@ public class ExerciseAudioService {
     // ── Document lookup ──────────────────────────────────────────────────
 
     private ExerciseAudioDocumentEntity requireDocumentInExercise(Long exerciseId, UUID audioId) {
-        return audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(audioId, exerciseId)
+        return audioDocumentPort.findByIdAndExerciseId(audioId, exerciseId)
                 .orElseThrow(() -> new NotFoundException(
                         "Exercise audio not found: " + audioId + " in exercise " + exerciseId));
     }

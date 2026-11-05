@@ -280,7 +280,7 @@ class ExerciseAudioServiceTest {
     @DisplayName("Get: аудио чужого exercise → NotFoundException")
     void getRejectsForeignAudioId() {
         UUID audioId = UUID.randomUUID();
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID)))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getDocument(EXERCISE_ID, audioId, USER_ID))
@@ -294,7 +294,7 @@ class ExerciseAudioServiceTest {
     void updateTitleRejectsBlank() {
         UUID audioId = UUID.randomUUID();
         ExerciseAudioDocumentEntity existing = audioDoc(audioId, 0);
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID)))
                 .thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> service.updateDocumentTitle(EXERCISE_ID, audioId, "  ", USER_ID))
@@ -307,7 +307,7 @@ class ExerciseAudioServiceTest {
     void replaceAuthorizesAndResolvesBeforeUpload() {
         UUID audioId = UUID.randomUUID();
         ExerciseAudioDocumentEntity doc = audioDoc(audioId, 0);
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID)))
                 .thenReturn(Optional.of(doc));
         MediaAsset uploaded = lessonLessAsset(302L, AssetType.AUDIO,
                 "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
@@ -318,7 +318,7 @@ class ExerciseAudioServiceTest {
 
         InOrder order = Mockito.inOrder(exercisePersistencePort, audioDocumentPort, mediaUploadService);
         order.verify(exercisePersistencePort).findByIdAndSchoolId(eq(EXERCISE_ID), eq(SCHOOL_ID));
-        order.verify(audioDocumentPort).findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID));
+        order.verify(audioDocumentPort).findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID));
         order.verify(mediaUploadService).uploadExerciseAudio(any(MultipartFile.class), eq(USER_ID));
         assertThat(dto.mediaAssetId()).isEqualTo(302L);
     }
@@ -338,7 +338,7 @@ class ExerciseAudioServiceTest {
     @DisplayName("Replace: аудио чужого exercise → NotFoundException, upload НЕ вызывается")
     void replaceRejectsForeignAudioWithoutUpload() {
         UUID audioId = UUID.randomUUID();
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID)))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.updateDocumentFile(EXERCISE_ID, audioId, audioFile(), USER_ID))
@@ -352,7 +352,7 @@ class ExerciseAudioServiceTest {
     void updateFileInvalidNotPersisted() {
         UUID audioId = UUID.randomUUID();
         ExerciseAudioDocumentEntity existing = audioDoc(audioId, 0);
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID)))
                 .thenReturn(Optional.of(existing));
         MediaAsset uploaded = lessonLessAsset(303L, AssetType.IMAGE,
                 "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
@@ -386,9 +386,9 @@ class ExerciseAudioServiceTest {
         lenient().when(docB.getSortOrder()).thenReturn(1);
         when(audioDocumentPort.findByExerciseIdAndIsDeletedFalseOrderBySortOrder(eq(EXERCISE_ID)))
                 .thenReturn(List.of(docA, docB));
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(first), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(first), eq(EXERCISE_ID)))
                 .thenReturn(Optional.of(docA));
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(second), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(second), eq(EXERCISE_ID)))
                 .thenReturn(Optional.of(docB));
 
         List<ExerciseAudioDocumentDto> reordered =
@@ -425,7 +425,7 @@ class ExerciseAudioServiceTest {
     void deleteSoftDeletes() {
         UUID audioId = UUID.randomUUID();
         ExerciseAudioDocumentEntity doc = audioDoc(audioId, 0);
-        when(audioDocumentPort.findByIdAndExerciseIdAndIsDeletedFalse(eq(audioId), eq(EXERCISE_ID)))
+        when(audioDocumentPort.findByIdAndExerciseId(eq(audioId), eq(EXERCISE_ID)))
                 .thenReturn(Optional.of(doc))
                 .thenReturn(Optional.empty());
 

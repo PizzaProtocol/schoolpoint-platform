@@ -19,6 +19,12 @@ import java.util.UUID;
 interface ExerciseAudioDocumentRepository extends JpaRepository<ExerciseAudioDocumentEntity, UUID>,
         ExerciseAudioDocumentPersistencePort {
 
+    @Query("SELECT d FROM ExerciseAudioDocumentEntity d WHERE d.id = :audioId AND d.exercise.id = :exerciseId")
+    @Override
+    Optional<ExerciseAudioDocumentEntity> findByIdAndExerciseId(
+            @Param("audioId") UUID audioId,
+            @Param("exerciseId") Long exerciseId);
+
     @Query("SELECT d FROM ExerciseAudioDocumentEntity d WHERE d.id = :audioId AND d.exercise.id = :exerciseId AND d.isDeleted = false")
     @Override
     Optional<ExerciseAudioDocumentEntity> findByIdAndExerciseIdAndIsDeletedFalse(
