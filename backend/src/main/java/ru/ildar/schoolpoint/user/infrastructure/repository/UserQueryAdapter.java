@@ -43,4 +43,28 @@ public class UserQueryAdapter implements UserQueryPort {
         }
         return usernames;
     }
+
+    @Override
+    public Map<Long, String> findDisplayNamesByIds(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+
+        Set<Long> distinctIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (distinctIds.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<Long, String> displayNames = new HashMap<>(distinctIds.size());
+        for (Object[] row : userRepository.findDisplayNamesByIds(distinctIds)) {
+            Long id = (Long) row[0];
+            String displayName = row[1] != null ? row[1].toString() : null;
+            if (displayName != null) {
+                displayNames.put(id, displayName);
+            }
+        }
+        return displayNames;
+    }
 }

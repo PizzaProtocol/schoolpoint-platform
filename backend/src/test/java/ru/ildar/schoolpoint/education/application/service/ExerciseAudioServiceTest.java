@@ -11,6 +11,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import ru.ildar.schoolpoint.user.application.port.out.UserQueryPort;
 import ru.ildar.schoolpoint.authorization.exception.AccessDeniedException;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
@@ -68,6 +69,8 @@ class ExerciseAudioServiceTest {
     private MediaUploadService mediaUploadService;
     @Mock
     private Audit audit;
+    @Mock
+    private UserQueryPort userQueryPort;
 
     private ExerciseAudioService service;
     private Exercise exercise;
@@ -75,7 +78,7 @@ class ExerciseAudioServiceTest {
     @BeforeEach
     void setUp() {
         service = new ExerciseAudioService(
-                audioDocumentPort, exercisePersistencePort, schoolContext, permissionResolver,
+                audioDocumentPort, exercisePersistencePort, userQueryPort, schoolContext, permissionResolver,
                 mediaAssetQueryService, mediaUploadService, audit);
         lenient().when(audit.record()).thenReturn(mock(AuditDsl.class, Mockito.RETURNS_SELF));
 
@@ -253,7 +256,7 @@ class ExerciseAudioServiceTest {
     void listReturnsDeterministicOrder() {
         ExerciseAudioDocumentEntity first = audioDoc(UUID.randomUUID(), 0);
         ExerciseAudioDocumentEntity second = audioDoc(UUID.randomUUID(), 1);
-        when(audioDocumentPort.findByExerciseIdAndIsDeletedFalseOrderBySortOrder(eq(EXERCISE_ID)))
+        when(audioDocumentPort.findForAuthoringByExerciseId(eq(EXERCISE_ID)))
                 .thenReturn(List.of(first, second));
 
         List<ExerciseAudioDocumentDto> docs = service.listDocuments(EXERCISE_ID, USER_ID);

@@ -38,7 +38,7 @@ import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SelectAllIcon from '@mui/icons-material/SelectAll';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { apiClient } from '../../../shared/api/client/ApiClient';
 
 interface MediaAssetDocumentLink {
@@ -656,7 +656,16 @@ export const AdminMediaAssetsPage: React.FC = () => {
               <Typography variant="body2"><strong>Удалён:</strong> {detailItem.isDeleted ? 'Да' : 'Нет'}</Typography>
               <Typography variant="body2"><strong>Orphaned At:</strong> {detailItem.orphanedAt ? new Date(detailItem.orphanedAt).toLocaleString('ru-RU') : '—'}</Typography>
               <Typography variant="body2"><strong>Урок (ID):</strong> {detailItem.lessonId ?? '—'}</Typography>
-              <Typography variant="body2"><strong>Урок (название):</strong> {detailItem.lessonTitle ?? '—'}</Typography>
+              <Typography variant="body2">
+                <strong>Урок (название):</strong>{' '}
+                {detailItem.lessonTitle && detailItem.lessonId != null ? (
+                  <Link to={`/content/lessons/${detailItem.lessonId}/edit`} style={{ textDecoration: 'underline', color: 'inherit' }}>
+                    {detailItem.lessonTitle}
+                  </Link>
+                ) : (
+                  <span>{detailItem.lessonTitle ?? '—'}</span>
+                )}
+              </Typography>
             </Stack>
 
             <Typography variant="subtitle1" fontWeight={600} sx={{ mt: 2 }}>Связанные логические документы</Typography>

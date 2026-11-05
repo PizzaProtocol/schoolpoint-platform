@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.education.application.dto.audio;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -17,6 +18,13 @@ public record ExerciseAudioDocumentDto(
         Long mediaAssetId,
         String assetStorageKey,
         String title,
-        int sortOrder
+        int sortOrder,
+        Boolean binaryAvailable,
+        Boolean isDeleted,
+        Instant deletedAt,
+        Long deletedBy,
+        String deletedByName,
+        String deletionReason,
+        String deletionExplanation
 ) {
 }

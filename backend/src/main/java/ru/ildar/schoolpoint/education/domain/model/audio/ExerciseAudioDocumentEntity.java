@@ -52,9 +52,12 @@ public class ExerciseAudioDocumentEntity {
     @JoinColumn(name = "exercise_id", nullable = false)
     private Exercise exercise;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "media_asset_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "media_asset_id", nullable = true)
     private MediaAsset mediaAsset;
+
+    @Column(name = "binary_available", nullable = false)
+    private Boolean binaryAvailable = true;
 
     /**
      * User-visible display title for the audio resource.
@@ -93,6 +96,15 @@ public class ExerciseAudioDocumentEntity {
     @Column(name = "is_deleted", nullable = false)
     private Boolean isDeleted = false;
 
+    @Column(name = "deletion_reason", length = 50)
+    private String deletionReason;
+
+    @Column(name = "deletion_explanation", length = 500)
+    private String deletionExplanation;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
     public ExerciseAudioDocumentEntity(Exercise exercise, MediaAsset mediaAsset,
                                        Integer sortOrder, Long createdBy) {
         this(exercise, mediaAsset, sortOrder, createdBy, mediaAsset.getOriginalName());
@@ -113,6 +125,11 @@ public class ExerciseAudioDocumentEntity {
             raw = "Аудио";
         }
         this.title = normalizeTitle(raw);
+    }
+
+    public void detachMediaAsset() {
+        this.mediaAsset = null;
+        this.binaryAvailable = false;
     }
 
     public void updateFile(MediaAsset newAsset, Long userId) {
@@ -144,9 +161,55 @@ public class ExerciseAudioDocumentEntity {
     }
 
     /**
+     * Marks the audio document as tombstone after admin-forced deletion of its MediaAsset.
+     * <p>
+     * The binary file is gone, but the document record remains for audit and authoring context.
+     * mediaAsset reference is cleared, binaryAvailable becomes false, and deletion metadata is recorded.
+     */
+    public void markTombstone(Long adminUserId, String reason, String explanation) {
+        java.util.Objects.requireNonNull(adminUserId, "adminUserId must not be null");
+        this.isDeleted = true;
+        this.deletedAt = Instant.now();
+        this.deletedBy = adminUserId;
+        this.deletionReason = reason;
+        this.deletionExplanation = explanation;
+        this.mediaAsset = null;
+        this.binaryAvailable = false;
+        this.updatedBy = adminUserId;
+    }
+
+    /**
      * Updates the display title. Only metadata is changed.
      * Does not rename MediaAsset.
      */
+    public void detachFromExercise() {
+        this.exercise = null;
+    }
+
+    public String getDeletionReason() {
+        return deletionReason;
+    }
+
+    public void setDeletionReason(String deletionReason) {
+        this.deletionReason = deletionReason;
+    }
+
+    public String getDeletionExplanation() {
+        return deletionExplanation;
+    }
+
+    public void setDeletionExplanation(String deletionExplanation) {
+        this.deletionExplanation = deletionExplanation;
+    }
+
+    public Long getDeletedBy() {
+        return deletedBy;
+    }
+
+    public void setDeletedBy(Long deletedBy) {
+        this.deletedBy = deletedBy;
+    }
+
     public void updateTitle(String newTitle, Long userId) {
         this.title = normalizeTitle(Objects.requireNonNull(newTitle, "title must not be null"));
         this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");

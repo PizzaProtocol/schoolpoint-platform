@@ -116,13 +116,43 @@ public class LocalFileStorage implements MediaStorage {
     }
 
     @Override
+    @Deprecated
     public void delete(String storageKey) {
+        deleteWithVerification(storageKey);
+    }
+
+    @Override
+    public ru.ildar.schoolpoint.media.application.service.FileDeletionResult deleteWithVerification(String storageKey) {
+        Path newPath = resolveNew(storageKey);
+        Path legacyPath = resolveLegacy(storageKey);
+
+        boolean existedNew = Files.exists(newPath);
+        boolean existedLegacy = Files.exists(legacyPath);
+        boolean existedBefore = existedNew || existedLegacy;
+
         try {
-            Files.deleteIfExists(resolveNew(storageKey));
-            Files.deleteIfExists(resolveLegacy(storageKey));
+            if (existedNew) {
+                Files.deleteIfExists(newPath);
+            }
+            if (existedLegacy) {
+                Files.deleteIfExists(legacyPath);
+            }
         } catch (IOException e) {
-            log.warn("Failed to delete media file: key={}", storageKey, e);
+            throw new StorageException("Failed to delete media file: key=" + storageKey, e);
         }
+
+        // Post-condition verification: file must not remain
+        if (Files.exists(newPath)) {
+            throw new StorageException("File still exists after deletion attempt: " + newPath);
+        }
+        if (Files.exists(legacyPath)) {
+            throw new StorageException("File still exists after deletion attempt: " + legacyPath);
+        }
+
+        if (!existedBefore) {
+            return ru.ildar.schoolpoint.media.application.service.FileDeletionResult.ALREADY_ABSENT;
+        }
+        return ru.ildar.schoolpoint.media.application.service.FileDeletionResult.DELETED;
     }
 
     @Override

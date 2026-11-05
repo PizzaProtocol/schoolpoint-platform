@@ -15,10 +15,18 @@ import java.util.UUID;
  * {@code pageCount} is 1 and {@code imageWidth}/{@code imageHeight} carry the
  * original image pixels (field rects are stored in those coordinates).
  */
+import java.time.Instant;
+
 public record PdfExerciseDocumentDto(
         UUID id,
         Long exerciseId,
         Long mediaAssetId,
+        boolean isDeleted,
+        String deletionReason,
+        String deletionExplanation,
+        Long deletedBy,
+        Instant deletedAt,
+        boolean binaryAvailable,
         int pageCount,
         List<Integer> sourcePageIndices,
         List<PdfExerciseFieldDto> fields,

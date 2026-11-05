@@ -76,7 +76,7 @@ public class PdfFieldService {
     @Transactional(readOnly = true)
     public List<PdfExerciseDocumentDto> listDocuments(Long exerciseId, Long currentUserId) {
         requireExerciseVisible(exerciseId, currentUserId);
-        List<PdfExerciseDocumentEntity> documents = pdfDocumentPort.findByExercise_IdAndIsDeletedFalse(exerciseId);
+        List<PdfExerciseDocumentEntity> documents = pdfDocumentPort.findByExerciseIdIncludingDeleted(exerciseId);
         return documents.stream()
                 .map(doc -> {
                     List<PdfExerciseFieldDto> fields = mapFieldsToDto(pdfFieldPort.findByPdfDocumentId(doc.getId()));
@@ -583,10 +583,19 @@ public class PdfFieldService {
                                                      List<PdfExerciseFieldDto> fields,
                                                      List<PdfExerciseAnnotationDto> annotations) {
         UUID questionId = document.getQuestion() != null ? document.getQuestion().getId() : null;
+        Long mediaAssetId = document.getMediaAsset() != null
+                ? document.getMediaAsset().getId()
+                : null;
         return new PdfExerciseDocumentDto(
                 document.getId(),
                 document.getExercise().getId(),
-                document.getMediaAsset().getId(),
+                mediaAssetId,
+                document.getIsDeleted(),
+                document.getDeletionReason(),
+                document.getDeletionExplanation(),
+                document.getDeletedBy(),
+                document.getDeletedAt(),
+                document.getBinaryAvailable(),
                 document.getPageCount(),
                 document.getEffectiveSourcePageIndices(),
                 fields,

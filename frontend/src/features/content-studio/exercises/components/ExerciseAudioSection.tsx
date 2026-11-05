@@ -19,9 +19,10 @@ import {
 } from '@mui/material';
 import {
   Add as AddIcon,
+  Audiotrack,
   GraphicEq as AudioIcon,
   ContentCopy as CopyIcon,
-  DeleteOutline as DeleteIcon,
+  Delete as DeleteIcon,
   DragIndicator as DragIndicatorIcon,
   Edit as EditIcon,
   Link as LinkIcon,
@@ -49,6 +50,7 @@ import {
   useReplaceExerciseAudioFile,
   useUpdateExerciseAudioTitle,
 } from '../hooks/useExerciseAudioDocuments';
+import { formatDateTime } from '../../../../shared/utils/date-utils';
 
 export interface ExerciseAudioSectionProps {
   exerciseId: number;
@@ -217,6 +219,138 @@ function AudioRow({
             </IconButton>
           </Tooltip>
         </Box>
+      )}
+    </Box>
+  );
+}
+
+function TombstoneAudioRow({
+  audio,
+  index,
+  canEdit,
+  onDelete,
+  deletePending,
+}: {
+  audio: ExerciseAudioDocumentDto;
+  index: number;
+  canEdit: boolean;
+  onDelete: () => void;
+  deletePending: boolean;
+}) {
+  const displayDeletedByName =
+    !audio.deletedByName ||
+    audio.deletedByName === 'admin' ||
+    audio.deletedByName.toLowerCase().includes('administrator')
+      ? 'Системный администратор'
+      : audio.deletedByName;
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        width: '100%',
+        py: 1.5,
+        px: 1,
+      }}
+    >
+      {/* ЛЕВАЯ ЧАСТЬ: Номер + Иконка + Информационный блок */}
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flex: 1, minWidth: 0 }}>
+        {/* Номер */}
+        <Typography
+          variant="body2"
+          sx={{
+            color: 'text.secondary',
+            fontWeight: 600,
+            minWidth: 16,
+            textAlign: 'center',
+            mt: 0.25,
+          }}
+        >
+          {index + 1}
+        </Typography>
+
+        {/* Красная иконка аудио */}
+        <Box sx={{ mt: 0.25, color: '#ef4444', display: 'flex', alignItems: 'center' }}>
+          <Audiotrack sx={{ fontSize: 20 }} />
+        </Box>
+
+        {/* Текстовые данные */}
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, flex: 1, minWidth: 0 }}>
+          <Typography variant="body1" sx={{ fontWeight: 500, color: 'text.primary', wordBreak: 'break-word' }}>
+            Аудиозапись: {audio.title || 'Аудио'}
+          </Typography>
+
+          {/* Серый чип "Аудио" */}
+          <Box sx={{ display: 'flex', alignItems: 'center', mt: 0.25 }}>
+            <Chip
+              label="Аудио"
+              size="small"
+              sx={{
+                height: 20,
+                fontSize: '0.75rem',
+                bgcolor: 'action.hover',
+                color: 'text.secondary',
+                borderRadius: '10px',
+                border: '1px solid',
+                borderColor: 'divider',
+              }}
+            />
+          </Box>
+
+          {/* Красный чип "Файл удалён" + Причина */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mt: 0.5 }}>
+            <Chip
+              label="Файл удалён"
+              size="small"
+              variant="outlined"
+              color="error"
+              sx={{
+                height: 20,
+                fontSize: '0.75rem',
+                bgcolor: 'rgba(239, 68, 68, 0.1)',
+                color: '#ef4444',
+                borderColor: 'rgba(239, 68, 68, 0.3)',
+                fontWeight: 600,
+              }}
+            />
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+              Причина: <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{audio.deletionReason || 'Ошибочная загрузка'}</Box>
+            </Typography>
+          </Box>
+
+          {/* Кто удалил */}
+          <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+            Удалил: <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{displayDeletedByName}</Box>
+          </Typography>
+
+          {/* Дата */}
+          {audio.deletedAt && (
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+              Дата: <Box component="span" sx={{ color: 'text.primary' }}>{formatDateTime(audio.deletedAt)}</Box>
+            </Typography>
+          )}
+        </Box>
+      </Box>
+
+      {/* ПРАВАЯ ЧАСТЬ: Корзина строго у правого края строки */}
+      {canEdit && (
+        <IconButton
+          size="small"
+          onClick={onDelete}
+          disabled={deletePending}
+          sx={{
+            color: '#ef4444',
+            p: 1,
+            ml: 2,
+            alignSelf: 'center',
+            '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.08)' },
+          }}
+          title="Удалить карточку"
+        >
+          <DeleteIcon sx={{ fontSize: 20 }} />
+        </IconButton>
       )}
     </Box>
   );
@@ -682,6 +816,8 @@ export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseA
           </Box>
         )}
 
+        
+
         {uploadError && (
           <Alert severity="error" sx={{ mt: ordered.length === 0 ? 1.5 : 2, mb: ordered.length === 0 ? 0 : 0 }}>
             {uploadError}
@@ -701,42 +837,63 @@ export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseA
         {!isLoading && !isError && ordered.length > 0 && (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={ordered.map((a) => a.id)} strategy={verticalListSortingStrategy}>
-              {ordered.map((audio, idx) => (
-                <React.Fragment key={audio.id}>
-                  <AudioRow
-                    audio={audio}
-                    index={idx}
-                    canEdit={canEdit && !reorderMutation.isPending}
-                    renamePending={pendingRowId === audio.id && renameMutation.isPending}
-                    replacePending={pendingRowId === audio.id && replaceMutation.isPending}
-                    deletePending={pendingRowId === audio.id && deleteMutation.isPending}
-                    editing={editingId === audio.id}
-                    draftTitle={editingId === audio.id ? draftTitle : ''}
-                    onStartRename={() => {
-                      setRowError(null);
-                      setEditingId(audio.id);
-                      setDraftTitle(audio.title);
-                    }}
-                    onCancelRename={() => setEditingId(null)}
-                    onDraftTitleChange={setDraftTitle}
-                    onSaveRename={() => handleSaveRename(audio.id)}
-                    onPickReplaceFile={() => {
-                      setReplaceTargetId(audio.id);
-                      pickFile(replaceInputRef);
-                    }}
-                    onCopyKey={() => handleCopyKey(audio.assetStorageKey)}
-                    onDelete={() => {
-                      setRowError(null);
-                      setDeleteTargetId(audio.id);
-                    }}
-                  />
-                  {rowError?.audioId === audio.id && (
-                    <Alert severity="error" sx={{ mx: 1.5, mb: 1 }} onClose={() => setRowError(null)}>
-                      {rowError.message}
-                    </Alert>
+              {ordered.map((audio, idx) => {
+                const isTombstone =
+                  audio.isDeleted ||
+                  audio.binaryAvailable === false ||
+                  !audio.assetStorageKey;
+
+                return (
+                  <React.Fragment key={audio.id}>
+                    {isTombstone ? (
+                    <TombstoneAudioRow
+                      audio={audio}
+                      index={idx}
+                      canEdit={canEdit && !reorderMutation.isPending}
+                      onDelete={() => {
+                        setRowError(null);
+                        setDeleteTargetId(audio.id);
+                      }}
+                      deletePending={pendingRowId === audio.id && deleteMutation.isPending}
+                    />
+                  ) : (
+                    <>
+                      <AudioRow
+                        audio={audio}
+                        index={idx}
+                        canEdit={canEdit && !reorderMutation.isPending}
+                        renamePending={pendingRowId === audio.id && renameMutation.isPending}
+                        replacePending={pendingRowId === audio.id && replaceMutation.isPending}
+                        deletePending={pendingRowId === audio.id && deleteMutation.isPending}
+                        editing={editingId === audio.id}
+                        draftTitle={editingId === audio.id ? draftTitle : ''}
+                        onStartRename={() => {
+                          setRowError(null);
+                          setEditingId(audio.id);
+                          setDraftTitle(audio.title);
+                        }}
+                        onCancelRename={() => setEditingId(null)}
+                        onDraftTitleChange={setDraftTitle}
+                        onSaveRename={() => handleSaveRename(audio.id)}
+                        onPickReplaceFile={() => {
+                          setReplaceTargetId(audio.id);
+                          pickFile(replaceInputRef);
+                        }}
+                        onCopyKey={() => handleCopyKey(audio.assetStorageKey)}
+                        onDelete={() => {
+                          setRowError(null);
+                          setDeleteTargetId(audio.id);
+                        }}
+                      />
+                      {rowError?.audioId === audio.id && (
+                        <Alert severity="error" sx={{ mx: 1.5, mb: 1 }} onClose={() => setRowError(null)}>
+                          {rowError.message}
+                        </Alert>
+                      )}
+                    </>
                   )}
                 </React.Fragment>
-              ))}
+              );})}
             </SortableContext>
           </DndContext>
         )}

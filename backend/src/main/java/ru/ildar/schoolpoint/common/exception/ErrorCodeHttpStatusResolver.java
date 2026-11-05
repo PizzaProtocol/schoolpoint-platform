@@ -40,6 +40,7 @@ public class ErrorCodeHttpStatusResolver {
         map.put("VERSION_NOT_PUBLISHED", HttpStatus.CONFLICT);
         map.put("DRAFT_REQUIRED", HttpStatus.CONFLICT);
         map.put("PROGRAM_DRAFT_ALREADY_EXISTS", HttpStatus.CONFLICT);
+        map.put("deletion-job-already-active", HttpStatus.CONFLICT);
         this.mappings = Map.copyOf(map);
     }
 

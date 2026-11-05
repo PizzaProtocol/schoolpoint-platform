@@ -147,6 +147,15 @@ const contentRoutes = [
     ),
   },
   {
+    // Alternative edit path when only lessonId is known (e.g., media inventory detail panel)
+    path: 'lessons/:lessonId/edit',
+    element: (
+      <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования урока выберите рабочий контекст.">
+        <LessonEditorPage />
+      </AcademicContextGuard>
+    ),
+  },
+  {
     path: CONTENT_ROUTE_SEGMENTS.activityEdit,
     element: (
       <AcademicContextGuard requires={ContextRequirement.PROGRAM_GRADE_SUBJECT} title="Редактор недоступен" description="Для редактирования задания выберите рабочий контекст.">

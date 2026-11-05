@@ -46,8 +46,19 @@ public interface MediaStorage {
 
     /**
      * Удаляет объект по ключу (безопасно: отсутствующий объект — no-op).
+     * @deprecated используйте {@link #deleteWithVerification(String)} для гарантии результата
      */
+    @Deprecated
     void delete(String storageKey);
+
+    /**
+     * Удаляет объект по ключу с гарантией подтверждения.
+     *
+     * @return DELETED если файл существовал и удалён, ALREADY_ABSENT если файла не было
+     * @throws StorageException если файл всё ещё присутствует после попытки удаления или произошла ошибка ввода-вывода
+     * @throws IllegalArgumentException при небезопасном ключе (path traversal)
+     */
+    FileDeletionResult deleteWithVerification(String storageKey);
 
     /**
      * Снимок физического хранилища (Phase 5.4, GC physical-orphan detection).

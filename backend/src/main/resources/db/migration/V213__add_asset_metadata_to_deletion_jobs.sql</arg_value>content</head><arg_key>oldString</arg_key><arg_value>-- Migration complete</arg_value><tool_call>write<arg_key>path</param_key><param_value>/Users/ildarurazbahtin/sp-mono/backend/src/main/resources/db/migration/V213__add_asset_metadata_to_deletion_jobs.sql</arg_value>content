@@ -1,0 +1,16 @@
+-- =============================================================
+-- Phase 8/7 metadata reconciliation: add missing columns to
+-- media_asset_deletion_jobs to match MediaAssetDeletionJobEntity.
+-- Original V211 omitted asset_type, storage_key, correlation_id.
+-- Safe ALTER with IF NOT EXISTS so re-runs on DBs that already
+-- have the columns do not fail (idempotent).
+-- =============================================================
+
+ALTER TABLE media_asset_deletion_jobs
+    ADD COLUMN IF NOT EXISTS asset_type VARCHAR(64),
+    ADD COLUMN IF NOT EXISTS storage_key VARCHAR(512),
+    ADD COLUMN IF NOT EXISTS correlation_id VARCHAR(128);
+
+-- Index for tombstone lookup by storageKey (Phase 5)
+CREATE INDEX IF NOT EXISTS idx_deletion_jobs_storage_key
+    ON media_asset_deletion_jobs (storage_key);

@@ -18,6 +18,12 @@ export interface PdfExerciseDocumentDto {
   imageWidth?: number | null;
   /** Original image height in pixels (IMAGE only, server-derived). */
   imageHeight?: number | null;
+  isDeleted?: boolean;
+  deletedByName?: string | null;
+  deletionReason?: string | null;
+  deletionExplanation?: string | null;
+  /** Timestamp when the document was soft-deleted. */
+  deletedAt?: string | null;
 }
 
 export interface PdfExerciseAnnotationDto {

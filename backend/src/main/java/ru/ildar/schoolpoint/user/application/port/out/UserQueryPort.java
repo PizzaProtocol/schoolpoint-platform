@@ -29,4 +29,21 @@ public interface UserQueryPort {
      * @return map of {@code userId -> username}, possibly empty; never {@code null}
      */
     Map<Long, String> findUsernamesByIds(Collection<Long> userIds);
+
+    /**
+     * Batch-resolves display names (ФИО / отображаемое имя) for the given user ids.
+     *
+     * <p>Semantics:
+     * <ul>
+     *   <li>{@code null} or empty input returns an empty map without querying
+     *       the database;</li>
+     *   <li>{@code null} elements are ignored;</li>
+     *   <li>only existing users with a non-null display name are present in the
+     *       result — callers must treat missing ids as unknown.</li>
+     * </ul>
+     *
+     * @param userIds user ids to resolve; may be {@code null}
+     * @return map of {@code userId -> displayName}, possibly empty; never {@code null}
+     */
+    Map<Long, String> findDisplayNamesByIds(Collection<Long> userIds);
 }

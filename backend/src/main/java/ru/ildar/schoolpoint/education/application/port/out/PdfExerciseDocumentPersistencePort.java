@@ -20,6 +20,9 @@ public interface PdfExerciseDocumentPersistencePort {
 
     Optional<PdfExerciseDocumentEntity> findByIdAndExerciseIdAndIsDeletedFalse(UUID documentId, Long exerciseId);
 
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND (d.question IS NULL OR d.question.isDeleted = false)")
+    List<PdfExerciseDocumentEntity> findByExerciseIdIncludingDeleted(@Param("exerciseId") Long exerciseId);
+
     @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND d.isDeleted = false AND (d.question IS NULL OR d.question.isDeleted = false)")
     List<PdfExerciseDocumentEntity> findByExercise_IdAndIsDeletedFalse(@Param("exerciseId") Long exerciseId);
 

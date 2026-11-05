@@ -12,6 +12,8 @@ import {
 import ContentStudioRoutes from '../../../workspaces/ContentStudioRoutes';
 import { NotifierProvider } from '../../../../app/providers/NotifierProvider';
 import type { Exercise } from '../types/Exercise';
+import type { QuestionResponse } from '../../questions/types/Question';
+import type { PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
 
 /**
  * Интеграционные тесты ExerciseEditorPage:
@@ -23,6 +25,29 @@ import type { Exercise } from '../types/Exercise';
  *   6. PDF export button location (Questions section, not header)
  *   7. Question selection mode
  */
+
+// ── PDF rendering test control variables (hoisted so vi.mock factories can reference them) ──
+const pdfState = vi.hoisted(() => ({
+  questions: null as QuestionResponse[] | null,
+  documents: null as Record<string, PdfExerciseDocumentDto> | null,
+}));
+
+vi.mock('@/features/content-studio/questions/hooks/useQuestions', () => ({
+  useQuestionsByExercise: () => {
+    if (pdfState.questions !== null) return { data: pdfState.questions, isLoading: false, error: null };
+    return { data: [], isLoading: false, error: null };
+  },
+  useDeleteQuestion: () => ({ mutate: vi.fn(), isPending: false }),
+  useUpdateQuestion: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+vi.mock('@/features/content-studio/exercises/hooks/usePdfExerciseDocuments', () => ({
+  usePdfExerciseDocuments: () => {
+    if (pdfState.documents !== null) return { data: pdfState.documents, isLoading: false, error: null };
+    return { data: {}, isLoading: false, error: null };
+  },
+  useUpdatePdfDocumentTitle: () => ({ mutate: vi.fn(), isPending: false }),
+}));
 
 const fixture = vi.hoisted(() => {
   const exercise: Exercise = {

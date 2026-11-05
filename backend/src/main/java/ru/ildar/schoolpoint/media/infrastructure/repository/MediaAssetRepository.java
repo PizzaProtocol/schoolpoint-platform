@@ -48,7 +48,7 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     @Query(value = "SELECT COUNT(*) FROM pdf_exercise_documents WHERE media_asset_id = :id", nativeQuery = true)
     int countPhysicalPdfReferences(@Param("id") Long id);
 
-    @Query(value = "SELECT COUNT(*) FROM exercise_audio_documents WHERE media_asset_id = :id", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM exercise_audio_documents WHERE media_asset_id = :id AND is_deleted = false", nativeQuery = true)
     int countPhysicalAudioReferences(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

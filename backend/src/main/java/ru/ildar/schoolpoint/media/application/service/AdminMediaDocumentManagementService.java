@@ -244,6 +244,9 @@ public class AdminMediaDocumentManagementService {
                 .orElseThrow(() -> new NotFoundException("PDF document not found: " + id));
         if (Boolean.TRUE.equals(doc.getIsDeleted())) throw new BusinessException("Already deleted");
         doc.markDeleted(adminUserId);
+        doc.setDeletionReason(request.reason() != null ? request.reason().name() : null);
+        doc.setDeletionExplanation(request.explanation());
+        doc.setDeletedBy(adminUserId);
         PdfExerciseDocumentEntity saved = pdfRepo.save(doc);
 
         audit.record()
@@ -276,6 +279,9 @@ public class AdminMediaDocumentManagementService {
                 .orElseThrow(() -> new NotFoundException("Audio document not found: " + id));
         if (Boolean.TRUE.equals(doc.getIsDeleted())) throw new BusinessException("Already deleted");
         doc.markDeleted(adminUserId);
+        doc.setDeletionReason(request.reason() != null ? request.reason().name() : null);
+        doc.setDeletionExplanation(request.explanation());
+        doc.setDeletedBy(adminUserId);
         ExerciseAudioDocumentEntity saved = audioRepo.save(doc);
 
         audit.record()

@@ -19,6 +19,18 @@ export interface ExerciseAudioDocumentDto {
   title: string;
   /** Deterministic position within the exercise (`sort_order ASC, created_at ASC`). */
   sortOrder: number;
+  /** Binary availability: true if the audio file exists in storage, false if the document is tombstone (admin-deleted). */
+  binaryAvailable?: boolean;
+  /** True if the audio document was deleted by an administrator. */
+  isDeleted?: boolean;
+  /** ISO timestamp of when the document was deleted. */
+  deletedAt?: string | null;
+  /** Display name of the user who deleted the document. Falls back to "Системный администратор". */
+  deletedByName?: string | null;
+  /** Reason for deletion (e.g. "Ошибочная загрузка", "Тестовое удаление"). */
+  deletionReason?: string | null;
+  /** Additional explanation for the deletion. */
+  deletionExplanation?: string | null;
 }
 
 export interface AttachExerciseAudioRequest {

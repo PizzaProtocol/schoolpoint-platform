@@ -80,6 +80,7 @@ import { VisibilitySelect } from '../components/VisibilitySelect';
 import { useAcademicContext } from '../../../../shared/context/academic/useAcademicContext';
 import { TagDialog } from '../../../reference/tags/components/TagDialog';
 import { useCreateTag } from '../../../reference/tags/hooks/useTags';
+import { formatDateTime } from '../../../../shared/utils/date-utils';
 
 function parseIntParam(value: string | undefined): number | null {
   if (value == null || value === 'new') return null;
@@ -92,6 +93,23 @@ const LANGUAGE_OPTIONS = [
   { value: 'en', label: 'English' },
   { value: 'kk', label: 'Қазақ тілі' },
 ];
+
+export function getDeletionReasonLabel(reason: string | null | undefined, explanation: string | null | undefined): string {
+  if (!reason) return 'Причина не указана';
+  const labels: Record<string, string> = {
+    'DUPLICATE': 'Дубликат файла',
+    'IRRELEVANT': 'Неактуально',
+    'INVALID_UPLOAD': 'Неверная загрузка',
+    'OTHER': 'Другое',
+    'DUPLICATE_FILE': 'Дубликат файла',
+    'INCORRECT_UPLOAD': 'Ошибочная загрузка',
+    'POLICY_VIOLATION': 'Нарушение требований',
+  };
+  if (reason === 'OTHER' && explanation?.trim()) {
+    return explanation.trim();
+  }
+  return labels[reason] ?? reason;
+}
 
 export const ExerciseEditorPage: React.FC = () => {
   const { exerciseId: exerciseIdRaw } = useParams<{ exerciseId: string }>();
@@ -1594,7 +1612,32 @@ export const ExerciseEditorPage: React.FC = () => {
                                   />
                                 )
                               ) : isPdfQuestion ? (
-                                linkedDoc ? (
+                                linkedDoc?.isDeleted === true ? (
+                                  // State 2: Soft-deleted document
+                                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, mt: 0.5, minWidth: 0, width: '100%' }}>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+                                      <Chip
+                                        label="Файл удалён"
+                                        size="small"
+                                        variant="outlined"
+                                        color="error"
+                                        sx={{ height: 20, bgcolor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.3)', fontWeight: 600, flexShrink: 0 }}
+                                      />
+                                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, minWidth: 0, wordBreak: 'break-word' }}>
+                                        Причина: <Box component="span" sx={{ color: 'text.primary' }}>{getDeletionReasonLabel(linkedDoc.deletionReason, linkedDoc.deletionExplanation)}</Box>
+                                      </Typography>
+                                    </Box>
+                                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, minWidth: 0, wordBreak: 'break-word' }}>
+                                      Удалил: <strong><Box component="span" sx={{ color: 'text.primary' }}>{linkedDoc.deletedByName || 'Системный администратор'}</Box></strong>
+                                    </Typography>
+                                    {linkedDoc.deletedAt && (
+                                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, minWidth: 0, wordBreak: 'break-word' }}>
+                                        Дата: <Box component="span" sx={{ color: 'text.primary' }}>{formatDateTime(linkedDoc.deletedAt)}</Box>
+                                      </Typography>
+                                    )}
+                                  </Box>
+                                ) : linkedDoc ? (
+                                  // State 1: Active document
                                   <>
                                     <Chip
                                       label={`${linkedDoc.sourcePageIndices ? linkedDoc.sourcePageIndices.length : linkedDoc.pageCount} стр. • ${linkedDoc.fields.length} полей`}
@@ -1611,13 +1654,24 @@ export const ExerciseEditorPage: React.FC = () => {
                                     />
                                   </>
                                 ) : (
-                                  <Chip
-                                    label="Интерактивный PDF • загрузка..."
-                                    size="small"
-                                    variant="outlined"
-                                    color="info"
-                                    sx={{ height: 20 }}
-                                  />
+                                  // State 3: Missing/orphan document
+                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
+                                    <Chip
+                                      label="Файл удален"
+                                      size="small"
+                                      variant="outlined"
+                                      color="error"
+                                      sx={{ height: 20, bgcolor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.3)', fontWeight: 600 }}
+                                    />
+                                    <Typography variant="caption" color="error" sx={{ fontWeight: 500 }}>
+                                      Удалил: <strong>{(q.currentVersion as Record<string, unknown> | null | undefined)?.deletedByName as string | null || 'Системный администратор'}</strong>
+                                      {' • '}
+                                      Причина: <span>{getDeletionReasonLabel(
+                                        (q.currentVersion as Record<string, unknown> | null | undefined)?.deletionReason as string | null | undefined,
+                                        (q.currentVersion as Record<string, unknown> | null | undefined)?.deletionExplanation as string | null | undefined
+                                      )}</span>
+                                    </Typography>
+                                  </Box>
                                 )
                               ) : (
                                 <>

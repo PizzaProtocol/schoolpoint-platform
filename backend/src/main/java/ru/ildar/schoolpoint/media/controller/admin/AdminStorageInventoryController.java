@@ -10,6 +10,8 @@ import ru.ildar.schoolpoint.media.application.service.MediaStorage;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
 import ru.ildar.schoolpoint.education.infrastructure.repository.AdminExerciseAudioDocumentRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.AdminPdfExerciseDocumentRepository;
+import ru.ildar.schoolpoint.education.domain.model.audio.ExerciseAudioDocumentEntity;
+import ru.ildar.schoolpoint.education.domain.model.pdf.PdfExerciseDocumentEntity;
 import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
 import java.time.Instant;
@@ -130,6 +132,35 @@ public class AdminStorageInventoryController {
                         // Log critical DB / system failures rather than masking silently.
                         org.slf4j.LoggerFactory.getLogger(AdminStorageInventoryController.class)
                                 .error("Failed to resolve JSONB lesson for storageKey={}: {}", key, e.getMessage(), e);
+                    }
+                }
+                if (resolvedLessonId == null && asset.getId() != null) {
+                    // Third fallback: exercise references (audio / PDF) -> exercise -> lesson
+                    try {
+                        // Note: Exercise model does not expose getLesson(); derive the lesson
+                        // through the media asset that the exercise document references.
+                        List<ru.ildar.schoolpoint.education.domain.model.Lesson> exerciseLessons = new ArrayList<>();
+                        List<ExerciseAudioDocumentEntity> audioDocs = adminExerciseAudioDocumentRepository.findActiveByMediaAssetIds(List.of(asset.getId()));
+                        for (ExerciseAudioDocumentEntity doc : audioDocs) {
+                            if (doc != null && doc.getMediaAsset() != null && doc.getMediaAsset().getLesson() != null && doc.getMediaAsset().getLesson().getId() != null) {
+                                exerciseLessons.add(doc.getMediaAsset().getLesson());
+                            }
+                        }
+                        List<PdfExerciseDocumentEntity> pdfDocs = adminPdfExerciseDocumentRepository.findActiveByMediaAssetIds(List.of(asset.getId()));
+                        for (PdfExerciseDocumentEntity doc : pdfDocs) {
+                            if (doc != null && doc.getMediaAsset() != null && doc.getMediaAsset().getLesson() != null && doc.getMediaAsset().getLesson().getId() != null) {
+                                exerciseLessons.add(doc.getMediaAsset().getLesson());
+                            }
+                        }
+                        if (!exerciseLessons.isEmpty()) {
+                            exerciseLessons.sort(Comparator.comparingLong(l -> l.getId() != null ? l.getId() : Long.MAX_VALUE));
+                            ru.ildar.schoolpoint.education.domain.model.Lesson firstLesson = exerciseLessons.get(0);
+                            resolvedLessonId = firstLesson.getId();
+                            resolvedLessonTitle = firstLesson.getTitle();
+                        }
+                    } catch (Exception e) {
+                        org.slf4j.LoggerFactory.getLogger(AdminStorageInventoryController.class)
+                                .error("Failed to resolve exercise lesson for storageKey={}: {}", key, e.getMessage(), e);
                     }
                 }
             }

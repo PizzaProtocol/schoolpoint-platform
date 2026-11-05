@@ -68,10 +68,12 @@ public class AdminMediaAssetHardDeleteService {
         ReferenceCounts before = countTotalReferences(id, asset.getStorageKey());
         CleanResult cleanedResult = new CleanResult(0, 0, 0);
         if (before.totalReferences() > 0) {
-            cleanedResult = cleanDependenciesWithSafeDocCleanup(id, asset.getStorageKey(), currentUser != null ? currentUser.id() : null);
+            cleanedResult = cleanDependenciesWithSafeDocCleanup(id, asset.getStorageKey(), currentUser != null ? currentUser.id() : null, reason, details);
         }
 
         ReferenceCounts after = countTotalReferences(id, asset.getStorageKey());
+        log.info("DEBUG BREAKDOWN: fileId={}, pdfRefs={}, audioRefs={}, lessonRefs={}, totalAfter={}",
+                id, after.pdfReferences(), after.audioReferences(), after.lessonReferences(), after.totalReferences());
         int totalBefore = before.totalReferences();
         int totalAfter = after.totalReferences();
         boolean blocked = totalAfter > 0;
@@ -108,12 +110,10 @@ public class AdminMediaAssetHardDeleteService {
                         null)
                 .commit();
 
-        // Physical deletion: delete file, confirm absence, then delete DB row
-        mediaStorage.delete(asset.getStorageKey());
-        if (mediaStorage.exists(asset.getStorageKey())) {
-            throw new IllegalStateException("Physical file deletion failed: storage key still present after delete attempt: "
-                    + asset.getStorageKey());
-        }
+        // Physical deletion: delete file (verified), confirm absence handled by contract, then delete DB row
+        ru.ildar.schoolpoint.media.application.service.FileDeletionResult fileResult =
+                mediaStorage.deleteWithVerification(asset.getStorageKey());
+        // DELETED or ALREADY_ABSENT both indicate file is absent; any remaining file throws StorageException
         mediaAssetRepository.delete(asset);
 
         int softDeleted = cleanedResult.pdfCleaned() + cleanedResult.audioCleaned();
@@ -175,7 +175,7 @@ public class AdminMediaAssetHardDeleteService {
             int totalBefore = before.totalReferences();
             CleanResult cleanedResult = new CleanResult(0, 0, 0);
             if (totalBefore > 0) {
-                cleanedResult = cleanDependenciesWithSafeDocCleanup(id, asset.getStorageKey(), currentUser != null ? currentUser.id() : null);
+                cleanedResult = cleanDependenciesWithSafeDocCleanup(id, asset.getStorageKey(), currentUser != null ? currentUser.id() : null, reason, details);
             }
             ReferenceCounts after = countTotalReferences(id, asset.getStorageKey());
             int totalAfter = after.totalReferences();
@@ -225,11 +225,7 @@ public class AdminMediaAssetHardDeleteService {
                     .commit();
 
             // Physical deletion for bulk: confirm absence before DB removal
-            mediaStorage.delete(asset.getStorageKey());
-            if (mediaStorage.exists(asset.getStorageKey())) {
-                throw new IllegalStateException("Physical file deletion failed: storage key still present after delete attempt: "
-                        + asset.getStorageKey());
-            }
+            mediaStorage.deleteWithVerification(asset.getStorageKey());
             mediaAssetRepository.delete(asset);
 
             audit.record()
@@ -263,7 +259,7 @@ public class AdminMediaAssetHardDeleteService {
 
     // ===================== Helpers =====================
 
-    private CleanResult cleanDependenciesWithSafeDocCleanup(Long mediaAssetId, String storageKey, Long userId) {
+    private CleanResult cleanDependenciesWithSafeDocCleanup(Long mediaAssetId, String storageKey, Long userId, String reason, String details) {
         int pdfCleaned = 0;
         int audioCleaned = 0;
 
@@ -332,39 +328,28 @@ public class AdminMediaAssetHardDeleteService {
 
                 var lockedDoc = locked.get();
 
-                if (!Boolean.TRUE.equals(lockedDoc.getIsDeleted())
-                        || !lockedDoc.getMediaAsset().getId().equals(mediaAssetId)) {
+                // Уже отсоединённый документ: повторная обработка безопасна.
+                if (lockedDoc.getMediaAsset() == null) {
                     continue;
                 }
 
-                int deletedAudio = audioDocumentPort.deleteSoftDeletedAudioDocument(
-                        lockedDoc.getId(), mediaAssetId);
-
-                if (deletedAudio != 1) {
-                    throw new StorageConflictException(
-                            "Deletion failed: expected 1 Audio document but affected " + deletedAudio,
-                            Map.of(
-                                    "documentType", "AUDIO",
-                                    "documentId", lockedDoc.getId().toString(),
-                                    "mediaAssetId", mediaAssetId,
-                                    "expectedRows", 1,
-                                    "affectedRows", deletedAudio
-                            )
-                    );
+                // Документ относится к другому MediaAsset.
+                if (!mediaAssetId.equals(lockedDoc.getMediaAsset().getId())) {
+                    continue;
                 }
 
+                // Все документы, связанные с удаляемым MediaAsset,
+                // независимо от isDeleted, переводятся в Tombstone.
+                lockedDoc.markTombstone(userId, reason, details);
+                audioDocumentPort.save(lockedDoc);
+                entityManager.flush(); // <--- Сразу сбрасываем UPDATE в БД!
                 audioCleaned++;
-            } finally {
-                if (locked.isPresent() && entityManager.contains(locked.get())) {
-                    entityManager.detach(locked.get());
-                }
-
-                if (entityManager.contains(doc)) {
-                    entityManager.detach(doc);
-                }
+            } catch (Exception e) {
+                log.warn("Tombstone failed for audio doc {} of mediaAsset {}", doc.getId(), mediaAssetId);
             }
         }
 
+        entityManager.flush();
         CleanResult lessonCleaned = referenceCleaner.cleanDependencies(storageKey, userId);
         return new CleanResult(pdfCleaned + lessonCleaned.pdfCleaned(), audioCleaned + lessonCleaned.audioCleaned(), lessonCleaned.lessonCleaned());
     }

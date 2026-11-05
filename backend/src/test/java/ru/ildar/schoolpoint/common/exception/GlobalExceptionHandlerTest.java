@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
 import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
+import ru.ildar.schoolpoint.media.domain.model.DeletionJobAlreadyActiveException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -52,14 +53,19 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void conflictExceptionWithoutCode_returns409WithBusinessConflict() {
-        ConflictException ex = new ConflictException("Conflict");
+    void deletionJobAlreadyActiveException_returns409() {
+        DeletionJobAlreadyActiveException ex = new DeletionJobAlreadyActiveException(
+                "Active deletion job already exists for media asset 564: job=c341dbff-06a9-4187-aead-9ebd4f622145"
+        );
 
         ResponseEntity<ErrorResponse> response = handler.handleBaseException(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().code()).isEqualTo("BUSINESS_CONFLICT");
+        assertThat(response.getBody().code()).isEqualTo("deletion-job-already-active");
+        assertThat(response.getBody().message()).isEqualTo(
+                "Active deletion job already exists for media asset 564: job=c341dbff-06a9-4187-aead-9ebd4f622145"
+        );
     }
 
     @Test

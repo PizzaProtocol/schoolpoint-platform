@@ -419,6 +419,188 @@ class AdminStorageInventoryControllerTest {
         assertThat(item.get("lessonTitle")).isNull();
     }
 
+    @Test
+    @DisplayName("(step3) AudioExercise links resolve lesson via mediaAsset.getLesson()")
+    void inventoryResolvesLessonViaAudioExerciseReference() {
+        String key = UUID.randomUUID().toString();
+        MediaAsset asset = mock(MediaAsset.class);
+        when(asset.getStorageKey()).thenReturn(key);
+        when(asset.getId()).thenReturn(88L);
+        when(asset.getLesson()).thenReturn(null);
+        when(asset.getOriginalName()).thenReturn("audio.mp3");
+        when(asset.getMimeType()).thenReturn("audio/mpeg");
+        when(asset.getSizeBytes()).thenReturn(2048L);
+        when(asset.getAssetType()).thenReturn(AssetType.AUDIO);
+        when(asset.isDeleted()).thenReturn(false);
+        when(asset.getOrphanedAt()).thenReturn(null);
+
+        Lesson exerciseLesson = mock(Lesson.class);
+        when(exerciseLesson.getId()).thenReturn(100L);
+        when(exerciseLesson.getTitle()).thenReturn("Exercise-Lesson");
+
+        MediaAsset docMediaAsset = mock(MediaAsset.class);
+        when(docMediaAsset.getLesson()).thenReturn(exerciseLesson);
+
+        ExerciseAudioDocumentEntity audioDoc = mock(ExerciseAudioDocumentEntity.class);
+        when(audioDoc.getMediaAsset()).thenReturn(docMediaAsset);
+
+        when(mediaAssetReferenceService.fragmentFor(anyString())).thenReturn("frag");
+        when(lessonDocumentRepository.findActiveByStorageKey(anyString())).thenReturn(List.of());
+        when(adminExerciseAudioDocumentRepository.findActiveByMediaAssetIds(List.of(88L))).thenReturn(List.of(audioDoc));
+
+        Map<String, Instant> storedKeys = Map.of(key, Instant.now());
+        when(mediaStorage.inventory()).thenReturn(new MediaStorage.StorageInventory(storedKeys, List.of()));
+        when(mediaStorage.getPhysicalSize(key)).thenReturn(2048L);
+        when(mediaAssetRepository.findAllStorageKeys()).thenReturn(List.of(key));
+        when(mediaAssetRepository.findByStorageKeyIn(List.of(key))).thenReturn(List.of(asset));
+
+        ResponseEntity<List<Map<String, Object>>> response = controller().inventory();
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        Map<String, Object> item = response.getBody().get(0);
+        assertThat(item.get("lessonId")).isEqualTo(100L);
+        assertThat(item.get("lessonTitle")).isEqualTo("Exercise-Lesson");
+    }
+
+    @Test
+    @DisplayName("(step3-pdf) PdfExercise links resolve lesson via mediaAsset.getLesson()")
+    void inventoryResolvesLessonViaPdfExerciseReference() {
+        String key = UUID.randomUUID().toString();
+        MediaAsset asset = mock(MediaAsset.class);
+        when(asset.getStorageKey()).thenReturn(key);
+        when(asset.getId()).thenReturn(77L);
+        when(asset.getLesson()).thenReturn(null);
+        when(asset.getOriginalName()).thenReturn("file.pdf");
+        when(asset.getMimeType()).thenReturn("application/pdf");
+        when(asset.getSizeBytes()).thenReturn(1024L);
+        when(asset.getAssetType()).thenReturn(AssetType.AUDIO);
+        when(asset.isDeleted()).thenReturn(false);
+        when(asset.getOrphanedAt()).thenReturn(null);
+
+        Lesson lesson = mock(Lesson.class);
+        when(lesson.getId()).thenReturn(200L);
+        when(lesson.getTitle()).thenReturn("PdfExercise-Lesson");
+
+        MediaAsset docMediaAsset = mock(MediaAsset.class);
+        when(docMediaAsset.getLesson()).thenReturn(lesson);
+
+        PdfExerciseDocumentEntity pdfDoc = mock(PdfExerciseDocumentEntity.class);
+        when(pdfDoc.getMediaAsset()).thenReturn(docMediaAsset);
+
+        when(mediaAssetReferenceService.fragmentFor(anyString())).thenReturn("frag");
+        when(lessonDocumentRepository.findActiveByStorageKey(anyString())).thenReturn(List.of());
+        when(adminPdfExerciseDocumentRepository.findActiveByMediaAssetIds(List.of(77L))).thenReturn(List.of(pdfDoc));
+
+        Map<String, Instant> storedKeys = Map.of(key, Instant.now());
+        when(mediaStorage.inventory()).thenReturn(new MediaStorage.StorageInventory(storedKeys, List.of()));
+        when(mediaStorage.getPhysicalSize(key)).thenReturn(1024L);
+        when(mediaAssetRepository.findAllStorageKeys()).thenReturn(List.of(key));
+        when(mediaAssetRepository.findByStorageKeyIn(List.of(key))).thenReturn(List.of(asset));
+
+        ResponseEntity<List<Map<String, Object>>> response = controller().inventory();
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        Map<String, Object> item = response.getBody().get(0);
+        assertThat(item.get("lessonId")).isEqualTo(200L);
+        assertThat(item.get("lessonTitle")).isEqualTo("PdfExercise-Lesson");
+    }
+
+    @Test
+    @DisplayName("(step3-guard) direct FK skips exercise repo calls")
+    void inventoryDirectFkSkipsExerciseRepos() {
+        String key = UUID.randomUUID().toString();
+        Lesson lesson = mock(Lesson.class);
+        when(lesson.getId()).thenReturn(55L);
+        when(lesson.getTitle()).thenReturn("DirectLesson");
+        MediaAsset asset = mock(MediaAsset.class);
+        when(asset.getStorageKey()).thenReturn(key);
+        when(asset.getId()).thenReturn(55L);
+        when(asset.getLesson()).thenReturn(lesson);
+        when(asset.getOriginalName()).thenReturn("direct.pdf");
+        when(asset.getMimeType()).thenReturn("application/pdf");
+        when(asset.getSizeBytes()).thenReturn(1024L);
+        when(asset.getAssetType()).thenReturn(AssetType.AUDIO);
+        when(asset.isDeleted()).thenReturn(false);
+        when(asset.getOrphanedAt()).thenReturn(null);
+
+        Map<String, Instant> storedKeys = Map.of(key, Instant.now());
+        when(mediaStorage.inventory()).thenReturn(new MediaStorage.StorageInventory(storedKeys, List.of()));
+        when(mediaStorage.getPhysicalSize(key)).thenReturn(1024L);
+        when(mediaAssetRepository.findAllStorageKeys()).thenReturn(List.of(key));
+        when(mediaAssetRepository.findByStorageKeyIn(List.of(key))).thenReturn(List.of(asset));
+
+        ResponseEntity<List<Map<String, Object>>> response = controller().inventory();
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(response.getBody().get(0).get("lessonId")).isEqualTo(55L);
+    }
+
+    @Test
+    @DisplayName("(step3-null) exercise doc with null mediaAsset safe")
+    void inventoryExerciseNullMediaAssetSafe() {
+        String key = UUID.randomUUID().toString();
+        MediaAsset asset = mock(MediaAsset.class);
+        when(asset.getStorageKey()).thenReturn(key);
+        when(asset.getId()).thenReturn(66L);
+        when(asset.getLesson()).thenReturn(null);
+        when(asset.getOriginalName()).thenReturn("audio.mp3");
+        when(asset.getMimeType()).thenReturn("audio/mpeg");
+        when(asset.getSizeBytes()).thenReturn(1024L);
+        when(asset.getAssetType()).thenReturn(AssetType.AUDIO);
+        when(asset.isDeleted()).thenReturn(false);
+        when(asset.getOrphanedAt()).thenReturn(null);
+
+        ExerciseAudioDocumentEntity audioDoc = mock(ExerciseAudioDocumentEntity.class);
+        when(audioDoc.getMediaAsset()).thenReturn(null);
+
+        when(mediaAssetReferenceService.fragmentFor(anyString())).thenReturn("frag");
+        when(lessonDocumentRepository.findActiveByStorageKey(anyString())).thenReturn(List.of());
+        when(adminExerciseAudioDocumentRepository.findActiveByMediaAssetIds(List.of(66L))).thenReturn(List.of(audioDoc));
+
+        Map<String, Instant> storedKeys = Map.of(key, Instant.now());
+        when(mediaStorage.inventory()).thenReturn(new MediaStorage.StorageInventory(storedKeys, List.of()));
+        when(mediaStorage.getPhysicalSize(key)).thenReturn(1024L);
+        when(mediaAssetRepository.findAllStorageKeys()).thenReturn(List.of(key));
+        when(mediaAssetRepository.findByStorageKeyIn(List.of(key))).thenReturn(List.of(asset));
+
+        ResponseEntity<List<Map<String, Object>>> response = controller().inventory();
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(response.getBody().get(0).get("lessonId")).isNull();
+    }
+
+    @Test
+    @DisplayName("(step3-null-lesson) exercise doc mediaAsset with null lesson safe")
+    void inventoryExerciseNullLessonSafe() {
+        String key = UUID.randomUUID().toString();
+        MediaAsset asset = mock(MediaAsset.class);
+        when(asset.getStorageKey()).thenReturn(key);
+        when(asset.getId()).thenReturn(77L);
+        when(asset.getLesson()).thenReturn(null);
+        when(asset.getOriginalName()).thenReturn("audio.mp3");
+        when(asset.getMimeType()).thenReturn("audio/mpeg");
+        when(asset.getSizeBytes()).thenReturn(1024L);
+        when(asset.getAssetType()).thenReturn(AssetType.AUDIO);
+        when(asset.isDeleted()).thenReturn(false);
+        when(asset.getOrphanedAt()).thenReturn(null);
+
+        MediaAsset docMediaAsset = mock(MediaAsset.class);
+        when(docMediaAsset.getLesson()).thenReturn(null);
+
+        ExerciseAudioDocumentEntity audioDoc = mock(ExerciseAudioDocumentEntity.class);
+        when(audioDoc.getMediaAsset()).thenReturn(docMediaAsset);
+
+        when(mediaAssetReferenceService.fragmentFor(anyString())).thenReturn("frag");
+        when(lessonDocumentRepository.findActiveByStorageKey(anyString())).thenReturn(List.of());
+        when(adminExerciseAudioDocumentRepository.findActiveByMediaAssetIds(List.of(77L))).thenReturn(List.of(audioDoc));
+
+        Map<String, Instant> storedKeys = Map.of(key, Instant.now());
+        when(mediaStorage.inventory()).thenReturn(new MediaStorage.StorageInventory(storedKeys, List.of()));
+        when(mediaStorage.getPhysicalSize(key)).thenReturn(1024L);
+        when(mediaAssetRepository.findAllStorageKeys()).thenReturn(List.of(key));
+        when(mediaAssetRepository.findByStorageKeyIn(List.of(key))).thenReturn(List.of(asset));
+
+        ResponseEntity<List<Map<String, Object>>> response = controller().inventory();
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(response.getBody().get(0).get("lessonId")).isNull();
+    }
+
     private AdminStorageInventoryController controller() {
         return new AdminStorageInventoryController(mediaStorage, mediaAssetRepository,
                 adminExerciseAudioDocumentRepository, adminPdfExerciseDocumentRepository,

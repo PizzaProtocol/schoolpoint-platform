@@ -53,9 +53,12 @@ public class PdfExerciseDocumentEntity {
     @JoinColumn(name = "question_id")
     private QuestionEntity question;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "media_asset_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "media_asset_id", nullable = true)
     private MediaAsset mediaAsset;
+
+    @Column(name = "binary_available", nullable = false)
+    private Boolean binaryAvailable = true;
 
     @Column(name = "page_count", nullable = false)
     private Integer pageCount;
@@ -81,6 +84,15 @@ public class PdfExerciseDocumentEntity {
 
     @Column(name = "is_deleted", nullable = false)
     private Boolean isDeleted = false;
+
+    @Column(name = "deletion_reason", length = 50)
+    private String deletionReason;
+
+    @Column(name = "deletion_explanation", length = 500)
+    private String deletionExplanation;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
 
     /**
      * User-visible display title for the Interactive PDF.
@@ -154,6 +166,34 @@ public class PdfExerciseDocumentEntity {
         this.question = question;
     }
 
+    public String getDeletionReason() {
+        return deletionReason;
+    }
+
+    public void setDeletionReason(String deletionReason) {
+        this.deletionReason = deletionReason;
+    }
+
+    public String getDeletionExplanation() {
+        return deletionExplanation;
+    }
+
+    public void setDeletionExplanation(String deletionExplanation) {
+        this.deletionExplanation = deletionExplanation;
+    }
+
+    public void detachFromExercise() {
+        this.exercise = null;
+    }
+
+    public Long getDeletedBy() {
+        return deletedBy;
+    }
+
+    public void setDeletedBy(Long deletedBy) {
+        this.deletedBy = deletedBy;
+    }
+
     public void updateFile(MediaAsset newAsset, Integer newPageCount, Long userId) {
         this.mediaAsset = Objects.requireNonNull(newAsset, "mediaAsset must not be null");
         this.pageCount = Objects.requireNonNull(newPageCount, "pageCount must not be null");
@@ -211,6 +251,11 @@ public class PdfExerciseDocumentEntity {
      * Updates the display title. Only metadata is changed.
      * Does not rename MediaAsset, does not touch fields/pages.
      */
+    public void detachMediaAsset() {
+        this.mediaAsset = null;
+        this.binaryAvailable = false;
+    }
+
     public void updateTitle(String newTitle, Long userId) {
         this.title = normalizeTitle(Objects.requireNonNull(newTitle, "title must not be null"));
         this.updatedBy = Objects.requireNonNull(userId, "userId must not be null");

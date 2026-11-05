@@ -22,6 +22,8 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Select,
+  MenuItem,
   Snackbar,
   Checkbox,
 } from '@mui/material';
@@ -75,7 +77,8 @@ export const AdminMediaStoragePage: React.FC = () => {
   const [isBulkDialogOpen, setIsBulkDialogOpen] = useState(false);
   const [singleDeleteTarget, setSingleDeleteTarget] = useState<StorageFileItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteReason, setDeleteReason] = useState('Очистка дискового пространства');
+  const [deleteExplanation, setDeleteExplanation] = useState('');
   const [notification, setNotification] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
 
   const { data: items = [], isLoading, isError, refetch } = useQuery<StorageFileItem[]>({
@@ -158,9 +161,9 @@ export const AdminMediaStoragePage: React.FC = () => {
     if (selectedKeys.size === 0) return;
     setIsDeleting(true);
     try {
-      const keysList = Array.from(selectedKeys);
-      const res = await apiClient.post('/api/admin/media/assets/bulk-delete', { ids: keysList, reason: deleteReason || '', details: '' }) as { deletedCount?: number };
-      const deletedCount = res?.deletedCount ?? keysList.length;
+      const numericIds = items.filter(i => selectedKeys.has(i.storageKey)).map(i => i.assetId).filter((id): id is number => id != null);
+      const res = await apiClient.post('/api/admin/media/assets/bulk-delete', { ids: numericIds, reason: deleteReason || '', details: deleteExplanation.trim() }) as { deletedCount?: number };
+      const deletedCount = res?.deletedCount ?? numericIds.length;
       setNotification({ message: `Успешно стёрто с диска файлов: ${deletedCount}`, severity: 'success' });
       setSelectedKeys(new Set());
       setIsBulkDialogOpen(false);
@@ -239,7 +242,7 @@ export const AdminMediaStoragePage: React.FC = () => {
                 color="error"
                 size="small"
                 startIcon={<DeleteForeverIcon />}
-                onClick={() => setIsBulkDialogOpen(true)}
+                onClick={() => { setIsBulkDialogOpen(true); setDeleteReason('OTHER'); setDeleteExplanation(''); }}
                 sx={{ textTransform: 'none' }}
               >
                 Удалить выбранные ({selectedKeys.size})
@@ -408,14 +411,20 @@ export const AdminMediaStoragePage: React.FC = () => {
           <Typography sx={{ mb: 1.5 }}>
             Вы собираетесь физически стереть файл <strong>{singleDeleteTarget?.storageKey}</strong> с сервера.
           </Typography>
-          <TextField
+          <Select
             label="Причина удаления"
+            value={deleteReason || ''}
+            onChange={(e) => setDeleteReason(e.target.value as string)}
             size="small"
             fullWidth
-            value={deleteReason || ''}
-            onChange={(e) => setDeleteReason(e.target.value)}
             sx={{ mb: 1.5 }}
-          />
+          >
+            <MenuItem value="Очистка дискового пространства">Очистка дискового пространства</MenuItem>
+            <MenuItem value="Удаление с диска">Удаление с диска</MenuItem>
+            <MenuItem value="Освобождение места">Освобождение места</MenuItem>
+            <MenuItem value="Некорректная загрузка">Некорректная загрузка</MenuItem>
+            <MenuItem value="Дубликат">Дубликат</MenuItem>
+          </Select>
           {singleDeleteTarget?.hasActiveReferences && (
             <Alert severity="error" sx={{ mt: 1.5 }}>
               ⚠️ <strong>Принудительное удаление администратором:</strong> этот файл прикреплён к материалам уроков. Файл будет безвозвратно стёрт с диска, а ссылки в уроках будут принудительно очищены.
@@ -431,7 +440,7 @@ export const AdminMediaStoragePage: React.FC = () => {
           <Button onClick={() => setSingleDeleteTarget(null)} disabled={isDeleting} sx={{ textTransform: 'none' }}>
             Отмена
           </Button>
-          <Button color="error" variant="contained" onClick={handleSingleDelete} disabled={isDeleting} sx={{ textTransform: 'none' }}>
+          <Button color="error" variant="contained" onClick={handleSingleDelete} disabled={isDeleting || !deleteReason || deleteReason.trim() === ''} sx={{ textTransform: 'none' }}>
             {isDeleting ? <CircularProgress size={20} color="inherit" /> : 'Стереть с диска'}
           </Button>
         </DialogActions>
@@ -446,12 +455,28 @@ export const AdminMediaStoragePage: React.FC = () => {
           <Alert severity="warning">
             Это действие необратимо. Файлы будут безвозвратно удалены из хранилища.
           </Alert>
+          <Select
+            label="Причина удаления"
+            value={deleteReason}
+            onChange={(e) => setDeleteReason(e.target.value as string)}
+            size="small"
+            fullWidth
+            sx={{ mb: 1 }}
+          >
+            <MenuItem value="DUPLICATE_FILE">Дубликат файла</MenuItem>
+            <MenuItem value="INCORRECT_UPLOAD">Ошибочная загрузка</MenuItem>
+            <MenuItem value="POLICY_VIOLATION">Нарушение требований</MenuItem>
+            <MenuItem value="OTHER">Другая причина</MenuItem>
+          </Select>
+          {deleteReason === 'OTHER' && (
+            <TextField fullWidth size="small" label="Пояснение (обязательно)" value={deleteExplanation} onChange={(e) => setDeleteExplanation(e.target.value)} multiline rows={2} sx={{ mb: 1 }} />
+          )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setIsBulkDialogOpen(false)} disabled={isDeleting} sx={{ textTransform: 'none' }}>
             Отмена
           </Button>
-          <Button color="error" variant="contained" onClick={handleBulkDelete} disabled={isDeleting} sx={{ textTransform: 'none' }}>
+          <Button color="error" variant="contained" onClick={handleBulkDelete} disabled={isDeleting || !deleteReason || (deleteReason === 'OTHER' && !deleteExplanation.trim())} sx={{ textTransform: 'none' }}>
             {isDeleting ? <CircularProgress size={20} color="inherit" /> : `Стереть ${selectedKeys.size} файлов`}
           </Button>
         </DialogActions>

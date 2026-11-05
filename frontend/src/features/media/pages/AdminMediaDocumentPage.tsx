@@ -5,11 +5,13 @@ import {
   MenuItem, Select, FormControl, InputLabel, Dialog, DialogTitle, DialogContent, DialogActions,
   Grid, Checkbox,
 } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SearchIcon from '@mui/icons-material/Search';
 import DeleteIcon from '@mui/icons-material/Delete';
 import RestoreIcon from '@mui/icons-material/Restore';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../../shared/api/client/ApiClient';
 import type { AdminDocumentListItem, AdminDocumentDetail, AdminDocumentStateChangeRequest, AdminDocumentType, AdminDocumentState } from '../types/adminDocument';
 
@@ -23,6 +25,7 @@ async function fetchList(params: Record<string, unknown>) {
 }
 
 export const AdminMediaDocumentPage: React.FC = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [type, setType] = useState<AdminDocumentType>('PDF');
@@ -130,6 +133,14 @@ export const AdminMediaDocumentPage: React.FC = () => {
 
   return (
     <Box sx={{ p: 3, bgcolor: '#0f1117', minHeight: '100vh', color: '#e2e8f0' }}>
+      <Button
+        startIcon={<ArrowBackIcon />}
+        onClick={() => navigate('/system/media')}
+        sx={{ mb: 2, textTransform: 'none', color: 'text.secondary', '&:hover': { color: 'text.primary' } }}
+      >
+        Назад к управлению медиа
+      </Button>
+
       <Typography variant="h4" sx={{ mb: 3, fontWeight: 700, color: '#f0f2f5' }}>
         Администрация — Логические документы
       </Typography>

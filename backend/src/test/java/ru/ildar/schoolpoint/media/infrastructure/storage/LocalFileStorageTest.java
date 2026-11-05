@@ -5,13 +5,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ru.ildar.schoolpoint.media.application.service.MediaStorage;
+import ru.ildar.schoolpoint.media.application.service.FileDeletionResult;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
+import ru.ildar.schoolpoint.media.infrastructure.storage.StorageException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -287,5 +290,75 @@ class LocalFileStorageTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> storage.getPhysicalSize(null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("deleteWithVerification возвращает DELETED при удалении файла по каноническому пути")
+    void deleteWithVerificationReturnsDeletedForCanonical() throws IOException {
+        String key = UUID.randomUUID().toString();
+        byte[] content = "hello media".getBytes(StandardCharsets.UTF_8);
+
+        storage.save(key, new ByteArrayInputStream(content));
+
+        var result = storage.deleteWithVerification(key);
+
+        assertThat(result)
+                .isEqualTo(FileDeletionResult.DELETED);
+        assertThat(storage.exists(key)).isFalse();
+    }
+
+    @Test
+    @DisplayName("deleteWithVerification возвращает ALREADY_ABSENT при отсутствии файла и имдемпотентен")
+    void deleteWithVerificationReturnsAlreadyAbsentAndIsIdempotent() throws IOException {
+        String key = UUID.randomUUID().toString();
+        Files.createDirectories(tempDir.resolve("assets/" + key.substring(0, 2)));
+
+        var first = storage.deleteWithVerification(key);
+        assertThat(first).isEqualTo(FileDeletionResult.ALREADY_ABSENT);
+
+        var second = storage.deleteWithVerification(key);
+        assertThat(second).isEqualTo(FileDeletionResult.ALREADY_ABSENT);
+
+        assertThat(storage.exists(key)).isFalse();
+    }
+
+    @Test
+    @DisplayName("deleteWithVerification удаляет Legacy-только файл и возвращает DELETED")
+    void deleteWithVerificationRemovesLegacyOnlyFile() throws IOException {
+        String key = UUID.randomUUID().toString();
+        byte[] content = "legacy bytes".getBytes(StandardCharsets.UTF_8);
+        Files.write(tempDir.resolve(key), content);
+
+        var result = storage.deleteWithVerification(key);
+
+        assertThat(result).isEqualTo(FileDeletionResult.DELETED);
+        assertThat(Files.exists(tempDir.resolve(key))).isFalse();
+    }
+
+    @Test
+    @DisplayName("deleteWithVerification нейтрализует обоимую копию (canonical + legacy) и возвращает DELETED")
+    void deleteWithVerificationNeutralizesBothLayouts() throws IOException {
+        String key = UUID.randomUUID().toString();
+        Files.write(tempDir.resolve(key), "legacy".getBytes(StandardCharsets.UTF_8));
+        storage.save(key, new ByteArrayInputStream("canonical".getBytes(StandardCharsets.UTF_8)));
+
+        var result = storage.deleteWithVerification(key);
+
+        assertThat(result).isEqualTo(FileDeletionResult.DELETED);
+        assertThat(storage.exists(key)).isFalse();
+        assertThat(Files.exists(tempDir.resolve(key))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("assets/" + key.substring(0, 2) + "/" + key))).isFalse();
+    }
+
+    @Test
+    @DisplayName("deleteWithVerification пост-условие проверки не оставляет文件 на диске при успешном удалении")
+    void deleteWithVerificationVerifiesPostConditionAfterSuccess() throws IOException {
+        String key = UUID.randomUUID().toString();
+        storage.save(key, new ByteArrayInputStream("post".getBytes(StandardCharsets.UTF_8)));
+
+        storage.deleteWithVerification(key);
+
+        assertThat(Files.exists(tempDir.resolve("assets/" + key.substring(0, 2) + "/" + key))).isFalse();
+        assertThat(Files.exists(tempDir.resolve(key))).isFalse();
     }
 }

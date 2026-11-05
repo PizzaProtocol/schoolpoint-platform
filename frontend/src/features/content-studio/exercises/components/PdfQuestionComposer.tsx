@@ -149,6 +149,12 @@ export function PdfQuestionComposer({
     if (!open || !isEditingExisting || !existingDocument) {
       return;
     }
+    // If document is soft-deleted, stop any fetch and treat as missing.
+    if (existingDocument.isDeleted === true) {
+      setIsLoadingExisting(false);
+      setExistingLoadError(null);
+      return;
+    }
     if (pdf && currentFields && existingDocument && !isLoadingExisting) {
       const mappedExisting = existingDocument.fields.map(mapDtoToField);
       if (arePdfFieldsSemanticallyEqual(currentFields, mappedExisting)) {

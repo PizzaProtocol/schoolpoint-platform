@@ -18,6 +18,9 @@ import java.util.UUID;
 interface PdfExerciseDocumentRepository extends JpaRepository<PdfExerciseDocumentEntity, UUID>,
         PdfExerciseDocumentPersistencePort {
 
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.mediaAsset.id = :mediaAssetId AND d.isDeleted = false")
+    List<PdfExerciseDocumentEntity> findAllByMediaAssetId(@Param("mediaAssetId") Long mediaAssetId);
+
     @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.id = :documentId AND d.exercise.id = :exerciseId AND d.isDeleted = false")
     @Override
     Optional<PdfExerciseDocumentEntity> findByIdAndExerciseIdAndIsDeletedFalse(
@@ -27,4 +30,7 @@ interface PdfExerciseDocumentRepository extends JpaRepository<PdfExerciseDocumen
     @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND d.isDeleted = false ORDER BY d.createdAt ASC")
     @Override
     List<PdfExerciseDocumentEntity> findByExercise_IdAndIsDeletedFalse(@Param("exerciseId") Long exerciseId);
+
+    @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND (d.question IS NULL OR d.question.isDeleted = false)")
+    List<PdfExerciseDocumentEntity> findByExerciseIdIncludingDeleted(@Param("exerciseId") Long exerciseId);
 }

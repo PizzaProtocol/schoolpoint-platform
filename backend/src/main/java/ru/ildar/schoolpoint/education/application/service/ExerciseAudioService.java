@@ -27,9 +27,13 @@ import ru.ildar.schoolpoint.media.application.service.MediaAssetQueryService;
 import ru.ildar.schoolpoint.media.application.service.MediaUploadService;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
+import ru.ildar.schoolpoint.user.application.port.out.UserQueryPort;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,6 +57,7 @@ public class ExerciseAudioService {
 
     private final ExerciseAudioDocumentPersistencePort audioDocumentPort;
     private final ExercisePersistencePort exercisePersistencePort;
+    private final UserQueryPort userQueryPort;
     private final SchoolContext schoolContext;
     private final PermissionResolver permissionResolver;
     private final MediaAssetQueryService mediaAssetQueryService;
@@ -64,7 +69,7 @@ public class ExerciseAudioService {
     @Transactional(readOnly = true)
     public List<ExerciseAudioDocumentDto> listDocuments(Long exerciseId, Long currentUserId) {
         requireExerciseVisible(exerciseId, currentUserId);
-        return audioDocumentPort.findByExerciseIdAndIsDeletedFalseOrderBySortOrder(exerciseId).stream()
+        return audioDocumentPort.findForAuthoringByExerciseId(exerciseId).stream()
                 .map(this::mapDocumentToDto)
                 .toList();
     }
@@ -89,6 +94,7 @@ public class ExerciseAudioService {
     public List<ExerciseAudioDocumentDto> listStudentDocuments(Long exerciseId, Long currentUserId) {
         requireExerciseVisible(exerciseId, currentUserId);
         return audioDocumentPort.findByExerciseIdAndIsDeletedFalseOrderBySortOrder(exerciseId).stream()
+                .filter(doc -> doc.getBinaryAvailable() && !doc.getIsDeleted())
                 .map(this::mapDocumentToDto)
                 .toList();
     }
@@ -451,12 +457,37 @@ public class ExerciseAudioService {
     // ── Mapping ──────────────────────────────────────────────────────────
 
     private ExerciseAudioDocumentDto mapDocumentToDto(ExerciseAudioDocumentEntity document) {
+        Long deletedBy = document.getDeletedBy();
+        String deletedByName;
+        if (deletedBy != null) {
+            Set<Long> ids = Set.of(deletedBy);
+            Map<Long, String> displayNames = userQueryPort.findDisplayNamesByIds(ids);
+            deletedByName = displayNames.getOrDefault(deletedBy, null);
+        } else {
+            deletedByName = null;
+        }
+        // Русская локализация: если пришел System Administrator, admin или пусто — заменяем на "Системный администратор"
+        if (deletedByName == null 
+                || "System Administrator".equalsIgnoreCase(deletedByName.trim()) 
+                || "admin".equalsIgnoreCase(deletedByName.trim())) {
+            deletedByName = "Системный администратор";
+        }
+
+        MediaAsset mediaAsset = document.getMediaAsset();
         return new ExerciseAudioDocumentDto(
                 document.getId(),
                 document.getExercise().getId(),
-                document.getMediaAsset().getId(),
-                document.getMediaAsset().getStorageKey(),
+                mediaAsset != null ? mediaAsset.getId() : null,
+                mediaAsset != null ? mediaAsset.getStorageKey() : null,
                 document.getEffectiveTitle(),
-                document.getSortOrder());
+                document.getSortOrder(),
+                document.getBinaryAvailable(),
+                document.getIsDeleted(),
+                document.getDeletedAt(),
+                document.getDeletedBy(),
+                deletedByName,
+                document.getDeletionReason(),
+                document.getDeletionExplanation()
+        );
     }
 }
