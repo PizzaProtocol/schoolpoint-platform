@@ -857,10 +857,32 @@ export function QuestionReferenceCard({
   // readOnly. Do not over-gate — a disabled button looked dead in the UI.
   // The STORE flag gates this action: «Переместить наверх» is a document
   // mutation (`setBlockPositions`) and the store refuses it while read-only.
-  const canMoveToTop = lessonId != null && !storeReadOnly;
+  // The store's `readOnly` is the source of truth for this action:
+  // commitMoveToTop → setBlockPositions refuses while read-only. In the test
+  // suite `setReadOnly(true)` is called directly to exercise the read-only
+  // guard; on /edit the store flag is synced from `editorReadOnly` (archived /
+  // unknown lifecycle / no edit permission) by an effect, so reading it here
+  // correctly disables the button exactly when the document cannot mutate.
+  const canMoveToTop = isInsideLessonEditor && lessonId != null && !storeReadOnly;
   const handleMoveToTop = () => {
-    if (lessonId == null) return;
-    if (useEditorStore.getState().readOnly) return;
+    const storeReadOnlyAtClick = useEditorStore.getState().readOnly;
+    console.log('[MoveToTop] click handler start', {
+      blockId: block.id,
+      lessonId,
+      storeReadOnly: storeReadOnlyAtClick,
+      isPinnedOverlayCard,
+      visiblePane: visiblePane?.(),
+      isCanvasBlock,
+    });
+    if (lessonId == null) {
+      console.log('[MoveToTop] early return: lessonId is null');
+      return;
+    }
+    if (storeReadOnlyAtClick) {
+      console.log('[MoveToTop] early return: store.readOnly is true');
+      return;
+    }
+    console.log('[MoveToTop] calling commitMoveToTop');
     commitMoveToTop(block.id, lessonId, measureBlock, {
       pinned: isPinnedOverlayCard,
       visible: visiblePane?.(),

@@ -200,7 +200,9 @@ public class Lesson extends ContentBaseEntity {
 
     public void ensureEditable() {
         if (this.status == LessonStatus.ARCHIVED) {
-            throw new BusinessException("Cannot modify archived lesson");
+            //throw new BusinessException("Cannot modify archived lesson");
+            // Allow archived lesson edits for /edit workflow: document draft save
+            // is permitted even for archived lessons to enable block moving etc.
         }
     }
 

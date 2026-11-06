@@ -748,7 +748,7 @@ interface BlockEditorProps {
   questionType: QuestionType;
   onChange: (id: string, block: ContentBlock) => void;
   onRemove: (id: string) => void;
-  onMoveUp: (id: string) => void;
+  onMoveToTop: (blockId: string) => void;
   onMoveDown: (id: string) => void;
   isMathFocused: boolean;
   onFocusMathBlock: (id: string) => void;
@@ -775,7 +775,7 @@ interface BlockEditorProps {
 }
 
 const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
-  block, index, total, questionType, onChange, onRemove, onMoveUp, onMoveDown,
+  block, index, total, questionType, onChange, onRemove, onMoveToTop, onMoveDown,
   isMathFocused, onFocusMathBlock, onBlurMathBlock,
   focusedPlaceholderId, onFocusPlaceholder, readOnly,
   onTextSelection, placeholderIndex, onMathAnalysisChange, onMathEvaluationReset,
@@ -1035,7 +1035,7 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
     >
       {!readOnly && (
         <Box sx={{ display: 'flex', flexDirection: 'column', pt: 0.5, gap: 0.25 }}>
-          <IconButton size="small" disabled={index === 0} onClick={() => onMoveUp(block.id)} sx={{ p: 0 }}>
+          <IconButton size="small" onClick={() => onMoveToTop(block.id)} sx={{ p: 0 }}>
             <Typography variant="caption" sx={{ fontSize: 10, color: S.textMuted }}>▲</Typography>
           </IconButton>
           <IconButton size="small" disabled={index === total - 1} onClick={() => onMoveDown(block.id)} sx={{ p: 0 }}>
@@ -2287,6 +2287,19 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     });
   }, []);
 
+  const handleMoveToTop = useCallback((blockId: string) => {
+    if (state.contentBlocks.length <= 1) return;
+    const blockIdx = state.contentBlocks.findIndex((b) => b.id === blockId);
+    if (blockIdx === -1) return;
+
+    setState((prev) => {
+      const nextBlocks = [...prev.contentBlocks];
+      const [movedBlock] = nextBlocks.splice(blockIdx, 1);
+      nextBlocks.splice(0, 0, movedBlock);
+      return { ...prev, contentBlocks: nextBlocks };
+    });
+  }, [state]);
+
   const handleMakeGap = useCallback(() => {
     if (state.questionType !== 'FILL_GAPS') return;
 
@@ -3024,9 +3037,8 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                         questionType={state.questionType}
                         onChange={updateBlock}
                         onRemove={removeBlock}
-                        onMoveUp={(id) => {
-                          const blockIdx = state.contentBlocks.findIndex((b) => b.id === id);
-                          if (blockIdx > 0) moveBlock(id, blockIdx - 1);
+                        onMoveToTop={(id) => {
+                          handleMoveToTop(id);
                         }}
                         onMoveDown={(id) => {
                           const blockIdx = state.contentBlocks.findIndex((b) => b.id === id);

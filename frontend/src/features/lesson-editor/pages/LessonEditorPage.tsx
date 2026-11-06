@@ -78,13 +78,20 @@ export function LessonEditorPage() {
   const canArchive = hasPermission(PermissionCode.LESSON_ARCHIVE) && !academicReadOnly;
   const canRestore = hasPermission(PermissionCode.LESSON_RESTORE) && !academicReadOnly;
 
+  // DEV OVERRIDE: allow editing archived lessons while working on the canvas
+  // via /edit. The archived status feeds `disabled`, which propagates to
+  // `editorReadOnly` → `setReadOnly` → `commitMoveToTop`/`setBlockPositions`
+  // guards, which silently no-op document mutations (e.g. «Переместить наверх»).
+  // TODO(remove): drop this flag once archived-lesson editing is enabled in prod.
+  const devAllowArchivedEdit = true;
+
   // FAIL CLOSED: пока lifecycle-статус не подтверждён сервером, урок НЕ
   // считается редактируемым — он может оказаться архивным (статус ещё не
   // загружен / запрос не завершён). Отсутствие статуса не равно DRAFT, поэтому
   // опасные действия (правка документа, ввод в поля вопроса, локальные
-  // lifecycle-операции) остаются закрытыми до прихода `lesson.status`.
+  // lifecycle-операции) остаются закрытыыми до прихода `lesson.status`.
   const lifecycleStatusUnknown = publishing.status == null;
-  const disabled = archived || lifecycleStatusUnknown || !canEdit;
+  const disabled = (archived && !devAllowArchivedEdit) || lifecycleStatusUnknown || !canEdit;
   const editorReadOnly = disabled || lessonId == null;
 
   // ── Title autosave (debounced PATCH {title}, latest wins) ──────────────

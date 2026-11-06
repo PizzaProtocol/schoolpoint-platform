@@ -352,9 +352,29 @@ export function commitMoveToTop(
   options?: MoveToTopOptions,
 ): void {
   const store = useEditorStore.getState();
-  if (store.readOnly) return;
+  console.log('[commitMoveToTop] enter', {
+    blockId,
+    lessonId,
+    storeReadOnly: store.readOnly,
+    blockCount: store.document.blocks.length,
+    pinned: options?.pinned,
+    isCanvasBlock: options?.isCanvasBlock,
+  });
+  if (store.readOnly) {
+    console.log('[commitMoveToTop] early return: store.readOnly is true');
+    return;
+  }
   const current = store.document.blocks.find((candidate) => candidate.id === blockId);
-  if (current == null) return;
+  if (current == null) {
+    console.log('[commitMoveToTop] early return: block not found in document', { blockId });
+    return;
+  }
+  console.log('[commitMoveToTop] current block position', {
+    blockId,
+    x: current.position.x,
+    y: current.position.y,
+    type: current.type,
+  });
 
   const layouts = loadBlockLayouts(lessonId);
   const isCanvasBlock = options?.isCanvasBlock;
@@ -395,9 +415,36 @@ export function commitMoveToTop(
     : useSafeBelow
       ? resolveMoveToTopBelowContent(moving, others, STACK_GAP, options?.visible)
       : resolveMoveToTopPosition(moving, others, STACK_GAP, options?.visible);
-  if (target == null) return;
+  if (target == null) {
+    console.log('[commitMoveToTop] early return: target is null', {
+      movingRect: moving,
+      othersCount: others.length,
+    });
+    return;
+  }
+  console.log('[commitMoveToTop] computed target', {
+    targetX: target.x,
+    targetY: target.y,
+    currentX: current.position.x,
+    currentY: current.position.y,
+    samePosition: target.x === current.position.x && target.y === current.position.y,
+  });
+  if (target.x === current.position.x && target.y === current.position.y) {
+    console.log('[commitMoveToTop] early return: target equals current coords', {
+      targetX: target.x,
+      targetY: target.y,
+      currentX: current.position.x,
+      currentY: current.position.y,
+    });
+    return;
+  }
 
   store.setBlockPositions([{ id: blockId, x: target.x, y: target.y }]);
+  console.log('[commitMoveToTop] setBlockPositions called', {
+    blockId,
+    x: target.x,
+    y: target.y,
+  });
   // Mirror into the layout overlay keeping sizes (drag-stop contract: the
   // entry is merged, never replaced by a bare position). At rest the adapter
   // reads block.position and overlay x/y are inert.
@@ -408,5 +455,10 @@ export function commitMoveToTop(
     ...(existing?.width !== undefined ? { width: existing.width } : {}),
     ...(existing?.height !== undefined ? { height: existing.height } : {}),
     ...(existing?.insertion !== undefined ? { insertion: existing.insertion } : {}),
+  });
+  console.log('[commitMoveToTop] done', {
+    blockId,
+    x: target.x,
+    y: target.y,
   });
 }
