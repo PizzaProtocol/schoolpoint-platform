@@ -88,19 +88,14 @@ export const isDirectAnswerType = (type: QuestionType): boolean => DIRECT_ANSWER
 /**
  * Types whose payload carries the structured document (`content`).
  *
- * INPUT and FILL_GAPS are the contract-accepted ones. EXPRESSION and
- * FILL_IN_BLANKS are kept on the structured path on purpose: the composer models
- * them as placeholder types, the backend expects a single scalar `correctAnswer`
- * for them instead, and dropping the document would silently lose the stored
- * answers. Pre-existing mismatch, tracked in `docs/ai/known-issues.md` — NOT
- * silently "fixed" here, because a multi-placeholder question cannot be
- * represented by one scalar.
+ * Only INPUT and FILL_GAPS are accepted by the backend `QuestionContentValidator`.
+ * EXPRESSION and FILL_IN_BLANKS are explicitly excluded here so they fall through
+ * to the direct-answer path below, which sends `correctAnswer` instead of `content`.
+ * This aligns with the backend contract and prevents 400 errors.
  */
 const CONTENT_PAYLOAD_TYPES: ReadonlySet<QuestionType> = new Set([
   'INPUT',
   'FILL_GAPS',
-  'EXPRESSION',
-  'FILL_IN_BLANKS',
 ]);
 
 /**
@@ -112,10 +107,14 @@ const CONTENT_PAYLOAD_TYPES: ReadonlySet<QuestionType> = new Set([
  * has only `content` + `inputs`, no `explanation` field, and the backend persists
  * `request.explanation()` verbatim. So a FILL_GAPS explanation typed in the UI is
  * currently DROPPED on save. That is a pre-existing frontend-only data-loss bug,
- * out of the scope of the NUMBER/`content` fix — reported, not silently altered.
+ * reported in ISSUE-018 and fixed here by removing the FILL_GAPS exception.
+ *
+ * The `explanation` field is now preserved and sent to the backend for all question
+ * types including FILL_GAPS, where it is persisted verbatim alongside the structured
+ * content.
  */
-function serializeExplanation(type: QuestionType, explanation: string): string | undefined {
-  return type === 'FILL_GAPS' ? undefined : explanation.trim() || undefined;
+function serializeExplanation(explanation: string): string | undefined {
+  return explanation.trim() || undefined;
 }
 
 /**
@@ -158,7 +157,7 @@ export function buildQuestionPayloadFields(
   const base = {
     title: autoTitle,
     questionText: questionText || autoTitle,
-    explanation: serializeExplanation(state.questionType, state.explanation),
+    explanation: serializeExplanation(state.explanation),
     questionType: state.questionType,
     difficultyLevel: state.difficultyLevel,
     points: state.points,

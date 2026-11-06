@@ -4,11 +4,11 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   Button, TextField, MenuItem, Box, Typography,
   CircularProgress, IconButton, Divider, Chip, Tooltip,
-  Collapse, Checkbox, FormControl, FormControlLabel, Radio, RadioGroup,
+  Collapse, FormControl, FormControlLabel, Radio, RadioGroup,
   Alert,
 } from '@mui/material';
 import { keyframes } from '@mui/system';
-import { motion, useReducedMotion } from 'framer-motion';
+import { useReducedMotion } from 'framer-motion';
 import {
   ExpandMore as ExpandMoreIcon,
   ExpandLess as ExpandLessIcon,
@@ -29,6 +29,7 @@ import { useDocumentExport } from '../../../document-export/hooks/useDocumentExp
 import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
 import type { ExportAudience } from '../../../document-export/types/ExportDocument';
 import { useCreateQuestion, useUpdateQuestion, useQuestion } from '../../questions/hooks/useQuestions';
+import { GapCard } from './GapCard';
 import { QUESTION_TYPE_LABELS } from '../../activities/constants/activityLabels';
 import { QUESTION_DIFFICULTY_OPTIONS } from '../types/Exercise';
 import { EquationPreview } from '../../../lesson-editor/blocks/math/MathBlock';
@@ -1319,9 +1320,10 @@ interface AnswerPanelProps {
   placeholderSettings: Record<string, PlaceholderSettings>;
   onPlaceholderSettingsChange: (value: Record<string, PlaceholderSettings>) => void;
   focusedPlaceholderId: string | null;
-  readOnly?: boolean;
-  onDeletePlaceholder?: (id: string) => void;
-  gapCardRefs?: React.MutableRefObject<Map<string, HTMLDivElement>>;
+  readOnly: boolean;
+  onDeletePlaceholder: (id: string) => void;
+  onSelectGap: (id: string) => void;
+  gapCardRefs: React.MutableRefObject<Map<string, HTMLDivElement>>;
   highlightedGapId?: string | null;
   prefersReducedMotion?: boolean;
   showCorrectAnswers?: boolean;
@@ -1333,6 +1335,7 @@ const AnswerPanel: React.FC<AnswerPanelProps> = ({
   correctAnswer, onCorrectAnswerChange,
   correctAnswersByPlaceholder, onCorrectAnswersByPlaceholderChange,
   placeholderSettings, onPlaceholderSettingsChange,
+  onSelectGap,
   focusedPlaceholderId, readOnly, onDeletePlaceholder, gapCardRefs,
   highlightedGapId, prefersReducedMotion, showCorrectAnswers = true,
   sentenceTokens,
@@ -1526,157 +1529,26 @@ const AnswerPanel: React.FC<AnswerPanelProps> = ({
               const isFocused = focusedPlaceholderId === ph.id;
               const isHighlighted = highlightedGapId === ph.id;
               return (
-                <motion.div
+                <GapCard
                   key={ph.id}
-                  ref={(el: HTMLDivElement | null) => {
-                    if (!gapCardRefs) return;
-                    if (el) {
-                      gapCardRefs.current.set(ph.id, el);
-                    } else {
-                      gapCardRefs.current.delete(ph.id);
-                    }
-                  }}
-                  animate={
-                    isHighlighted && !prefersReducedMotion
-                      ? {
-                          scale: 1.015,
-                          boxShadow: '0 0 0 1px rgba(74,222,128,0.5), 0 0 16px rgba(74,222,128,0.12)',
-                        }
-                      : {
-                          scale: 1,
-                          boxShadow: '0 0 0 0px transparent',
-                        }
-                  }
-                  transition={{ duration: 0.3, ease: 'easeOut' }}
-                  style={{ borderRadius: `${S.radius.sm}px`, transformOrigin: 'center center' }}
-                >
-                  <Box
-                    sx={{
-                      p: 1,
-                      borderRadius: `${S.radius.sm}px`,
-                      border: `1px solid ${isFocused ? S.accent : S.border}`,
-                      bgcolor: isFocused ? S.accentSoft : S.bgPrimary,
-                      transition: 'border-color 200ms ease, background-color 200ms ease',
-                    }}
-                  >
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75 }}>
-                    <Typography variant="body2" sx={{ color: S.textMuted, fontWeight: 600, fontSize: '0.8rem' }}>
-                      #{idx + 1} Пропуск
-                    </Typography>
-                    {!readOnly && onDeletePlaceholder && (
-                      <Tooltip title="Удалить пропуск" arrow placement="top">
-                        <IconButton
-                          size="small"
-                          aria-label="Удалить пропуск"
-                          onClick={() => onDeletePlaceholder(ph.id)}
-                          sx={{ ml: 'auto', p: 0.25, color: S.textMuted, '&:hover': { color: 'error.main' } }}
-                        >
-                          <DeleteIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                  </Box>
-                  {answers.map((ans, ansIdx) => (
-                    <Box key={ansIdx} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
-                      <Typography variant="caption" sx={{ color: S.textMuted, minWidth: 16, fontSize: '0.7rem' }}>
-                        {ansIdx + 1}.
-                      </Typography>
-                      <TextField
-                        value={ans}
-                        onChange={(e) => {
-                          const updated = { ...correctAnswersByPlaceholder };
-                          const arr = [...(updated[ph.id] ?? [])];
-                          arr[ansIdx] = e.target.value;
-                          updated[ph.id] = arr;
-                          onCorrectAnswersByPlaceholderChange(updated);
-                        }}
-                        placeholder={ph.expectedType === 'NUMBER' ? '42' : 'Введите ответ'}
-                        fullWidth
-                        size="small"
-                        disabled={readOnly}
-                        sx={{
-                          '& .MuiInputBase-root': { bgcolor: S.bgSecondary, borderRadius: `${S.radius.sm}px`, height: 32 },
-                          '& input': { color: S.textPrimary, fontFamily: 'monospace', fontSize: '0.8rem' },
-                        }}
-                      />
-                      {answers.length > 1 && !readOnly && (
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => {
-                            const updated = { ...correctAnswersByPlaceholder };
-                            const arr = (updated[ph.id] ?? []).filter((_, i) => i !== ansIdx);
-                            updated[ph.id] = arr;
-                            onCorrectAnswersByPlaceholderChange(updated);
-                          }}
-                          sx={{ opacity: 0.5, '&:hover': { opacity: 1 }, p: 0 }}
-                        >
-                          <DeleteIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                      )}
-                    </Box>
-                  ))}
-                  {!readOnly && (
-                    <Button
-                      size="small"
-                      startIcon={<AddIcon sx={{ fontSize: 14 }} />}
-                      onClick={() => {
-                        const updated = { ...correctAnswersByPlaceholder };
-                        const arr = [...(updated[ph.id] ?? []), ''];
-                        updated[ph.id] = arr;
-                        onCorrectAnswersByPlaceholderChange(updated);
-                      }}
-                      sx={{ mt: 0.5, textTransform: 'none', color: S.accent, fontSize: '0.75rem', '&:hover': { bgcolor: S.accentSoft } }}
-                    >
-                      Добавить вариант ответа
-                    </Button>
-                  )}
-                  {questionType === 'FILL_GAPS' && (
-                    <Box sx={{ mt: 1, borderTop: `1px solid ${S.border}`, pt: 1 }}>
-                      <Button
-                        size="small"
-                        startIcon={expandedSettings[ph.id] ? <ExpandLessIcon sx={{ fontSize: 14 }} /> : <ExpandMoreIcon sx={{ fontSize: 14 }} />}
-                        onClick={() => setExpandedSettings((prev) => ({ ...prev, [ph.id]: !prev[ph.id] }))}
-                        sx={{ textTransform: 'none', color: S.textMuted, fontSize: '0.75rem', p: 0, '&:hover': { bgcolor: 'transparent', color: S.textPrimary } }}
-                      >
-                        Настройки
-                      </Button>
-                      <Collapse in={expandedSettings[ph.id] ?? false}>
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 0.75 }}>
-                          {([
-                            { key: 'caseSensitive' as const, label: 'Учитывать регистр' },
-                            { key: 'trimWhitespace' as const, label: 'Убирать пробелы по краям' },
-                            { key: 'normalizeWhitespace' as const, label: 'Нормализовать пробелы' },
-                            { key: 'normalizeYo' as const, label: 'Ё → Е' },
-                          ]).map(({ key, label }) => {
-                            const effective = placeholderSettings[ph.id] ?? DEFAULT_PLACEHOLDER_SETTINGS;
-                            return (
-                              <FormControlLabel
-                                key={key}
-                                control={
-                                  <Checkbox
-                                    size="small"
-                                    checked={effective[key]}
-                                    onChange={(e) => {
-                                      const current = placeholderSettings[ph.id] ?? DEFAULT_PLACEHOLDER_SETTINGS;
-                                      onPlaceholderSettingsChange({
-                                        ...placeholderSettings,
-                                        [ph.id]: { ...current, [key]: e.target.checked },
-                                      });
-                                    }}
-                                    disabled={readOnly}
-                                  />
-                                }
-                                label={<Typography variant="caption" sx={{ fontSize: '0.75rem' }}>{label}</Typography>}
-                              />
-                            );
-                          })}
-                        </Box>
-                      </Collapse>
-                    </Box>
-                  )}
-                </Box>
-                </motion.div>
+                  ph={ph}
+                  idx={idx}
+                  isFocused={isFocused}
+                  isHighlighted={isHighlighted}
+                  gapCardRefs={gapCardRefs}
+                  onSelectGap={onSelectGap}
+                  onDeletePlaceholder={onDeletePlaceholder}
+                  readOnly={readOnly}
+                  answers={answers}
+                  correctAnswersByPlaceholder={correctAnswersByPlaceholder}
+                  onCorrectAnswersByPlaceholderChange={onCorrectAnswersByPlaceholderChange}
+                  placeholderSettings={placeholderSettings}
+                  onPlaceholderSettingsChange={onPlaceholderSettingsChange}
+                  questionType={questionType}
+                  expandedSettings={expandedSettings}
+                  onToggleSettings={(id: string) => setExpandedSettings((prev) => ({ ...prev, [id]: !prev[id] }))}
+                  prefersReducedMotion={prefersReducedMotion}
+                />
               );
             })}
           </Box>
@@ -3151,6 +3023,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                   focusedPlaceholderId={focusedPlaceholderId}
                   readOnly={previewMode}
                   onDeletePlaceholder={removeBlock}
+                  onSelectGap={setFocusedPlaceholderId}
                   gapCardRefs={gapCardRefs}
                   highlightedGapId={highlightedGapId}
                   prefersReducedMotion={prefersReducedMotion}

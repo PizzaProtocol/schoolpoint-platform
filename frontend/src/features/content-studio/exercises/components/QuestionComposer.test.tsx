@@ -1136,6 +1136,60 @@ describe('QuestionComposer', () => {
     });
   });
 
+  describe('handleSave functionality', () => {
+    it('creates a new question successfully in create mode', async () => {
+      const user = userEvent.setup();
+      const userId = 42;
+      
+      // Mock the createQuestion API
+      mockCreateQuestion.mockResolvedValue(undefined);
+      
+      // Render the composer in create mode (questionId = null)
+      renderInRouter(<QuestionComposer open exerciseId={userId} questionId={null} onClose={vi.fn()} />);
+      
+      // Fill in the question data
+      await waitFor(() => {
+        expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+      });
+      
+      // Add a math example
+      const mathButton = screen.getAllByRole('button', { name: 'Пример' })[0];
+      await user.click(mathButton);
+      
+      // Type a math expression
+      const mathInput = screen.getByPlaceholderText('Введите пример, например: 10 + x = 15');
+      await user.type(mathInput, '2/5 × 3/7 =');
+      
+      // Click "Использовать как ответ" to set the answer
+      const useAsAnswerButton = screen.getByRole('button', { name: 'Использовать как ответ' });
+      await user.click(useAsAnswerButton);
+      
+      // Set the correct answer
+      const answerInput = screen.getByPlaceholderText('Например: 42');
+      await user.clear(answerInput);
+      await user.type(answerInput, '42');
+      
+      // Click the "Создать" button
+      const createButton = screen.getByRole('button', { name: 'Создать' });
+      await waitFor(() => {
+        expect(createButton).not.toBeDisabled();
+      });
+      await user.click(createButton);
+      
+      // Wait for the API to be called
+      await waitFor(() => {
+        expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
+      });
+      
+      // Verify the payload contains correct data
+      const payload = mockCreateQuestion.mock.calls[0][0] as { questionType: string; correctAnswer: string; questionText: string };
+      expect(payload.questionType).toBe('NUMBER');
+      expect(payload.correctAnswer).toBe('42');
+      expect('content' in payload).toBe(false);
+      expect(payload.questionText).not.toBe('');
+    });
+  });
+
   /* Regression: `POST /api/v1/questions` returned
      400 "NUMBER question must not have content. Use correctAnswer instead."
      for a NUMBER question built with the math editor. The composer branched on a

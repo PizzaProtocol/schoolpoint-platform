@@ -253,7 +253,7 @@ describe('other question types keep their existing payloads', () => {
       correctAnswers: ['Москва'],
       trimWhitespace: true,
     });
-    expect(payload.explanation).toBeUndefined();
+    expect(payload.explanation).toBe('Столица России');
   });
 
   it('SINGLE_CHOICE keeps options and gains neither content nor correctAnswer', () => {

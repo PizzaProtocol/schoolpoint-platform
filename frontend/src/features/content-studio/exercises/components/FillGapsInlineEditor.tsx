@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useEffect, useMemo, useState, forwardRef, useImperativeHandle } from 'react';
+import React, { useRef, useCallback, useEffect, useLayoutEffect, useMemo, useState, forwardRef, useImperativeHandle } from 'react';
 import { Box, Button } from '@mui/material';
 import { CheckBoxOutlineBlank as PlaceholderIcon } from '@mui/icons-material';
 import { tokens } from '@/shared/design-system/tokens';
@@ -25,6 +25,8 @@ interface FillGapsInlineEditorProps {
   onSelectionSaved?: (selection: { blockId: string; start: number; end: number; rect?: DOMRect } | null) => void;
   onMakeGap?: () => void;
   readOnly?: boolean;
+  /** Called when parent wants to programmatically focus a specific gap (e.g., from right panel click) */
+  onFocusRequest?: (id: string) => void;
 }
 
 function createGapWidget(
@@ -60,6 +62,7 @@ function createGapWidget(
     `background: ${bgColor}`,
     `box-shadow: ${boxShadow}`,
     'cursor: pointer',
+    'outline: none',
     'transition: all 150ms ease',
     'font-family: inherit',
     'font-size: inherit',
@@ -67,6 +70,7 @@ function createGapWidget(
     'color: inherit',
     'line-height: inherit',
   ].join('; ');
+  inner.tabIndex = -1;
 
   const label = document.createElement('span');
   label.style.cssText = [
@@ -174,6 +178,56 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
     },
     getSavedRange: () => savedRangeRef.current,
   }));
+
+  // Effect to scroll and focus gap when focusedPlaceholderId changes from parent (not user clicks)
+  // Runs synchronously (layout effect) so the DOM lookup and .focus() happen
+  // immediately after the DOM is committed, with zero frame delay.
+  useLayoutEffect(() => {
+    if (!containerRef.current) return;
+    
+    // Only scroll/focus when there's a focused gap ID and we're not in user edit mode
+    if (focusedPlaceholderId != null && !isUserEditRef.current) {
+      const gapElement = containerRef.current.querySelector(`[data-gap-id="${focusedPlaceholderId}"]`);
+      if (gapElement) {
+        // Instant scroll without animation, then focus without triggering scroll
+        gapElement.scrollIntoView({ 
+          behavior: 'auto', 
+          block: 'center', 
+          inline: 'nearest' 
+        });
+        // Focus the inner span if it exists and is focusable
+        const inner = gapElement.querySelector('span');
+        if (inner) {
+          (inner as HTMLElement).focus({ preventScroll: true });
+        }
+      }
+    }
+  }, [focusedPlaceholderId, containerRef, isUserEditRef]);
+
+  // Effect to update gap widget visual styles when focusedPlaceholderId changes
+  // without rebuilding the entire DOM (which would lose caret position).
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const gaps = containerRef.current.querySelectorAll('[data-gap-id]');
+    gaps.forEach((gapEl) => {
+      const inner = gapEl.querySelector('span');
+      if (!inner) return;
+      const id = gapEl.getAttribute('data-gap-id');
+      const isFocused = id === focusedPlaceholderId;
+      const el = inner as HTMLElement;
+      if (isFocused) {
+        el.style.borderColor = S.accent;
+        el.style.background = 'rgba(16,185,129,0.12)';
+        el.style.boxShadow = '0 0 0 2px rgba(16,185,129,0.2)';
+        el.setAttribute('data-active', 'true');
+      } else {
+        el.style.borderColor = S.gapBorder;
+        el.style.background = S.gapBg;
+        el.style.boxShadow = 'none';
+        el.removeAttribute('data-active');
+      }
+    });
+  }, [focusedPlaceholderId, containerRef]);
 
   useEffect(() => {
     contentBlocksRef.current = contentBlocks;
