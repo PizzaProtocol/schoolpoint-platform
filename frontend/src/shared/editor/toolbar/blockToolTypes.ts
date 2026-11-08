@@ -34,6 +34,7 @@ export type AddBlockTool =
   | 'AUDIO'
   | 'PDF'
   | 'EPUB'
+  | 'STICKY_NOTE'
   | 'YOUTUBE'
   | 'ANSWER_INPUT'
   | 'NEW_QUESTION'

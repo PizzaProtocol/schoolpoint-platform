@@ -8,12 +8,6 @@ import java.util.Optional;
 
 /**
  * Реестр блоков SchoolPoint Document AST (RFC раздел 6).
- * <p>
- * Не switch(type) по всему приложению: каждый блок имеет
- * {@link BlockDefinition} — schemaVersion, enabled/publishable/meaningful
- * и Java-валидатор. Неизвестный тип или версия отклоняется;
- * disabled-блоки (EXCALIDRAW, CALCULATOR) зарегистрированы, но не разрешены
- * к сохранению.
  */
 public final class BlockRegistry {
 
@@ -49,7 +43,9 @@ public final class BlockRegistry {
             Map.entry(BlockType.ACTIVITY_REFERENCE, new BlockDefinition(BlockType.ACTIVITY_REFERENCE, 1, true, true, true,
                     new ActivityReferenceBlockValidator())),
             Map.entry(BlockType.QUESTION_REFERENCE, new BlockDefinition(BlockType.QUESTION_REFERENCE, 1, true, true, true,
-                    new QuestionReferenceBlockValidator())));
+                    new QuestionReferenceBlockValidator())),
+            Map.entry(BlockType.STICKY_NOTE, new BlockDefinition(BlockType.STICKY_NOTE, 1, true, true, true,
+                    new StickyNoteValidator())));
 
     private BlockRegistry() {
     }
@@ -77,14 +73,6 @@ public final class BlockRegistry {
         return definition;
     }
 
-    /**
-     * Полная структурная валидация одного блока (безопасность: неизвестный
-     * тип/версия/отключённый блок → reject).
-     * <p>
-     * Строгая validation boundary: block обязан быть JSON object, id — строкой
-     * (не приводится из других JSON-типов), version — integral JSON number
-     * (floating-point значения, даже равные целому, отклоняются).
-     */
     public static void validateBlock(JsonNode block) {
         if (block == null || !block.isObject()) {
             throw new BlockValidationException("Block must be a JSON object");
@@ -125,7 +113,6 @@ public final class BlockRegistry {
         }
     }
 
-    /** Публичный доступ к определениям (для meaningful-проверок). */
     public static Map<BlockType, BlockDefinition> definitions() {
         return DEFINITIONS;
     }

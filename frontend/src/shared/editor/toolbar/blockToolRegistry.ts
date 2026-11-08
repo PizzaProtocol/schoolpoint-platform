@@ -12,6 +12,7 @@ import {
   GraphicEq as GraphicEqIcon,
   PictureAsPdf as PictureAsPdfIcon,
   MenuBook as MenuBookIcon,
+  StickyNote2Outlined as StickyNote2OutlinedIcon,
 } from '@mui/icons-material';
 
 import type { BlockToolDefinition, BlockToolCategory, EditorContext } from './blockToolTypes';
@@ -107,6 +108,17 @@ export const BLOCK_TOOL_REGISTRY: readonly BlockToolDefinition[] = [
     category: 'CONTENT',
     contexts: ALL_CONTEXTS,
     keywords: ['важно', 'внимание', 'заметка', 'important', 'note', 'highlight', 'акцент'],
+  },
+  {
+    key: 'STICKY_NOTE',
+    labelKey: 'editor.block.stickyNote.title',
+    fallbackLabel: 'Стикер',
+    descriptionKey: 'editor.block.stickyNote.description',
+    fallbackDescription: 'Заметка с текстом и выбором цвета',
+    icon: StickyNote2OutlinedIcon,
+    category: 'CONTENT',
+    contexts: ['LESSON'],
+    keywords: ['стикер', 'заметка', 'стикеры', 'note', 'sticky'],
   },
   {
     key: 'DIVIDER',

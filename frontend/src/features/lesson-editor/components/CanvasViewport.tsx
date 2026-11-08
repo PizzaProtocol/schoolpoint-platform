@@ -38,6 +38,7 @@ import { PdfNode } from './PdfNode';
 import { EpubNode } from './EpubNode';
 import { DrawingNode } from './DrawingNode';
 import { QuestionReferenceNode } from './QuestionReferenceNode';
+import { StickyNoteNode } from '../blocks/sticky-note/StickyNoteNode';
 import { QuestionPickerModal } from './QuestionPickerModal';
 import { PencilSurface } from './PencilSurface';
 import { EraserSurface } from './EraserSurface';
@@ -53,6 +54,9 @@ import type { LessonBlock } from '../model/types';
 import { canvasSelectableBlockIds, documentBlocksToCanvasNodes, isPinnedAudioBlock } from '../model/canvasAdapter';
 import type { CanvasNodeData } from '../model/canvasAdapter';
 import { createQuestionReferenceBlock } from '../model/adapters';
+import { createStickyNoteBlock } from '../model/adapters';
+import { STICKY_NOTE_COLORS, STICKY_NOTE_INITIAL_WIDTH, STICKY_NOTE_INITIAL_HEIGHT } from '../model/constants';
+import type { StickyNoteColor } from '../model/types';
 import { getSnappedPosition } from '../utils/alignmentGuides';
 import type { GuideLine } from '../utils/alignmentGuides';
 import { AlignmentGuidesLayer } from './AlignmentGuidesLayer';
@@ -115,6 +119,7 @@ const nodeTypes: NodeTypes = {
   pdf: PdfNode,
   epub: EpubNode,
   question_reference: QuestionReferenceNode,
+  sticky_note: StickyNoteNode,
 };
 
 const EMPTY_EDGES: never[] = [];
@@ -563,6 +568,9 @@ function CanvasContent(): ReactNode {
    * flag to true; the toolbar consumes it and resets via `onAddMenuOpened`.
    */
   const [openAddMenu, setOpenAddMenu] = useState(false);
+  const [openStickyPalette, setOpenStickyPalette] = useState(false);
+  const [pendingStickyColor, setPendingStickyColor] = useState<StickyNoteColor | null>(null);
+  const [mouseScreenPos, setMouseScreenPos] = useState<{ x: number; y: number } | null>(null);
   const openAddBlockToolbar = useCallback((): void => {
     setOpenAddMenu(true);
   }, []);
@@ -1560,6 +1568,13 @@ function CanvasContent(): ReactNode {
       activeEl != null && activeEl.closest('[role="menu"], [role="menuitem"], [role="dialog"]') != null;
 
     if (event.key === 'Escape') {
+      // If we are in sticky note placement mode, cancel it
+      if (pendingStickyColor !== null) {
+        setPendingStickyColor(null);
+        setMouseScreenPos(null);
+        event.stopPropagation();
+        return;
+      }
       if (inMenuOrDialog) return; // MUI closes its own overlay
       if (store.selectedInlineBlank != null) {
         store.closeInlineBlank();
@@ -1673,7 +1688,7 @@ function CanvasContent(): ReactNode {
       store.focusBlock(store.selectedBlockId);
       event.preventDefault();
     }
-  }, [applySelection, openAddBlockToolbar]);
+  }, [applySelection, openAddBlockToolbar, pendingStickyColor]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleCanvasKeyDown);
@@ -2201,16 +2216,91 @@ function CanvasContent(): ReactNode {
    * click; `applySelection(null)` keeps the store in lockstep). In HAND the
    * pane click changes nothing.
    */
-  const handlePaneClick = useCallback((): void => {
+  // Global pointer-move listener while a sticky color is pending — React Flow
+  // has no onPanePointerMove prop, so we listen on window and track SCREEN px.
+  useEffect(() => {
+    if (!pendingStickyColor) return;
+
+    const handlePointerMove = (e: PointerEvent): void => {
+      setMouseScreenPos({ x: e.clientX, y: e.clientY });
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    return () => window.removeEventListener('pointermove', handlePointerMove);
+  }, [pendingStickyColor]);
+
+  // Unified sticky note placement at screen coordinates (works for both pane click and click capture)
+  const placeStickyNoteAtScreenPos = useCallback(
+    (clientX: number, clientY: number): void => {
+      if (!pendingStickyColor) return;
+
+      const store = useEditorStore.getState();
+      if (store.readOnly) return;
+
+      const flowPos = reactFlow.screenToFlowPosition({ x: clientX, y: clientY });
+      const halfWidth = STICKY_NOTE_INITIAL_WIDTH / 2;
+      const halfHeight = STICKY_NOTE_INITIAL_HEIGHT / 2;
+      const position = {
+        x: Math.round(flowPos.x - halfWidth),
+        y: Math.round(flowPos.y - halfHeight),
+      };
+
+      const newBlock = createStickyNoteBlock(
+        {
+          color: pendingStickyColor,
+          width: STICKY_NOTE_INITIAL_WIDTH,
+          height: STICKY_NOTE_INITIAL_HEIGHT,
+        },
+        position,
+      );
+
+      // 1. Write block to store
+      store.insertExistingBlock(newBlock);
+
+      // 2. Save layout (like handleQuestionSelected), so React Flow immediately knows coordinates and sizes
+      const layoutEntry: BlockLayout = {
+        x: position.x,
+        y: position.y,
+        width: STICKY_NOTE_INITIAL_WIDTH,
+        height: STICKY_NOTE_INITIAL_HEIGHT,
+      };
+      saveBlockLayout(lessonId, newBlock.id, layoutEntry);
+      layoutsRef.current = new Map(layoutsRef.current).set(newBlock.id, layoutEntry);
+      setLayouts((prev) => {
+        const next = new Map(prev);
+        next.set(newBlock.id, layoutEntry);
+        return next;
+      });
+
+      // 3. Select and focus the created full sticky note
+      store.selectManyBlocks([newBlock.id]);
+      store.focusBlock(newBlock.id);
+
+      // 4. Exit icon-drag mode
+      setPendingStickyColor(null);
+      setMouseScreenPos(null);
+    },
+    [pendingStickyColor, reactFlow, lessonId],
+  );
+
+  const handlePaneClick = useCallback((event: React.MouseEvent): void => {
+    if (pendingStickyColor) {
+      event.stopPropagation();
+      event.preventDefault();
+      placeStickyNoteAtScreenPos(event.clientX, event.clientY);
+      return;
+    }
+
     const toolState = useCanvasToolStore.getState();
     if (toolState.tool !== 'select' || toolState.temporaryPan) return;
+
     const store = useEditorStore.getState();
+    if (store.readOnly) return;
     if (store.selectedInlineBlank != null) store.closeInlineBlank();
     if (store.focusedBlockId != null) store.focusBlock(null);
     applySelection(null);
-    // Clear any lingering MATH insertion state
     clearMathInsertionAll();
-  }, [applySelection]);
+  }, [applySelection, pendingStickyColor, placeStickyNoteAtScreenPos]);
 
   const handleCreateBlock = useCallback(
     (tool: AddBlockTool): void => {
@@ -2221,6 +2311,16 @@ function CanvasContent(): ReactNode {
       }
       const type = addBlockToolToLessonType(tool);
       if (type == null) return;
+
+      // IMPORTANT: Intercept STICKY_NOTE BEFORE calling store.insertBlockAt!
+      if (type === 'STICKY_NOTE') {
+        setPendingStickyColor(null);
+        setMouseScreenPos(null);
+        setOpenStickyPalette(true);
+        setCanvasTool('select');
+        return;
+      }
+
       const store = useEditorStore.getState();
       const rect = containerRef.current?.getBoundingClientRect();
       const viewportCenter = rect
@@ -2535,7 +2635,32 @@ function CanvasContent(): ReactNode {
               }}
             />
             {/* Canvas area — flex 1, ReactFlow fills remaining space after pinned area */}
-            <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <Box
+              onPointerDownCapture={(e) => {
+                if (pendingStickyColor != null && e.button === 0) {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  placeStickyNoteAtScreenPos(e.clientX, e.clientY);
+                }
+              }}
+              onClickCapture={(e) => {
+                if (pendingStickyColor != null) {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  placeStickyNoteAtScreenPos(e.clientX, e.clientY);
+                }
+              }}
+              sx={{
+                flex: 1,
+                minHeight: 0,
+                minWidth: 0,
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                cursor: pendingStickyColor != null ? 'copy' : 'default',
+              }}
+            >
               <ReactFlow
                 nodes={nodes}
                 edges={EMPTY_EDGES}
@@ -2583,6 +2708,44 @@ function CanvasContent(): ReactNode {
                   horizontalGuide={activeGuides.horizontal}
                 />
               </ReactFlow>
+
+              {/* STICKY_NOTE placement mini-icon — follows the cursor while a color is pending */}
+              {pendingStickyColor != null && mouseScreenPos != null && (
+                <div
+                  data-testid="sticky-placement-preview"
+                  style={{
+                    position: 'fixed',
+                    left: `${mouseScreenPos.x - 28}px`,
+                    top: `${mouseScreenPos.y - 28}px`,
+                    width: '56px',
+                    height: '56px',
+                    backgroundColor: STICKY_NOTE_COLORS[pendingStickyColor]?.hex || '#FFE58A',
+                    borderRadius: '4px',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.35)',
+                    border: '1px solid rgba(0, 0, 0, 0.15)',
+                    pointerEvents: 'none',
+                    zIndex: 99999,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                    transform: 'rotate(-4deg)',
+                  }}
+                >
+                  {/* Top bar of mini sticky */}
+                  <div
+                    style={{
+                      height: '12px',
+                      backgroundColor: 'rgba(0, 0, 0, 0.08)',
+                      borderBottom: '1px solid rgba(0, 0, 0, 0.06)',
+                    }}
+                  />
+                  {/* Fake text lines inside icon */}
+                  <div style={{ padding: '7px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ width: '80%', height: '3px', backgroundColor: 'rgba(0,0,0,0.32)', borderRadius: '1px' }} />
+                    <div style={{ width: '58%', height: '3px', backgroundColor: 'rgba(0,0,0,0.32)', borderRadius: '1px' }} />
+                  </div>
+                </div>
+              )}
 
               {/* Floating overlay for UNPINNED cards only — absolute inside canvas area, does not cover pinned area */}
               <Box
@@ -2633,7 +2796,15 @@ function CanvasContent(): ReactNode {
             <EditorToolbar
               editorContext="LESSON"
               activeTool={tool}
-              onToolChange={(nextTool) => setCanvasTool(nextTool as 'select' | 'hand' | 'pencil' | 'eraser')}
+              onToolChange={(nextTool) => {
+                if (nextTool === 'sticky') {
+                  setCanvasTool('select');
+                  return;
+                }
+                setCanvasTool(nextTool as 'select' | 'hand' | 'pencil' | 'eraser');
+                setPendingStickyColor(null);
+                setMouseScreenPos(null);
+              }}
               onAddBlock={handleCreateBlock}
               pencilColor={pencilColor}
               onPencilColorChange={(color) => {
@@ -2647,6 +2818,23 @@ function CanvasContent(): ReactNode {
               }}
               openAddMenu={openAddMenu}
               onAddMenuOpened={() => setOpenAddMenu(false)}
+              openStickyPalette={openStickyPalette}
+              onStickyPaletteOpened={() => setOpenStickyPalette(false)}
+              onStickyNoteColorSelect={(color, event) => {
+                setPendingStickyColor(color as StickyNoteColor);
+                const hasCoords = event != null && (event.clientX > 0 || event.clientY > 0);
+                setMouseScreenPos(
+                  hasCoords
+                    ? { x: event.clientX, y: event.clientY }
+                    : {
+                        x: Math.round(window.innerWidth / 2),
+                        y: Math.round(window.innerHeight / 2),
+                      },
+                );
+                setCanvasTool('select');
+              }}
+              stickyNotePlacementActive={pendingStickyColor != null}
+              pendingStickyColor={pendingStickyColor}
             />
 
             <QuestionPickerModal

@@ -94,7 +94,20 @@ export interface ConversionResult {
 }
 
 export interface CanvasNodeData extends Record<string, unknown> {
-  kind: 'text' | 'math' | 'heading' | 'divider' | 'block' | 'drawing' | 'activity_reference' | 'question_reference' | 'image' | 'audio' | 'pdf' | 'epub';
+  kind:
+    | 'text'
+    | 'math'
+    | 'heading'
+    | 'divider'
+    | 'block'
+    | 'drawing'
+    | 'activity_reference'
+    | 'question_reference'
+    | 'image'
+    | 'audio'
+    | 'pdf'
+    | 'epub'
+    | 'sticky_note';
   blockId?: string;
   block?: LessonBlock;
   onConversionComplete?: (result: ConversionResult) => void;
@@ -221,7 +234,9 @@ export function documentBlocksToCanvasNodes(
                           ? 'pdf'
                           : block.type === 'EPUB'
                             ? 'epub'
-                            : 'block';
+                            : block.type === 'STICKY_NOTE'
+                              ? 'sticky_note'
+                              : 'block';
     const node: Node<CanvasNodeData> = {
       id: block.id,
       type: canvasKind,
@@ -232,7 +247,7 @@ export function documentBlocksToCanvasNodes(
       // localStorage entries from overriding the document.
       position: live ? { x: layout.x, y: layout.y } : { x: block.position.x, y: block.position.y },
       data:
-        canvasKind === 'block' || canvasKind === 'drawing'
+        canvasKind === 'block' || canvasKind === 'drawing' || canvasKind === 'sticky_note'
           ? { kind: canvasKind, block }
           : canvasKind === 'text'
             ? {
@@ -266,8 +281,13 @@ export function documentBlocksToCanvasNodes(
     if (canvasKind === 'math' && layout?.insertion != null) node.zIndex = INSERTED_MATH_Z_INDEX;
     // DRAWING nodes always size themselves to their content (the stroke
     // bounds); the layout overlay never forces a size on ink.
-    if (canvasKind !== 'drawing' && layout?.width !== undefined) node.width = layout.width;
-    if (canvasKind !== 'drawing' && layout?.height !== undefined) node.height = layout.height;
+    if (block.type === 'STICKY_NOTE') {
+      node.width = block.data.width;
+      node.height = block.data.height;
+    } else if (canvasKind !== 'drawing') {
+      if (layout?.width !== undefined) node.width = layout.width;
+      if (layout?.height !== undefined) node.height = layout.height;
+    }
     // Pinned PDF is FULL-PANE width from live ReactFlow metrics. This must
     // win over layout.width: saveBlockLayout only writes localStorage and
     // never updates CanvasViewport `layouts` state, so the overlay entry is

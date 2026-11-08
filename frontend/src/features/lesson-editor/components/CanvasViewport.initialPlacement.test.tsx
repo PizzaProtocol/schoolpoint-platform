@@ -14,8 +14,9 @@
  * React Flow node), not just the pure placement math.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import React from 'react';
 import type { ReactNode } from 'react';
 import { CanvasViewport } from './CanvasViewport';
 import { TEXT_NODE_INITIAL_WIDTH } from './TextNode';
@@ -24,6 +25,7 @@ import type { LessonEditorContextValue } from './LessonEditorContext';
 import { useEditorStore } from '../model/editorStore';
 import { INSERTION_PADDING, STACK_GAP, defaultBlockSizeForType, loadBlockLayouts } from '../model/blockLayout';
 import { createQuestionReferenceBlock } from '../model/adapters';
+import { STICKY_NOTE_INITIAL_HEIGHT, STICKY_NOTE_INITIAL_WIDTH } from '../model/constants';
 import { resetRegistry } from '../registry/blockRegistry';
 import { registerAllBlocks } from '../registry';
 
@@ -74,11 +76,14 @@ vi.mock('@xyflow/react', () => ({
     nodes: { id: string; type: string; data?: unknown; position?: { x: number; y: number } }[];
     nodeTypes?: Record<string, (props: { id: string; type: string; data?: unknown; position?: { x: number; y: number } }) => ReactNode>;
     children?: ReactNode;
+    onPaneClick?: (event: React.MouseEvent) => void;
   }) => {
     rfState.nodes = props.nodes as typeof rfState.nodes;
     rfState.nodeTypes = (props.nodeTypes ?? {}) as typeof rfState.nodeTypes;
     return (
-      <div data-testid="rf">
+      <div data-testid="rf" onClick={(e) => {
+        props.onPaneClick?.(e);
+      }}>
         {props.nodes.map((node) => {
           const NodeComponent = rfState.nodeTypes[node.type];
           return NodeComponent ? <NodeComponent key={node.id} {...node} /> : null;
@@ -91,25 +96,91 @@ vi.mock('@xyflow/react', () => ({
   BackgroundVariant: { Dots: 'dots' },
   Controls: () => null,
   NodeResizeControl: () => null,
+  NodeResizer: () => null,
   ResizeControlVariant: { Handle: 'handle', Line: 'line' },
   applyNodeChanges: (_changes: unknown[], nodes: unknown[]) => nodes,
 }));
 
-vi.mock('../../../shared/editor/toolbar', () => ({
-  EditorToolbar: ({ onAddBlock }: { onAddBlock: (tool: string) => void }) => (
-    <>
-      <button aria-label="Добавить блок" />
-      <div role="menu">
-        <div role="menuitem" onClick={() => onAddBlock('TEXT')}>
-          Текст
-        </div>
-        <div role="menuitem" onClick={() => onAddBlock('QUESTION_REFERENCE')}>
-          Вопрос
-        </div>
-      </div>
-    </>
-  ),
-}));
+vi.mock('../../../shared/editor/toolbar', () => {
+  return {
+    EditorToolbar: ({
+      onAddBlock,
+      onToolChange,
+      onStickyNoteColorSelect,
+      openStickyPalette,
+      onStickyPaletteOpened,
+      stickyNotePlacementActive,
+      pendingStickyColor,
+    }: {
+      onAddBlock: (tool: string) => void;
+      onToolChange?: (tool: string) => void;
+      onStickyNoteColorSelect?: (color: string, event?: { clientX: number; clientY: number }) => void;
+      openStickyPalette?: boolean;
+      onStickyPaletteOpened?: () => void;
+      stickyNotePlacementActive?: boolean;
+      pendingStickyColor?: string | null;
+    }) => {
+      const [paletteOpen, setPaletteOpen] = React.useState(false);
+      React.useEffect(() => {
+        if (!openStickyPalette) return;
+        setPaletteOpen(true);
+        onStickyPaletteOpened?.();
+      }, [openStickyPalette, onStickyPaletteOpened]);
+
+      return React.createElement('div', null,
+        React.createElement('button', {
+          'aria-label': 'Добавить блок',
+          onClick: () => onAddBlock('TEXT')
+        }),
+        React.createElement('div', { role: 'menu' },
+          React.createElement('div', {
+            role: 'menuitem',
+            onClick: () => onAddBlock('TEXT')
+          }, 'Текст'),
+          React.createElement('div', {
+            role: 'menuitem',
+            onClick: () => onAddBlock('QUESTION_REFERENCE')
+          }, 'Вопрос'),
+          React.createElement('div', {
+            role: 'menuitem',
+            onClick: () => onAddBlock('STICKY_NOTE')
+          }, 'Стикер')
+        ),
+        React.createElement('button', {
+          'aria-label': 'Стикер',
+          role: 'button',
+          'aria-pressed': stickyNotePlacementActive,
+          onClick: () => {
+            onToolChange?.('sticky');
+            setPaletteOpen((prev) => !prev);
+          }
+        }, 'Стикер'),
+        React.createElement('button', {
+          'aria-label': 'Рука',
+          onClick: () => onToolChange?.('hand')
+        }, 'Рука'),
+        paletteOpen && React.createElement('button', {
+          'aria-label': 'Выбрать цвет SUNSHINE',
+          onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+            onStickyNoteColorSelect?.('SUNSHINE', { clientX: event.clientX, clientY: event.clientY });
+            setPaletteOpen(false);
+          }
+        }, 'SUNSHINE'),
+        paletteOpen && React.createElement('button', {
+          'aria-label': 'Выбрать цвет без координат',
+          onClick: () => {
+            onStickyNoteColorSelect?.('SUNSHINE', { clientX: 0, clientY: 0 });
+            setPaletteOpen(false);
+          }
+        }, 'Keyboard color selection'),
+        stickyNotePlacementActive && React.createElement('span', {
+          'data-testid': 'pending-sticky-color',
+          'data-color': pendingStickyColor || ''
+        })
+      );
+    },
+  };
+});
 
 // The two-step picker is reduced to its contract: it hands the flow the picked
 // (activityId, questionId) pair — exactly what `handleQuestionSelected` gets.
@@ -329,6 +400,107 @@ describe('initial placement — a new block must fit the visible working area', 
     const position = lastBlockPosition();
     expect(position).toEqual({ x: (1200 - TEXT_NODE_INITIAL_WIDTH) / 2, y: INSERTION_PADDING });
     expect(position.x + TEXT_NODE_INITIAL_WIDTH).toBeLessThanOrEqual(1200);
+  });
+
+  it('creates a sticky note through separate palette, color, and placement steps', async () => {
+    renderCanvas();
+    const initialBlockCount = useEditorStore.getState().document.blocks.length;
+
+    // Step 1: open the palette through the + menu; do not spawn a cursor icon.
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Стикер' }));
+    expect(useEditorStore.getState().document.blocks).toHaveLength(initialBlockCount);
+    expect(screen.queryByTestId('pending-sticky-color')).toBeNull();
+    expect(screen.queryByTestId('sticky-placement-preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Выбрать цвет SUNSHINE' })).toBeInTheDocument();
+
+    // Step 2: choosing a color activates the cursor preview, but creates no block.
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать цвет SUNSHINE' }), {
+      clientX: 610,
+      clientY: 370,
+    });
+    expect(useEditorStore.getState().document.blocks).toHaveLength(initialBlockCount);
+    expect(screen.getByTestId('pending-sticky-color')).toHaveAttribute('data-color', 'SUNSHINE');
+    expect(screen.getByTestId('sticky-placement-preview')).toHaveStyle({
+      left: '582px',
+      top: '342px',
+      width: '56px',
+      height: '56px',
+    });
+
+    // Step 3: a canvas click creates and focuses the full-sized note at that point.
+    const canvas = screen.getByTestId('rf');
+    fireEvent.click(canvas, { clientX: 610, clientY: 370, bubbles: true });
+
+    const blockId = blockIdOfLastBlock();
+    const expected = {
+      x: 510,
+      y: 280,
+      width: STICKY_NOTE_INITIAL_WIDTH,
+      height: STICKY_NOTE_INITIAL_HEIGHT,
+    };
+    expect(expected).toMatchObject({ width: 220, height: 220 });
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks[blocks.length - 1]?.type).toBe('STICKY_NOTE');
+    expect(lastBlockPosition()).toEqual({ x: expected.x, y: expected.y });
+    expect(renderedNodePosition(blockId)).toEqual({ x: expected.x, y: expected.y });
+    expect(loadBlockLayouts(5).get(blockId)).toEqual({
+      x: expected.x,
+      y: expected.y,
+      width: expected.width,
+      height: expected.height,
+    });
+    expect(useEditorStore.getState().focusedBlockId).toBe(blockId);
+    expect(screen.queryByTestId('pending-sticky-color')).toBeNull();
+    expect(screen.queryByTestId('sticky-placement-preview')).toBeNull();
+    const textarea = await screen.findByRole('textbox', { name: 'Заметка' });
+    await waitFor(() => expect(document.activeElement).toBe(textarea));
+  });
+
+  it('cancels sticky placement when another canvas tool is selected', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Стикер' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать цвет SUNSHINE' }), {
+      clientX: 610,
+      clientY: 370,
+    });
+
+    expect(screen.getByTestId('sticky-placement-preview')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Рука' }));
+
+    expect(screen.queryByTestId('pending-sticky-color')).toBeNull();
+    expect(screen.queryByTestId('sticky-placement-preview')).toBeNull();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(0);
+  });
+
+  it('places on left pointer-down and ignores non-left pointer-down', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Стикер' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать цвет SUNSHINE' }), {
+      clientX: 610,
+      clientY: 370,
+    });
+
+    const canvas = screen.getByTestId('rf');
+    fireEvent.pointerDown(canvas, { button: 2, clientX: 500, clientY: 500 });
+    expect(useEditorStore.getState().document.blocks).toHaveLength(0);
+
+    fireEvent.pointerDown(canvas, { button: 0, clientX: 610, clientY: 370 });
+    const blockId = blockIdOfLastBlock();
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(lastBlockPosition()).toEqual({ x: 510, y: 280 });
+    expect(useEditorStore.getState().focusedBlockId).toBe(blockId);
+    expect(screen.queryByTestId('sticky-placement-preview')).toBeNull();
+  });
+
+  it('centers the sticky preview when the color is selected without pointer coordinates', () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Стикер' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать цвет без координат' }));
+
+    expect(screen.getByTestId('sticky-placement-preview')).toHaveStyle({
+      left: `${Math.round(window.innerWidth / 2) - 28}px`,
+      top: `${Math.round(window.innerHeight / 2) - 28}px`,
+    });
   });
 
   it('does not re-place the card after the geometry settles (one-shot placement)', () => {

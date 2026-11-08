@@ -28,6 +28,8 @@ export function addBlockToolToLessonType(tool: AddBlockTool): LessonBlockType | 
       return 'PDF';
     case 'EPUB':
       return 'EPUB';
+    case 'STICKY_NOTE':
+      return 'STICKY_NOTE';
     case 'YOUTUBE':
       return 'YOUTUBE';
     case 'QUESTION_REFERENCE':

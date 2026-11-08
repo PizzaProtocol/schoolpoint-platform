@@ -41,9 +41,23 @@ import type {
   PdfBlockFieldType,
   QuestionReferenceBlock,
   QuoteBlock,
+  StickyNoteBlock,
+  StickyNoteBlockData,
+  StickyNoteColor,
   TextBlock,
   YoutubeBlock,
 } from './types';
+import {
+  STICKY_NOTE_COLORS,
+  STICKY_NOTE_INITIAL_HEIGHT,
+  STICKY_NOTE_INITIAL_POSITION,
+  STICKY_NOTE_INITIAL_WIDTH,
+  STICKY_NOTE_MAX_FONT_SIZE,
+  STICKY_NOTE_MAX_SIZE,
+  STICKY_NOTE_MAX_TEXT_LENGTH,
+  STICKY_NOTE_MIN_FONT_SIZE,
+  STICKY_NOTE_MIN_SIZE,
+} from './constants';
 import type { PdfRect } from '../../pdf-form/model/types';
 import { normalizeAnnotation } from '../../pdf-form/model/annotationTypes';
 import type { PdfAnnotation } from '../../pdf-form/model/annotationTypes';
@@ -82,6 +96,10 @@ export function isLessonBlockType(value: string): value is LessonBlockType {
 
 function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
+}
+
+function isStickyNoteColor(value: unknown): value is StickyNoteColor {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(STICKY_NOTE_COLORS, value);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -423,7 +441,10 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
   const type: LessonBlockType = rawType;
   const data = isPlainObject(value.data) ? value.data : {};
   const id = value.id;
-  const position = sanitizePosition(value.position);
+  const position =
+    type === 'STICKY_NOTE' && value.position == null
+      ? { ...STICKY_NOTE_INITIAL_POSITION }
+      : sanitizePosition(value.position);
 
   switch (type) {
     case 'TEXT': {
@@ -453,6 +474,24 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
     }
     case 'DIVIDER': {
       const block: DividerBlock = { id, type, version: BLOCK_VERSION, position, data: {} };
+      return block;
+    }
+    case 'STICKY_NOTE': {
+      const block: StickyNoteBlock = {
+        id,
+        type,
+        version: BLOCK_VERSION,
+        position,
+        data: {
+          text: typeof data.text === 'string' ? data.text.slice(0, STICKY_NOTE_MAX_TEXT_LENGTH) : '',
+          color: isStickyNoteColor(data.color) ? data.color : 'SUNSHINE',
+          fontSize: clampInt(data.fontSize, STICKY_NOTE_MIN_FONT_SIZE, STICKY_NOTE_MAX_FONT_SIZE) ?? 18,
+          fontWeight: data.fontWeight === 'BOLD' ? 'BOLD' : 'NORMAL',
+          textAlign: data.textAlign === 'CENTER' || data.textAlign === 'RIGHT' ? data.textAlign : 'LEFT',
+          width: clampInt(data.width, STICKY_NOTE_MIN_SIZE, STICKY_NOTE_MAX_SIZE) ?? STICKY_NOTE_INITIAL_WIDTH,
+          height: clampInt(data.height, STICKY_NOTE_MIN_SIZE, STICKY_NOTE_MAX_SIZE) ?? STICKY_NOTE_INITIAL_HEIGHT,
+        },
+      };
       return block;
     }
     case 'MATH': {
@@ -662,6 +701,16 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       const result: DividerBlock = { id: block.id, type: 'DIVIDER', version: block.version, position: block.position, data: {} };
       return { ...result, ...pinFlags };
     }
+    case 'STICKY_NOTE': {
+      const result: StickyNoteBlock = {
+        id: block.id,
+        type: 'STICKY_NOTE',
+        version: block.version,
+        position: block.position,
+        data: { ...block.data },
+      };
+      return { ...result, ...pinFlags };
+    }
     case 'MATH': {
       const result: MathBlock = { id: block.id, type: 'MATH', version: block.version, position: block.position, data: { latex: latexForPayload(block.data.latex) } };
       return { ...result, ...pinFlags };
@@ -777,6 +826,31 @@ export function documentToPayload(document: EditorDocument): LessonDocumentPaylo
   return {
     schemaVersion: DOCUMENT_SCHEMA_VERSION,
     blocks,
+  };
+}
+
+export function createStickyNoteBlock(
+  partial?: Partial<StickyNoteBlockData>,
+  position?: BlockPosition,
+): StickyNoteBlock {
+  const defaultPos = { x: STICKY_NOTE_INITIAL_POSITION.x, y: STICKY_NOTE_INITIAL_POSITION.y };
+  return {
+    id: createBlockId(),
+    type: 'STICKY_NOTE',
+    version: BLOCK_VERSION,
+    position: position ? { ...position } : defaultPos,
+    isPinned: false,
+    collapsed: false,
+    data: {
+      text: '',
+      color: 'SUNSHINE',
+      fontSize: 18,
+      fontWeight: 'NORMAL',
+      textAlign: 'LEFT',
+      width: STICKY_NOTE_INITIAL_WIDTH,
+      height: STICKY_NOTE_INITIAL_HEIGHT,
+      ...partial,
+    },
   };
 }
 
@@ -1024,6 +1098,8 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
       return { activityId: block.data.activityId };
     case 'QUESTION_REFERENCE':
       return { activityId: block.data.activityId, questionId: block.data.questionId };
+    case 'STICKY_NOTE':
+      return { ...block.data };
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Disabled types carry no data (see types.ts); unreachable via createBlock.
@@ -1066,6 +1142,8 @@ export function blockHasMeaningfulContent(block: LessonBlock): boolean {
       return block.data.activityId > 0;
     case 'QUESTION_REFERENCE':
       return block.data.activityId > 0 && block.data.questionId.trim().length > 0;
+    case 'STICKY_NOTE':
+      return block.data.text.trim().length > 0;
     case 'EXCALIDRAW':
     case 'CALCULATOR':
       // Disabled V1 types never contribute meaningful content (enabled=false).

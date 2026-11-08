@@ -25,7 +25,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["TEXT", "HEADING", "QUOTE", "CALLOUT", "DIVIDER", "MATH", "YOUTUBE", "IMAGE", "FILE", "AUDIO", "PDF", "EPUB", "DRAWING", "EXCALIDRAW", "CALCULATOR", "ACTIVITY_REFERENCE", "QUESTION_REFERENCE"]
+          "enum": ["TEXT", "HEADING", "QUOTE", "CALLOUT", "DIVIDER", "MATH", "YOUTUBE", "IMAGE", "FILE", "AUDIO", "PDF", "EPUB", "DRAWING", "EXCALIDRAW", "CALCULATOR", "ACTIVITY_REFERENCE", "QUESTION_REFERENCE", "STICKY_NOTE"]
         },
         "version": { "const": 1 },
         "data": { "type": "object" },

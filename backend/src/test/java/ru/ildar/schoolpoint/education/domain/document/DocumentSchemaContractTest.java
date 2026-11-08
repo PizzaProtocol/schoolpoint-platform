@@ -35,9 +35,6 @@ class DocumentSchemaContractTest {
     @Test
     @DisplayName("Dispatch: DRAWING data с unknown field отклоняется block-specific schema (generic data его пропускает)")
     void unknownFieldInDrawingDataProvesBlockSchemaDispatch() {
-        // generic lesson-document.json: data = {"type": "object"} — пропускает "foo".
-        // DrawingBlockValidator unknown fields не проверяет.
-        // REJECT возможен только если block-drawing.json реально вызывается.
         assertThatThrownBy(() -> validateContent(document(block("DRAWING", """
                 {"strokes": [{"id": "%s", "color": "#000000", "width": 3,
                   "points": [{"x": 1, "y": 2}, {"x": 3, "y": 4}]}], "foo": 1}
@@ -156,23 +153,18 @@ class DocumentSchemaContractTest {
     @Test
     @DisplayName("AUDIO pinned: true/false валидны, не-boolean отклоняется, assetId всё ещё обязателен")
     void audioPinnedFlagContract() {
-        // pinned — presentation-флаг размещения (pinned area vs canvas):
-        // оба значения проходят schema + Java-валидаторы.
         assertThatCode(() -> validateContent(document(block("AUDIO",
                 "{\"assetId\": \"%s\", \"pinned\": true}".formatted(BLOCK_ID)))))
                 .doesNotThrowAnyException();
         assertThatCode(() -> validateContent(document(block("AUDIO",
                 "{\"assetId\": \"%s\", \"pinned\": false}".formatted(BLOCK_ID)))))
                 .doesNotThrowAnyException();
-        // Отсутствие флага — старый контракт (canvas по умолчанию).
         assertThatCode(() -> validateContent(document(block("AUDIO",
                 "{\"assetId\": \"%s\"}".formatted(BLOCK_ID)))))
                 .doesNotThrowAnyException();
-        // Не-boolean значение отклоняется схемой.
         assertThatThrownBy(() -> validateContent(document(block("AUDIO",
                 "{\"assetId\": \"%s\", \"pinned\": \"yes\"}".formatted(BLOCK_ID)))))
                 .isInstanceOf(BlockValidationException.class);
-        // pinned не заменяет ссылку на asset.
         assertThatThrownBy(() -> validateContent(document(block("AUDIO", "{\"pinned\": true}"))))
                 .isInstanceOf(BlockValidationException.class);
     }
@@ -182,35 +174,47 @@ class DocumentSchemaContractTest {
     @Test
     @DisplayName("EPUB: минимальный блок валиден, PDF-поля отклоняются, прогресс в документе запрещён")
     void epubBlockContract() {
-        // Минимальный блок (только assetId) проходит schema + Java-валидатор.
         assertThatCode(() -> validateContent(document(block("EPUB",
                 "{\"assetId\": \"%s\"}".formatted(BLOCK_ID)))))
                 .doesNotThrowAnyException();
-        // Авторская начальная позиция — часть документа.
         assertThatCode(() -> validateContent(document(block("EPUB",
                 "{\"assetId\": \"%s\", \"title\": \"Книга\", \"initialEpubLocation\": \"epubcfi(/6/2)\"}".formatted(BLOCK_ID)))))
                 .doesNotThrowAnyException();
-        // Без assetId отклоняется.
         assertThatThrownBy(() -> validateContent(document(block("EPUB", "{}"))))
                 .isInstanceOf(BlockValidationException.class);
-        // Не-UUID assetId отклоняется.
         assertThatThrownBy(() -> validateContent(document(block("EPUB", "{\"assetId\": \"not-a-uuid\"}"))))
                 .isInstanceOf(BlockValidationException.class);
-        // PDF-поля к EPUB неприменимы: схема additionalProperties:false их отклоняет.
         assertThatThrownBy(() -> validateContent(document(block("EPUB",
                 "{\"assetId\": \"%s\", \"fields\": []}".formatted(BLOCK_ID)))))
                 .isInstanceOf(BlockValidationException.class);
         assertThatThrownBy(() -> validateContent(document(block("EPUB",
                 "{\"assetId\": \"%s\", \"annotations\": []}".formatted(BLOCK_ID)))))
                 .isInstanceOf(BlockValidationException.class);
-        // Персональный прогресс (epubLocation) — только lesson_editor_state, не документ.
         assertThatThrownBy(() -> validateContent(document(block("EPUB",
                 "{\"assetId\": \"%s\", \"epubLocation\": \"epubcfi(/6/2)\"}".formatted(BLOCK_ID)))))
                 .isInstanceOf(BlockValidationException.class);
-        // EPUB содержателен при наличии assetId (как PDF).
         assertThat(MeaningfulContentPolicy.isMeaningful(block("EPUB",
                 "{\"assetId\": \"%s\"}".formatted(BLOCK_ID)))).isTrue();
         assertThat(MeaningfulContentPolicy.isMeaningful(block("EPUB", "{}"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("STICKY_NOTE fontSize boundaries 10 and 128 pass the complete validation contract")
+    void stickyNoteFontSizeBoundaries() {
+        for (int fontSize : new int[]{10, 128}) {
+            assertThatCode(() -> validateContent(document(block(
+                    "STICKY_NOTE",
+                    "{\"text\":\"x\",\"fontSize\":" + fontSize + "}"))))
+                    .as("fontSize " + fontSize + " must be valid in schema and Java validator")
+                    .doesNotThrowAnyException();
+        }
+        for (int fontSize : new int[]{9, 129}) {
+            assertThatThrownBy(() -> validateContent(document(block(
+                    "STICKY_NOTE",
+                    "{\"text\":\"x\",\"fontSize\":" + fontSize + "}"))))
+                    .as("fontSize " + fontSize + " must be rejected")
+                    .isInstanceOf(BlockValidationException.class);
+        }
     }
 
     // ── Disabled / unknown types ──────────────────────────────────────────
@@ -381,6 +385,7 @@ class DocumentSchemaContractTest {
             case EXCALIDRAW, CALCULATOR -> json("{}");
             case ACTIVITY_REFERENCE -> json("{\"activityId\": 1}");
             case QUESTION_REFERENCE -> json("{\"activityId\": 1, \"questionId\": \"00000000-0000-0000-0000-000000000001\"}");
+            case STICKY_NOTE -> json("{\"text\": \"x\"}");
         };
     }
 

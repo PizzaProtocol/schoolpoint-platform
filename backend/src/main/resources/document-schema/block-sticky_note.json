@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Sticky Note Block",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text"],
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 5000
+    },
+    "color": {
+      "type": "string",
+      "enum": ["SUNSHINE", "LAVENDER", "SKY", "MINT", "ROSE", "CLOUD"],
+      "default": "SUNSHINE"
+    },
+    "fontSize": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 128,
+      "default": 18
+    },
+    "fontWeight": {
+      "type": "string",
+      "enum": ["NORMAL", "BOLD"],
+      "default": "NORMAL"
+    },
+    "textAlign": {
+      "type": "string",
+      "enum": ["LEFT", "CENTER", "RIGHT"],
+      "default": "LEFT"
+    },
+    "width": {
+      "type": "number",
+      "minimum": 100,
+      "maximum": 1000,
+      "default": 220
+    },
+    "height": {
+      "type": "number",
+      "minimum": 100,
+      "maximum": 1000,
+      "default": 180
+    }
+  }
+}

@@ -50,5 +50,7 @@ public enum BlockType {
     /** Ссылка на активность урока (CAR-3):非редактируемая карточка на canvas. */
     ACTIVITY_REFERENCE,
     /** Ссылка на вопрос из упражнения: карточка вопроса на canvas. */
-    QUESTION_REFERENCE
+    QUESTION_REFERENCE,
+    /** Стилизованная заметка на canvas: текст + цвет + геометрия (width/height). */
+    STICKY_NOTE
 }

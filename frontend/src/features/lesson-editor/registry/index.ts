@@ -23,8 +23,9 @@ import { epubBlockDefinition } from '../blocks/epub/EpubBlock';
 import { drawingBlockDefinition } from '../blocks/drawing/DrawingBlock';
 import { activityReferenceBlockDefinition } from '../blocks/activity-reference/ActivityReferenceBlock';
 import { questionReferenceBlockDefinition } from '../blocks/question-reference/QuestionReferenceBlock';
+import { stickyNoteBlockDefinition } from '../blocks/sticky-note/StickyNoteBlockDefinition';
 
-let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof audioBlockDefinition | typeof pdfBlockDefinition | typeof epubBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition)[] | null = null;
+let _registeredDefinitions: readonly (typeof textBlockDefinition | typeof headingBlockDefinition | typeof quoteBlockDefinition | typeof calloutBlockDefinition | typeof dividerBlockDefinition | typeof mathBlockDefinition | typeof youtubeBlockDefinition | typeof imageBlockDefinition | typeof fileBlockDefinition | typeof audioBlockDefinition | typeof pdfBlockDefinition | typeof epubBlockDefinition | typeof drawingBlockDefinition | typeof activityReferenceBlockDefinition | typeof questionReferenceBlockDefinition | typeof stickyNoteBlockDefinition)[] | null = null;
 
 /**
  * Lazily-built ordered definitions list. Accessing this after all block
@@ -48,6 +49,7 @@ export function getRegisteredDefinitions() {
       drawingBlockDefinition,
       activityReferenceBlockDefinition,
       questionReferenceBlockDefinition,
+      stickyNoteBlockDefinition,
     ] as const;
   }
   return _registeredDefinitions;
@@ -74,6 +76,7 @@ export {
   drawingBlockDefinition,
   activityReferenceBlockDefinition,
   questionReferenceBlockDefinition,
+  stickyNoteBlockDefinition,
 };
 
 /**
@@ -106,6 +109,7 @@ export function registerAllBlocks(): void {
   defineBlock(drawingBlockDefinition);
   defineBlock(activityReferenceBlockDefinition);
   defineBlock(questionReferenceBlockDefinition);
+  defineBlock(stickyNoteBlockDefinition);
 }
 
 let _blocksRegistered = false;

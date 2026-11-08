@@ -26,6 +26,7 @@ import {
   AutoAwesome as AiIcon,
   Upload as UploadIcon,
   LibraryMusic as LibraryIcon,
+  NoteOutlined as NoteOutlinedIcon,
 } from '@mui/icons-material';
 
 import { ToolbarToolButton } from './ToolbarToolButton';
@@ -35,11 +36,42 @@ import { useDraggableToolbar } from './useDraggableToolbar';
 import { setPendingAudioFile, requestAudioPick } from '../../../shared/editor/audioPickRequest';
 import type { AddBlockTool, EditorContext } from './blockToolTypes';
 
+// ── Sticky note color palette ─────────────────────────────
+/**
+ * Order of sticky note colors for the flyout palette.
+ * Mirrors STICKY_NOTE_COLORS from lesson-editor model.
+ */
+const COLOR_ORDER: readonly [
+  'SUNSHINE',
+  'LAVENDER',
+  'SKY',
+  'MINT',
+  'ROSE',
+  'CLOUD',
+] = [
+  'SUNSHINE',
+  'LAVENDER',
+  'SKY',
+  'MINT',
+  'ROSE',
+  'CLOUD',
+];
+
+/** Hex values for each sticky note color (mirrors STICKY_NOTE_COLORS). */
+const STICKY_NOTE_COLOR_HEX: Record<string, string> = {
+  SUNSHINE: '#FFE58A',
+  LAVENDER: '#DCCEFF',
+  SKY: '#BFE6FF',
+  MINT: '#BCEEDC',
+  ROSE: '#FFD1DF',
+  CLOUD: '#E5E7EB',
+};
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type EditorTool = 'select' | 'hand' | 'pencil' | 'eraser' | 'ai';
+export type EditorTool = 'select' | 'hand' | 'pencil' | 'eraser' | 'ai' | 'sticky';
 
 export interface EditorToolbarProps {
   /** Required editor context for filtering available block tools. */
@@ -68,7 +100,21 @@ export interface EditorToolbarProps {
   readonly openAddMenu?: boolean;
   /** Called once when the menu opens via `openAddMenu` so the parent can reset the flag. */
   readonly onAddMenuOpened?: () => void;
-  /** Extra CSS class on the root element. */
+  /**
+   * Imperatively open the sticky note color palette (e.g. from '+' menu or hotkey S).
+   * When this prop changes from `undefined` → `true` the palette opens.
+   * The parent is responsible for toggling it back to `false` after consumption.
+   */
+  readonly openStickyPalette?: boolean;
+  /** Called once when the sticky palette opens via `openStickyPalette`. */
+  readonly onStickyPaletteOpened?: () => void;
+  /** Called when the user selects a sticky note color from the flyout. */
+  readonly onStickyNoteColorSelect?: (color: string, event?: { clientX: number; clientY: number }) => void;
+  /** Whether sticky note placement mode is active. */
+  readonly stickyNotePlacementActive?: boolean;
+  /** The currently pending sticky note color (for visual indication in palette). */
+  readonly pendingStickyColor?: string | null;
+  /** Optional CSS class for the toolbar Paper. */
   readonly className?: string;
 }
 
@@ -80,6 +126,9 @@ export interface EditorToolbarProps {
 const HEADER_HEIGHT = 64;
 /** Toolbar width when expanded. Used for clamping calculations. */
 const TOOLBAR_WIDTH = 56;
+/** Sticky palette dimensions used to keep the flyout inside the viewport. */
+const PALETTE_WIDTH = 136;
+const PALETTE_HEIGHT = 184;
 /** Max toolbar height when fully expanded with all tools. */
 const TOOLBAR_MAX_HEIGHT = 400;
 
@@ -141,6 +190,11 @@ export function EditorToolbar({
   onEraserSizeChange,
   openAddMenu: openAddMenuProp,
   onAddMenuOpened,
+  openStickyPalette,
+  onStickyPaletteOpened,
+  onStickyNoteColorSelect,
+  stickyNotePlacementActive = false,
+  pendingStickyColor = null,
   className,
 }: EditorToolbarProps): ReactNode {
   const theme = useTheme();
@@ -195,6 +249,21 @@ export function EditorToolbar({
     resetToDefault,
   } = useDraggableToolbar(HEADER_HEIGHT, TOOLBAR_WIDTH, measuredHeight);
 
+  const openPaletteToLeft =
+    dockEdge === 'right' ||
+    (typeof window !== 'undefined' &&
+      position.x + TOOLBAR_WIDTH + 8 + PALETTE_WIDTH > window.innerWidth - 8);
+  const paletteLeft = openPaletteToLeft
+    ? Math.max(8, position.x - PALETTE_WIDTH - 8)
+    : position.x + TOOLBAR_WIDTH + 8;
+  const paletteTop =
+    typeof window !== 'undefined'
+      ? Math.min(
+          Math.max(HEADER_HEIGHT + 8, position.y),
+          window.innerHeight - PALETTE_HEIGHT - 16,
+        )
+      : position.y + 40;
+
   // ── Global hotkey: T toggles collapsed state ────────────
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -217,6 +286,13 @@ export function EditorToolbar({
   const [sizePanelOpen, setSizePanelOpen] = useState(false);
   const [eraserAnchor, setEraserAnchor] = useState<HTMLButtonElement | null>(null);
 
+  // ── Sticky note color palette flyout ─────────────────────
+  const [stickyPanelOpen, setStickyPanelOpen] = useState(false);
+
+  const closeStickyPanel = useCallback((): void => {
+    setStickyPanelOpen(false);
+  }, [setStickyPanelOpen]);
+
   const eraserBtnRef: RefCallback<HTMLButtonElement> = useCallback((node) => {
     setEraserAnchor(node);
   }, []);
@@ -226,6 +302,7 @@ export function EditorToolbar({
   }, []);
 
   const handleEraserClick = useCallback((): void => {
+    setStickyPanelOpen(false);
     if (activeTool !== 'eraser') {
       onToolChange?.('eraser');
       setSizePanelOpen(true);
@@ -233,7 +310,7 @@ export function EditorToolbar({
       setSizePanelOpen((prev) => !prev);
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  }, [activeTool, onToolChange]);
+  }, [activeTool, onToolChange, setStickyPanelOpen]);
 
   const selectEraserSize = useCallback((size: EraserSize): void => {
     onEraserSizeChange?.(size);
@@ -253,6 +330,7 @@ export function EditorToolbar({
   }, []);
 
   const handlePencilClick = useCallback((): void => {
+    setStickyPanelOpen(false);
     if (activeTool !== 'pencil') {
       onToolChange?.('pencil');
       setColorPanelOpen(true);
@@ -260,20 +338,92 @@ export function EditorToolbar({
       setColorPanelOpen((prev) => !prev);
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  }, [activeTool, onToolChange]);
+  }, [activeTool, onToolChange, setStickyPanelOpen]);
 
   const selectPencilColor = useCallback((color: string): void => {
     onPencilColorChange?.(color);
     setColorPanelOpen(false);
   }, [onPencilColorChange]);
 
+  // ── Imperative sticky palette open (for '+' menu) ─────────
+  useEffect(() => {
+    if (openStickyPalette && !disabled) {
+      setSizePanelOpen(false);
+      setColorPanelOpen(false);
+      setStickyPanelOpen(true);
+      onStickyPaletteOpened?.();
+    }
+  }, [openStickyPalette, disabled, onStickyPaletteOpened]);
+
+  // ── Global hotkey: S toggles sticky palette ───────────────
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      const target = e.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (target.isContentEditable) return;
+      }
+      if (
+        disabled ||
+        e.repeat ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        (e.key !== 's' && e.key !== 'S')
+      ) {
+        return;
+      }
+
+      e.preventDefault();
+      setSizePanelOpen(false);
+      setColorPanelOpen(false);
+      onToolChange?.('sticky');
+      setStickyPanelOpen((prev) => !prev);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [disabled, onToolChange]);
+
+  // ── Click outside to close sticky palette ─────────────────
+  useEffect(() => {
+    if (!stickyPanelOpen) return;
+    const handlePointerDown = (e: PointerEvent): void => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (!target.closest('[data-sticky-palette]') && !target.closest('[data-toolbar-button]')) {
+        closeStickyPanel();
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => window.removeEventListener('pointerdown', handlePointerDown, true);
+  }, [stickyPanelOpen, closeStickyPanel]);
+
+  const handleStickyClick = useCallback(
+    (e: React.MouseEvent<HTMLElement>): void => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (disabled) return;
+
+      setSizePanelOpen(false);
+      setColorPanelOpen(false);
+      onToolChange?.('sticky');
+      setStickyPanelOpen((prev) => !prev);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    },
+    [disabled, onToolChange, setStickyPanelOpen],
+  );
+
   // ── Tool selection ──────────────────────────────────────
   const selectTool = useCallback((next: EditorTool): void => {
     onToolChange?.(next);
     setSizePanelOpen(false);
     setColorPanelOpen(false);
+    setStickyPanelOpen(false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  }, [onToolChange]);
+  }, [onToolChange, setStickyPanelOpen]);
 
   // ── Add-block menu ──────────────────────────────────────
   const handleCloseAddMenu = useCallback(() => {
@@ -294,7 +444,7 @@ export function EditorToolbar({
       handleCloseAddMenu();
       onAddBlock(tool);
     },
-    [onAddBlock, handleCloseAddMenu, addButtonRef],
+    [onAddBlock, handleCloseAddMenu, addButtonRef, setAudioMenuAnchor],
   );
 
   const handleNativeAudioFileChange = useCallback(
@@ -319,7 +469,7 @@ export function EditorToolbar({
         onAddBlock('AUDIO');
       }
     },
-    [onAddBlock, handleCloseAddMenu],
+    [onAddBlock, handleCloseAddMenu, setAudioMenuAnchor],
   );
 
   // ── Tool definitions ────────────────────────────────────
@@ -331,7 +481,7 @@ export function EditorToolbar({
     hotkey: string;
     icon: ReactNode;
     ref?: RefCallback<HTMLButtonElement>;
-    onClick: () => void;
+    onClick: (e: React.MouseEvent<HTMLElement>) => void;
     badge?: ReactNode;
   }> = [
     { id: 'select', label: 'Выбор', hotkey: 'V', icon: <MouseIcon fontSize="small" />, onClick: () => selectTool('select') },
@@ -353,6 +503,13 @@ export function EditorToolbar({
       ) : undefined,
     },
     { id: 'eraser', label: 'Ластик', hotkey: 'E', icon: <EraserIcon fontSize="small" />, ref: eraserBtnRef, onClick: handleEraserClick },
+    {
+      id: 'sticky',
+      label: 'Стикер',
+      hotkey: 'S',
+      icon: <NoteOutlinedIcon fontSize="small" />,
+      onClick: handleStickyClick,
+    },
     { id: 'ai', label: 'AI помощник', hotkey: '', icon: <AiIcon fontSize="small" />, onClick: () => selectTool('ai') },
   ];
 
@@ -470,9 +627,11 @@ export function EditorToolbar({
 
             {/* Tool buttons */}
             {toolButtons.map((definition) => {
+              const isStickySelected = definition.id === 'sticky' && Boolean(stickyNotePlacementActive || stickyPanelOpen);
               const active =
                 (activeTool === definition.id && !(definition.id === 'hand' && isHandTemp)) ||
-                (definition.id === 'hand' && isHandTemp);
+                (definition.id === 'hand' && isHandTemp) ||
+                isStickySelected;
               return (
                 <Box key={definition.id} data-toolbar-button>
                   <ToolbarToolButton
@@ -681,6 +840,77 @@ export function EditorToolbar({
             })}
           </Box>
         </Popover>
+
+        {/* ── Sticky note color palette flyout ───────────────────── */}
+        {/* We use a Paper positioned relative to the toolbar instead of a Popover to avoid
+             focus/aria-hidden conflicts and allow imperative opening from '+' menu or hotkey. */}
+        {stickyPanelOpen && (
+          <Paper
+            data-sticky-palette
+            elevation={8}
+            sx={{
+              position: 'fixed',
+              left: paletteLeft,
+              top: paletteTop,
+              zIndex: 1300,
+              p: 1.5,
+              borderRadius: '12px',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
+              bgcolor: 'background.paper',
+              border: '1px solid',
+              borderColor: 'divider',
+              minWidth: 'fit-content',
+            }}
+          >
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.25 }}>
+              {COLOR_ORDER.map((colorKey) => {
+                const isPending = pendingStickyColor === colorKey;
+                return (
+                  <Box
+                    key={colorKey}
+                    component="button"
+                    type="button"
+                    tabIndex={0}
+                    role="menuitemradio"
+                    aria-checked={isPending}
+                    aria-label={STICKY_NOTE_COLOR_HEX[colorKey] ? `Выбрать цвет ${colorKey}` : colorKey}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onStickyNoteColorSelect?.(colorKey, { clientX: e.clientX, clientY: e.clientY });
+                      closeStickyPanel();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') closeStickyPanel();
+                    }}
+                    sx={{
+                      width: 44,
+                      height: 44,
+                      minWidth: 44,
+                      minHeight: 44,
+                      bgcolor: STICKY_NOTE_COLOR_HEX[colorKey],
+                      borderRadius: '2px',
+                      border: '1px solid',
+                      borderColor: 'rgba(0,0,0,0.08)',
+                      boxShadow: '0 2px 4px rgba(0,0,0,0.12)',
+                      cursor: 'pointer',
+                      transition: 'transform 0.12s ease, box-shadow 0.12s ease',
+                      '&:hover': {
+                        transform: 'translateY(-2px)',
+                        boxShadow: '0 6px 12px rgba(0,0,0,0.18)',
+                      },
+                      '&:focus-visible': {
+                        outline: '2px solid',
+                        outlineColor: 'primary.main',
+                        outlineOffset: 2,
+                      },
+                    }}
+                  />
+                );
+              })}
+            </Box>
+          </Paper>
+        )}
 
         {/* ── Block-creation menu ─────────────────────────── */}
         <AddBlockPopover

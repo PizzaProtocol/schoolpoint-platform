@@ -10,7 +10,7 @@ interface ToolbarToolButtonProps {
   expanded?: boolean;
   icon: ReactNode;
   badge?: ReactNode;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent<HTMLElement>) => void;
   sx?: SxProps<Theme>;
 }
 
@@ -49,7 +49,7 @@ export const ToolbarToolButton = forwardRef<HTMLButtonElement, ToolbarToolButton
         aria-label={label}
         aria-pressed={active}
         aria-expanded={expanded}
-        onClick={onClick}
+        onClick={(e) => onClick(e)}
         size="small"
         disableRipple={false}
         sx={{

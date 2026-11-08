@@ -94,6 +94,7 @@ vi.mock('@xyflow/react', () => ({
   // XYFlow resize controls (the TextNode renders them conditionally); the
   // real gesture math is simulated through the captured onNodesChange.
   NodeResizeControl: () => null,
+  NodeResizer: () => null,
   // The nodes under test import this enum for the resize control variant
   // prop — the mock must export it or every rendered resize control crashes.
   ResizeControlVariant: { Handle: 'handle', Line: 'line' },

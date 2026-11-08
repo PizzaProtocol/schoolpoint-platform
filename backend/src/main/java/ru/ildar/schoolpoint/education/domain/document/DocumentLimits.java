@@ -122,6 +122,31 @@ public final class DocumentLimits {
     /** Максимальная длина отображаемого названия PDF-блока. */
     public static final int MAX_PDF_TITLE_LENGTH = 255;
 
+    /* ── Sticky Note block limits (block-sticky_note.json должна оставаться синхронизированной) ── */
+
+    /** Максимальная длина текста стикера. */
+    public static final int MAX_STICKY_NOTE_TEXT_LENGTH = 5000;
+
+    /** Минимальный размер шрифта стикера (px). */
+    public static final int MIN_STICKY_NOTE_FONT_SIZE = 10;
+
+    /** Максимальный размер шрифта стикера (px). */
+    public static final int MAX_STICKY_NOTE_FONT_SIZE = 128;
+
+    /** Допустимые значения fontWeight для стикера. */
+    public static final java.util.Set<String> VALID_STICKY_NOTE_WEIGHTS =
+            java.util.Set.of("NORMAL", "BOLD");
+
+    /** Допустимые значения textAlign для стикера. */
+    public static final java.util.Set<String> VALID_STICKY_NOTE_ALIGNS =
+            java.util.Set.of("LEFT", "CENTER", "RIGHT");
+
+    /** Минимальный размер стикера (px). */
+    public static final int MIN_STICKY_NOTE_SIZE = 100;
+
+    /** Максимальный размер стикера (px). */
+    public static final int MAX_STICKY_NOTE_SIZE = 1000;
+
     /* ── EPUB block limits (block-epub.json должна оставаться синхронизированной) ── */
 
     /**

@@ -71,9 +71,16 @@ export const LESSON_BLOCK_TYPES = [
   'CALCULATOR',
   'ACTIVITY_REFERENCE',
   'QUESTION_REFERENCE',
+  'STICKY_NOTE',
 ] as const;
 
 export type LessonBlockType = (typeof LESSON_BLOCK_TYPES)[number];
+
+/* ── Sticky note block types ─────────────────────────────────────────────── */
+
+export type StickyNoteColor = 'SUNSHINE' | 'LAVENDER' | 'SKY' | 'MINT' | 'ROSE' | 'CLOUD';
+export type StickyNoteFontWeight = 'NORMAL' | 'BOLD';
+export type StickyNoteTextAlign = 'LEFT' | 'CENTER' | 'RIGHT';
 
 /* ── Inline text AST (SchoolPoint Text AST) ─────────────────────────────── */
 
@@ -217,6 +224,16 @@ export interface CalloutBlockData {
 
 /** No data fields (backend: additionalProperties false, no required) */
 export type DividerBlockData = Record<string, never>;
+
+export interface StickyNoteBlockData {
+  text: string;
+  color: StickyNoteColor;
+  fontSize: number;
+  fontWeight: StickyNoteFontWeight;
+  textAlign: StickyNoteTextAlign;
+  width: number;
+  height: number;
+}
 
 export interface MathBlockData {
   latex: string;
@@ -446,7 +463,8 @@ export type EditorBlockData =
   | ExcalidrawBlockData
   | CalculatorBlockData
   | ActivityReferenceBlockData
-  | QuestionReferenceBlockData;
+  | QuestionReferenceBlockData
+  | StickyNoteBlockData;
 
 /* ── Blocks (discriminated union) ───────────────────────────────────────── */
 
@@ -505,6 +523,11 @@ export interface CalloutBlock extends BaseBlock {
 export interface DividerBlock extends BaseBlock {
   type: 'DIVIDER';
   data: DividerBlockData;
+}
+
+export interface StickyNoteBlock extends BaseBlock {
+  type: 'STICKY_NOTE';
+  data: StickyNoteBlockData;
 }
 
 export interface MathBlock extends BaseBlock {
@@ -584,7 +607,8 @@ export type LessonBlock =
   | ExcalidrawBlock
   | CalculatorBlock
   | ActivityReferenceBlock
-  | QuestionReferenceBlock;
+  | QuestionReferenceBlock
+  | StickyNoteBlock;
 
 /**
  * Links each LessonBlockType literal to its concrete block shape.
@@ -609,6 +633,7 @@ export type LessonBlockByType = {
   CALCULATOR: CalculatorBlock;
   ACTIVITY_REFERENCE: ActivityReferenceBlock;
   QUESTION_REFERENCE: QuestionReferenceBlock;
+  STICKY_NOTE: StickyNoteBlock;
 };
 
 /** Editor document state (single source of truth inside the editor). */
