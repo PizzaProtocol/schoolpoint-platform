@@ -192,3 +192,10 @@ pdf-detector-service/tmp/
 /pdf-detector-service/inspect_underscore_context.py
 /pdf-detector-service/inspect_underscores.py
 /pdf-detector-service/test_cloze.py
+
+# ============================
+# AI Agent Configurations
+# ============================
+
+# Local AI instructions (do not track)
+.ai/local/
