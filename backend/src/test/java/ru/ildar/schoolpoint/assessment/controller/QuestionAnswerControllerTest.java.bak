@@ -1,0 +1,322 @@
+package ru.ildar.schoolpoint.assessment.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import ru.ildar.schoolpoint.assessment.application.dto.InputAnswerResult;
+import ru.ildar.schoolpoint.assessment.application.dto.StudentInputQuestionResponse;
+import ru.ildar.schoolpoint.assessment.application.dto.StudentSimpleValueQuestionResponse;
+import ru.ildar.schoolpoint.assessment.application.dto.SubmitInputAnswerRequest;
+import ru.ildar.schoolpoint.assessment.application.service.ExpressionQuestionAnswerService;
+import ru.ildar.schoolpoint.assessment.application.service.InputQuestionAnswerService;
+import ru.ildar.schoolpoint.assessment.application.service.QuestionAuthorizationService;
+import ru.ildar.schoolpoint.assessment.application.service.SimpleValueQuestionAnswerService;
+import ru.ildar.schoolpoint.assessment.domain.AnswerFeedbackMode;
+import ru.ildar.schoolpoint.assessment.domain.QuestionType;
+import ru.ildar.schoolpoint.assessment.domain.QuestionVersionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionVersionRepository;
+import ru.ildar.schoolpoint.assessment.domain.AssessmentQuestionRepository;
+import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
+import ru.ildar.schoolpoint.assessment.domain.QuestionEvaluationStatus;
+import ru.ildar.schoolpoint.assessment.domain.InputEvaluationStatus;
+import ru.ildar.schoolpoint.audit.service.AuditAttemptContext;
+import ru.ildar.schoolpoint.audit.service.SystemAuditAttemptContext;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import ru.ildar.schoolpoint.common.exception.BusinessException;
+
+@ExtendWith(MockitoExtension.class)
+class QuestionAnswerControllerTest {
+
+    private MockMvc mockMvc;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Mock
+    private InputQuestionAnswerService inputQuestionAnswerService;
+
+    @Mock
+    private SimpleValueQuestionAnswerService simpleValueQuestionAnswerService;
+
+    @Mock
+    private ExpressionQuestionAnswerService expressionQuestionAnswerService;
+
+    @Mock
+    private QuestionVersionRepository questionVersionRepository;
+
+    @Mock
+    private AssessmentQuestionRepository questionRepository;
+
+    @Mock
+    private QuestionAuthorizationService authorizationService;
+
+    private UUID questionId;
+    private UUID versionId;
+    private QuestionEntity question;
+    private QuestionVersionEntity version;
+
+    @BeforeEach
+    void setUp() {
+        questionId = UUID.randomUUID();
+        versionId = UUID.randomUUID();
+        question = mock(QuestionEntity.class);
+        version = mock(QuestionVersionEntity.class);
+
+        lenient().when(questionRepository.findById(any(UUID.class))).thenReturn(Optional.of(question));
+        lenient().when(question.isDeleted()).thenReturn(false);
+        lenient().when(question.getPublishedVersion()).thenReturn(Optional.of(version));
+        lenient().when(version.getId()).thenReturn(versionId);
+        lenient().when(version.getQuestionType()).thenReturn(QuestionType.SHORT_TEXT);
+        
+        // Allow authorization checks (void methods)
+        lenient().doNothing().when(authorizationService).assertCanView(any());
+        lenient().doNothing().when(authorizationService).assertCanSubmit(any());
+
+        // Create controller with mocks
+        QuestionAnswerController controller = new QuestionAnswerController(
+                inputQuestionAnswerService,
+                simpleValueQuestionAnswerService,
+                expressionQuestionAnswerService,
+                questionVersionRepository,
+                questionRepository,
+                authorizationService
+        );
+
+        // Create a simple exception handler for BusinessException
+        ru.ildar.schoolpoint.common.exception.GlobalExceptionHandler exceptionHandler = new ru.ildar.schoolpoint.common.exception.GlobalExceptionHandler(
+                mock(ru.ildar.schoolpoint.common.exception.ErrorCodeHttpStatusResolver.class),
+                mock(ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService.class),
+                mock(ru.ildar.schoolpoint.audit.service.AuditFailureHandler.class)
+        );
+
+        // Build MockMvc with controller, audit filter, and exception handler
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .addFilters(new ru.ildar.schoolpoint.audit.filter.AuditContextFilter(new SystemAuditAttemptContext()))
+                .setControllerAdvice(exceptionHandler)
+                .build();
+    }
+
+    @Test
+    void getStudentQuestion_ShortText_RoutesToSimpleValueService() throws Exception {
+        when(version.getQuestionType()).thenReturn(QuestionType.SHORT_TEXT);
+
+        StudentSimpleValueQuestionResponse response = new StudentSimpleValueQuestionResponse(
+                versionId, "What is 2+2?", QuestionType.SHORT_TEXT, 10,
+                AnswerFeedbackMode.IMMEDIATE, false, null
+        );
+        when(simpleValueQuestionAnswerService.getStudentQuestion(questionId)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/questions/{questionId}/student", questionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionVersionId").value(versionId.toString()))
+                .andExpect(jsonPath("$.questionText").value("What is 2+2?"))
+                .andExpect(jsonPath("$.questionType").value("SHORT_TEXT"));
+    }
+
+    @Test
+    void getStudentQuestion_Number_RoutesToSimpleValueService() throws Exception {
+        when(version.getQuestionType()).thenReturn(QuestionType.NUMBER);
+
+        StudentSimpleValueQuestionResponse response = new StudentSimpleValueQuestionResponse(
+                versionId, "What is 2+2?", QuestionType.NUMBER, 10,
+                AnswerFeedbackMode.IMMEDIATE, false, null
+        );
+        when(simpleValueQuestionAnswerService.getStudentQuestion(questionId)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/questions/{questionId}/student", questionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionType").value("NUMBER"));
+    }
+
+    @Test
+    void getStudentQuestion_Input_RoutesToInputService() throws Exception {
+        when(version.getQuestionType()).thenReturn(QuestionType.INPUT);
+
+        StudentInputQuestionResponse response = new StudentInputQuestionResponse(
+                versionId, "Fill in the blank", List.of(), List.of(), 10,
+                AnswerFeedbackMode.IMMEDIATE, false, null
+        );
+        when(inputQuestionAnswerService.getStudentQuestion(questionId)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/questions/{questionId}/student", questionId))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getStudentQuestion_Expression_RoutesToExpressionService() throws Exception {
+        when(version.getQuestionType()).thenReturn(QuestionType.EXPRESSION);
+
+        StudentSimpleValueQuestionResponse response = new StudentSimpleValueQuestionResponse(
+                versionId, "Simplify 4/6", QuestionType.EXPRESSION, 10,
+                AnswerFeedbackMode.IMMEDIATE, false, "Simplify the fraction."
+        );
+        when(expressionQuestionAnswerService.getStudentQuestion(questionId)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/questions/{questionId}/student", questionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionType").value("EXPRESSION"));
+    }
+
+    @Test
+    void getStudentQuestion_UnsupportedType_ThrowsBusinessException() throws Exception {
+        when(version.getQuestionType()).thenReturn(QuestionType.SENTENCE_BUILDER);
+
+        try {
+            mockMvc.perform(get("/api/v1/questions/{questionId}/student", questionId));
+            fail("Expected BusinessException to be thrown");
+        } catch (Exception e) {
+            assertTrue(e.getCause() instanceof BusinessException);
+            assertEquals("Unsupported question type for student view: SENTENCE_BUILDER", e.getCause().getMessage());
+        }
+    }
+
+    @Test
+    void submitAnswer_ShortText_RoutesToSimpleValueService() throws Exception {
+        when(questionVersionRepository.findByIdWithQuestion(versionId)).thenReturn(Optional.of(version));
+        when(version.getQuestionType()).thenReturn(QuestionType.SHORT_TEXT);
+
+        InputAnswerResult result = new InputAnswerResult(
+                versionId, QuestionEvaluationStatus.EVALUATED,
+                java.util.Map.of("answer", InputEvaluationStatus.CORRECT),
+                true, 10, 10, false, null, null
+        );
+        when(simpleValueQuestionAnswerService.submitAnswer(any(SubmitInputAnswerRequest.class))).thenReturn(result);
+
+        String requestBody = """
+                {"questionVersionId": "%s", "answers": {"answer": "4"}}
+                """.formatted(versionId);
+
+        mockMvc.perform(post("/api/v1/questions/{questionVersionId}/answer", versionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.correct").value(true));
+    }
+
+    @Test
+    void submitAnswer_Number_RoutesToSimpleValueService() throws Exception {
+        when(questionVersionRepository.findByIdWithQuestion(versionId)).thenReturn(Optional.of(version));
+        when(version.getQuestionType()).thenReturn(QuestionType.NUMBER);
+
+        InputAnswerResult result = new InputAnswerResult(
+                versionId, QuestionEvaluationStatus.EVALUATED,
+                java.util.Map.of("answer", InputEvaluationStatus.CORRECT),
+                true, 10, 10, false, null, null
+        );
+        when(simpleValueQuestionAnswerService.submitAnswer(any(SubmitInputAnswerRequest.class))).thenReturn(result);
+
+        String requestBody = """
+                {"questionVersionId": "%s", "answers": {"answer": "42"}}
+                """.formatted(versionId);
+
+        mockMvc.perform(post("/api/v1/questions/{questionVersionId}/answer", versionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void submitAnswer_Input_RoutesToInputService() throws Exception {
+        when(questionVersionRepository.findByIdWithQuestion(versionId)).thenReturn(Optional.of(version));
+        when(version.getQuestionType()).thenReturn(QuestionType.INPUT);
+
+        InputAnswerResult result = new InputAnswerResult(
+                versionId, QuestionEvaluationStatus.EVALUATED,
+                java.util.Map.of("input_1", InputEvaluationStatus.CORRECT),
+                true, 10, 10, false, null, null
+        );
+        when(inputQuestionAnswerService.submitAnswer(any(SubmitInputAnswerRequest.class))).thenReturn(result);
+
+        String requestBody = """
+                {"questionVersionId": "%s", "answers": {"input_1": "4"}}
+                """.formatted(versionId);
+
+        mockMvc.perform(post("/api/v1/questions/{questionVersionId}/answer", versionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void submitAnswer_Expression_RoutesToExpressionService() throws Exception {
+        when(questionVersionRepository.findByIdWithQuestion(versionId)).thenReturn(Optional.of(version));
+        when(version.getQuestionType()).thenReturn(QuestionType.EXPRESSION);
+
+        InputAnswerResult result = new InputAnswerResult(
+                versionId, QuestionEvaluationStatus.EVALUATED,
+                java.util.Map.of("answer", InputEvaluationStatus.CORRECT),
+                true, 10, 10, false, "Simplify the fraction.", "VERIFIED"
+        );
+        when(expressionQuestionAnswerService.submitAnswer(any(SubmitInputAnswerRequest.class))).thenReturn(result);
+
+        String requestBody = """
+                {"questionVersionId": "%s", "answers": {"answer": "4/6"}}
+                """.formatted(versionId);
+
+        mockMvc.perform(post("/api/v1/questions/{questionVersionId}/answer", versionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.correct").value(true))
+                .andExpect(jsonPath("$.publicErrorCode").value("VERIFIED"));
+    }
+
+    @Test
+    void submitAnswer_UnsupportedType_ThrowsBusinessException() throws Exception {
+        when(questionVersionRepository.findByIdWithQuestion(versionId)).thenReturn(Optional.of(version));
+        when(version.getQuestionType()).thenReturn(QuestionType.SENTENCE_BUILDER);
+
+        String requestBody = """
+                {"questionVersionId": "%s", "answers": {"answer": "4"}}
+                """.formatted(versionId);
+
+        try {
+            mockMvc.perform(post("/api/v1/questions/{questionVersionId}/answer", versionId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(requestBody));
+            fail("Expected BusinessException to be thrown");
+        } catch (Exception e) {
+            assertTrue(e.getCause() instanceof BusinessException);
+            assertEquals("Unsupported question type for answer submission: SENTENCE_BUILDER", e.getCause().getMessage());
+        }
+    }
+
+    @Test
+    void submitAnswer_VersionIdMismatch_ThrowsBusinessException() throws Exception {
+        UUID differentVersionId = UUID.randomUUID();
+        String requestBody = """
+                {"questionVersionId": "%s", "answers": {"answer": "4"}}
+                """.formatted(differentVersionId);
+
+        try {
+            mockMvc.perform(post("/api/v1/questions/{questionVersionId}/answer", versionId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(requestBody));
+            fail("Expected BusinessException to be thrown");
+        } catch (Exception e) {
+            assertTrue(e.getCause() instanceof BusinessException);
+            assertEquals("questionVersionId in path must match questionVersionId in body", e.getCause().getMessage());
+        }
+    }
+}
