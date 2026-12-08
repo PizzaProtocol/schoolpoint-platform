@@ -986,3 +986,4 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     expect(canvasPreview().textContent?.match(/=/g)?.length).toBe(1);
   });
 });
+// force rebuild вторник,  8 декабря 2026 г. 17:21:22 (MSK)
