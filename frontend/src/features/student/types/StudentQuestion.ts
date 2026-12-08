@@ -3,6 +3,19 @@ import type { AnswerFeedbackMode, InputType } from '../../content-studio/questio
 export type InputEvaluationStatus = 'CORRECT' | 'INCORRECT' | 'HIDDEN' | 'NOT_EVALUATED';
 export type QuestionEvaluationStatus = 'EVALUATED' | 'PENDING' | 'NOT_EVALUATED';
 
+/**
+ * Падежи и уровни серьезности рекомендаций приходят от бэкенда.
+ * UI не формирует тексты рекомендаций, а только отображает их.
+ */
+export type RecommendationType = 'EXTRACT_WHOLE_PART' | 'REDUCE_FRACTION' | 'BOTH';
+export type RecommendationSeverity = 'INFO' | 'WARNING';
+
+export interface Recommendation {
+  type: RecommendationType;
+  text: string;
+  severity: RecommendationSeverity;
+}
+
 export interface StudentInputDefinition {
   id: string;
   inputType: InputType;
@@ -52,4 +65,6 @@ export interface StudentAnswerResult {
   assignmentCompleted?: boolean;
   /** Author's explanation — disclosed by the server only when the policy allows. */
   explanation?: string | null;
+  /** Pedagogical recommendations (side-channel, do not affect scoring). */
+  recommendations?: Recommendation[];
 }

@@ -18,11 +18,11 @@ import java.util.Optional;
 @Repository
 public interface InvitationRepository extends JpaRepository<Invitation, Long> {
 
-    Optional<Invitation> findByToken(String token);
+    Optional<Invitation> findByTokenHash(String tokenHash);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT i FROM Invitation i WHERE i.token = :token")
-    Optional<Invitation> findByTokenForUpdate(@Param("token") String token);
+    @Query("SELECT i FROM Invitation i WHERE i.tokenHash = :tokenHash")
+    Optional<Invitation> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Invitation i WHERE i.id = :id")
@@ -39,17 +39,21 @@ public interface InvitationRepository extends JpaRepository<Invitation, Long> {
         return findByEmailAndOrganizationIdAndStatus(email, organizationId, InvitationStatus.PENDING);
     }
 
+    default Optional<Invitation> findActiveByEmailAndOrganizationId(String email, Long organizationId) {
+        return findByEmailAndOrganizationIdAndStatus(email, organizationId, InvitationStatus.ACTIVE);
+    }
+
     Page<Invitation> findByOrganizationId(Long organizationId, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT i FROM Invitation i WHERE i.status = :status AND i.expiresAt < :now")
-    List<Invitation> findExpiredForUpdate(@Param("status") InvitationStatus status, @Param("now") LocalDateTime now);
+    @Query("SELECT i FROM Invitation i WHERE i.status IN (:statuses) AND i.expiresAt <= :now")
+    List<Invitation> findExpiredForUpdate(@Param("statuses") List<InvitationStatus> statuses, @Param("now") LocalDateTime now);
 
-    default List<Invitation> findPendingExpired(LocalDateTime now) {
-        return findByStatusAndExpiresAtBefore(InvitationStatus.PENDING, now);
+    default List<Invitation> findActiveExpired(LocalDateTime now) {
+        return findExpiredForUpdate(List.of(InvitationStatus.ACTIVE, InvitationStatus.PENDING, InvitationStatus.CREATED), now);
     }
 
-    @Query("SELECT i FROM Invitation i WHERE i.status = :status AND i.expiresAt < :now")
+    @Query("SELECT i FROM Invitation i WHERE i.status = :status AND i.expiresAt <= :now")
     List<Invitation> findByStatusAndExpiresAtBefore(
         @Param("status") InvitationStatus status,
         @Param("now") LocalDateTime now

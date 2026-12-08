@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Bounded context">
+  <defs>
+    <mask id="scb-lens-cutout">
+      <rect x="0" y="0" width="36" height="36" fill="#ffffff"/>
+      <circle cx="23.5" cy="23" r="5.5" fill="#000000"/>
+    </mask>
+  </defs>
+  <g mask="url(#scb-lens-cutout)">
+    <rect x="7" y="5" width="17" height="22" rx="3" fill="none" stroke="#8B93A1" stroke-width="1.8"/>
+    <path d="M11 11h9M11 15h9M11 19h6" fill="none" stroke="#8B93A1" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+  <circle cx="23.5" cy="23" r="5.5" fill="none" stroke="#4C7CF3" stroke-width="2"/>
+  <path d="M27.6 27.1 31 30.5" fill="none" stroke="#4C7CF3" stroke-width="2" stroke-linecap="round"/>
+</svg>

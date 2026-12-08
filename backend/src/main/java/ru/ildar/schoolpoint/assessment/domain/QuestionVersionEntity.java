@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -110,8 +111,8 @@ public class QuestionVersionEntity {
     private Set<TagEntity> tags = new HashSet<>();
 
     @OneToMany(mappedBy = "questionVersion", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("orderNumber ASC")
-    private List<QuestionOptionEntity> options = new ArrayList<>();
+    @OrderBy("position ASC")
+    private List<TaskEntity> tasks = new ArrayList<>();
 
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -176,16 +177,17 @@ public class QuestionVersionEntity {
                 QuestionStatus.DRAFT, this.contentScope, this.answerFeedbackMode);
 
         draft.contentJson = this.contentJson;
-        draft.copyOptionsFrom(this);
+        draft.copyTasksFrom(this);
         draft.copyTagsFrom(this);
 
         return draft;
     }
 
-    private void copyOptionsFrom(QuestionVersionEntity source) {
-        for (QuestionOptionEntity option : source.options) {
-            this.options.add(
-                    new QuestionOptionEntity(this, option.getText(), option.isCorrect(), option.getOrderNumber()));
+    private void copyTasksFrom(QuestionVersionEntity source) {
+        for (TaskEntity sourceTask : source.tasks) {
+            TaskEntity copiedTask = new TaskEntity(this, sourceTask);
+            copiedTask.copyOptionsFrom(sourceTask);
+            this.tasks.add(copiedTask);
         }
     }
 
@@ -223,21 +225,24 @@ public class QuestionVersionEntity {
         }
     }
 
+    /**
+     * Legacy compatibility adapter. New code should use {@link TaskEntity#addOption}.
+     * The option is created through the primary Task, so Task remains the owner.
+     */
     public QuestionOptionEntity addOption(String text, boolean isCorrect, int orderNumber) {
         requireDraft();
-        if (orderNumber <= 0) {
-            throw new IllegalArgumentException("orderNumber must be greater than 0, but was: " + orderNumber);
+        TaskEntity task = primaryTask().orElseGet(this::createPrimaryTask);
+        if (task.getTaskType() != questionType) {
+            task.syncTaskType(questionType);
         }
-        boolean orderExists = options.stream()
-                .anyMatch(o -> o.getOrderNumber() == orderNumber);
-        if (orderExists) {
-            throw new IllegalArgumentException(
-                    "Option with orderNumber " + orderNumber + " already exists in this version");
-        }
+        return task.addOption(text, isCorrect, orderNumber);
+    }
 
-        QuestionOptionEntity option = new QuestionOptionEntity(this, text, isCorrect, orderNumber);
-        options.add(option);
-        return option;
+    private TaskEntity createPrimaryTask() {
+        TaskEntity task = new TaskEntity(
+                this, 1, questionType, questionText, contentJson, explanation, null);
+        tasks.add(task);
+        return task;
     }
 
     public void applyUpdate(String title, String questionText, String explanation,
@@ -316,7 +321,7 @@ public class QuestionVersionEntity {
 
     public void clearOptions() {
         requireDraft();
-        options.clear();
+        tasks.forEach(TaskEntity::clearOptions);
     }
 
     public void publish() {
@@ -361,7 +366,7 @@ public class QuestionVersionEntity {
             throw new IllegalStateException(
                     "INPUT question must have content_json before publishing");
         }
-        if (!options.isEmpty()) {
+        if (!getOptions().isEmpty()) {
             throw new IllegalStateException(
                     "INPUT question must not have options");
         }
@@ -372,18 +377,19 @@ public class QuestionVersionEntity {
             throw new IllegalStateException(
                     "SENTENCE_BUILDER question must have content_json before publishing");
         }
-        if (!options.isEmpty()) {
+        if (!getOptions().isEmpty()) {
             throw new IllegalStateException(
                     "SENTENCE_BUILDER question must not have options");
         }
     }
 
     private void validateSingleChoice() {
-        if (options.size() < 2) {
+        List<QuestionOptionEntity> currentOptions = getOptions();
+        if (currentOptions.size() < 2) {
             throw new IllegalStateException(
-                    "SINGLE_CHOICE question must have at least 2 options, but has " + options.size());
+                    "SINGLE_CHOICE question must have at least 2 options, but has " + currentOptions.size());
         }
-        long correctCount = options.stream().filter(QuestionOptionEntity::isCorrect).count();
+        long correctCount = currentOptions.stream().filter(QuestionOptionEntity::isCorrect).count();
         if (correctCount != 1) {
             throw new IllegalStateException(
                     "SINGLE_CHOICE question must have exactly 1 correct answer, but has " + correctCount);
@@ -391,11 +397,12 @@ public class QuestionVersionEntity {
     }
 
     private void validateMultipleChoice() {
-        if (options.size() < 2) {
+        List<QuestionOptionEntity> currentOptions = getOptions();
+        if (currentOptions.size() < 2) {
             throw new IllegalStateException(
-                    "MULTIPLE_CHOICE question must have at least 2 options, but has " + options.size());
+                    "MULTIPLE_CHOICE question must have at least 2 options, but has " + currentOptions.size());
         }
-        long correctCount = options.stream().filter(QuestionOptionEntity::isCorrect).count();
+        long correctCount = currentOptions.stream().filter(QuestionOptionEntity::isCorrect).count();
         if (correctCount < 1) {
             throw new IllegalStateException(
                     "MULTIPLE_CHOICE question must have at least 1 correct answer, but has " + correctCount);
@@ -403,11 +410,12 @@ public class QuestionVersionEntity {
     }
 
     private void validateTrueFalse() {
-        if (options.size() != 2) {
+        List<QuestionOptionEntity> currentOptions = getOptions();
+        if (currentOptions.size() != 2) {
             throw new IllegalStateException(
-                    "TRUE_FALSE question must have exactly 2 options, but has " + options.size());
+                    "TRUE_FALSE question must have exactly 2 options, but has " + currentOptions.size());
         }
-        long correctCount = options.stream().filter(QuestionOptionEntity::isCorrect).count();
+        long correctCount = currentOptions.stream().filter(QuestionOptionEntity::isCorrect).count();
         if (correctCount != 1) {
             throw new IllegalStateException(
                     "TRUE_FALSE question must have exactly 1 correct answer, but has " + correctCount);
@@ -486,8 +494,25 @@ public class QuestionVersionEntity {
         return Collections.unmodifiableSet(tags);
     }
 
+    /**
+     * Legacy compatibility view. Options are owned by Tasks; this aggregates them
+     * in Task order and option order for existing API mappers/snapshot readers.
+     */
     public List<QuestionOptionEntity> getOptions() {
-        return Collections.unmodifiableList(options);
+        return tasks.stream()
+                .flatMap(task -> task.getOptions().stream())
+                .toList();
+    }
+
+    public List<TaskEntity> getTasks() {
+        return Collections.unmodifiableList(tasks);
+    }
+
+    /** Primary Task is position 1 in the current 1:1 legacy-compatible model. */
+    public Optional<TaskEntity> primaryTask() {
+        return tasks.stream()
+                .filter(task -> task.getPosition() == 1)
+                .findFirst();
     }
 
     public Instant getCreatedAt() {

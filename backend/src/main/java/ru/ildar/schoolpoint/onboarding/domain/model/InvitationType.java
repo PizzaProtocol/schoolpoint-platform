@@ -3,16 +3,13 @@ package ru.ildar.schoolpoint.onboarding.domain.model;
 /**
  * Invitation type enum.
  * 
- * <p>CRITICAL: This determines the role that will be assigned upon acceptance.
- * Type is set by admin when creating invitation, not by user.
+ * <p>Determines whether the invitation grants trial access or permanent registration.
+ * This is the primary classification of the invitation.
  * 
- * <p>Mapped to MembershipRole:
- * - TEACHER → MembershipRole.TEACHER
- * - PARENT → MembershipRole.PARENT
- * - ADMIN → MembershipRole.ADMIN
+ * <p>TRIAL: Grants time-limited trial access. Requires trialDurationDays.
+ * <p>REGISTRATION: Grants permanent registration. No trial duration.
  */
 public enum InvitationType {
-    TEACHER,
-    PARENT,
-    ADMIN
+    TRIAL,
+    REGISTRATION
 }

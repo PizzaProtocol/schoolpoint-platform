@@ -247,14 +247,14 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
 
   const [formTitle, setFormTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [sortOrder, setSortOrder] = useState(1);
+  const [sortOrder, setSortOrder] = useState('');
   const [estimatedHours, setEstimatedHours] = useState('');
   const [sortOrderError, setSortOrderError] = useState<string | null>(null);
 
   const resetForm = () => {
     setFormTitle('');
     setDescription('');
-    setSortOrder(1);
+    setSortOrder('');
     setEstimatedHours('');
     setSortOrderError(null);
     setEditTarget(null);
@@ -263,7 +263,6 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
   const openCreate = () => {
     resetForm();
     const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
-    setSortOrder(maxSortOrder + 1);
     setDialogOpen(true);
   };
 
@@ -275,7 +274,7 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
     setEditTarget(topic);
     setFormTitle(topic.title);
     setDescription(topic.description || '');
-    setSortOrder(topic.sortOrder);
+    setSortOrder(String(topic.sortOrder));
     setEstimatedHours(topic.estimatedHours?.toString() || '');
     setDialogOpen(true);
   };
@@ -284,7 +283,7 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
     const data = {
       title: formTitle,
       description: description || undefined,
-      sortOrder,
+      sortOrder: sortOrder ? Number(sortOrder) : undefined,
       estimatedHours: estimatedHours ? Number(estimatedHours) : undefined,
     };
     setSortOrderError(null);

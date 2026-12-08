@@ -1,0 +1,55 @@
+# SchoolPoint Context Builder: one read-only Host tool plus one system-prompt
+# section. Every key below is optional; the plugin falls back to the defaults
+# documented in README.md when a key is omitted. A key listed here overrides the
+# built-in default, and a key omitted here keeps it.
+- insert:
+    - id: schoolpoint-context-builder
+      name: 'schoolpoint-context-builder'
+      config:
+        maxChars: 24000
+        maxFiles: 8
+        maxRelated: 12
+        maxScanFiles: 5000
+        maxDepth: 14
+        maxFileBytes: 65536
+        maxSnippetLines: 6
+        maxConstraintChars: 3500
+        agentGuidelines: AGENTS.md
+        roots:
+          - backend/src/main/java
+          - backend/src/test/java
+          - backend/src/main/resources/db/migration
+          - frontend/src
+          - docs/ai
+          - pdf-detector-service/app
+          - pdf-detector-service/tests
+          - pdf-detector-service/ml/training
+          - renderer-service/src
+          - renderer-service/scripts
+        ignoreDirs:
+          - node_modules
+          - target
+          - build
+          - dist
+          - out
+          - coverage
+          - htmlcov
+          - .git
+          - .idea
+          - .gradle
+          - .next
+          - .dsh
+          - tmp
+          - vendor
+          - bower_components
+          - .turbo
+          - .parcel-cache
+          - .cache
+          - .venv
+          - venv
+          - __pycache__
+          - .pytest_cache
+          - .mypy_cache
+          - .ruff_cache
+          - .tox
+          - site-packages

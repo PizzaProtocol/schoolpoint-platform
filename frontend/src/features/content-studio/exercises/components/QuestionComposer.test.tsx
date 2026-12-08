@@ -1305,7 +1305,7 @@ describe('QuestionComposer', () => {
       // Пошаговое решение осталось в explanation (отдельная сущность) и НЕ стало
       // question content.
       expect(payload.explanation).toContain('Пример 1:');
-      expect(payload.explanation).toContain('10/2 + 10/2');
+      expect(payload.explanation).toContain('\\frac{10}{2} + \\frac{10}{2}');
       expect(payload.correctAnswer).toBe('10');
       expect('content' in payload).toBe(false);
     });
@@ -1435,7 +1435,7 @@ describe('QuestionComposer — поле количества баллов', () =
     await waitFor(() => {
       expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
     });
-    const input = screen.getByRole('spinbutton', { name: POINTS_LABEL });
+    const input = screen.getByLabelText(POINTS_LABEL);
     return { user, input };
   }
 
@@ -1443,7 +1443,7 @@ describe('QuestionComposer — поле количества баллов', () =
     const { input } = await openComposer();
 
     expect(screen.getByText(POINTS_LABEL)).toBeInTheDocument();
-    expect(input).toHaveValue(10);
+    expect(input).toHaveValue('10');
   });
 
   it('позволяет полностью очистить поле — значение не восстанавливается само', async () => {
@@ -1454,7 +1454,7 @@ describe('QuestionComposer — поле количества баллов', () =
     expect((input as HTMLInputElement).value).toBe('');
     // Поле остаётся пустым после перерисовки.
     await waitFor(() => {
-      expect((screen.getByRole('spinbutton', { name: POINTS_LABEL }) as HTMLInputElement).value).toBe('');
+      expect((screen.getByLabelText(POINTS_LABEL) as HTMLInputElement).value).toBe('');
     });
   });
 
@@ -1511,7 +1511,7 @@ describe('QuestionComposer — поле количества баллов', () =
       expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('spinbutton', { name: POINTS_LABEL })).toHaveValue(25);
+    expect(screen.getByLabelText(POINTS_LABEL)).toHaveValue('25');
   });
 
   it('не затрагивает остальные настройки вопроса', async () => {

@@ -4,6 +4,8 @@ import 'katex/dist/katex.min.css';
 import type { MathAnalysis, StepRepresentation } from '../../model/math';
 import { rationalToLatex } from '../../model/math';
 import { renderLatex } from './renderLatex';
+import { CalculationChain } from './components/CalculationChain';
+import { getCalculationSteps } from '../../model/math/mathAnswerView';
 
 /**
  * Inline KaTeX rendering of a derived result formula through the existing
@@ -22,7 +24,7 @@ function ResultFormula({ latex }: { latex: string }): React.ReactNode {
 }
 
 /**
- * Step indicator showing current evaluation phase.
+ * Step indicator showing current evaluation phase (legacy single-step view).
  */
 function StepIndicator({ step, isFinal }: { step: StepRepresentation; isFinal: boolean }): React.ReactNode {
   const phaseLabels: Record<string, string> = {
@@ -37,6 +39,40 @@ function StepIndicator({ step, isFinal }: { step: StepRepresentation; isFinal: b
     <Typography variant="caption" color="text.secondary" sx={{ mb: 0.5, display: 'block' }}>
       {label}{isFinal ? ' (окончательный)' : ''}
     </Typography>
+  );
+}
+
+/**
+ * Full chain view using core engine's CalculationStep[].
+ * Shows all steps with formulas, explanations, reduction divisors.
+ */
+function FullChainView({ analysis }: { analysis: MathAnalysis }): React.ReactNode {
+  if (analysis.status !== 'ok' || !analysis.evaluationState?.originalAst) return null;
+
+  // Reuse the single structured step selector (core engine CalculationStep[]).
+  const steps = getCalculationSteps(analysis);
+  
+  if (!steps.length) return null;
+
+  return (
+    <Box
+      data-testid="math-result-full-chain"
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1,
+        width: '100%',
+        mt: 1,
+        pt: 1,
+        borderTop: '1px solid',
+        borderColor: 'divider',
+      }}
+    >
+      <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+        Полная цепочка вычислений:
+      </Typography>
+      <CalculationChain steps={steps} />
+    </Box>
   );
 }
 
@@ -64,11 +100,13 @@ function StepIndicator({ step, isFinal }: { step: StepRepresentation; isFinal: b
  * - `empty` / `awaiting-equals` → renders nothing (no `=` means
  *   the formula is shown without any result UI).
  */
-export function MathResultPanel({ analysis, onUseAsAnswer, storedAnswer = null }: {
+export function MathResultPanel({ analysis, onUseAsAnswer, storedAnswer = null, showFullChain = false }: {
   analysis: MathAnalysis;
   onUseAsAnswer?: (value: string) => void;
   /** Factual stored answer text for this block, or null when no answer is set. */
   storedAnswer?: string | null;
+  /** Show full calculation chain (all steps) — for QuestionComposer explanation view */
+  showFullChain?: boolean;
 }): React.ReactNode {
   if (analysis.status === 'empty' || analysis.status === 'awaiting-equals') return null;
 
@@ -127,6 +165,9 @@ export function MathResultPanel({ analysis, onUseAsAnswer, storedAnswer = null }
             {step.description}
           </Typography>
         )}
+
+        {/* Full calculation chain view (Stage 6) — only when explicitly enabled */}
+        {showFullChain && <FullChainView analysis={analysis} />}
       </Box>
     );
   }

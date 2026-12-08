@@ -285,5 +285,29 @@ export function stripParentheses(node: MathNode): MathNode {
       denominator: stripParentheses(node.denominator),
     };
   }
+  if (node.kind === 'power') {
+    return {
+      kind: 'power',
+      base: stripParentheses(node.base),
+      exponent: stripParentheses(node.exponent),
+    };
+  }
+  if (node.kind === 'root') {
+    return {
+      kind: 'root',
+      radicand: stripParentheses(node.radicand),
+      index: node.index == null ? undefined : stripParentheses(node.index),
+    };
+  }
+  if (node.kind === 'percent' || node.kind === 'abs') {
+    return { kind: node.kind, expr: stripParentheses(node.expr) };
+  }
+  if (node.kind === 'modulo') {
+    return {
+      kind: 'modulo',
+      left: stripParentheses(node.left),
+      right: stripParentheses(node.right),
+    };
+  }
   return node;
 }

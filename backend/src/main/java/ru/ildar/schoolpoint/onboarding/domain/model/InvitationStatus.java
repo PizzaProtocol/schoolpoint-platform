@@ -6,30 +6,44 @@ package ru.ildar.schoolpoint.onboarding.domain.model;
  * <p>Single source of truth for invitation lifecycle state.
  * 
  * <ul>
- *   <li>PENDING - Invitation created, awaiting acceptance</li>
- *   <li>ACCEPTED - Invitation accepted by user</li>
- *   <li>DECLINED - Invitation declined by user</li>
- *   <li>REVOKED - Invitation revoked by admin</li>
+ *   <li>CREATED - Invitation record created, not yet activated (legacy compatibility)</li>
+ *   <li>ACTIVE - Invitation is active and can be accepted</li>
+ *   <li>EXHAUSTED - GROUP invitation usage limit reached</li>
  *   <li>EXPIRED - Invitation expired (time-based)</li>
+ *   <li>REVOKED - Invitation revoked by admin</li>
  * </ul>
  * 
  * <p>State transitions:
  * <ul>
- *   <li>PENDING → ACCEPTED (user accepts)</li>
- *   <li>PENDING → DECLINED (user declines)</li>
- *   <li>PENDING → REVOKED (admin revokes)</li>
- *   <li>PENDING → EXPIRED (time-based)</li>
+ *   <li>CREATED → ACTIVE (immediately after creation, or via activation)</li>
+ *   <li>ACTIVE → EXHAUSTED (GROUP: when currentUsages reaches maxUsages)</li>
+ *   <li>ACTIVE → EXPIRED (when expiresAt is reached)</li>
+ *   <li>ACTIVE → REVOKED (admin revokes)</li>
+ *   <li>PERSONAL: ACTIVE → ACCEPTED (user accepts) - legacy terminal state</li>
+ *   <li>PERSONAL: ACTIVE → DECLINED (user declines) - legacy terminal state</li>
  * </ul>
  * 
+ * <p>Legacy statuses (PENDING, ACCEPTED, DECLINED) kept for backward compatibility:
+ * - PENDING maps to ACTIVE for new invitations
+ * - ACCEPTED/DECLINED only for PERSONAL invitations that were accepted/declined
+ * 
  * <p>Invariants:
- * - Once ACCEPTED, DECLINED, or REVOKED, cannot transition back
- * - EXPIRED invitations cannot be accepted
- * - Each token is unique and single-use
+ * - Once EXHAUSTED, EXPIRED, REVOKED, ACCEPTED, DECLINED - cannot transition back
+ * - EXPIRED/EXHAUSTED/REVOKED invitations cannot be accepted
+ * - Each token is unique
+ * - GROUP invitations can be accepted multiple times until EXHAUSTED
+ * - PERSONAL invitations can be accepted only once
  */
 public enum InvitationStatus {
+    // New lifecycle statuses
+    CREATED,
+    ACTIVE,
+    EXHAUSTED,
+    EXPIRED,
+    REVOKED,
+    
+    // Legacy statuses (for backward compatibility with existing data)
     PENDING,
     ACCEPTED,
-    DECLINED,
-    REVOKED,
-    EXPIRED
+    DECLINED
 }

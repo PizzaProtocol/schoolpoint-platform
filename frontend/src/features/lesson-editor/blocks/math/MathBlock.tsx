@@ -535,16 +535,20 @@ export const EquationPreview = memo(function EquationPreview({ latex, displayMod
     <Box
       dangerouslySetInnerHTML={{ __html: html }}
       sx={{
-        '& .katex-display': { m: 0.25, py: 0.5 },
+        // Normalize KaTeX vertical spacing for both display and inline modes
+        '& .katex': {
+          lineHeight: 1.2,
+          verticalAlign: 'baseline',
+        },
+        '& .katex-display': { m: 0.25, py: 0.5, lineHeight: 1.2 },
+        '& .katex .cancel': {
+          verticalAlign: 'baseline',
+        },
         overflowX: 'auto',
       }}
     />
   );
 });
-
-function MathBlockRenderer({ block }: { block: MathBlock }): ReactNode {
-  return <EquationPreview latex={block.data.latex} />;
-}
 
 export const mathBlockDefinition: BlockDefinition<MathBlock> = {
   type: 'MATH',

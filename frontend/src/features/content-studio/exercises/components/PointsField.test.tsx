@@ -46,8 +46,9 @@ describe('PointsField', () => {
     render(<Harness />);
 
     expect(screen.getByText(POINTS_FIELD_LABEL)).toBeInTheDocument();
-    const input = screen.getByRole('spinbutton', { name: POINTS_FIELD_LABEL });
-    expect(input).toHaveValue(10);
+    // Input is now type="text" with aria-labelledby pointing to the label
+    const input = screen.getByLabelText(POINTS_FIELD_LABEL);
+    expect(input).toHaveValue('10');
   });
 
   it('lets the author clear the value completely without restoring it', async () => {
@@ -55,7 +56,7 @@ describe('PointsField', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
 
-    const input = screen.getByRole('spinbutton', { name: POINTS_FIELD_LABEL });
+    const input = screen.getByLabelText(POINTS_FIELD_LABEL);
     await user.clear(input);
 
     expect((input as HTMLInputElement).value).toBe('');
@@ -69,7 +70,7 @@ describe('PointsField', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
 
-    const input = screen.getByRole('spinbutton', { name: POINTS_FIELD_LABEL });
+    const input = screen.getByLabelText(POINTS_FIELD_LABEL);
     await user.clear(input);
     await user.type(input, '25');
 
@@ -81,7 +82,7 @@ describe('PointsField', () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    const input = screen.getByRole('spinbutton', { name: POINTS_FIELD_LABEL });
+    const input = screen.getByLabelText(POINTS_FIELD_LABEL);
     await user.clear(input);
     await user.type(input, '0');
 
@@ -99,7 +100,7 @@ describe('PointsField', () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    const input = screen.getByRole('spinbutton', { name: POINTS_FIELD_LABEL });
+    const input = screen.getByLabelText(POINTS_FIELD_LABEL);
     await user.clear(input);
     await user.type(input, '7');
     await user.tab();

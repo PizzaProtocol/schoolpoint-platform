@@ -7,13 +7,13 @@ interface TopicDialogProps {
   title: string;
   titleValue: string;
   descriptionValue: string;
-  sortOrderValue: number;
+  sortOrderValue: string;
   estimatedHoursValue: string;
   isPending: boolean;
   sortOrderError?: string | null;
   onTitleChange: (v: string) => void;
   onDescriptionChange: (v: string) => void;
-  onSortOrderChange: (v: number) => void;
+  onSortOrderChange: (v: string) => void;
   onEstimatedHoursChange: (v: string) => void;
   onSave: () => void;
   onClose: () => void;
@@ -40,9 +40,11 @@ export const TopicDialog: React.FC<TopicDialogProps> = ({
         <Box>
           <TextField
             label="Порядок сортировки"
-            type="number"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
             value={sortOrderValue}
-            onChange={(e) => onSortOrderChange(Number(e.target.value))}
+            onChange={(e) => onSortOrderChange(e.target.value)}
             fullWidth
             error={!!sortOrderError}
             sx={sortOrderError ? { '& .MuiOutlinedInput-notchedOutline': { borderColor: 'error.main' } } : undefined}
@@ -51,7 +53,16 @@ export const TopicDialog: React.FC<TopicDialogProps> = ({
             <FormHelperText error sx={{ ml: 1.5 }}>{sortOrderError}</FormHelperText>
           )}
         </Box>
-        <TextField label="Оценочное время (часы)" type="number" value={estimatedHoursValue} onChange={(e) => onEstimatedHoursChange(e.target.value)} fullWidth />
+        <TextField
+          label="Оценочное время (часы)"
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={estimatedHoursValue}
+          onChange={(e) => onEstimatedHoursChange(e.target.value)}
+          fullWidth
+          inputProps={{ min: 0, step: 1 }}
+        />
       </Box>
     </DialogContent>
     <DialogActions sx={{ px: 3, pb: 2 }}>

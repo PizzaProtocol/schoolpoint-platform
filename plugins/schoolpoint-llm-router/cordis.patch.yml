@@ -1,0 +1,7 @@
+# SchoolPoint LLM Router: registers the virtual LLM provider
+# `schoolpoint-router` and the virtual model `schoolpoint-default`.
+# Physical routing, failover, budget control and ledger are not implemented yet.
+- insert:
+    - id: schoolpoint-llm-router
+      name: 'schoolpoint-llm-router'
+      config: {}

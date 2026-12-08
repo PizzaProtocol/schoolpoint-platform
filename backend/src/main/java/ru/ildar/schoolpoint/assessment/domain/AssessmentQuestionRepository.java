@@ -18,7 +18,7 @@ import java.util.UUID;
 public interface AssessmentQuestionRepository extends JpaRepository<QuestionEntity, UUID>,
         JpaSpecificationExecutor<QuestionEntity> {
 
-    @EntityGraph(attributePaths = {"versions", "versions.options", "versions.tags"})
+    @EntityGraph(attributePaths = {"versions", "versions.tasks", "versions.tags"})
     Optional<QuestionEntity> findById(UUID id);
 
     Page<QuestionEntity> findAll(Pageable pageable);

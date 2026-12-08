@@ -12,6 +12,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { buildStepsExplanationText } from '../../../lesson-editor/model/math/mathAnswerView';
 import { ExplanationVisualEditor } from '../../../task-editor/components/ExplanationVisualEditor';
+import { EquationPreview } from '../../../lesson-editor/blocks/math/MathBlock';
 import {
   buildMathExamples,
   setExampleSection,
@@ -181,17 +182,13 @@ export function MathExampleExplanations({
               aria-label={`Объяснение для Примера ${example.index}`}
               sx={{ minHeight: 40, '& .MuiAccordionSummary-content': { my: 0.75, minWidth: 0 } }}
             >
-              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
                 <Typography variant="body2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: '#F8FAFC', whiteSpace: 'nowrap' }}>
                   {`Пример ${example.index}`}
                 </Typography>
-                <Typography
-                  variant="caption"
-                  noWrap
-                  sx={{ color: '#64748B', fontSize: '0.72rem', fontFamily: "'JetBrains Mono', monospace", minWidth: 0 }}
-                >
-                  {example.latex}
-                </Typography>
+                <Box sx={{ minWidth: 0, overflow: 'hidden', flex: '1 1 auto' }}>
+                  <EquationPreview latex={example.latex} displayMode={false} />
+                </Box>
               </Box>
             </AccordionSummary>
             <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 1, pt: 0 }}>

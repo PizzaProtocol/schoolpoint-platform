@@ -13,6 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import ru.ildar.schoolpoint.common.entity.BaseEntity;
+import ru.ildar.schoolpoint.question.enums.AttemptSource;
 import ru.ildar.schoolpoint.question.enums.QuestionAttemptType;
 import ru.ildar.schoolpoint.profile.entity.StudentProfileEntity;
 
@@ -61,4 +62,42 @@ public class StudentQuestionAttemptEntity extends BaseEntity {
 
     @Column(name = "interaction_id", nullable = false)
     private UUID interactionId;
+
+    // Snapshot/idempotency fields. Columns already exist in V220/V221.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "attempt_source", nullable = false, length = 20)
+    private AttemptSource attemptSource = AttemptSource.LEGACY;
+
+    @Column(name = "exercise_reference_id")
+    private Long exerciseReferenceId;
+
+    @Column(name = "question_snapshot_id")
+    private UUID questionSnapshotId;
+
+    @Column(name = "answer_payload", columnDefinition = "TEXT")
+    private String answerPayload;
+
+    @Column(name = "idempotency_key")
+    private UUID idempotencyKey;
+
+    @Column(name = "max_points")
+    private Integer maxPoints;
+
+    @Column(name = "xp_awarded")
+    private Boolean xpAwarded;
+
+    @Column(name = "xp_gain_previous_level")
+    private Integer xpGainPreviousLevel;
+
+    @Column(name = "xp_gain_current_level")
+    private Integer xpGainCurrentLevel;
+
+    @Column(name = "xp_gain_level_up")
+    private Boolean xpGainLevelUp;
+
+    @Column(name = "xp_gain_xp_earned")
+    private Integer xpGainXpEarned;
+
+    @Column(name = "xp_gain_total_xp")
+    private Long xpGainTotalXp;
 }

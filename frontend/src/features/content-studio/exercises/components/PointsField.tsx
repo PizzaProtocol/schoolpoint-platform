@@ -68,7 +68,9 @@ export const PointsField = ({ value, onChange, disabled }: PointsFieldProps) => 
         {POINTS_FIELD_LABEL}
       </Typography>
       <TextField
-        type="number"
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => setTouched(true)}

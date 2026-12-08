@@ -7,6 +7,7 @@ import {
 } from '@mui/icons-material';
 import type { StudentAnswerResult, InputEvaluationStatus } from '../types/StudentQuestion';
 import type { FeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
+import { RecommendationBlock } from './RecommendationBlock';
 
 interface StudentQuestionResultProps {
   result: StudentAnswerResult;
@@ -47,7 +48,7 @@ export const StudentQuestionResult: React.FC<StudentQuestionResultProps> = ({
   feedbackVisibility = { showVerdict: true, showReferenceAnswer: false, showExplanation: false },
   explanation,
 }) => {
-  const { correct, evaluationStatus, inputStatuses, earnedPoints, maxPoints } = result;
+  const { correct, evaluationStatus, inputStatuses, earnedPoints, maxPoints, recommendations } = result;
 
   // Determine display state based on correct and evaluationStatus
   const isRevealed = correct !== null && evaluationStatus === 'EVALUATED';
@@ -115,6 +116,11 @@ export const StudentQuestionResult: React.FC<StudentQuestionResultProps> = ({
             </Typography>
           ))}
         </Box>
+      )}
+
+      {/* Recommendations block — visually separated from verdict, shown when revealed */}
+      {isRevealed && (
+        <RecommendationBlock recommendations={recommendations} />
       )}
 
       {/* Level 2: Explanation — only if feedbackVisibility allows */}
