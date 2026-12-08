@@ -556,6 +556,6 @@ export const mathBlockDefinition: BlockDefinition<MathBlock> = {
   description: 'Математическое выражение',
   icon: <MathIcon fontSize="small" />,
   createDefault: () => createMathBlock(),
-  render: (block) => <MathBlockRenderer block={block} />,
+  render: (block) => <EquationPreview latex={block.data.latex} displayMode={true} />,
   editor: (props) => <MathBlockEditor block={props.block} readOnly={props.readOnly} />,
 };

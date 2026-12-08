@@ -171,8 +171,8 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
         id: topic.id, data: {
           title: formTitle,
           description: formDescription || undefined,
-          sortOrder: formSortOrder ? Number(formSortOrder) : undefined,
-          estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
+          sortOrder: formSortOrder ? Number(formSortOrder) : 0,
+          estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : 0,
         },
       });
       setDialogOpen(false);

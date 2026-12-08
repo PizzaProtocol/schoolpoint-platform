@@ -196,6 +196,7 @@ export const API_ENDPOINTS = {
     questionVersions: (questionId: number) => `/api/v1/questions/${questionId}/versions`,
     studentQuestion: (questionId: string) => `/api/v1/questions/${questionId}/student`,
     submitAnswer: (questionVersionId: string) => `/api/v1/questions/${questionVersionId}/answer`,
+    studentSnapshotAttempt: (exerciseReferenceId: string, questionSnapshotId: string) => `/api/v1/student/exercise-references/${exerciseReferenceId}/questions/${questionSnapshotId}/attempts`,
   },
 
   /** Admin */
