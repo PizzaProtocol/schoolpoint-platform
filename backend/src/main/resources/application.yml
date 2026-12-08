@@ -34,3 +34,6 @@ schoolpoint:
   authorization:
     diagnostics:
       enabled: false
+  invitation:
+    token:
+      secret: ${SCHOOLPOINT_INVITATION_TOKEN_SECRET:}

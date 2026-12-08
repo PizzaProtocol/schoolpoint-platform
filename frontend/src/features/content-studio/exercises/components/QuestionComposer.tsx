@@ -1711,7 +1711,8 @@ export const MathAnswerAssist: React.FC<{
         const payload = getMathFinalPayload(analysis);
         if (latex == null || payload == null) return null;
         return (
-          <Box key={item.blockId} data-testid="math-computed-answer" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Box key={item.blockId} data-testid="math-computed-answer" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             {visible.length > 1 && (
               <Typography variant="caption" sx={{ color: S.textMuted, fontWeight: 600 }}>
                 Пример {item.index}
@@ -1733,6 +1734,7 @@ export const MathAnswerAssist: React.FC<{
                 Использовать как ответ
               </Button>
             )}
+            </Box>
           </Box>
         );
       })}

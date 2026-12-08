@@ -201,6 +201,36 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(exampleEditorIsEmpty()).toBe(true);
   });
 
+  it('1/10 + 1/10 = keeps the computed panel focused on the answer and inserts steps into explanation', async () => {
+    const user = userEvent.setup();
+    mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '1/10 + 1/10 ='));
+    renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
+    await waitFor(() => {
+      expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId('math-computed-chain')).not.toBeInTheDocument();
+    expect(screen.getByTestId('math-computed-formula')).toBeInTheDocument();
+
+    // The generated steps are explicitly connected to the single explanation
+    // field through the existing non-destructive insert action.
+    await user.click(screen.getByRole('button', { name: 'Вставить шаги Примера 1' }));
+    await waitFor(() => {
+      expect(exampleEditorIsEmpty()).toBe(false);
+    });
+    expect(exampleEditor().textContent).toContain('\\frac{1}{10}');
+    expect(exampleEditor().textContent).toContain('Знаменатели одинаковые, поэтому сразу складываем числители:');
+    expect(exampleEditor().textContent).toContain('Складываем числители:');
+    expect(exampleEditor().textContent).toContain('Сокращаем дробь на 2:');
+    expect(exampleEditor().textContent).toContain('\\cancel{2}');
+
+    // «Использовать как ответ» writes the FINAL simplified payload.
+    await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1/5');
+    });
+  });
+
   it('explicit click assigns the FINAL result; re-edit keeps the old answer until re-click', async () => {
     const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10 / 10 ='));
@@ -250,9 +280,9 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       await user.click(opener);
     }
     const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    await user.click(reanchoredInput);
-    await user.clear(reanchoredInput);
-    await user.type(reanchoredInput, '10 / 2 =');
+    // Используем fireEvent.change вместо user.clear/type, так как таймер blur (150ms)
+    // может размонтировать инпут во время асинхронного userEvent, вызывая ошибку "element could not be focused".
+    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
     await waitFor(
       () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
@@ -626,6 +656,24 @@ describe('MathResultPanel separation contract (isolated)', () => {
     );
     expect(container.textContent).toBe('');
   });
+
+  it('showFullChain=true renders CalculationStep[] with RU reduction explanation', () => {
+    renderThemed(
+      <MathResultPanel
+        analysis={analyzeLatex('1/10 + 1/10 =')}
+        onUseAsAnswer={vi.fn()}
+        showFullChain
+      />,
+    );
+
+    const fullChain = screen.getByTestId('math-result-full-chain');
+    expect(fullChain).toBeInTheDocument();
+    const chain = within(fullChain).getByTestId('calculation-chain');
+    const reductionExplanation = within(chain).getByText('Сократили на 2');
+    const reductionRow = reductionExplanation.closest('[data-testid^="step-row-"]');
+    expect(reductionRow?.querySelector('[data-testid^="step-formula-"]')?.innerHTML).toContain('\\cancel{2}');
+    expect(within(chain).getByText('Сократили на 2')).toBeInTheDocument();
+  });
 });
 
 describe('explicit = gate (no = → formula only)', () => {
@@ -938,3 +986,4 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     expect(canvasPreview().textContent?.match(/=/g)?.length).toBe(1);
   });
 });
+// force rebuild вторник,  8 декабря 2026 г. 17:21:22 (MSK)

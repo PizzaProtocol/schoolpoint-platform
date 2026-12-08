@@ -163,20 +163,24 @@ the numerator digit is the base of an outer `\overset`, the school-slant
 stacked above the tick, so the mark can never read as a power/index;
 KaTeX's overset sizing keeps the tick compact; denominator stays clean;
 color = `EXPLANATION_ACCENT_COLOR` = brand `--accent-primary`) →
-`Приводим к общему
-знаменателю` (engine
-`COMMON_DENOMINATOR` LaTeX) → `Вычисляем числители` →
-`Складываем/Вычитаем числители` (single bar) → engine rest (combined result,
-reduction, mixed number). Data comes from `EvaluationState.fractionAddSub`
-(operand denominators, safe numbers at the legacy boundary) plus engine step
-LaTeX addressed by the additive `StepRepresentation.rule` field. Equal
-denominators, other operations and non-fractions keep the byte-identical
-generic insert (`Пошаговое решение:` + original + `↓` + step formulas). No
-custom LaTeX macros — stored strings stay portable across every KaTeX path.
+`Приводим к общему знаменателю` (engine `COMMON_DENOMINATOR` LaTeX) →
+`Вычисляем числители` → `Складываем/Вычитаем числители` (single bar) →
+engine rest (combined result, reduction, mixed number). Data comes from
+`EvaluationState.fractionAddSub` (operand denominators, safe numbers at the
+legacy boundary) plus engine step LaTeX addressed by the additive
+`StepRepresentation.rule` field. Equal denominators use a separate textbook
+cycle: state that denominators match, show the numerator operation, the
+resulting fraction, and reduction when present. Reduction displays the
+original and simplified stacked fractions with the divisor annotated above
+the equality sign (`\stackrel{:n}{=}`). Other operations and
+non-fractions use one left-aligned equality chain (`Пошаговое решение:` +
+original + each step formula).
+Formula blocks in the explanation editor are left-aligned and scroll
+horizontally when the expression exceeds the available width. No custom LaTeX
+macros — stored strings stay portable across every KaTeX path.
 
-The explanation flow gives captions the full row width: per-block controls
-float as a hover overlay (`BLOCK_CONTROLS_SX`), falling back to a static
-wrapped line on touch devices (`hover: none`).
+Per-block controls float as a hover overlay (`BLOCK_CONTROLS_SX`), falling
+back to a static wrapped line on touch devices (`hover: none`).
 
 ### Fraction constructor templates (`mathCommands.ts`)
 

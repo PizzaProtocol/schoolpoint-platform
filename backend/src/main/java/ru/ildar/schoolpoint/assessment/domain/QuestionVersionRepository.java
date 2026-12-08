@@ -14,15 +14,15 @@ public interface QuestionVersionRepository extends JpaRepository<QuestionVersion
             SELECT v
             FROM QuestionVersionEntity v
             JOIN FETCH v.question
-            JOIN FETCH v.options
+            LEFT JOIN FETCH v.tasks
             WHERE v.id = :id
             """)
     Optional<QuestionVersionEntity> findByIdWithQuestionAndOptions(@Param("id") UUID id);
 
     @Query("""
-            SELECT v
+            SELECT DISTINCT v
             FROM QuestionVersionEntity v
-            JOIN FETCH v.options
+            LEFT JOIN FETCH v.tasks
             WHERE v.id IN :ids
             """)
     List<QuestionVersionEntity> findAllByIdWithOptions(@Param("ids") List<UUID> ids);

@@ -105,6 +105,15 @@ export function evaluateNode(node: MathNode): EvalResult {
       if (divided == null) return { ok: false, error: DIV_ZERO };
       return { ok: true, value: divided };
     }
+    case 'power':
+    case 'root':
+    case 'percent':
+    case 'modulo':
+    case 'abs':
+      return {
+        ok: false,
+        error: { code: 'UNSUPPORTED_OPERATION', message: 'L_ext операция недоступна в L_v1' },
+      };
   }
 }
 
@@ -120,7 +129,20 @@ export function containsFraction(node: MathNode): boolean {
       return containsFraction(node.expr);
     case 'parentheses':
       return containsFraction(node.expr);
-    default:
+    case 'power':
+      return containsFraction(node.base) || containsFraction(node.exponent);
+    case 'root':
+      return containsFraction(node.radicand)
+        || (node.index != null && containsFraction(node.index));
+    case 'percent':
+    case 'abs':
+      return containsFraction(node.expr);
+    case 'modulo':
+    case 'add':
+    case 'subtract':
+    case 'multiply':
       return containsFraction(node.left) || containsFraction(node.right);
+    default:
+      return false;
   }
 }

@@ -63,7 +63,8 @@ public class AnswerFeedbackModePolicy {
                     realResult.earnedPoints(),
                     realResult.maxPoints(),
                     assignmentCompleted,
-                    disclosedExplanation
+                    disclosedExplanation,
+                    realResult.publicErrorCode()
             );
         }
 
@@ -80,7 +81,8 @@ public class AnswerFeedbackModePolicy {
                 null, // earnedPoints hidden
                 realResult.maxPoints(),
                 assignmentCompleted,
-                disclosedExplanation
+                disclosedExplanation,
+                realResult.publicErrorCode()
         );
     }
 

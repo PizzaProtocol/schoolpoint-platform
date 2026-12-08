@@ -107,7 +107,7 @@ public class InputQuestionAnswerService {
 
         authorizationService.assertCanView(questionId);
 
-        InputQuestionContent content = parseContent(published);
+        InputQuestionContent content = parseContentForStudent(published);
 
         // Completion of the whole assigned work — computed by the server from the
         // execution records, never taken from the request.
@@ -164,7 +164,7 @@ public class InputQuestionAnswerService {
 
         authorizationService.assertCanSubmit(version.getId());
 
-        InputQuestionContent content = parseContent(version);
+        InputQuestionContent content = parseContentForStudent(version);
 
         if (content.inputs() == null || content.inputs().isEmpty()) {
             throw new BusinessException("Question contains no interactive inputs to evaluate");
@@ -284,7 +284,7 @@ public class InputQuestionAnswerService {
         return results;
     }
 
-    private InputQuestionContent parseContent(QuestionVersionEntity version) {
+    public InputQuestionContent parseContentForStudent(QuestionVersionEntity version) {
         if (version.getContentJson() == null || version.getContentJson().isBlank()) {
             throw new BusinessException(
                     "Structured question version (type=" + version.getQuestionType()

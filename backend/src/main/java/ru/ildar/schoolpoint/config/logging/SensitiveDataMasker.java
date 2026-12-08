@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
  * </pre>
  *
  * Automatic masking via {@link MaskingMessageConverter} in logback-spring.xml.
+ * Path-based invitation token masking is applied at the MDC source in
+ * {@link RequestContextEnricher#sanitizeUri(String)}.
  */
 public final class SensitiveDataMasker {
 
@@ -33,6 +35,14 @@ public final class SensitiveDataMasker {
 
     private static final Pattern TOKEN_kv =
         Pattern.compile("(token\\s*=\\s*)\\S+", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Matches an invitation token (32 alphanumeric chars) appearing as a path segment
+     * after {@code /invitations/}. Example: {@code /api/v1/onboarding/invitations/Abc123.../accept}
+     * The token segment itself is replaced with {@code [REDACTED]}.
+     */
+    private static final Pattern INVITATION_TOKEN_PATH_PATTERN =
+        Pattern.compile("(/invitations/)[A-Za-z0-9]{32}(?=/|$)");
 
     private SensitiveDataMasker() {}
 
@@ -95,6 +105,19 @@ public final class SensitiveDataMasker {
     }
 
     /**
+     * Masks an invitation token embedded in a URL path.
+     * Example: {@code /api/v1/onboarding/invitations/aBcD.../accept}
+     * → {@code /api/v1/onboarding/invitations/[REDACTED]/accept}
+     *
+     * @param path raw URL path that may contain an invitation token segment
+     * @return path with the invitation token segment replaced by {@code [REDACTED]}
+     */
+    public static String maskInvitationTokenInPath(String path) {
+        if (path == null || path.isBlank()) return path;
+        return INVITATION_TOKEN_PATH_PATTERN.matcher(path).replaceAll("$1[REDACTED]");
+    }
+
+    /**
      * Applies all masking rules to a message string.
      * Used by MaskingMessageConverter for automatic log message sanitization.
      */
@@ -104,6 +127,7 @@ public final class SensitiveDataMasker {
         result = maskJwt(result);
         result = maskPassword(result);
         result = maskTokenValue(result);
+        result = maskInvitationTokenInPath(result);
         return result;
     }
 }

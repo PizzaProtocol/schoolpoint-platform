@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SchoolPoint context builder",
+    "description": "Assembles a bounded, task-scoped context bundle from the SchoolPoint workspace before the agent reads files: the relevant paths with short excerpts, related imports and types, and the applicable AGENTS.md rules. The report states what was scanned, what was skipped, and when the context could not be determined reliably. It adds one read-only tool and one prompt section; turning the plugin off removes both."
+  }
+}

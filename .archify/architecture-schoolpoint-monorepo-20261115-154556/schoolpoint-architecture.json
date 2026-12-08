@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "SchoolPoint — обзорная архитектура монорепозитория",
+    "output": ".archify/architecture-schoolpoint-monorepo-20261115-154556/schoolpoint-architecture.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:PizzaProtocol/schoolpoint-platform.git",
+      "link_mode": "local-only",
+      "revision": "2a0c0307177032889a7b63c7bbc11f217a82ce18"
+    },
+    "views": [
+      { "id": "main-path", "label": "Основной путь пользователя", "focus": ["users", "spa", "api", "db"], "note": "Вход в SPA → вызовы API → чтение/запись в БД" },
+      { "id": "security", "label": "Безопасность", "focus": ["spa", "auth", "api"], "note": "JWT Bearer на входу, верификация токена на бэкенде" }
+    ]
+  },
+  "components": [
+    { "id": "users", "type": "external", "label": "Пользователи", "sublabel": "ученик / учитель / родитель / админ • браузер", "icon": "person", "pos": [40, 300], "size": [200, 60] },
+    { "id": "spa", "type": "frontend", "label": "SchoolPoint SPA", "sublabel": "React 19 • Vite 8 • MUI 6 • Zustand • React Query • React Router", "icon": "frontend", "pos": [300, 300], "size": [280, 66], "sources": [ { "path": "frontend/src/main.tsx", "line": 1 }, { "path": "docs/ai/frontend.md", "line": 1 } ] },
+    { "id": "api", "type": "backend", "label": "Spring Boot API", "sublabel": "ru.ildar.schoolpoint • контроллеры → сервисы → JPA", "icon": "backend", "pos": [820, 300], "size": [240, 66], "sources": [ { "path": "backend/src/main/java/ru/ildar/schoolpoint/SchoolPointApplication.java", "line": 1 }, { "path": "docs/ai/backend.md", "line": 1 } ] },
+    { "id": "auth", "type": "security", "label": "JWT авторизация", "sublabel": "Spring Security • JJWT HS256 • stateless", "icon": "security", "pos": [820, 90], "size": [220, 64], "sources": [ { "path": "backend/src/main/java/ru/ildar/schoolpoint/config/SecurityConfig.java", "line": 1 }, { "path": "backend/src/main/java/ru/ildar/schoolpoint/auth/security/JwtAuthenticationProvider.java", "line": 1 } ] },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "Flyway SQL-миграции (каталог db/migration)", "icon": "database", "pos": [820, 490], "size": [220, 66], "sources": [ { "path": "backend/src/main/resources/db/migration/V99__create_approval_engine.sql", "line": 1 }, { "path": "docs/ai/database.md", "line": 1 } ] },
+    { "id": "renderer", "type": "backend", "label": "renderer-service", "sublabel": "Node + Playwright • генерация PDF, :3001", "icon": "backend", "pos": [300, 490], "size": [220, 60], "sources": [ { "path": "renderer-service/src/index.ts", "line": 1 } ] },
+    { "id": "pdfdetector", "type": "external", "label": "pdf-detector-service", "sublabel": "Python FastAPI • анализ пустых полей PDF/растра", "icon": "external", "pos": [1080, 490], "size": [240, 60], "sources": [ { "path": "pdf-detector-service/app/main.py", "line": 1 } ] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Frontend (браузер)", "wraps": ["spa"], "pad": 26 },
+    { "kind": "region", "label": "Бэкенд (Spring Boot)", "wraps": ["api", "auth"], "pad": 26 },
+    { "kind": "region", "label": "Хранилище данных", "wraps": ["db"], "pad": 26 }
+  ],
+  "connections": [
+    { "id": "users-to-spa", "from": "users", "to": "spa", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "spa-to-api", "from": "spa", "to": "api", "label": "HTTP/JSON + JWT (Axios/ApiClient)", "variant": "default" },
+    { "id": "api-to-db", "from": "api", "to": "db", "label": "SQL (JPA/Hibernate) • Flyway", "variant": "default" },
+    { "id": "auth-to-api", "from": "auth", "to": "api", "label": "JWT", "variant": "security" },
+    { "id": "spa-to-renderer", "from": "spa", "to": "renderer", "label": "PDF → :3001", "variant": "dashed", "fromSide": "bottom", "toSide": "top" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Клиент", "items": ["React 19, TypeScript, Vite 8", "MUI 6, Zustand 5, React Query 5, React Router 7", "6 рабочих пространств: system, admin, content, teacher, student, parent"] },
+    { "dot": "emerald", "title": "Бэкенд", "items": ["Spring Boot 3.4.4, Java 21", "Spring Security (JWT, stateless), PBAC — 160+ прав", "Hibernate/JPA → PostgreSQL, Flyway, ArchUnit"] },
+    { "dot": "slate", "title": "Смежные сервисы", "items": ["renderer-service: Node + Playwright, генерация PDF (localhost:3001)", "pdf-detector-service: Python FastAPI, анализ полей PDF/растра", "Связь pdf-detector с основным контуром не подтверждена в исследованном объёме"] },
+    { "dot": "rose", "title": "Безопасность", "items": ["JWT Bearer, токен в localStorage", "Объектная авторизация (ownership)", "Известные точки внимания: SecurityDebugController, CORS * — docs/ai/known-issues.md"] }
+  ]
+}

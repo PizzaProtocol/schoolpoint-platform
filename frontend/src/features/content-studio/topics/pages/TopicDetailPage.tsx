@@ -151,14 +151,14 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   const [activeTab, setActiveTab] = useState('Уроки');
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
-  const [formSortOrder, setFormSortOrder] = useState(1);
+  const [formSortOrder, setFormSortOrder] = useState('');
   const [formEstimatedHours, setFormEstimatedHours] = useState('');
   const [sortOrderError, setSortOrderError] = useState<string | null>(null);
 
   const resetForm = () => {
     setFormTitle('');
     setFormDescription('');
-    setFormSortOrder(1);
+    setFormSortOrder('');
     setFormEstimatedHours('');
     setSortOrderError(null);
   };
@@ -171,7 +171,7 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
         id: topic.id, data: {
           title: formTitle,
           description: formDescription || undefined,
-          sortOrder: formSortOrder,
+          sortOrder: formSortOrder ? Number(formSortOrder) : undefined,
           estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
         },
       });

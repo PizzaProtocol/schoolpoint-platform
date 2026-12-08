@@ -34,7 +34,21 @@ export type MathNode =
   | { kind: 'multiply'; left: MathNode; right: MathNode }
   | { kind: 'divide'; left: MathNode; right: MathNode }
   | { kind: 'negate'; expr: MathNode }
-  | { kind: 'parentheses'; expr: MathNode };
+  | { kind: 'parentheses'; expr: MathNode }
+  // L_ext node shapes are reserved for the extended engine; the L_v1 parser
+  // never produces them. Kept in the public AST union so the shared step
+  // contract remains type-safe when L_ext support is wired in.
+  | { kind: 'power'; base: MathNode; exponent: MathNode }
+  | { kind: 'root'; radicand: MathNode; index?: MathNode }
+  | { kind: 'percent'; expr: MathNode }
+  | { kind: 'modulo'; left: MathNode; right: MathNode }
+  | { kind: 'abs'; expr: MathNode };
+
+/** Классификация шага для внешнего контракта (Этап 3.1). */
+export type StepType = 'reduction' | 'transformation' | 'conversion';
+
+/** Операции над числителем/знаменателем в шаге сокращения (Этап 3.1). */
+export type NumeratorDenominatorOperation = 'divide_by_gcd';
 
 /** Structural mathematical rule applied by a single calculation step. */
 export type CalculationRule =
@@ -53,7 +67,13 @@ export type CalculationRule =
   | 'CONVERT_TO_INTEGER'
   | 'CONVERT_TO_MIXED_NUMBER'
   | 'WRITE_AS_FRACTION'
-  | 'NORMALIZE_FRACTION';
+  | 'NORMALIZE_FRACTION'
+  // Reserved L_ext rules (not emitted by the L_v1 parser).
+  | 'POWER'
+  | 'ROOT'
+  | 'PERCENT'
+  | 'MODULO'
+  | 'ABS';
 
 /**
  * Human-facing explanation attached to a step. Kept separate from the
@@ -73,11 +93,23 @@ export interface StepExplanation {
 export interface CalculationStep {
   id: string;
   rule: CalculationRule;
+  /** Стабильный идентификатор правила для внешнего DTO. */
+  ruleId?: string;
+  /** Классификация шага для UI/DTO. */
+  stepType?: StepType;
+  /** true, если после шага есть ещё шаги; проставляется finalizeSteps(). */
+  isIntermediate?: boolean;
   before: MathNode;
   after: MathNode;
   /** Pre-rendered LaTeX for `after` through the shared KaTeX path. */
   latex: string;
   explanation: StepExplanation;
+  /** НОД как строка (произвольная точность). */
+  gcd?: string;
+  /** Педагогический делитель: на что сократили. */
+  divisor?: string;
+  numeratorOperation?: NumeratorDenominatorOperation;
+  denominatorOperation?: NumeratorDenominatorOperation;
 }
 
 export type MathErrorCode =

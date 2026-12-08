@@ -84,7 +84,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   const [editTarget, setEditTarget] = useState<Topic | null>(null);
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
-  const [formSortOrder, setFormSortOrder] = useState(1);
+  const [formSortOrder, setFormSortOrder] = useState('');
   const [formEstimatedHours, setFormEstimatedHours] = useState('');
   const [sortOrderError, setSortOrderError] = useState<string | null>(null);
 
@@ -98,7 +98,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   const resetForm = useCallback(() => {
     setFormTitle('');
     setFormDescription('');
-    setFormSortOrder(1);
+    setFormSortOrder('');
     setFormEstimatedHours('');
     setSortOrderError(null);
     setEditTarget(null);
@@ -107,7 +107,6 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   const openCreate = useCallback(() => {
     resetForm();
     const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
-    setFormSortOrder(maxSortOrder + 1);
     setDialogOpen(true);
   }, [resetForm, topics]);
 
@@ -130,7 +129,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     setEditTarget(topic);
     setFormTitle(topic.title);
     setFormDescription(topic.description || '');
-    setFormSortOrder(topic.sortOrder);
+    setFormSortOrder(String(topic.sortOrder));
     setFormEstimatedHours(topic.estimatedHours?.toString() || '');
     setDialogOpen(true);
   };
@@ -139,7 +138,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     const data = {
       title: formTitle,
       description: formDescription || undefined,
-      sortOrder: formSortOrder,
+      sortOrder: formSortOrder ? Number(formSortOrder) : undefined,
       estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
     };
     setSortOrderError(null);

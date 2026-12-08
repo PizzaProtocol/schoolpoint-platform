@@ -23,9 +23,9 @@ public class QuestionOptionEntity {
     @Id
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "question_version_id", nullable = false)
-    private QuestionVersionEntity questionVersion;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "task_id", nullable = false)
+    private TaskEntity task;
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String text;
@@ -47,8 +47,9 @@ public class QuestionOptionEntity {
     protected QuestionOptionEntity() {
     }
 
-    QuestionOptionEntity(QuestionVersionEntity questionVersion, String text, boolean isCorrect, int orderNumber) {
-        Objects.requireNonNull(questionVersion, "questionVersion must not be null");
+    QuestionOptionEntity(TaskEntity task, String text, boolean isCorrect, int orderNumber) {
+        Objects.requireNonNull(task, "task must not be null");
+        Objects.requireNonNull(task.getQuestionVersion(), "task.questionVersion must not be null");
         if (text == null || text.isBlank()) {
             throw new IllegalArgumentException("text must not be blank");
         }
@@ -56,7 +57,7 @@ public class QuestionOptionEntity {
             throw new IllegalArgumentException("orderNumber must be greater than 0, but was: " + orderNumber);
         }
         this.id = UUID.randomUUID();
-        this.questionVersion = questionVersion;
+        this.task = task;
         this.text = text;
         this.isCorrect = isCorrect;
         this.orderNumber = orderNumber;
@@ -66,8 +67,8 @@ public class QuestionOptionEntity {
         return id;
     }
 
-    public QuestionVersionEntity getQuestionVersion() {
-        return questionVersion;
+    public TaskEntity getTask() {
+        return task;
     }
 
     public String getText() {
@@ -91,7 +92,24 @@ public class QuestionOptionEntity {
     }
 
     void setOrderNumber(int orderNumber) {
-        this.orderNumber = orderNumber;
+        if (task == null) {
+            throw new IllegalStateException("Option must belong to a Task");
+        }
+        task.changeOptionOrderNumber(this, orderNumber);
+    }
+
+    /**
+     * Package-private ownership-checked order assignment used by {@link TaskEntity}.
+     */
+    void assignOrderNumberFromTask(TaskEntity task, int newOrderNumber) {
+        if (task != this.task) {
+            throw new IllegalArgumentException("Option does not belong to this Task");
+        }
+        if (newOrderNumber <= 0) {
+            throw new IllegalArgumentException(
+                    "orderNumber must be greater than 0, but was: " + newOrderNumber);
+        }
+        this.orderNumber = newOrderNumber;
     }
 
     public Instant getCreatedAt() {

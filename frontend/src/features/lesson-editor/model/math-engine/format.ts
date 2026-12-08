@@ -65,6 +65,18 @@ export function formatNodeLatex(node: MathNode): string {
     case 'multiply':
     case 'divide':
       return `(${formatNodeLatex(node.left)}${opSymbol(node.kind)}${formatNodeLatex(node.right)})`;
+    case 'power':
+      return `{${formatNodeLatex(node.base)}}^{${formatNodeLatex(node.exponent)}}`;
+    case 'root':
+      return node.index == null
+        ? `\\sqrt{${formatNodeLatex(node.radicand)}}`
+        : `\\sqrt[${formatNodeLatex(node.index)}]{${formatNodeLatex(node.radicand)}}`;
+    case 'percent':
+      return `${formatNodeLatex(node.expr)}\\%`;
+    case 'modulo':
+      return `(${formatNodeLatex(node.left)}\\bmod ${formatNodeLatex(node.right)})`;
+    case 'abs':
+      return `\\left|${formatNodeLatex(node.expr)}\\right|`;
   }
 }
 
@@ -89,6 +101,18 @@ export function formatCanonical(node: MathNode): string {
       return `${formatOperand(node.left)} * ${formatOperand(node.right)}`;
     case 'divide':
       return `${formatOperand(node.left)} ÷ ${formatOperand(node.right)}`;
+    case 'power':
+      return `${formatOperand(node.base)}^${formatOperand(node.exponent)}`;
+    case 'root':
+      return node.index == null
+        ? `sqrt(${formatCanonical(node.radicand)})`
+        : `root(${formatCanonical(node.index)}, ${formatCanonical(node.radicand)})`;
+    case 'percent':
+      return `${formatOperand(node.expr)}%`;
+    case 'modulo':
+      return `${formatOperand(node.left)} mod ${formatOperand(node.right)}`;
+    case 'abs':
+      return `abs(${formatCanonical(node.expr)})`;
   }
 }
 

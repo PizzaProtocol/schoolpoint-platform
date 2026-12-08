@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "eff46d90-096b-4deb-8bee-586c339820a2",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ildarurazbahtin/РАБОЧАЯ/Project/JAVA/SchoolPoint-Monorepo/.archify/architecture-schoolpoint-monorepo-20261115-154556/schoolpoint-architecture.json",
+  "output": "/Users/ildarurazbahtin/РАБОЧАЯ/Project/JAVA/SchoolPoint-Monorepo/.archify/architecture-schoolpoint-monorepo-20261115-154556/schoolpoint-architecture.html",
+  "specification": {
+    "sha256": "a91c42234ab394ce43066ac995b7fd20a3a5ff739a4494aa0c2898c1a90ca19c",
+    "bytes": 5304
+  },
+  "artifact": {
+    "sha256": "753274e4dafebdefa75d825c10848c47bc9e2de2a141ade6d6e07bff17cd1131",
+    "bytes": 844219
+  }
+}

@@ -5,9 +5,22 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.ildar.schoolpoint.onboarding.projection.OnboardingStatsProjection;
 import ru.ildar.schoolpoint.question.entity.StudentQuestionAttemptEntity;
+import ru.ildar.schoolpoint.question.enums.AttemptSource;
 import ru.ildar.schoolpoint.question.enums.QuestionFlowType;
 
+import java.util.Optional;
+import java.util.UUID;
+
 public interface StudentQuestionAttemptRepository extends JpaRepository<StudentQuestionAttemptEntity, Long> {
+    Optional<StudentQuestionAttemptEntity> findByIdempotencyKeyAndStudentProfileId(
+            UUID idempotencyKey, Long studentProfileId);
+
+    boolean existsByStudentProfileIdAndExerciseReferenceIdAndQuestionSnapshotIdAndAttemptSourceAndCorrectTrue(
+            Long studentProfileId,
+            Long exerciseReferenceId,
+            UUID questionSnapshotId,
+            AttemptSource attemptSource);
+
     boolean existsByStudentProfileIdAndQuestionIdAndCorrectTrue(Long studentProfileId, Long questionId);
 
     long countByStudentProfileId(Long studentProfileId);

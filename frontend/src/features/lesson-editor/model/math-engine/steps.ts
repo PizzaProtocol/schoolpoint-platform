@@ -15,8 +15,8 @@
 import { containsFraction, evaluateNode } from './evaluator';
 import { formatNodeLatex, mixedNumberToLatex, rationalToLatex } from './format';
 import { stripParentheses } from './parser';
-import { equals, lcm, reduce } from './rational';
-import type { CalculationRule, CalculationStep, MathNode, Rational, StepExplanation } from './types';
+import { equals, gcd as gcdFn, lcm, reduce } from './rational';
+import type { CalculationRule, CalculationStep, MathNode, Rational, StepExplanation, StepType, NumeratorDenominatorOperation } from './types';
 
 /** Defensive cap — real sequences are ≤ 4 steps. */
 export const MAX_STEPS = 64;
@@ -25,6 +25,12 @@ let stepCounter = 0;
 
 function num(value: bigint): MathNode {
   return { kind: 'number', value };
+}
+
+function stepTypeForRule(rule: CalculationRule): StepType {
+  if (rule === 'REDUCE_FRACTION') return 'reduction';
+  if (rule === 'CONVERT_TO_INTEGER' || rule === 'CONVERT_TO_MIXED_NUMBER') return 'conversion';
+  return 'transformation';
 }
 
 function explanationFor(rule: CalculationRule): StepExplanation {
@@ -59,6 +65,16 @@ function explanationFor(rule: CalculationRule): StepExplanation {
       return { title: 'Add' };
     case 'SUBTRACT':
       return { title: 'Subtract' };
+    case 'POWER':
+      return { title: 'Power' };
+    case 'ROOT':
+      return { title: 'Root' };
+    case 'PERCENT':
+      return { title: 'Percent' };
+    case 'MODULO':
+      return { title: 'Modulo' };
+    case 'ABS':
+      return { title: 'Absolute value' };
     case 'NORMALIZE_FRACTION':
       return { title: 'Fraction form' };
   }
@@ -88,16 +104,74 @@ class StepBuilder {
   readonly steps: CalculationStep[] = [];
   private lastAfter: MathNode | null = null;
 
-  push(rule: CalculationRule, before: MathNode, after: MathNode, latex: string): void {
+  push(
+    rule: CalculationRule,
+    before: MathNode,
+    after: MathNode,
+    latex: string,
+    extra?: {
+      gcd?: string;
+      divisor?: string;
+      numeratorOperation?: NumeratorDenominatorOperation;
+      denominatorOperation?: NumeratorDenominatorOperation;
+      description?: string;
+    }
+  ): void {
+    const baseExplanation = explanationFor(rule);
+    const explanation: StepExplanation = extra?.description
+      ? { ...baseExplanation, description: extra.description }
+      : baseExplanation;
+    
     this.steps.push({
       id: `step-${stepCounter++}-${this.steps.length}`,
       rule,
+      ruleId: rule,
+      stepType: stepTypeForRule(rule),
+      isIntermediate: true, // will be finalized by finalizeSteps
       before,
       after,
       latex,
-      explanation: explanationFor(rule),
+      explanation,
+      gcd: extra?.gcd,
+      divisor: extra?.divisor,
+      numeratorOperation: extra?.numeratorOperation,
+      denominatorOperation: extra?.denominatorOperation,
     });
     this.lastAfter = after;
+  }
+
+  /** Creates a REDUCE_FRACTION step with full contract fields (Этап 3.1). */
+  pushReduceFraction(before: MathNode, after: MathNode, reducedValue: Rational, originalValue: Rational): void {
+    // Calculate GCD from the ORIGINAL value (before reduction)
+    const g = gcdFn(originalValue.n >= 0 ? originalValue.n : -originalValue.n, originalValue.d);
+    const gcdStr = g.toString();
+    const explanation: StepExplanation = {
+      title: 'Reduce fraction',
+      description: `Divide numerator and denominator by ${gcdStr}: ${rationalToLatex(originalValue)} → ${rationalToLatex(reducedValue)}`,
+    };
+    this.steps.push({
+      id: `step-${stepCounter++}-${this.steps.length}`,
+      rule: 'REDUCE_FRACTION',
+      ruleId: 'REDUCE_FRACTION',
+      stepType: 'reduction',
+      isIntermediate: true, // will be finalized by finalizeSteps
+      before,
+      after,
+      latex: rationalToLatex(reducedValue),
+      explanation,
+      gcd: gcdStr,
+      divisor: gcdStr,
+      numeratorOperation: 'divide_by_gcd',
+      denominatorOperation: 'divide_by_gcd',
+    });
+    this.lastAfter = after;
+  }
+
+  /** Finalizes step metadata after all steps are generated. */
+  finalizeSteps(): void {
+    this.steps.forEach((step, index) => {
+      step.isIntermediate = index < this.steps.length - 1;
+    });
   }
 
   /** Reduction tail: REDUCE_FRACTION → CONVERT_TO_INTEGER / MIXED_NUMBER. */
@@ -108,7 +182,8 @@ class StepBuilder {
       if (reduced.d === 1n) {
         this.push('CONVERT_TO_INTEGER', before, num(reduced.n), String(reduced.n));
       } else {
-        this.push('REDUCE_FRACTION', before, valueNode(reduced), rationalToLatex(reduced));
+        // Push REDUCE_FRACTION with full contract fields
+        this.pushReduceFraction(before, valueNode(reduced), reduced, value);
         this.maybeMixed(reduced);
       }
     } else if (reduced.d === 1n) {
@@ -142,6 +217,16 @@ function topRule(node: MathNode): CalculationRule {
       return 'MULTIPLY';
     case 'divide':
       return 'DIVIDE';
+    case 'power':
+      return 'POWER';
+    case 'root':
+      return 'ROOT';
+    case 'percent':
+      return 'PERCENT';
+    case 'modulo':
+      return 'MODULO';
+    case 'abs':
+      return 'ABS';
     default:
       return 'NORMALIZE_FRACTION';
   }
@@ -161,6 +246,7 @@ export function buildCalculationSteps(ast: MathNode): CalculationStep[] {
     const value = mustEval(root);
     if (value == null) return builder.steps;
     builder.push(topRule(root), root, num(value.n), String(value.n));
+    builder.finalizeSteps();
     return builder.steps.slice(0, MAX_STEPS);
   }
 
@@ -173,6 +259,7 @@ export function buildCalculationSteps(ast: MathNode): CalculationStep[] {
       if (value == null) return builder.steps;
       builder.push('NORMALIZE_FRACTION', root, valueNode(value), rationalToLatex(value));
       builder.tail(value);
+      builder.finalizeSteps();
       return builder.steps.slice(0, MAX_STEPS);
     }
   }
@@ -194,6 +281,7 @@ export function buildCalculationSteps(ast: MathNode): CalculationStep[] {
     builder.push('NORMALIZE_FRACTION', root, valueNode(value), rationalToLatex(value));
     builder.tail(value);
   }
+  builder.finalizeSteps();
   return builder.steps.slice(0, MAX_STEPS);
 }
 
@@ -405,6 +493,38 @@ function integerTimesFractionRoot(root: MathNode): { left: MathNode; right: Math
   return null;
 }
 
+interface ChainParts {
+  a: MathNode;
+  b: MathNode;
+  c: MathNode;
+  d: MathNode;
+  isMultiplication: boolean;
+}
+
+/**
+ * Detects `((a/b)⊕c)/d` chains from same-precedence `× ÷ /` parsing —
+ * `Divide|Fraction(Multiply|Divide|Fraction(Fraction(a,b), Number c), Number d)`.
+ * Mirrors the evaluator's regroup rule so steps and result always agree.
+ */
+function divideChainPattern(left: MathNode, right: MathNode): ChainParts | null {
+  const l = stripParentheses(left);
+  const r = stripParentheses(right);
+  if (r.kind !== 'number') return null;
+  if (l.kind !== 'multiply' && l.kind !== 'divide' && l.kind !== 'fraction') return null;
+  const factor = l.kind === 'multiply' || l.kind === 'divide' ? l.right : l.denominator;
+  const inner = l.kind === 'multiply' || l.kind === 'divide' ? l.left : l.numerator;
+  if (stripParentheses(factor).kind !== 'number') return null;
+  const frac = stripParentheses(inner);
+  if (frac.kind !== 'fraction' && frac.kind !== 'divide') return null;
+  return {
+    a: frac.kind === 'fraction' ? frac.numerator : frac.left,
+    b: frac.kind === 'fraction' ? frac.denominator : frac.right,
+    c: factor,
+    d: right,
+    isMultiplication: l.kind === 'multiply',
+  };
+}
+
 function buildDivideSteps(builder: StepBuilder, root: MathNode): void {
   const stripped = stripParentheses(root);
   const left: MathNode =
@@ -480,36 +600,4 @@ function buildDivideSteps(builder: StepBuilder, root: MathNode): void {
   const quotient: Rational = { n: leftVal.n * rightVal.d, d: leftVal.d * rightVal.n };
   builder.push('DIVIDE', after, valueNode(quotient), rationalToLatex(quotient));
   builder.tail(quotient);
-}
-
-interface ChainParts {
-  a: MathNode;
-  b: MathNode;
-  c: MathNode;
-  d: MathNode;
-  isMultiplication: boolean;
-}
-
-/**
- * Detects `((a/b)⊕c)/d` chains from same-precedence `× ÷ /` parsing —
- * `Divide|Fraction(Multiply|Divide|Fraction(Fraction(a,b), Number c), Number d)`.
- * Mirrors the evaluator's regroup rule so steps and result always agree.
- */
-function divideChainPattern(left: MathNode, right: MathNode): ChainParts | null {
-  const l = stripParentheses(left);
-  const r = stripParentheses(right);
-  if (r.kind !== 'number') return null;
-  if (l.kind !== 'multiply' && l.kind !== 'divide' && l.kind !== 'fraction') return null;
-  const factor = l.kind === 'multiply' || l.kind === 'divide' ? l.right : l.denominator;
-  const inner = l.kind === 'multiply' || l.kind === 'divide' ? l.left : l.numerator;
-  if (stripParentheses(factor).kind !== 'number') return null;
-  const frac = stripParentheses(inner);
-  if (frac.kind !== 'fraction' && frac.kind !== 'divide') return null;
-  return {
-    a: frac.kind === 'fraction' ? frac.numerator : frac.left,
-    b: frac.kind === 'fraction' ? frac.denominator : frac.right,
-    c: factor,
-    d: right,
-    isMultiplication: l.kind === 'multiply',
-  };
 }

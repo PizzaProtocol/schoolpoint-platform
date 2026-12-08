@@ -87,6 +87,29 @@ public class QuestionAuthorizationService {
     }
 
     /**
+     * Assert the current user can view questions of an exercise through the
+     * concrete activity → lesson chain. Mirrors the existing school-scoped
+     * exercise resolution used by {@link #assertCanView(UUID)}.
+     *
+     * @throws AccessDeniedException if the activity does not belong to the exercise
+     *                               or the exercise is not accessible in the current school context
+     * @throws NotFoundException     if the activity is not found in the lesson
+     */
+    public void assertCanViewExercise(Long exerciseId, Long lessonId, Long activityId, Long currentUserId) {
+        Activity activity = activityRepository.findByIdAndLessonIdAndIsDeletedFalse(activityId, lessonId)
+                .orElseThrow(() -> new NotFoundException("Activity not found: " + activityId));
+
+        if (exerciseId == null || !exerciseId.equals(activity.getExerciseId())) {
+            throw new AccessDeniedException(
+                    "Activity " + activityId + " does not belong to exercise " + exerciseId);
+        }
+
+        exercisePersistencePort.findByIdAndSchoolId(exerciseId, resolveSchoolId())
+                .orElseThrow(() -> new AccessDeniedException(
+                        "Exercise not found or not accessible in current school context: " + exerciseId));
+    }
+
+    /**
      * Check if the given question is of a type that uses contentJson storage.
      */
     public static boolean usesContentJson(QuestionType type) {
