@@ -100,14 +100,66 @@ describe('parser', () => {
     expect(result.error.code).toBe('INVALID_EXPRESSION');
   });
 
-  it('reports UNSUPPORTED_OPERATION for powers and variables', () => {
-    const pow = parseExpression('2^3');
-    expect(pow.ok).toBe(false);
-    if (pow.ok) throw new Error('unreachable');
-    expect(pow.error.code).toBe('UNSUPPORTED_OPERATION');
+  it('parses powers as power nodes', () => {
+    const result = parseExpression('2^3');
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('unreachable');
+    expect(result.ast).toEqual({
+      kind: 'power',
+      base: { kind: 'number', value: 2n },
+      exponent: { kind: 'number', value: 3n },
+    });
+  });
+
+  it('reports UNSUPPORTED_OPERATION for variables', () => {
     const vars = parseExpression('2x + 5');
     expect(vars.ok).toBe(false);
     if (vars.ok) throw new Error('unreachable');
     expect(vars.error.code).toBe('UNSUPPORTED_OPERATION');
+  });
+
+  // New tests for unary minus precedence and postfix √
+  describe('unary minus precedence and postfix √', () => {
+    it('-2^2 → negate(power(2, 2))', () => {
+      const result = parseExpression('-2^2');
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('unreachable');
+      expect(result.ast).toEqual({
+        kind: 'negate',
+        expr: {
+          kind: 'power',
+          base: { kind: 'number', value: 2n },
+          exponent: { kind: 'number', value: 2n },
+        },
+      });
+    });
+
+    it('2^-1 → power(2, negate(1))', () => {
+      const result = parseExpression('2^-1');
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('unreachable');
+      expect(result.ast).toEqual({
+        kind: 'power',
+        base: { kind: 'number', value: 2n },
+        exponent: { kind: 'negate', expr: { kind: 'number', value: 1n } },
+      });
+    });
+
+    it('-7 → negate(7) (old behavior preserved)', () => {
+      const result = parseExpression('-7');
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('unreachable');
+      expect(result.ast).toEqual({
+        kind: 'negate',
+        expr: { kind: 'number', value: 7n },
+      });
+    });
+
+    it('2√9 → UNEXPECTED_TOKEN (postfix √ without operator forbidden)', () => {
+      const result = parseExpression('2√9');
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('unreachable');
+      expect(result.error.code).toBe('UNEXPECTED_TOKEN');
+    });
   });
 });
