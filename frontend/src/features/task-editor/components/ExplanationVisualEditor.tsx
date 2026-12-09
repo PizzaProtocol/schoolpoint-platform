@@ -328,19 +328,6 @@ export function reorderBlocksOnDrop(
  * float above the row's top-right corner on hover/focus, so the document
  * reads clean at rest.
  */
-const FLOW_ROW_SX = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'flex-start',
-  gap: 0.5,
-  px: 0.5,
-  py: 0.25,
-  borderRadius: 1,
-  transition: 'background-color 120ms ease',
-  '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' },
-  '&:hover .block-controls, &:focus-within .block-controls': { opacity: 1 },
-} as const;
-
 /**
  * Floating contextual toolbar: hidden by default, overlays the row's
  * top-right on hover/focus (content keeps 100% width underneath). On touch
@@ -373,17 +360,6 @@ const BLOCK_CONTROLS_SX = {
     py: 0,
   },
 } as const;
-
-/** Callbacks shared by all rows (bundled to limit prop drilling). */
-interface BlockRowActions {
-  removeBlock: (id: string) => void;
-  updateText: (id: string, text: string) => void;
-  insertBelow: (id: string, kind: 'text' | 'formula') => void;
-  onStartFormulaEdit: (block: ExplanationBlock) => void;
-  onCommitFormulaEdit: () => void;
-  onFormulaDraftChange: (text: string) => void;
-  onMove: (id: string, dir: -1 | 1) => void;
-}
 
 /** Small `+ Текст` / `+ Формула` contextual action. */
 function AddBlockButton({ label, title, onAdd, ariaLabel }: { label: string; title: string; onAdd: () => void; ariaLabel?: string }): React.JSX.Element {
@@ -492,7 +468,7 @@ const SortableBlockRow = memo(function SortableBlockRow({
   // Floating contextual controls for each block
   const blockControls = (
     <Box className="block-controls" sx={BLOCK_CONTROLS_SX}>
-      <BlockMoveButtons index={index} total={total} onMove={actions.onMove} />
+      <BlockMoveButtons index={index} total={total} onMove={(dir) => actions.onMove(block.id, dir)} />
       <AddBlockButton
         label="+ Текст"
         title="Добавить текст ниже"
@@ -670,7 +646,7 @@ const SortableBlockRow = memo(function SortableBlockRow({
           '& .MuiOutlinedInput-notchedOutline': { borderColor: 'transparent' },
           '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.12)' },
         }}
-        placeholder="Введите текст…"
+        placeholder="Пояснение…"
         InputProps={{
           disableUnderline: true,
         }}
@@ -806,9 +782,13 @@ const ExplanationVisualEditor = forwardRef<ExplanationVisualEditorHandle, Explan
     if (readOnly || blocks.length === 0) {
       return (
         <Box data-testid="explanation-visual-editor" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, py: 0.5, color: '#F8FAFC' }}>
-          {blocks.map((block) => (
-            <StaticBlock key={block.id} block={block} />
-          ))}
+          {blocks.length === 0 && !readOnly ? (
+            <Typography sx={{ color: '#94A3B8', fontSize: '0.9375rem' }}>Пока нет объяснения</Typography>
+          ) : (
+            blocks.map((block) => (
+              <StaticBlock key={block.id} block={block} />
+            ))
+          )}
         </Box>
       );
     }
@@ -838,7 +818,6 @@ const ExplanationVisualEditor = forwardRef<ExplanationVisualEditorHandle, Explan
               startIcon={<NotesIcon sx={{ fontSize: 16 }} />}
               onClick={() => insertBlockAt(blocks, blocks.length, 'text')}
               sx={{ flex: 1, textTransform: 'none', fontSize: '0.85rem', color: '#94A3B8' }}
-              aria-label="Добавить текст в конец"
             >
               Текст
             </Button>
@@ -848,7 +827,6 @@ const ExplanationVisualEditor = forwardRef<ExplanationVisualEditorHandle, Explan
               startIcon={<FormulaIcon sx={{ fontSize: 16 }} />}
               onClick={() => insertBlockAt(blocks, blocks.length, 'formula')}
               sx={{ flex: 1, textTransform: 'none', fontSize: '0.85rem', color: '#94A3B8' }}
-              aria-label="Добавить формулу в конец"
             >
               Формула
             </Button>
