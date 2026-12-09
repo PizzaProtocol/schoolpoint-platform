@@ -126,3 +126,162 @@ export function toSafeNumbers(r: Rational): { n: number; d: number } | null {
   if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d)) return null;
   return { n, d };
 }
+
+/** Error class for rational power operations. */
+export class RationalPowError extends RangeError {
+  public readonly code: 'ZERO_POWER_ZERO' | 'ZERO_NEGATIVE_POWER' | 'EXPONENT_TOO_LARGE';
+
+  constructor(code: 'ZERO_POWER_ZERO' | 'ZERO_NEGATIVE_POWER' | 'EXPONENT_TOO_LARGE', message: string) {
+    super(message);
+    this.name = 'RationalPowError';
+    this.code = code;
+    Object.setPrototypeOf(this, RationalPowError.prototype);
+  }
+}
+
+/** Helper for bigint exponentiation (since ** may not be available for bigint in older TS targets). */
+function bigPow(base: bigint, exp: bigint): bigint {
+  if (exp === 0n) return 1n;
+  if (exp < 0n) throw new RangeError('Exponent must be non-negative in bigPow');
+  let result = 1n;
+  let b = base;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result *= b;
+    e >>= 1n;
+    if (e > 0n) b *= b;
+  }
+  return result;
+}
+
+/**
+ * Exact rational power with integer exponent.
+ * - |k| ≤ 4096; throws RationalPowError('EXPONENT_TOO_LARGE') otherwise.
+ * - 0^0 throws RationalPowError('ZERO_POWER_ZERO').
+ * - 0^(-k) throws RationalPowError('ZERO_NEGATIVE_POWER').
+ * - Result is NOT reduced (unsimplified).
+ */
+export function pow(r: Rational, k: number): Rational {
+  // Check integer
+  if (!Number.isInteger(k)) {
+    throw new RangeError('Exponent must be an integer');
+  }
+
+  const absK = Math.abs(k);
+  if (absK > 4096) {
+    throw new RationalPowError('EXPONENT_TOO_LARGE', `Exponent magnitude ${absK} exceeds 4096`);
+  }
+
+  if (r.n === 0n) {
+    if (k === 0) {
+      throw new RationalPowError('ZERO_POWER_ZERO', '0^0 is undefined');
+    }
+    if (k < 0) {
+      throw new RationalPowError('ZERO_NEGATIVE_POWER', '0^negative exponent is undefined');
+    }
+    return { n: 0n, d: 1n };
+  }
+
+  if (k === 0) {
+    return { n: 1n, d: 1n };
+  }
+
+  if (k > 0) {
+    const m = bigPow(r.n, BigInt(k));
+    const d = bigPow(r.d, BigInt(k));
+    return { n: m, d };
+  }
+
+  // k < 0
+  const m = bigPow(r.d, BigInt(-k));
+  const n = bigPow(r.n, BigInt(-k));
+  return makeRational(m, n);
+}
+
+/**
+ * Exact integer k-th root for bigint.
+ * Returns null if not exact.
+ * k must be ≥ 2.
+ * For negative n with even k, returns null.
+ */
+export function exactIntRoot(n: bigint, k: number): bigint | null {
+  if (!Number.isInteger(k) || k < 2) {
+    throw new RangeError('Root index must be an integer ≥ 2');
+  }
+
+  if (n < 0n && k % 2 === 0) {
+    return null;
+  }
+
+  if (n < 2n && n > -2n) { // 0, 1, -1
+    return n;
+  }
+
+  const isNegative = n < 0n;
+  const absN = isNegative ? -n : n;
+  const K = BigInt(k);
+
+  // Upper bound: 2^(floor(bitLength/k) + 1)
+  const bitLength = absN.toString(2).length;
+  let hi = 1n << ((BigInt(bitLength) / K) + 1n);
+  let lo = 1n;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1n;
+    const midPow = bigPow(mid, K);
+    if (midPow === absN) {
+      return isNegative ? -mid : mid;
+    }
+    if (midPow < absN) {
+      lo = mid + 1n;
+    } else {
+      hi = mid - 1n;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Exact rational k-th root.
+ * - k must be in [2, 100].
+ * - First reduces the rational.
+ * - Returns null if root is not exact or if even root of negative.
+ * - Sign goes to numerator via makeRational.
+ */
+export function nthRoot(r: Rational, k: number): Rational | null {
+  if (!Number.isInteger(k) || k < 2 || k > 100) {
+    throw new RangeError('Root index must be an integer in [2, 100]');
+  }
+
+  const reduced = reduce(r);
+
+  if (reduced.n < 0n && k % 2 === 0) {
+    return null;
+  }
+
+  const isNegative = reduced.n < 0n;
+  const absN = isNegative ? -reduced.n : reduced.n;
+
+  const numRoot = exactIntRoot(absN, k);
+  const denRoot = exactIntRoot(reduced.d, k);
+
+  if (numRoot === null || denRoot === null) {
+    return null;
+  }
+
+  const resultNum = isNegative ? -numRoot : numRoot;
+  return makeRational(resultNum, denRoot);
+}
+
+/**
+ * percentOf(p, q) = p * q / 100 with gcd pre-reduction.
+ * g = gcd(|p.n|, 100), s = 100 / g, np = p.n / g
+ * Result: makeRational(np * q.n, p.d * q.d * s) without simplification.
+ */
+export function percentOf(p: Rational, q: Rational): Rational {
+  const g = gcd(p.n < 0n ? -p.n : p.n, 100n);
+  const s = 100n / g;
+  const np = p.n / g;
+  return makeRational(np * q.n, p.d * q.d * s);
+}
