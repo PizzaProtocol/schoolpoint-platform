@@ -262,7 +262,8 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
 
   const openCreate = () => {
     resetForm();
-    const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
+    const nextSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
+    setSortOrder(String(nextSortOrder + 1));
     setDialogOpen(true);
   };
 
@@ -283,8 +284,8 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
     const data = {
       title: formTitle,
       description: description || undefined,
-      sortOrder: sortOrder ? Number(sortOrder) : undefined,
-      estimatedHours: estimatedHours ? Number(estimatedHours) : undefined,
+      sortOrder: sortOrder ? Number(sortOrder) : 0,
+      estimatedHours: estimatedHours ? Number(estimatedHours) : 0,
     };
     setSortOrderError(null);
     try {

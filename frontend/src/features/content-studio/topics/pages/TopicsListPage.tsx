@@ -106,7 +106,8 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
 
   const openCreate = useCallback(() => {
     resetForm();
-    const maxSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
+    const nextSortOrder = topics?.reduce((max, t) => Math.max(max, t.sortOrder), 0) ?? 0;
+    setFormSortOrder(String(nextSortOrder + 1));
     setDialogOpen(true);
   }, [resetForm, topics]);
 
@@ -138,8 +139,8 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     const data = {
       title: formTitle,
       description: formDescription || undefined,
-      sortOrder: formSortOrder ? Number(formSortOrder) : undefined,
-      estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : undefined,
+      sortOrder: formSortOrder ? Number(formSortOrder) : 0,
+      estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : 0,
     };
     setSortOrderError(null);
     try {
@@ -332,6 +333,7 @@ export const TopicsListPage: React.FC<{ createMode?: boolean }> = ({ createMode 
   const readOnly = useIsAcademicContextReadOnly();
   const { openDrawer } = useAcademicContextUIStore();
   const { data: programGradeSubjectId, isLoading: pgsLoading } = useProgramGradeSubjectId(
+
     ctx.programId,
     ctx.gradeId,
     ctx.subjectId,

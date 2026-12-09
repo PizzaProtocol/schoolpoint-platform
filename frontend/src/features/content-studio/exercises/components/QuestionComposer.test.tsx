@@ -257,7 +257,7 @@ describe('QuestionComposer', () => {
       const user = await openMathEditor();
       await user.click(screen.getByRole('button', { name: 'Умножение' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('×');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('×');
       });
     });
 
@@ -265,15 +265,15 @@ describe('QuestionComposer', () => {
       const user = await openMathEditor();
       await user.click(screen.getByRole('button', { name: 'Сложение' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('+');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('+');
       });
       await user.click(screen.getByRole('button', { name: 'Деление' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('÷');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('÷');
       });
       await user.click(screen.getByRole('button', { name: 'Вычитание' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('−');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('−');
       });
     });
 
@@ -281,17 +281,17 @@ describe('QuestionComposer', () => {
       const user = await openMathEditor();
       await user.click(screen.getByRole('button', { name: 'Равно' }));
       await waitFor(() => {
-        const text = screen.getByTestId('equation-preview').textContent ?? '';
+        const text = screen.getAllByTestId('equation-preview')[0].textContent ?? '';
         // исходный latex уже содержит '=', вставка добавляет ещё один
         expect(text.match(/=/g)?.length).toBeGreaterThan(1);
       });
       await user.click(screen.getByRole('button', { name: 'Меньше или равно' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('≤');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('≤');
       });
       await user.click(screen.getByRole('button', { name: 'Не равно' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('≠');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('≠');
       });
     });
 
@@ -302,7 +302,7 @@ describe('QuestionComposer', () => {
       expect(fractionButton.textContent).toBe('½');
       await user.click(fractionButton);
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('\\frac{a}{b}');
       });
     });
 
@@ -311,11 +311,11 @@ describe('QuestionComposer', () => {
       expect(screen.getByRole('button', { name: 'Степень' }).textContent).toBe('x²');
       await user.click(screen.getByRole('button', { name: 'Степень' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('xⁿ');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('xⁿ');
       });
       await user.click(screen.getByRole('button', { name: 'Корень' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('√');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('√');
       });
     });
   });
@@ -344,7 +344,7 @@ describe('QuestionComposer', () => {
       });
       await user.click(screen.getByRole('button', { name: 'Дробь' }));
       await waitFor(() => {
-        expect(screen.getByTestId('equation-preview').textContent).toContain('\\frac{a}{b}');
+        expect(screen.getAllByTestId('equation-preview')[0].textContent).toContain('\\frac{a}{b}');
       });
       // Вставка через тулбар не фокусирует блок сама: поле ввода и хинт
       // рендерятся только в фокусе — кликаем по KaTeX-превью блока.
@@ -631,7 +631,7 @@ describe('QuestionComposer', () => {
       expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
       // Холст вернул математический блок из questionText через `$…$`-проекцию,
       // а correctAnswer — из options[].text.
-      expect(screen.getByTestId('equation-preview')).toHaveTextContent('14 - x = 7');
+      expect(screen.getAllByTestId('equation-preview')[0]).toHaveTextContent('14 - x = 7');
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
     });
 

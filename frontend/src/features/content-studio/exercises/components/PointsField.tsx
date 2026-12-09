@@ -70,7 +70,6 @@ export const PointsField = ({ value, onChange, disabled }: PointsFieldProps) => 
       <TextField
         type="text"
         inputMode="numeric"
-        pattern="[0-9]*"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => setTouched(true)}
@@ -79,6 +78,7 @@ export const PointsField = ({ value, onChange, disabled }: PointsFieldProps) => 
         error={showError}
         inputProps={{
           min: 1,
+          pattern: "[0-9]*",
           'aria-labelledby': POINTS_LABEL_ID,
           ...(showError ? { 'aria-describedby': POINTS_ERROR_ID } : {}),
           style: { textAlign: 'center', fontSize: '0.8rem' },

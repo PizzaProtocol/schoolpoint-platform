@@ -42,11 +42,11 @@ export const TopicDialog: React.FC<TopicDialogProps> = ({
             label="Порядок сортировки"
             type="text"
             inputMode="numeric"
-            pattern="[0-9]*"
             value={sortOrderValue}
             onChange={(e) => onSortOrderChange(e.target.value)}
             fullWidth
             error={!!sortOrderError}
+            inputProps={{ pattern: "[0-9]*" }}
             sx={sortOrderError ? { '& .MuiOutlinedInput-notchedOutline': { borderColor: 'error.main' } } : undefined}
           />
           {sortOrderError && (
@@ -57,11 +57,10 @@ export const TopicDialog: React.FC<TopicDialogProps> = ({
           label="Оценочное время (часы)"
           type="text"
           inputMode="numeric"
-          pattern="[0-9]*"
           value={estimatedHoursValue}
           onChange={(e) => onEstimatedHoursChange(e.target.value)}
           fullWidth
-          inputProps={{ min: 0, step: 1 }}
+          inputProps={{ min: 0, step: 1, pattern: "[0-9]*" }}
         />
       </Box>
     </DialogContent>

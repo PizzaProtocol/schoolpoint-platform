@@ -7,10 +7,10 @@ describe('parser debug', () => {
     const result = parseExpression('2/3 × 3/4');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    console.log('AST:', JSON.stringify(result.ast, (key, value) => 
+    console.log('AST:', JSON.stringify(result.ast, (_key, value) => 
       typeof value === 'bigint' ? value.toString() + 'n' : value, 2));
     const stripped = stripParentheses(result.ast);
-    console.log('Stripped:', JSON.stringify(stripped, (key, value) => 
+    console.log('Stripped:', JSON.stringify(stripped, (_key, value) => 
       typeof value === 'bigint' ? value.toString() + 'n' : value, 2));
   });
 });
