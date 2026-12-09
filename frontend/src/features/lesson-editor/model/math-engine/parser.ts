@@ -288,8 +288,14 @@ class Parser {
   private parsePower(): MathNode | null {
     const t = this.peek();
     if (t != null && t.kind === 'op' && t.op === '-') {
+      if (this.depth >= MAX_AST_DEPTH) {
+        this.fail('INVALID_EXPRESSION', 'Выражение слишком глубоко вложено');
+        return null;
+      }
       this.pos++;
+      this.depth++;
       const inner = this.parsePower();
+      this.depth--;
       if (inner == null) {
         this.fail('MISSING_OPERAND', 'Отсутствует операнд после знака');
         return null;
