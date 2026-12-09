@@ -119,7 +119,14 @@ export type MathErrorCode =
   | 'MISSING_PARENTHESIS'
   | 'INVALID_FRACTION'
   | 'DIVISION_BY_ZERO'
-  | 'UNSUPPORTED_OPERATION';
+  | 'UNSUPPORTED_OPERATION'
+  // L_ext error codes
+  | 'ZERO_POWER_ZERO'
+  | 'ZERO_NEGATIVE_POWER'
+  | 'EXPONENT_TOO_LARGE'
+  | 'EVEN_ROOT_OF_NEGATIVE'
+  | 'NO_EXACT_ROOT'
+  | 'ROOT_INDEX_OUT_OF_RANGE';
 
 /** Structured engine error — never `NaN`/`Infinity` as a math result. */
 export interface MathError {
