@@ -13,9 +13,9 @@
  */
 
 import { containsFraction, evaluateNode } from './evaluator';
-import { formatNodeLatex, mixedNumberToLatex, rationalToLatex } from './format';
+import { extractWholePartToLatex, formatNodeLatex, mixedNumberToLatex, rationalToLatex } from './format';
 import { stripParentheses } from './parser';
-import { equals, gcd as gcdFn, lcm, reduce } from './rational';
+import { equals, gcd as gcdFn, lcm, reduce, toMixedNumber } from './rational';
 import type { CalculationRule, CalculationStep, MathNode, Rational, StepExplanation, StepType, NumeratorDenominatorOperation } from './types';
 
 /** Defensive cap — real sequences are ≤ 4 steps. */
@@ -29,7 +29,7 @@ function num(value: bigint): MathNode {
 
 function stepTypeForRule(rule: CalculationRule): StepType {
   if (rule === 'REDUCE_FRACTION') return 'reduction';
-  if (rule === 'CONVERT_TO_INTEGER' || rule === 'CONVERT_TO_MIXED_NUMBER') return 'conversion';
+  if (rule === 'CONVERT_TO_INTEGER' || rule === 'CONVERT_TO_MIXED_NUMBER' || rule === 'EXTRACT_WHOLE_PART') return 'conversion';
   return 'transformation';
 }
 
@@ -51,6 +51,8 @@ function explanationFor(rule: CalculationRule): StepExplanation {
       return { title: 'Integer result' };
     case 'CONVERT_TO_MIXED_NUMBER':
       return { title: 'Convert to mixed number' };
+    case 'EXTRACT_WHOLE_PART':
+      return { title: 'Extract whole part' };
     case 'WRITE_AS_FRACTION':
       return { title: 'Write as fraction' };
     case 'ADD_FRACTIONS':
@@ -194,10 +196,23 @@ class StepBuilder {
   }
 
   private maybeMixed(reduced: Rational): void {
+    const mixed = toMixedNumber(reduced);
+    if (mixed == null) return;
+
+    const before: MathNode = this.lastAfter ?? valueNode(reduced);
+
+    // 1. Новый шаг: деление с остатком (математическое значение НЕ меняется)
+    this.push(
+      'EXTRACT_WHOLE_PART',
+      before,
+      valueNode(reduced),
+      extractWholePartToLatex(reduced, mixed),
+    );
+
+    // 2. Существующий шаг: преобразование в смешанное число
     const latex = mixedNumberToLatex(reduced);
     if (latex != null) {
-      const before: MathNode = this.lastAfter ?? valueNode(reduced);
-      this.push('CONVERT_TO_MIXED_NUMBER', before, valueNode(reduced), latex);
+      this.push('CONVERT_TO_MIXED_NUMBER', valueNode(reduced), valueNode(reduced), latex);
     }
   }
 }

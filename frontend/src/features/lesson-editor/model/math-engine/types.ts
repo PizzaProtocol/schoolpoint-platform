@@ -66,6 +66,7 @@ export type CalculationRule =
   | 'REDUCE_FRACTION'
   | 'CONVERT_TO_INTEGER'
   | 'CONVERT_TO_MIXED_NUMBER'
+  | 'EXTRACT_WHOLE_PART'
   | 'WRITE_AS_FRACTION'
   | 'NORMALIZE_FRACTION'
   // Reserved L_ext rules (not emitted by the L_v1 parser).

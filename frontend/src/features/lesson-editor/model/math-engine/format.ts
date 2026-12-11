@@ -5,7 +5,15 @@
  */
 
 import { toMixedNumber } from './rational';
-import type { MathNode, Rational } from './types';
+import type { MathNode, MixedNumber, Rational } from './types';
+
+/**
+ * LaTeX для шага выделения целой части: `17\div5=3\ (\text{ост.}\ 2)`.
+ * Для отрицательных: `-7\div3=-2\ (\text{ост.}\ 1)`.
+ */
+export function extractWholePartToLatex(r: Rational, mixed: MixedNumber): string {
+  return `${String(r.n)}\\div${String(r.d)}=${String(mixed.whole)}\\ (\\text{ост.}\\ ${String(mixed.remainder.n)})`;
+}
 
 /** Unsimplified display: `5`, or `n/d` (`20/2`, `5/6`) — never reduced. */
 export function formatRationalDisplay(r: Rational): string {
@@ -29,7 +37,14 @@ export function mixedNumberToLatex(r: Rational): string | null {
   if (mixed == null) return null;
   const frac = rationalToLatex(mixed.remainder);
   if (mixed.whole === 0n) return frac;
-  return `${String(mixed.whole)}${frac.replace(/^-/, '')}`;
+
+  const absWhole = mixed.whole < 0n ? -mixed.whole : mixed.whole;
+  const core = `${String(absWhole)}${frac.replace(/^-/, '')}`;
+
+  if (mixed.whole < 0n) {
+    return `-\\left(${core}\\right)`;
+  }
+  return core;
 }
 
 function opSymbol(kind: 'add' | 'subtract' | 'multiply' | 'divide'): string {
