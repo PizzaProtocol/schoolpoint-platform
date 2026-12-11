@@ -579,6 +579,10 @@ describe('QuestionComposer', () => {
         expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
       });
 
+      // Enter an expression in the math block to satisfy canvas validation
+      const mathInput = await screen.findByPlaceholderText(MATH_INPUT_PLACEHOLDER);
+      await user.type(mathInput, '2 + 2 =');
+
       // correctAnswer автоматически НЕ заполняется — заполняем вручную для валидного сохранения.
       const answerInput = screen.getByPlaceholderText('Например: 42') as HTMLInputElement;
       expect(answerInput.value).toBe('');
@@ -1310,30 +1314,307 @@ describe('QuestionComposer', () => {
       expect('content' in payload).toBe(false);
     });
 
-    it('Test 5 — removing the math block leaves the answer intact and still sends no content', async () => {
+    it('Test 5 — removing the last math block clears the answer and blocks save (empty condition)', async () => {
       const user = await newQuestionWithExample();
       await typeExample('2/5 × 3/7 =');
       await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
       await waitFor(() => {
         expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('6/35');
       });
+      expect(screen.getByText('Правильный ответ задан')).toBeInTheDocument();
 
-      // Удаление блока «Пример» (иконка Delete в шапке блока).
-      const removeBlock = screen.getAllByTestId('DeleteIcon')[0].closest('button');
-      expect(removeBlock).not.toBeNull();
-      await user.click(removeBlock as HTMLElement);
+      const removeBlockBtn = screen.getAllByTestId('DeleteIcon')[0].closest('button');
+      expect(removeBlockBtn).not.toBeNull();
+      await user.click(removeBlockBtn as HTMLElement);
       await waitFor(() => {
         expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole('button', { name: 'Создать' }));
-      const payload = lastCreatePayload();
-      // Пустой холст не превращается в мусорный `content`, удалённое выражение не
-      // остаётся в questionText, а ответ переживает блок.
-      expect(payload.questionText).not.toContain('2/5');
-      expect(payload.correctAnswer).toBe('6/35');
-      expect('content' in payload).toBe(false);
+      expect(screen.getByText(/Здесь пока пусто/)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
+      expect(screen.queryByText('Правильный ответ задан')).not.toBeInTheDocument();
+      const createButton = screen.getByRole('button', { name: 'Создать' });
+      await waitFor(() => {
+        expect(createButton).toBeDisabled();
+      });
+      expect(mockCreateQuestion).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('QuestionComposer direct-answer condition validation (NUMBER)', () => {
+  const props = {
+    open: true,
+    exerciseId: 42,
+    questionId: null,
+    onClose: vi.fn(),
+  };
+  const MATH_INPUT_PLACEHOLDER = 'Введите пример, например: 10 + x = 15';
+
+  it('пустой холст: кнопка «Создать» неактивна и запрос не уходит', async () => {
+    const user = userEvent.setup();
+    renderInRouter(<QuestionComposer {...props} />);
+    await waitFor(() => {
+      expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+    });
+
+    // Холст пуст — нет ни блока «Пример», ни текста условия.
+    expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+
+    const createButton = screen.getByRole('button', { name: 'Создать' });
+    await waitFor(() => {
+      expect(createButton).toBeDisabled();
+    });
+    expect(mockCreateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('пример 7 ÷ 3 с ответом 7/3 отправляет questionText $7\\div3=$ и correctAnswer 7/3', async () => {
+    const user = userEvent.setup();
+    mockCreateQuestion.mockResolvedValue(undefined);
+    renderInRouter(<QuestionComposer {...props} />);
+    await waitFor(() => {
+      expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+    });
+
+    const mathButton = screen
+      .getAllByRole('button', { name: 'Пример' })
+      .find((b) => b.querySelector('[data-testid="CodeIcon"]'));
+    expect(mathButton).toBeDefined();
+    await user.click(mathButton as HTMLElement);
+
+    const mathInput = await screen.findByPlaceholderText(MATH_INPUT_PLACEHOLDER);
+    fireEvent.change(mathInput, { target: { value: '7 \\div 3 =' } });
+    await waitFor(() => {
+      expect((mathInput as HTMLInputElement).value).toBe('7 \\div 3 =');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('math-computed-formula')).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('7/3');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Создать' }));
+    await waitFor(() => {
+      expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = mockCreateQuestion.mock.calls[0][0] as {
+      questionType: string;
+      questionText: string;
+      correctAnswer: string;
+      options: unknown[];
+    };
+    expect(payload.questionType).toBe('NUMBER');
+    expect(payload.questionText).toBe('$7 \\div 3 =$');
+    expect(payload.correctAnswer).toBe('7/3');
+    expect('content' in payload).toBe(false);
+    expect(payload.options).toEqual([]);
+  });
+
+  it('removing the last math block clears correctAnswer in UI and payload', async () => {
+    const user = userEvent.setup();
+    mockCreateQuestion.mockResolvedValue(undefined);
+    renderInRouter(<QuestionComposer {...props} />);
+    await waitFor(() => {
+      expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+    });
+
+    // Add math block with expression
+    const mathButton = screen
+      .getAllByRole('button', { name: 'Пример' })
+      .find((b) => b.querySelector('[data-testid="CodeIcon"]'));
+    expect(mathButton).toBeDefined();
+    await user.click(mathButton as HTMLElement);
+
+    const mathInput = await screen.findByPlaceholderText(MATH_INPUT_PLACEHOLDER);
+    fireEvent.change(mathInput, { target: { value: '7 \\div 3 =' } });
+    await waitFor(() => {
+      expect((mathInput as HTMLInputElement).value).toBe('7 \\div 3 =');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('math-computed-formula')).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('7/3');
+    });
+
+    // Remove the math block
+    const removeBlockBtn = screen.getAllByTestId('DeleteIcon')[0].closest('button');
+    expect(removeBlockBtn).not.toBeNull();
+    await user.click(removeBlockBtn as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+    });
+
+    // correctAnswer should be cleared in UI
+    expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('');
+    expect(screen.getByText(/Здесь пока пусто/)).toBeInTheDocument();
+    // «Правильный ответ задан» chip should be gone
+    expect(screen.queryByText('Правильный ответ задан')).not.toBeInTheDocument();
+    // Other settings (points, format) should persist
+    expect(screen.getByLabelText('Количество баллов, которое можно получить')).toHaveValue('1');
+    expect(screen.getByText('Числовой ответ')).toBeInTheDocument();
+
+    // Verify create is disabled (empty canvas)
+    const createButton = screen.getByRole('button', { name: 'Создать' });
+    await waitFor(() => {
+      expect(createButton).toBeDisabled();
+    });
+    expect(mockCreateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('removing math block with other blocks preserves correctAnswer and placeholderSettings', async () => {
+    const user = userEvent.setup();
+    mockCreateQuestion.mockResolvedValue(undefined);
+    renderInRouter(<QuestionComposer {...props} />);
+    await waitFor(() => {
+      expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+    });
+
+    // Add text block first
+    const textButton = screen.getByRole('button', { name: 'Текст' });
+    expect(textButton).toBeDefined();
+    await user.click(textButton);
+
+    const textInput = await screen.findByPlaceholderText('Введите текст...');
+    fireEvent.change(textInput, { target: { value: 'Найдите значение: ' } });
+    await waitFor(() => {
+      expect((textInput as HTMLInputElement).value).toBe('Найдите значение: ');
+    });
+
+    // Add math block
+    const mathButton = screen
+      .getAllByRole('button', { name: 'Пример' })
+      .find((b) => b.querySelector('[data-testid="CodeIcon"]'));
+    expect(mathButton).toBeDefined();
+    await user.click(mathButton as HTMLElement);
+
+    const mathInput = await screen.findByPlaceholderText(MATH_INPUT_PLACEHOLDER);
+    fireEvent.change(mathInput, { target: { value: '7 \\div 3 =' } });
+    await waitFor(() => {
+      expect((mathInput as HTMLInputElement).value).toBe('7 \\div 3 =');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('math-computed-formula')).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('7/3');
+    });
+
+    // Remove only the math block (should be the second DeleteIcon)
+    const removeBlockBtns = screen.getAllByTestId('DeleteIcon');
+    expect(removeBlockBtns.length).toBeGreaterThanOrEqual(2);
+    const mathRemoveBtn = removeBlockBtns[1].closest('button');
+    expect(mathRemoveBtn).not.toBeNull();
+    await user.click(mathRemoveBtn as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+    });
+
+    // correctAnswer should be preserved since other blocks remain
+    expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('7/3');
+    expect(screen.getByText('Правильный ответ задан')).toBeInTheDocument();
+
+    // Canvas still has text block, so create should be enabled
+    await user.click(screen.getByRole('button', { name: 'Создать' }));
+    await waitFor(() => {
+      expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = mockCreateQuestion.mock.calls[0][0] as {
+      questionType: string;
+      questionText: string;
+      correctAnswer: string;
+      options: unknown[];
+    };
+    expect(payload.questionType).toBe('NUMBER');
+    expect(payload.questionText).toBe('Найдите значение:');
+    expect(payload.correctAnswer).toBe('7/3');
+    expect('content' in payload).toBe(false);
+  });
+
+  it('payload after removing last math block has no stale correctAnswer', async () => {
+    const user = userEvent.setup();
+    mockCreateQuestion.mockResolvedValue(undefined);
+    renderInRouter(<QuestionComposer {...props} />);
+    await waitFor(() => {
+      expect(screen.getByText('Новый вопрос')).toBeInTheDocument();
+    });
+
+    const mathButton = screen
+      .getAllByRole('button', { name: 'Пример' })
+      .find((b) => b.querySelector('[data-testid="CodeIcon"]'));
+    expect(mathButton).toBeDefined();
+    await user.click(mathButton as HTMLElement);
+
+    const mathInput = await screen.findByPlaceholderText(MATH_INPUT_PLACEHOLDER);
+    fireEvent.change(mathInput, { target: { value: '7 \\div 3 =' } });
+    await waitFor(() => {
+      expect((mathInput as HTMLInputElement).value).toBe('7 \\div 3 =');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('math-computed-formula')).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('7/3');
+    });
+
+    // Remove the math block
+    const removeBlockBtn = screen.getAllByTestId('DeleteIcon')[0].closest('button');
+    expect(removeBlockBtn).not.toBeNull();
+    await user.click(removeBlockBtn as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText(MATH_INPUT_PLACEHOLDER)).not.toBeInTheDocument();
+    });
+
+    // Now add a text block (new condition)
+    const textButton = screen.getByRole('button', { name: 'Текст' });
+    expect(textButton).toBeDefined();
+    await user.click(textButton);
+
+    const textInput = await screen.findByPlaceholderText('Введите текст...');
+    fireEvent.change(textInput, { target: { value: 'Новый вопрос' } });
+    await waitFor(() => {
+      expect((textInput as HTMLInputElement).value).toBe('Новый вопрос');
+    });
+
+    // Old answer should be cleared — no chip, Create disabled
+    expect(screen.queryByText('Правильный ответ задан')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Создать' })).toBeDisabled();
+
+    // Set a NEW correctAnswer (not the old one that was cleared)
+    const answerInput = screen.getByPlaceholderText('Например: 42');
+    fireEvent.change(answerInput, { target: { value: '42' } });
+    await waitFor(() => {
+      expect((answerInput as HTMLInputElement).value).toBe('42');
+    });
+
+    // Create should now work with new condition and new answer
+    await user.click(screen.getByRole('button', { name: 'Создать' }));
+    await waitFor(() => {
+      expect(mockCreateQuestion).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = mockCreateQuestion.mock.calls[0][0] as {
+      questionType: string;
+      questionText: string;
+      correctAnswer: string;
+      options: unknown[];
+    };
+    expect(payload.questionType).toBe('NUMBER');
+    expect(payload.questionText).toBe('Новый вопрос');
+    // The old correctAnswer (7/3) should NOT leak into the new payload
+    expect(payload.correctAnswer).toBe('42');
+    expect('content' in payload).toBe(false);
   });
 });
 

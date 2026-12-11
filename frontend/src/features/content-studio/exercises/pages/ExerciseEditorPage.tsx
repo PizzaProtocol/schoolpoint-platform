@@ -769,6 +769,14 @@ export const ExerciseEditorPage: React.FC = () => {
       setPdfSaveError('Только черновик можно редактировать. Создайте новую версию.');
       return;
     }
+    // Prevent saving corrupted questionText (empty or auto-generated "Вопрос N")
+    // This can happen when a question was saved with empty canvas in the composer.
+    // The fix requires restoring the condition in the QuestionComposer first.
+    const isAutoTitle = /^Вопрос \d+$/.test(cv.questionText ?? '');
+    if (!cv.questionText?.trim() || isAutoTitle) {
+      setPdfSaveError('Условие задания отсутствует или повреждено. Откройте редактор вопроса и добавьте условие на холст перед переименованием.');
+      return;
+    }
     setQuestionTitlePendingId(questionId);
     try {
       await updateQuestionTitleMutation.mutateAsync({

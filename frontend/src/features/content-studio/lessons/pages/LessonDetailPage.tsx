@@ -137,6 +137,11 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
 
   const handleDeleteConfirm = () => {
     if (!lesson) return;
+    // Если в уроке есть активности — удаление заблокировано на бэкенде (409),
+    // поэтому не позволяем подтвердить удаление с активностями.
+    if (lesson.activities && lesson.activities.length > 0) {
+      return;
+    }
     deleteLesson.mutate(lesson.id, {
       onSuccess: () => navigate(contentTopicLessonsRoute(lesson.topicId)),
     });
@@ -275,7 +280,11 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
       <ConfirmDialog
         open={deleteOpen}
         title="Удаление урока"
-        message={`Вы уверены, что хотите удалить урок "${lesson?.title}"?`}
+        message={
+          lesson?.activities && lesson.activities.length > 0
+            ? `В уроке "${lesson.title}" есть активности (${lesson.activities.length}). Сначала удалите их, затем удалите урок.`
+            : `Вы уверены, что хотите удалить урок "${lesson?.title ?? ''}"?`
+        }
         confirmLabel="Удалить"
         confirmColor="error"
         isPending={deleteLesson.isPending}

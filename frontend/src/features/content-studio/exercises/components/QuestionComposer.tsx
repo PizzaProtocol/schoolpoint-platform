@@ -61,7 +61,7 @@ import {
   extractPlaceholderSettingsFromInputs,
   isChoiceType,
 } from '../../questions/types/Question';
-import { DIRECT_ANSWER_TYPES, isDirectAnswerType, buildQuestionPayloadFields } from './questionPayload';
+import { DIRECT_ANSWER_TYPES, isDirectAnswerType, isCanvasConditionType, buildQuestionPayloadFields, buildQuestionText, type QuestionPayloadFields } from './questionPayload';
 import { makeGap } from './makeGap';
 import { FillGapsInlineEditor, type FillGapsInlineEditorHandle } from './FillGapsInlineEditor';
 import { SentenceBuilderEditor } from './SentenceBuilderEditor';
@@ -809,6 +809,13 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
   }, [block]);
 
   useEffect(() => {
+    // A block that is opened again (or unmounted) must never inherit a
+    // delayed collapse armed by its previous blur. Besides cancelling the
+    // timer here, the cleanup runs on unmount as well.
+    if (mathBlurTimerRef.current != null) {
+      clearTimeout(mathBlurTimerRef.current);
+      mathBlurTimerRef.current = null;
+    }
     if (isMathFocused && mathInputRef.current) {
       const el = mathInputRef.current;
       requestAnimationFrame(() => {
@@ -818,6 +825,12 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
         setMathCursor(len);
       });
     }
+    return () => {
+      if (mathBlurTimerRef.current != null) {
+        clearTimeout(mathBlurTimerRef.current);
+        mathBlurTimerRef.current = null;
+      }
+    };
   }, [isMathFocused]);
 
   const syncMathCursor = useCallback(() => {
@@ -1089,6 +1102,13 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
                   inputRef={mathInputRef}
                   value={mathInput}
                   onChange={(e) => {
+                    // Any edit is an active interaction with this block:
+                    // cancel a delayed collapse inherited from the previous
+                    // blur so it cannot unmount the input mid-change.
+                    if (mathBlurTimerRef.current != null) {
+                      clearTimeout(mathBlurTimerRef.current);
+                      mathBlurTimerRef.current = null;
+                    }
                     setMathInput(e.target.value);
                     onChange(block.id, { ...block, latex: e.target.value });
                     // DOM-узел уже содержит новое значение — детектим `\`-токен сразу.
@@ -1158,7 +1178,19 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
                   </Typography>
                 )}
                 {mathInput && (
-                  <Box sx={{ py: 1, display: 'flex', justifyContent: 'center', borderTop: `1px solid ${S.border}`, mt: 0.5 }}>
+                  <Box
+                    onMouseDown={(e) => {
+                      // Clicking the inline preview is part of editing the
+                      // focused formula, not a request to collapse it.
+                      e.preventDefault();
+                      if (mathBlurTimerRef.current != null) {
+                        clearTimeout(mathBlurTimerRef.current);
+                        mathBlurTimerRef.current = null;
+                      }
+                      mathInputRef.current?.focus();
+                    }}
+                    sx={{ py: 1, display: 'flex', justifyContent: 'center', borderTop: `1px solid ${S.border}`, mt: 0.5 }}
+                  >
                     <EquationPreview latex={mathInput} displayMode={block.displayMode ?? true} />
                   </Box>
                 )}
@@ -1767,7 +1799,7 @@ function validateFillGapsState(state: ComposerState): string | null {
   return null;
 }
 
-function validateComposerState(state: ComposerState): string | null {
+export function validateComposerState(state: ComposerState): string | null {
   if (state.questionType === 'SENTENCE_BUILDER') {
     const result = validateSentenceTokens(state.sentenceTokens);
     if (!result.isValid) {
@@ -1782,10 +1814,13 @@ function validateComposerState(state: ComposerState): string | null {
     const validOptions = state.choiceOptions.filter((o) => o.text.trim().length > 0);
     if (validOptions.length < 2) return 'Добавьте минимум 2 варианта ответа с текстом';
     if (!validOptions.some((o) => o.isCorrect)) return 'Отметьте хотя бы один вариант как правильный';
+    // Choice types also use the canvas for the question text (condition)
+    if (!buildQuestionText(state.contentBlocks).trim()) return 'Добавьте условие задания';
     return null;
   }
 
-  if (isDirectAnswerType(state.questionType)) {
+  if (isCanvasConditionType(state.questionType)) {
+    if (!buildQuestionText(state.contentBlocks).trim()) return 'Добавьте условие задания';
     if (!state.correctAnswer || !state.correctAnswer.trim()) return 'Укажите правильный ответ';
     return null;
   }
@@ -1812,6 +1847,7 @@ interface BlockRemovalResult {
   contentBlocks: ContentBlock[];
   correctAnswersByPlaceholder: Record<string, string[]>;
   placeholderSettings: Record<string, PlaceholderSettings>;
+  correctAnswer: string;
 }
 
 /**
@@ -1832,7 +1868,7 @@ interface BlockRemovalResult {
  * Для вопросов, загруженных с сервера, исходный текст неизвестен (бэкенд его
  * не хранит) — тогда используется первый вариант ответа.
  */
-function removeBlockFromState(state: ComposerState, id: string): BlockRemovalResult | null {
+export function removeBlockFromState(state: ComposerState, id: string): BlockRemovalResult | null {
   const blocks = state.contentBlocks;
   const idx = blocks.findIndex((b) => b.id === id);
   if (idx === -1) return null;
@@ -1876,7 +1912,11 @@ function removeBlockFromState(state: ComposerState, id: string): BlockRemovalRes
   const placeholderSettings = { ...state.placeholderSettings };
   delete placeholderSettings[id];
 
-  return { contentBlocks, correctAnswersByPlaceholder, placeholderSettings };
+  // Clear correctAnswer when removing the last math block and no other content blocks remain
+  const correctAnswer =
+    removed.type === 'math' && contentBlocks.length === 0 ? '' : state.correctAnswer;
+
+  return { contentBlocks, correctAnswersByPlaceholder, placeholderSettings, correctAnswer };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2147,7 +2187,11 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     if (!next) return;
 
     setState((prev) => ({ ...prev, ...next }));
-    recordHistorySnapshot(next);
+    recordHistorySnapshot({
+      contentBlocks: next.contentBlocks,
+      correctAnswersByPlaceholder: next.correctAnswersByPlaceholder,
+      placeholderSettings: next.placeholderSettings,
+    });
   }, [state, recordHistorySnapshot]);
 
   const moveBlock = useCallback((fromId: string, toIndex: number) => {
@@ -2564,7 +2608,13 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
       ? existingQuestion.currentVersion.title
       : `Вопрос ${questionIndex != null ? questionIndex + 1 : 1}`;
 
-    const payloadFields = buildQuestionPayloadFields(state, autoTitle);
+    let payloadFields: QuestionPayloadFields;
+    try {
+      payloadFields = buildQuestionPayloadFields(state, autoTitle);
+    } catch (err: unknown) {
+      setSubmitError(err instanceof Error ? err.message : 'Ошибка формирования вопроса');
+      return;
+    }
 
     if (isEditMode && existingQuestion?.currentVersion) {
       const cv = existingQuestion.currentVersion;
