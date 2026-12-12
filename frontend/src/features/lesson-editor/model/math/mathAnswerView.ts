@@ -400,9 +400,24 @@ export function buildDivisionSolutionLines(
   lines.push('Вычисляем числители и знаменатели:');
   lines.push(`$${resultNum}$`);
 
-  if (reduction) {
-    lines.push(`Сокращаем дробь на ${reduction.divisor}:`);
-    lines.push(`$${reduction.latex}$`);
+  // Добавляем ВСЕ оставшиеся шаги после DIVIDE (REDUCE_FRACTION, EXTRACT_WHOLE_PART, CONVERT_TO_MIXED_NUMBER)
+  const divideIndex = steps.findIndex((step) => step.rule === 'DIVIDE');
+  const remainingSteps = steps.slice(divideIndex + 1);
+
+  for (const step of remainingSteps) {
+    if (step.rule === 'REDUCE_FRACTION') {
+      const reduction = getReductionFormula(step);
+      if (reduction) {
+        lines.push(`Сокращаем дробь на ${reduction.divisor}:`);
+        lines.push(`$${reduction.latex}$`);
+      }
+    } else if (step.rule === 'EXTRACT_WHOLE_PART') {
+      lines.push('Выделяем целую часть:');
+      lines.push(`$${step.latex}$`);
+    } else if (step.rule === 'CONVERT_TO_MIXED_NUMBER') {
+      lines.push('Преобразуем в смешанное число:');
+      lines.push(`$${step.latex}$`);
+    }
   }
 
   return lines;

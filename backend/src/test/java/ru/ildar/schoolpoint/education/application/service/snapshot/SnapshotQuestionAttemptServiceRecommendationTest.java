@@ -265,7 +265,7 @@ class SnapshotQuestionAttemptServiceRecommendationTest extends AbstractPostgresI
         ExerciseSnapshotV2.TaskSnapshot task = new ExerciseSnapshotV2.TaskSnapshot(
                 taskId, 1, "EXPRESSION", null, null, null, null, List.of(option));
         ExerciseSnapshotV2.QuestionSnapshotV2 question = new ExerciseSnapshotV2.QuestionSnapshotV2(
-                questionId, "Test", "Test question", null, "EXPRESSION", 2, points,
+                questionId, "Test", "Test question", null, "EXPRESSION", 2, points, null,
                 List.of(task), List.of(option));
         ExerciseSnapshotV2 snapshot = new ExerciseSnapshotV2(
                 2, 1L, "EX-1", "Test Exercise", "Test", "QUIZ", "PUBLISHED", 10, 10,

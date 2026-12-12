@@ -70,7 +70,7 @@ describe('5.6 Integration with "=" mechanism', () => {
       { input: '2/3 × 3/4', expectedSteps: 3 },
       { input: '1/3 + 1/6', expectedSteps: 3 },
       { input: '2/7 + 3/7', expectedSteps: 2 },
-      { input: '5/4', expectedSteps: 2 },
+      { input: '5/4', expectedSteps: 3 },
     ];
 
     for (const tc of testCases) {
@@ -118,10 +118,11 @@ describe('5.6 Integration with "=" mechanism', () => {
       expect(rules).toContain('REDUCE_FRACTION');
     });
 
-    it('handles "5/4" single fraction (NORMALIZE_FRACTION + CONVERT_TO_MIXED_NUMBER)', () => {
+    it('handles "5/4" single fraction (NORMALIZE_FRACTION + EXTRACT_WHOLE_PART + CONVERT_TO_MIXED_NUMBER)', () => {
       const steps = stepsOf('5/4');
       const rules = steps.map(s => s.rule);
       expect(rules).toContain('NORMALIZE_FRACTION');
+      expect(rules).toContain('EXTRACT_WHOLE_PART');
       expect(rules).toContain('CONVERT_TO_MIXED_NUMBER');
     });
 

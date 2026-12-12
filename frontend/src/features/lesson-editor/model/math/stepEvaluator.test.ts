@@ -98,7 +98,15 @@ describe('step evaluation', () => {
       expect(step!.phase).toBe('reduced_fraction');
       expect(step!.latex).toBe('\\frac{21}{2}');
 
-      // Third = press: mixed number
+      // Third = press: extract the whole part (division with remainder).
+      state = advanceStep(state);
+      step = getCurrentStep(state);
+      expect(step).not.toBeNull();
+      expect(step!.phase).toBe('mixed_number');
+      expect(step!.latex).toBe('21\\div2=10\\ (\\text{ост.}\\ 1)');
+      expect(isAtFinalStep(state)).toBe(false);
+
+      // Fourth = press: final mixed-number representation.
       state = advanceStep(state);
       step = getCurrentStep(state);
       expect(step).not.toBeNull();

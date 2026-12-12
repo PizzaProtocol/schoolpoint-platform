@@ -257,7 +257,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     // and arms the 150ms blur-collapse timer, which unmounts it mid-scenario
     // and silently drops the change below (stale `1` in CI).
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
+      fireEvent.mouseDown(canvasPreview());
     }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(input, { target: { value: '' } });
@@ -277,7 +277,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
       const opener =
         screen.queryByText('Нажмите, чтобы ввести пример') ?? canvasPreview();
-      await user.click(opener);
+      fireEvent.mouseDown(opener);
     }
     const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
     // Используем fireEvent.change вместо user.clear/type, так как таймер blur (150ms)
@@ -376,7 +376,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     // blurs the focused input and the 150ms blur-collapse timer unmounts it
     // mid-scenario, silently dropping the change below.
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
+      fireEvent.mouseDown(canvasPreview());
     }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(input, { target: { value: '' } });
@@ -394,7 +394,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
       const opener =
         screen.queryByText('Нажмите, чтобы ввести пример') ?? canvasPreview();
-      await user.click(opener);
+      fireEvent.mouseDown(opener);
     }
     const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
     fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
@@ -705,11 +705,11 @@ describe('explicit = gate (no = → formula only)', () => {
     });
     expect(screen.queryByTestId('math-computed-answer')).toBeNull();
 
-    // Add = → final result appears in the right column.
-    await user.click(canvasPreview());
-    // The blur-collapse timer can swallow the open: re-open if needed.
+    // Add = → final result appears in the right column. Open the editor with
+    // a synchronous mousedown only when it is actually closed; clicking the
+    // preview of an already-open input used to arm the 150ms blur timer.
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
+      fireEvent.mouseDown(canvasPreview());
     }
     const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
     // Deterministic '=' insertion: real keystrokes race the blur-collapse
@@ -733,20 +733,18 @@ describe('explicit = gate (no = → formula only)', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
     });
-    await user.click(canvasPreview());
+    // The assign click blurred the formula and armed the 150ms collapse.
+    // Wait for that collapse before reopening, otherwise the timer can
+    // unmount the input between the click and the atomic change below.
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Математическое выражение (LaTeX)')).toBeNull();
+    });
+    fireEvent.mouseDown(canvasPreview());
     const liveInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    await user.clear(liveInput);
-    // `clear` may drop focus (blur-collapse timer unmounts the input):
-    // re-focus the math field before typing so keystrokes reach it.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
-    }
-    const focusedInput =
-      (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
     // Atomic rewrite (not keystrokes): under load the blur-collapse timer
     // can remount the input mid-typing and the tail keystrokes are lost,
     // committing a partial prefix (e.g. '10' → stale final '10').
-    fireEvent.change(focusedInput, { target: { value: '10 / 10' } });
+    fireEvent.change(liveInput, { target: { value: '10 / 10' } });
     await waitFor(
       () => {
         expect(screen.queryByTestId('math-computed-answer')).toBeNull();
@@ -762,7 +760,7 @@ describe('explicit = gate (no = → formula only)', () => {
     // The blur-collapse timer (150ms) may have unmounted the input back
     // into the KaTeX preview — re-open the editor if needed.
     if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
+      fireEvent.mouseDown(canvasPreview());
     }
     const reliveInput =
       (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;

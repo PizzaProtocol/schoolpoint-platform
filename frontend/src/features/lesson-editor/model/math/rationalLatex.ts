@@ -24,6 +24,59 @@ export function rationalToLatex(r: Rational | EngineRational): string {
 }
 
 /**
+ * Converts a fraction (numerator, denominator) to mixed number LaTeX if it's an improper fraction.
+ * Proper fractions (|n| < d) are returned as-is via rationalToLatex.
+ * Integers (d === 1) are returned as plain numbers.
+ * The fraction is REDUCED first (matching the final step engine behavior).
+ * This is used for DISPLAY of correctAnswer only — never for intermediate computation steps.
+ */
+export function fractionToMixedLatex(n: bigint, d: bigint): string {
+  if (d === 1n) return String(n);
+  if (d === 0n) return `\\frac{${String(n)}}{${String(d)}}`; // Let KaTeX handle division by zero visually
+  
+  // Reduce the fraction first (matching the step engine's final result)
+  const g = gcd(n < 0n ? -n : n, d);
+  const reducedN = n / g;
+  const reducedD = d / g;
+  
+  const absN = reducedN < 0n ? -reducedN : reducedN;
+  if (absN < reducedD) {
+    // Proper fraction — render as simple fraction
+    return rationalToLatex({ n: reducedN, d: reducedD });
+  }
+  
+  // Improper fraction — convert to mixed number
+  const whole = absN / reducedD;
+  const remainder = absN % reducedD;
+  
+  if (remainder === 0n) {
+    // Exact integer
+    return reducedN < 0n ? String(-whole) : String(whole);
+  }
+  
+  const fracPart = rationalToLatex({ n: remainder, d: reducedD });
+  const core = `${String(whole)}${fracPart}`;
+  
+  if (reducedN < 0n) {
+    // Negative mixed number: -(whole + fraction)
+    return `-\\left(${core}\\right)`;
+  }
+  return core;
+}
+
+/** Greatest common divisor (always ≥ 0). */
+function gcd(a: bigint, b: bigint): bigint {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x;
+}
+
+/**
  * Canonical `correctAnswer` text → display LaTeX, or `null` when the value is
  * not a mathematical one.
  *
@@ -76,7 +129,7 @@ export function canonicalAnswerToLatex(answer: string): string | null {
     const [, num, den] = fraction;
     const d = BigInt(den);
     if (d === 0n) return null;
-    return rationalToLatex({ n: BigInt(num), d });
+    return fractionToMixedLatex(BigInt(num), d);
   }
 
   return null;

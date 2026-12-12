@@ -1,4 +1,4 @@
-import { useState, useMemo, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, type ReactNode } from 'react';
 import {
   Box,
   Typography,
@@ -11,7 +11,7 @@ import type { TaskNode } from '../model/types';
 
 import { EquationPreview } from '../../lesson-editor/blocks/math/MathBlock';
 import { ParagraphNodesView } from '../../lesson-editor/components/InlineNodesView';
-import { useTaskEditorDocument } from '../model/editorStore';
+import { useTaskEditorDocument, useTaskEditorStore } from '../model/editorStore';
 import { INPUT_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
 import { parseExplanation } from './parseExplanation';
 
@@ -202,7 +202,20 @@ function ExplanationPreview({ value }: { value: string }): ReactNode {
 export function QuestionCard(): ReactNode {
   const theme = useTheme();
   const doc = useTaskEditorDocument();
+  const setExplanation = useTaskEditorStore((s) => s.setExplanation);
   const { data: currentQuestion } = useQuestion(doc.questionId);
+
+  // Гидратация объяснения из API, если в документе оно ещё пустое.
+  // Не перезаписываем локальные правки пользователя.
+  useEffect(() => {
+    if (
+      currentQuestion?.currentVersion?.explanation &&
+      !doc.explanation
+    ) {
+      setExplanation(currentQuestion.currentVersion.explanation);
+    }
+  }, [currentQuestion?.currentVersion?.explanation, doc.explanation, setExplanation]);
+
   const isSentenceBuilder = currentQuestion?.currentVersion?.questionType === 'SENTENCE_BUILDER';
 
   const contentNodes = doc.nodes;
@@ -266,24 +279,26 @@ export function QuestionCard(): ReactNode {
           <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', textAlign: 'center' }}>
             Слова для сборки будут перемешаны для ученика автоматически.
           </Typography>
-          {doc.explanation.trim().length > 0 && (
-            <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
-              <Typography
-                variant="caption"
-                sx={{
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.5,
-                  color: 'text.secondary',
-                  fontWeight: 600,
-                  display: 'block',
-                  mb: 1,
-                }}
-              >
-                Объяснение
-              </Typography>
-              <ExplanationPreview value={doc.explanation} />
-            </Box>
-          )}
+          {(() => {
+            return doc.explanation.trim().length > 0 && (
+              <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.5,
+                    color: 'text.secondary',
+                    fontWeight: 600,
+                    display: 'block',
+                    mb: 1,
+                  }}
+                >
+                  Объяснение
+                </Typography>
+                <ExplanationPreview value={doc.explanation} />
+              </Box>
+            );
+          })()}
         </Box>
       </Box>
     );
@@ -349,24 +364,26 @@ export function QuestionCard(): ReactNode {
         )}
 
         {/* Explanation area */}
-        {doc.explanation.trim().length > 0 && (
-          <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
-            <Typography
-              variant="caption"
-              sx={{
-                textTransform: 'uppercase',
-                letterSpacing: 0.5,
-                color: 'text.secondary',
-                fontWeight: 600,
-                display: 'block',
-                mb: 1,
-              }}
-            >
-              Объяснение
-            </Typography>
-            <ExplanationPreview value={doc.explanation} />
-          </Box>
-        )}
+        {(() => {
+          return doc.explanation.trim().length > 0 && (
+            <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+              <Typography
+                variant="caption"
+                sx={{
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.5,
+                  color: 'text.secondary',
+                  fontWeight: 600,
+                  display: 'block',
+                  mb: 1,
+                }}
+              >
+                Объяснение
+              </Typography>
+              <ExplanationPreview value={doc.explanation} />
+            </Box>
+          );
+        })()}
       </Box>
     </Box>
   );

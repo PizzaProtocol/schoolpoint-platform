@@ -16,6 +16,8 @@ import { useCanvasPaneWidth, useCanvasVisiblePane } from '../../components/Canva
 import type { QuestionReferenceBlock } from '../../model/types';
 import type { BlockDefinition } from '../../registry/blockRegistry';
 import { useQuestion } from '../../../content-studio/questions/hooks/useQuestions';
+import { useMathStepEvaluation } from '../../blocks/math/useMathStepEvaluation';
+import { buildStepsExplanationText } from '../../model/math/mathAnswerView';
 import type {
   InputContentElement,
   InputDefinition,
@@ -53,6 +55,8 @@ import { InlineInputQuestionRenderer } from '../../../student/components/InlineI
 import { LocalCheckFeedback } from './LocalCheckFeedback';
 import type { LocalCheckDetail } from './LocalCheckFeedback';
 
+const EMPTY_SENTENCE_TOKENS: SentenceToken[] = [];
+
 /**
  * Render question text with inline KaTeX support.
  * Uses parseExplanation to split mixed text + LaTeX delimiters ($...$, $$...$$)
@@ -80,6 +84,12 @@ function QuestionText({ text }: { text: string }): ReactNode {
       })}
     </>
   );
+}
+
+function legacyNumberMathSource(version: QuestionVersionResponse | null | undefined): string | null {
+  if (version?.questionType !== 'NUMBER' || version.content != null) return null;
+  const match = /^\s*(\${1,2})([\s\S]+?)\1\s*$/.exec(version.questionText);
+  return match?.[2]?.trim() ?? null;
 }
 
 /**
@@ -744,6 +754,29 @@ export function QuestionReferenceCard({
   const { data: question, isLoading, error } = useQuestion(block.data.questionId);
   const [sentenceAnswer, setSentenceAnswer] = useState<{ tokenIds: string[] }>({ tokenIds: [] });
   const [sentenceResult, setSentenceResult] = useState<'CORRECT' | 'INCORRECT' | null>(null);
+  const [generatedExplanation, setGeneratedExplanation] = useState<string | null>(null);
+  const mathSource = useMemo((): string => {
+    const version = question?.currentVersion ?? question?.publishedVersion;
+    const mathParts = questionDisplayParts(version)
+      .filter((part) => part.kind === 'math')
+      .map((part) => part.latex);
+    if (mathParts.length > 0) return mathParts.join(' ');
+
+    // Legacy NUMBER questions store display LaTeX in questionText, not content.
+    return legacyNumberMathSource(version) ?? '';
+  }, [question]);
+  const mathStep = useMathStepEvaluation(mathSource);
+  const canGenerateSteps = mathStep.analysis?.status === 'ok';
+
+  // Генерация пошагового решения
+  const handleGenerateSteps = useCallback(() => {
+    if (!canGenerateSteps) return;
+    const text = buildStepsExplanationText([{ index: 1, analysis: mathStep.analysis }]);
+    if (text) {
+      setGeneratedExplanation(text);
+    }
+  }, [canGenerateSteps, mathStep.analysis]);
+
   // ── Hooks must be unconditional (Rules of Hooks) ──
   const lessonEditorCtx = useContext(LessonEditorContext);
   const lessonId = lessonEditorCtx?.lessonId ?? null;
@@ -786,7 +819,7 @@ export function QuestionReferenceCard({
   const versionEarly = question?.currentVersion ?? question?.publishedVersion;
   const questionTypeEarly = versionEarly?.questionType;
   const isSentenceBuilderEarly = questionTypeEarly === 'SENTENCE_BUILDER';
-  const sentenceTokensEarly = versionEarly?.sentenceBuilderContent?.tokens ?? [];
+  const sentenceTokensEarly = versionEarly?.sentenceBuilderContent?.tokens ?? EMPTY_SENTENCE_TOKENS;
   const canonicalTextEarly = sentenceTokensEarly.map((t) => t.text).join(' ');
   const questionTextEarly = versionEarly?.questionText ?? 'Без текста';
   const displayTitleEarly = isSentenceBuilderEarly
@@ -842,10 +875,10 @@ export function QuestionReferenceCard({
    * в библиотеке: `activityId`/`questionId` — ссылки, не владение.
    * Явное удаление Activity — отдельная операция (LessonActivitiesWorkspace).
    */
-  const handleDelete = () => {
+  const handleDelete = useCallback(() => {
     if (!window.confirm(`Удалить задание "${finalDisplayTitleEarly}"?`)) return;
     useEditorStore.getState().deleteBlock(block.id);
-  };
+  }, [block.id, finalDisplayTitleEarly]);
 
   // «Переместить наверх» for this block only (QUESTION_REFERENCE of the
   // exercise). Uses the shared canonical commit (setBlockPositions +
@@ -866,23 +899,12 @@ export function QuestionReferenceCard({
   const canMoveToTop = isInsideLessonEditor && lessonId != null && !storeReadOnly;
   const handleMoveToTop = () => {
     const storeReadOnlyAtClick = useEditorStore.getState().readOnly;
-    console.log('[MoveToTop] click handler start', {
-      blockId: block.id,
-      lessonId,
-      storeReadOnly: storeReadOnlyAtClick,
-      isPinnedOverlayCard,
-      visiblePane: visiblePane?.(),
-      isCanvasBlock,
-    });
     if (lessonId == null) {
-      console.log('[MoveToTop] early return: lessonId is null');
       return;
     }
     if (storeReadOnlyAtClick) {
-      console.log('[MoveToTop] early return: store.readOnly is true');
       return;
     }
-    console.log('[MoveToTop] calling commitMoveToTop');
     commitMoveToTop(block.id, lessonId, measureBlock, {
       pinned: isPinnedOverlayCard,
       visible: visiblePane?.(),
@@ -1247,6 +1269,57 @@ export function QuestionReferenceCard({
           Поля ввода недоступны: у версии вопроса нет структурированного содержимого.
         </Typography>
       ) : null}
+
+      {/* Кнопка «Вставить шаги» */}
+      <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+        {!generatedExplanation ? (
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={handleGenerateSteps}
+            disabled={!canGenerateSteps}
+            sx={{ textTransform: 'none' }}
+          >
+            Вставить шаги
+          </Button>
+        ) : (
+          <Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+              <Typography variant="caption" sx={{ textTransform: 'uppercase', fontWeight: 600 }}>
+                Объяснение
+              </Typography>
+              <Button size="small" onClick={() => setGeneratedExplanation(null)}>
+                Скрыть
+              </Button>
+            </Box>
+            <Box sx={{ fontSize: '0.9375rem', lineHeight: 1.7 }}>
+              {parseExplanation(generatedExplanation).map((seg, i) => {
+                if (seg.type === 'text') {
+                  const lines = seg.content.split('\n');
+                  return lines.map((line, j) => (
+                    <Box key={`${i}-${j}`} component="span">
+                      {j > 0 && <br />}
+                      {line}
+                    </Box>
+                  ));
+                }
+                return (
+                  <Box
+                    key={i}
+                    dangerouslySetInnerHTML={{ __html: seg.html }}
+                    sx={{ display: 'block', textAlign: 'center', my: 0.5 }}
+                  />
+                );
+              })}
+            </Box>
+          </Box>
+        )}
+        {mathStep.analysis && !canGenerateSteps ? (
+          <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
+            Выражение не распознано, пошаговое решение недоступно
+          </Typography>
+        ) : null}
+      </Box>
     </QuestionCardShell>
   );
 }

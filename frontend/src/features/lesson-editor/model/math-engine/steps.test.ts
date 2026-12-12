@@ -117,13 +117,14 @@ describe('step engine — structured rules and intermediate ASTs', () => {
       'MULTIPLY_FRACTIONS',
       'MULTIPLY',
       'REDUCE_FRACTION',
+      'EXTRACT_WHOLE_PART',
       'CONVERT_TO_MIXED_NUMBER',
     ]);
     expect(steps[0]!.latex).toBe('\\frac{4}{1}');
     expect(steps[1]!.latex).toBe('\\frac{4\\times3}{1\\times8}');
     expect(valueOf(steps[2]!.after)).toEqual({ n: 12n, d: 8n });
     expect(steps[3]!.latex).toBe('\\frac{3}{2}');
-    expect(steps[4]!.latex).toBe('1\\frac{1}{2}');
+    expect(steps[5]!.latex).toBe('1\\frac{1}{2}');
   });
 
   it('a parenthesised fraction factor is NOT rewritten (3 × (2/9) keeps one shape)', () => {
@@ -170,10 +171,11 @@ describe('step engine — structured rules and intermediate ASTs', () => {
     expect(steps.map((s) => s.rule)).toEqual([
       'ADD_NUMERATORS',
       'ADD_FRACTIONS',
+      'EXTRACT_WHOLE_PART',
       'CONVERT_TO_MIXED_NUMBER',
     ]);
-    expect(valueOf(steps[2]!.after)).toEqual({ n: 21n, d: 2n });
-    expect(steps[2]!.latex).toBe('10\\frac{1}{2}');
+    expect(valueOf(steps[3]!.after)).toEqual({ n: 21n, d: 2n });
+    expect(steps[3]!.latex).toBe('10\\frac{1}{2}');
   });
 
   it('each step carries an id, a rule, before/after trees, and an explanation', () => {

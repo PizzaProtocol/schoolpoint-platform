@@ -16,6 +16,7 @@ const RU_EXPLANATIONS: Record<CalculationRule, string> = {
   REDUCE_FRACTION: 'Сократили дробь',
   CONVERT_TO_INTEGER: 'Получаем целое число',
   CONVERT_TO_MIXED_NUMBER: 'Преобразуем в смешанное число',
+  EXTRACT_WHOLE_PART: 'Выделяем целую часть',
   WRITE_AS_FRACTION: 'Записываем целое как дробь',
   NORMALIZE_FRACTION: 'Приводим дробь к стандартному виду',
   ADD_FRACTIONS: 'Сложили дроби',

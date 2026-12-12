@@ -86,6 +86,21 @@ export const DIRECT_ANSWER_TYPES: ReadonlySet<QuestionType> = new Set(['NUMBER',
 export const isDirectAnswerType = (type: QuestionType): boolean => DIRECT_ANSWER_TYPES.has(type);
 
 /**
+ * Types that use the canvas for the task condition (questionText) and must not
+ * fall back to autoTitle. These are the types where the canvas represents the
+ * task statement that students see.
+ * Includes direct-answer types and the "contract gap" types that also use correctAnswer.
+ */
+export const CANVAS_CONDITION_TYPES: ReadonlySet<QuestionType> = new Set([
+  'NUMBER',
+  'SHORT_TEXT',
+  'EXPRESSION',
+  'FILL_IN_BLANKS',
+]);
+
+export const isCanvasConditionType = (type: QuestionType): boolean => CANVAS_CONDITION_TYPES.has(type);
+
+/**
  * Types whose payload carries the structured document (`content`).
  *
  * Only INPUT and FILL_GAPS are accepted by the backend `QuestionContentValidator`.
@@ -154,6 +169,17 @@ export function buildQuestionPayloadFields(
   autoTitle: string,
 ): QuestionPayloadFields {
   const questionText = buildQuestionText(state.contentBlocks);
+
+  // Types that use the canvas for the task condition must never silently become
+  // "Вопрос N" — validation blocks the save earlier, and this is a defence-in-depth
+  // guard so the payload builder never fabricates a title as the condition.
+  if (isCanvasConditionType(state.questionType) && !questionText.trim()) {
+    throw new Error(
+      `Нельзя сохранить вопрос типа ${state.questionType} без условия задания: ` +
+        'добавьте пример или текст на холст.',
+    );
+  }
+
   const base = {
     title: autoTitle,
     questionText: questionText || autoTitle,

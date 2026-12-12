@@ -170,6 +170,35 @@ export function clearUnavailableExampleSections(
 }
 
 /**
+ * Drop every `Пример N:` section whose position is NOT among
+ * `activeExampleIndices` (the math blocks still on the canvas). The general
+ * (unbound) section and orphan markers of unknown positions are never touched
+ * — they are not bound to any existing example.
+ *
+ * Used when the canvas shrinks (a math block was deleted): the section that
+ * was bound to the removed block's position must not keep dangling in the
+ * single `explanation` string.
+ *
+ * Returns the input unchanged when there is nothing to prune.
+ */
+export function pruneExplanationSections(
+  raw: string,
+  activeExampleIndices: readonly number[],
+): string {
+  const active = new Set(activeExampleIndices);
+  const sections = splitExplanationSections(raw);
+  let changed = false;
+  for (const position of [...sections.byExample.keys()]) {
+    if (!active.has(position)) {
+      sections.byExample.delete(position);
+      changed = true;
+    }
+  }
+  if (!changed) return raw;
+  return joinExplanationSections(sections);
+}
+
+/**
  * All math content blocks in canvas order (insights joined where present).
  * Blocks without insights (no `=` yet) still get an accordion — teachers
  * can write manual explanations before generating steps.

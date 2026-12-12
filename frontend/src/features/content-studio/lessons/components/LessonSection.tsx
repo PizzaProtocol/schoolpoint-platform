@@ -148,6 +148,11 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
 
   const handleDeleteConfirm = useCallback(() => {
     if (!deleteLessonTarget) return;
+    // Если в уроке есть активности — удаление заблокировано на бэкенде (409),
+    // поэтому не позволяем подтвердить удаление с активностями.
+    if (deleteLessonTarget.activities && deleteLessonTarget.activities.length > 0) {
+      return;
+    }
     setDeleteError(null);
     deleteLesson.mutate(deleteLessonTarget.id, {
       onSuccess: () => setDeleteLessonTarget(null),
@@ -270,6 +275,7 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
                 onDelete={() => setDeleteLessonTarget(lesson)}
               />
             ))}
+
           </Box>
         )}
       </Box>
@@ -278,7 +284,11 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
       <ConfirmDialog
         open={!!deleteLessonTarget}
         title="Удаление урока"
-        message={`Вы уверены, что хотите удалить урок "${deleteLessonTarget?.title ?? UNTITLED_LESSON_LABEL}"?`}
+        message={
+          deleteLessonTarget?.activities && deleteLessonTarget.activities.length > 0
+            ? `В уроке «${deleteLessonTarget.title ?? UNTITLED_LESSON_LABEL}» есть активности (${deleteLessonTarget.activities.length}). Сначала удалите их, затем удалите урок.`
+            : `Вы уверены, что хотите удалить урок "${deleteLessonTarget?.title ?? UNTITLED_LESSON_LABEL}"?`
+        }
         confirmLabel="Удалить"
         confirmColor="error"
         isPending={deleteLesson.isPending}
@@ -311,6 +321,8 @@ interface LessonRowProps {
 const LessonRow: React.FC<LessonRowProps> = ({ lesson, canEdit, canDelete, onDelete }) => {
   const navigate = useNavigate();
   const title = lesson.title ?? UNTITLED_LESSON_LABEL;
+  const activitiesCount = lesson.activities?.length ?? 0;
+  const hasActivities = activitiesCount > 0;
 
   const openLesson = useCallback(() => {
     navigate(contentLessonRoute(lesson.topicId, lesson.id));
@@ -388,11 +400,15 @@ const LessonRow: React.FC<LessonRowProps> = ({ lesson, canEdit, canDelete, onDel
       {(canEdit || canDelete) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pr: 1, flexShrink: 0 }}>
           {canDelete && (
-            <Tooltip title="Удалить урок" placement="top">
+            <Tooltip
+              title={hasActivities ? 'Сначала удалите активности из урока' : 'Удалить урок'}
+              placement="top"
+            >
               <IconButton
                 size="small"
                 color="error"
                 aria-label={`Удалить урок: ${title}`}
+                disabled={hasActivities}
                 onClick={(e) => { e.stopPropagation(); onDelete(); }}
               >
                 <DeleteIcon fontSize="small" />

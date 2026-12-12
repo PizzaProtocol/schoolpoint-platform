@@ -4,6 +4,7 @@ import {
   clearUnavailableExampleSections,
   joinExplanationSections,
   mathExampleIndexOf,
+  pruneExplanationSections,
   setExampleSection,
   setGeneralSection,
   splitExplanationSections,
@@ -216,5 +217,47 @@ describe('clearUnavailableExampleSections', () => {
     const withUnknown = 'Пример 1:\n$10$\n\nПример 7:\n$70$';
     const next = clearUnavailableExampleSections(withUnknown, [{ index: 1, available: false }]);
     expect(next).toBe('Пример 7:\n$70$');
+  });
+});
+
+describe('pruneExplanationSections', () => {
+  const both = 'Общий текст\n\nПример 1:\n$10$\n\nПример 2:\n$20$\n\nПример 3:\n$30$';
+
+  it('keeps everything when all sections are still active', () => {
+    const next = pruneExplanationSections(both, [1, 2, 3]);
+    expect(next).toBe(both);
+  });
+
+  it('drops the section of a deleted example, keeping the others', () => {
+    const next = pruneExplanationSections(both, [1, 3]);
+    expect(next).toContain('Общий текст');
+    expect(next).toContain('Пример 1:\n$10$');
+    expect(next).toContain('Пример 3:\n$30$');
+    expect(next).not.toContain('Пример 2:');
+    expect(next).not.toContain('$20$');
+  });
+
+  it('drops every example section when nothing is active', () => {
+    const next = pruneExplanationSections(both, []);
+    expect(next).toBe('Общий текст');
+  });
+
+  it('preserves the general (unbound) section', () => {
+    const next = pruneExplanationSections(both, [2]);
+    expect(next).toContain('Общий текст');
+    expect(next).toContain('Пример 2:\n$20$');
+    expect(next).not.toContain('Пример 1:');
+    expect(next).not.toContain('Пример 3:');
+  });
+
+  it('is a no-op for an explanation with no markers', () => {
+    const legacy = 'Просто текст без маркеров';
+    expect(pruneExplanationSections(legacy, [1])).toBe(legacy);
+  });
+
+  it('never destroys orphan markers of unknown positions', () => {
+    const withUnknown = 'Пример 1:\n$10$\n\nПример 7:\n$70$';
+    const next = pruneExplanationSections(withUnknown, [1]);
+    expect(next).toBe('Пример 1:\n$10$');
   });
 });

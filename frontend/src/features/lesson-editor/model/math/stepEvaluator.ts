@@ -79,6 +79,8 @@ function ruleToPhase(rule: CalculationRule, isSingleInteger: boolean): Evaluatio
     case 'DIVIDE_FRACTIONS':
     case 'WRITE_AS_FRACTION':
       return 'first_step';
+    case 'EXTRACT_WHOLE_PART':
+      return 'mixed_number';
     case 'CONVERT_TO_MIXED_NUMBER':
       return 'mixed_number';
     case 'CONVERT_TO_INTEGER':
@@ -90,7 +92,10 @@ function ruleToPhase(rule: CalculationRule, isSingleInteger: boolean): Evaluatio
 
 function hasStepDescription(rule: CalculationRule, phase: EvaluationPhase): boolean {
   if (phase === 'first_step') return true;
-  return rule === 'REDUCE_FRACTION' || rule === 'CONVERT_TO_INTEGER' || rule === 'CONVERT_TO_MIXED_NUMBER';
+  return rule === 'REDUCE_FRACTION' ||
+    rule === 'CONVERT_TO_INTEGER' ||
+    rule === 'CONVERT_TO_MIXED_NUMBER' ||
+    rule === 'EXTRACT_WHOLE_PART';
 }
 
 function toLegacyStep(step: CalculationStep, isSingleInteger: boolean): StepRepresentation {
