@@ -33,7 +33,7 @@ describe('5.2 No step merging — each step has exactly one rule, different rule
     { input: '-2/5 + 1/5', expectedRules: ['ADD_NUMERATORS', 'ADD_FRACTIONS'] },
     { input: '-6/18', expectedRules: ['DIVIDE_FRACTIONS', 'DIVIDE', 'REDUCE_FRACTION'] },
     { input: '5/4 + 3/4', expectedRules: ['ADD_NUMERATORS', 'ADD_FRACTIONS', 'CONVERT_TO_INTEGER'] },
-    { input: '5/4', expectedRules: ['NORMALIZE_FRACTION', 'CONVERT_TO_MIXED_NUMBER'] },
+    { input: '5/4', expectedRules: ['NORMALIZE_FRACTION', 'EXTRACT_WHOLE_PART', 'CONVERT_TO_MIXED_NUMBER'] },
   ];
 
   for (const { input, expectedRules } of testCases) {

@@ -5,7 +5,7 @@ import type { StepType } from './types';
 
 function getExpectedStepType(rule: string): 'reduction' | 'conversion' | 'transformation' {
   if (rule === 'REDUCE_FRACTION') return 'reduction';
-  if (rule === 'CONVERT_TO_INTEGER' || rule === 'CONVERT_TO_MIXED_NUMBER') return 'conversion';
+  if (rule === 'CONVERT_TO_INTEGER' || rule === 'CONVERT_TO_MIXED_NUMBER' || rule === 'EXTRACT_WHOLE_PART') return 'conversion';
   return 'transformation';
 }
 
