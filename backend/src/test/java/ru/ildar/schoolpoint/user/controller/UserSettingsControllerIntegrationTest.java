@@ -28,8 +28,10 @@ import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.user.repository.UserSettingsRepository;
 
 import java.util.List;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -194,14 +196,9 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void getCurrentUserSettings_withoutAuth_returns401or403() throws Exception {
+    void getCurrentUserSettings_withoutAuth_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/users/me/settings"))
-                .andExpect(result -> {
-                    int status = result.getResponse().getStatus();
-                    if (status != 401 && status != 403) {
-                        throw new AssertionError("Expected 401 or 403 without auth, got " + status);
-                    }
-                });
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -292,7 +289,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void updateCurrentUserSettings_withoutAuth_returns401or403() throws Exception {
+    void updateCurrentUserSettings_withoutAuth_returns401() throws Exception {
         UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
                 "ru", "dark", "UTC", true, false
         );
@@ -300,12 +297,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(put("/api/v1/users/me/settings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(result -> {
-                    int status = result.getResponse().getStatus();
-                    if (status != 401 && status != 403) {
-                        throw new AssertionError("Expected 401 or 403 without auth, got " + status);
-                    }
-                });
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -318,8 +310,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void getCurrentUserPreferences_returnsStoredValue_whenUpdated() throws Exception {
-        testUser.setDefaultLessonsPerTopic(7);
-        userRepository.saveAndFlush(testUser);
+        userRepository.updateDefaultLessonsPerTopic(testUser.getId(), 7);
 
         mockMvc.perform(get("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken))
@@ -328,13 +319,18 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void getCurrentUserPreferences_withoutAuth_returns401or403() throws Exception {
+    void getCurrentUserPreferences_withoutAuth_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/users/me/preferences"))
-                .andExpect(result -> {
-                    int status = result.getResponse().getStatus();
-                    if (status != 401 && status != 403) {
-                        throw new AssertionError("Expected 401 or 403 without auth, got " + status);
-                    }
-                });
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getCurrentUserPreferences_deletedUser_returnsNotFound() throws Exception {
+        setField(testUser, "deletedAt", Instant.now());
+        userRepository.saveAndFlush(testUser);
+
+        mockMvc.perform(get("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isNotFound());
     }
 }
