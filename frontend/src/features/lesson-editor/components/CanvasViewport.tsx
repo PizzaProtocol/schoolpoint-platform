@@ -3143,15 +3143,12 @@ function CanvasContent(): ReactNode {
         // After the Add flow the canvas returns to SELECT (Task 5).
         setCanvasTool('select');
         if (type === 'TEXT') {
-          // Add → Текст: create the block and immediately enter editing mode
-          // with the caret in the center of the visible screen.
-          // Placement is centered in the visible pane (centre + clamp) so the
-          // block is born wholly inside the working area.
+          // Add → Текст: create the block and immediately enter editing mode.
           const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
             liveAudioWidth: derivedAudioWidth,
             measuredSizes: measuredSizesFor(prevBlocks),
           });
-          
+
           // Width is capped to the visible working area:
           // min(TEXT_NODE_INITIAL_WIDTH, paneWidth - 48), so the new block
           // never overflows to the right at any zoom.
@@ -3160,34 +3157,20 @@ function CanvasContent(): ReactNode {
             visible != null && visible.width > 0
               ? (clampTextBlockWidth(TEXT_NODE_INITIAL_WIDTH, visible.width) ?? TEXT_NODE_INITIAL_WIDTH)
               : TEXT_NODE_INITIAL_WIDTH;
-          
-          // Calculate position centered in the visible pane
+
           const textSize = { width: clampedWidth, height: TEXT_NODE_INITIAL_HEIGHT };
           let spot: BlockLayout;
-          
+
           if (visible != null) {
-            // Use computeNewBlockPlacement which centers the block in the visible pane
-            // horizontally and anchors at the top inset vertically. We then adjust
-            // the vertical position to center the block vertically too.
-            const fitted = computeNewBlockPlacement(
+            // Shared contract: new blocks use computeNewBlockPlacement
+            // (horizontally centred, vertically anchored at the pane's top inset).
+            spot = computeNewBlockPlacement(
               'TEXT',
               viewportCenter,
               existingRects,
               textSize,
               visible,
             );
-            // computeNewBlockPlacement centers horizontally but puts the block at the
-            // top inset vertically. For true center, we need to adjust Y.
-            // Replicate paneInterior logic inline since it's not exported:
-            const width = textSize.width;
-            const height = textSize.height;
-            const pad = INSERTION_PADDING;
-            const minX = visible.x + pad;
-            const minY = visible.y + pad;
-            const maxX = Math.max(minX, visible.x + visible.width - width - pad);
-            const maxY = Math.max(minY, visible.y + visible.height - height - pad);
-            const centeredY = minY + (maxY - minY - height) / 2;
-            spot = { x: fitted.x, y: centeredY };
           } else {
             // No visible pane geometry - center on viewportCenter
             spot = {
@@ -3219,49 +3202,32 @@ function CanvasContent(): ReactNode {
           return;
         }
         if (type === 'HEADING') {
-          // Add → Заголовок: create the block and immediately enter editing mode
-          // with the caret in the center of the visible screen.
-          // Placement is centered in the visible pane (centre + clamp) so the
-          // block is born wholly inside the working area.
+          // Add → Заголовок: create the block and immediately enter editing mode.
           const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
             liveAudioWidth: derivedAudioWidth,
             measuredSizes: measuredSizesFor(prevBlocks),
           });
-          
+
           // Calculate width clamped to visible pane so the block never overflows
           // the screen (e.g., at high zoom levels). Minimum is HEADING_NODE_MIN_WIDTH.
           const visible = visiblePane();
           const clampedWidth = visible != null && visible.width > 0
             ? Math.max(160, Math.min(480, visible.width - 48))
             : 480;
-          
-          // Calculate position centered in the visible pane
+
           const headingSize = { width: clampedWidth, height: 64 };
           let spot: BlockLayout;
-          
+
           if (visible != null) {
-            // Use computeNewBlockPlacement which centers the block in the visible pane
-            // horizontally and anchors at the top inset vertically. We then adjust
-            // the vertical position to center the block vertically too.
-            const fitted = computeNewBlockPlacement(
+            // Shared contract: new blocks use computeNewBlockPlacement
+            // (horizontally centred, vertically anchored at the pane's top inset).
+            spot = computeNewBlockPlacement(
               'HEADING',
               viewportCenter,
               existingRects,
               headingSize,
               visible,
             );
-            // computeNewBlockPlacement centers horizontally but puts the block at the
-            // top inset vertically. For true center, we need to adjust Y.
-            // Replicate paneInterior logic inline since it's not exported:
-            const width = headingSize.width;
-            const height = headingSize.height;
-            const pad = INSERTION_PADDING;
-            const minX = visible.x + pad;
-            const minY = visible.y + pad;
-            const maxX = Math.max(minX, visible.x + visible.width - width - pad);
-            const maxY = Math.max(minY, visible.y + visible.height - height - pad);
-            const centeredY = minY + (maxY - minY - height) / 2;
-            spot = { x: fitted.x, y: centeredY };
           } else {
             // No visible pane geometry - center on viewportCenter
             spot = {
