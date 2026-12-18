@@ -31,10 +31,13 @@ import ru.ildar.schoolpoint.user.repository.UserSettingsRepository;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -290,6 +293,20 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void updateCurrentUserSettings_malformedJson_returns400WithoutPreferencesMessage() throws Exception {
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"language\": }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors").isEmpty())
+                .andExpect(jsonPath("$.message").value(not(containsString("defaultLessonsPerTopic"))))
+                .andExpect(content().string(not(containsString("defaultLessonsPerTopic"))));
+    }
+
+    @Test
     void updateCurrentUserSettings_withoutAuth_returns401() throws Exception {
         UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
                 "ru", "dark", "UTC", true, false
@@ -383,48 +400,81 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void patchPreferences_zero_returns400() throws Exception {
+    void patchPreferences_zero_returns400WithMessage() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(0))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
-    void patchPreferences_fiftyOne_returns400() throws Exception {
+    void patchPreferences_fiftyOne_returns400WithMessage() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(51))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
-    void patchPreferences_missingField_returns400() throws Exception {
+    void patchPreferences_missingField_returns400WithMessage() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
-    void patchPreferences_nullValue_returns400() throws Exception {
+    void patchPreferences_nullValue_returns400WithMessage() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"defaultLessonsPerTopic\": null}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
-    void patchPreferences_nonIntegerValue_returns400() throws Exception {
+    void patchPreferences_fractionalValue_returns400WithMessage() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"defaultLessonsPerTopic\": 7.5}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
+    }
+
+    @Test
+    void patchPreferences_numericStringValue_returns400WithMessage() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"defaultLessonsPerTopic\": \"7\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
+    }
+
+    /**
+     * Чужой профиль → 403: не применимо.
+     * Эндпоинт {@code PATCH /api/v1/users/me/preferences} берёт пользователя из
+     * {@link CurrentUser} (токена авторизации), а не из пути или тела запроса.
+     * Чужой userId передать невозможно, поэтому сценарий „чужой профиль“ недостижим
+     * для этого эндпоинта. См. {@link UserPreferencesController#updateCurrentUserPreferences}.
+     * Искусственный 403 не добавляется.
+     */
+    @Test
+    void patchPreferences_stringValue_returns400WithMessage() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"defaultLessonsPerTopic\": \"abc\"}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
@@ -447,4 +497,3 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 }
-
