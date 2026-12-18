@@ -299,6 +299,10 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"language\": }"))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors").isEmpty())
+                .andExpect(jsonPath("$.message").value(not(containsString("defaultLessonsPerTopic"))))
                 .andExpect(content().string(not(containsString("defaultLessonsPerTopic"))));
     }
 
