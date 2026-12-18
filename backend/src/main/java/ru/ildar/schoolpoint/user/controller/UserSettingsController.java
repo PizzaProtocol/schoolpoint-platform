@@ -49,7 +49,7 @@ public class UserSettingsController {
     @Operation(
             summary = "Get current user's lesson preferences",
             description = "Returns the authenticated user's lesson preferences. "
-                    + "Currently exposes {@code defaultLessonsPerTopic}; if the stored value is "
+                    + "Currently exposes defaultLessonsPerTopic; if the stored value is "
                     + "null (legacy data), the service falls back to 5."
     )
     @ApiResponses({
