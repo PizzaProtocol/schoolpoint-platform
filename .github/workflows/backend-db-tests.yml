@@ -2,6 +2,9 @@ name: backend-db-tests
 
 on:
   pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-db-tests.yml'
   push:
     branches: [main]
     paths:
