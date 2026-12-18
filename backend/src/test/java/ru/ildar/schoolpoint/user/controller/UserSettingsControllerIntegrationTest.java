@@ -18,6 +18,7 @@ import ru.ildar.schoolpoint.config.JwtService;
 import ru.ildar.schoolpoint.support.BaseIntegrationTest;
 import ru.ildar.schoolpoint.user.dto.UpdateUserSettingsRequest;
 import ru.ildar.schoolpoint.user.entity.CreateUserCommand;
+import ru.ildar.schoolpoint.user.service.UserSettingsService;
 import ru.ildar.schoolpoint.user.entity.UserCreationPolicy;
 import ru.ildar.schoolpoint.user.entity.UserCreationSpec;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
@@ -299,6 +300,36 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
         mockMvc.perform(put("/api/v1/users/me/settings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
+                .andExpect(result -> {
+                    int status = result.getResponse().getStatus();
+                    if (status != 401 && status != 403) {
+                        throw new AssertionError("Expected 401 or 403 without auth, got " + status);
+                    }
+                });
+    }
+
+    @Test
+    void getCurrentUserPreferences_returnsDefault_whenValueNotSet() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(UserSettingsService.DEFAULT_LESSONS_PER_TOPIC));
+    }
+
+    @Test
+    void getCurrentUserPreferences_returnsStoredValue_whenUpdated() throws Exception {
+        testUser.setDefaultLessonsPerTopic(7);
+        userRepository.saveAndFlush(testUser);
+
+        mockMvc.perform(get("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(7));
+    }
+
+    @Test
+    void getCurrentUserPreferences_withoutAuth_returns401or403() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me/preferences"))
                 .andExpect(result -> {
                     int status = result.getResponse().getStatus();
                     if (status != 401 && status != 403) {
