@@ -307,14 +307,16 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
     const nodes = rfState.nodes as { id: string; type: string; position: { x: number; y: number } }[];
     expect(nodes).toHaveLength(1);
     expect(nodes[0].type).toBe('text');
-    // viewport center in flow coordinates (container rect is 0×0 in jsdom)
-    expect(nodes[0].position).toEqual({ x: 10, y: 20 });
+    const centeredX = 10 - TEXT_NODE_INITIAL_WIDTH / 2;
+    const centeredY = 20 - TEXT_NODE_INITIAL_HEIGHT / 2;
+    // viewport center in flow coordinates (container rect is 0×0 in jsdom → centered around viewportCenter)
+    expect(nodes[0].position).toEqual({ x: centeredX, y: centeredY });
     // A new TEXT block is born as a real block: the canonical INITIAL WIDTH is
     // stored in the layout overlay for consistent text wrapping; height is
     // content-driven with minHeight floor (NOT stored in overlay).
     expect(loadBlockLayouts(5).get(blocks[0].id)).toEqual({
-      x: 10,
-      y: 20,
+      x: centeredX,
+      y: centeredY,
       width: TEXT_NODE_INITIAL_WIDTH,
       // height: NOT stored initially — content-driven with minHeight floor
     });
@@ -448,9 +450,11 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
 
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
     expect(useEditorStore.getState().focusedBlockId).toBe(id);
-    expect(document.querySelector('[contenteditable="true"]')).not.toBeNull();
+    const editableEl = document.querySelector('[contenteditable="true"]');
+    expect(editableEl).not.toBeNull();
     // The placeholder is UI only — it never becomes document content.
-    expect(screen.getByText('Введите текст…')).toBeInTheDocument();
+    expect(editableEl?.getAttribute('data-placeholder')).toBe('Введите текст…');
+    expect(editableEl?.getAttribute('aria-label')).toBe('Введите текст…');
     const block = useEditorStore.getState().document.blocks[0];
     expect(block.type === 'TEXT' && blockChildrenHaveContent(block.data.children)).toBe(false);
     expect(textNode(id).draggable).toBe(true);
@@ -637,9 +641,10 @@ describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
     return blocks[blocks.length - 1].id;
   }
 
-  /** Add → Текст: one block selected and idle (Add no longer forces editing). */
+  /** Add → Текст, then exit editing via Escape so the block is selected and idle. */
   function addTextBlockSelected(): string {
     const id = addTextBlock();
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
     return id;
@@ -744,11 +749,11 @@ describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
     expect(nodes.map((node) => node.id)).toEqual([b]);
     const layouts = loadBlockLayouts(5);
     expect(layouts.has(a)).toBe(false);
-    // b is the second block: findFreeBlockPlacement cascades it by
-    // PLACEMENT_STEP (40) from the viewport center (10, 20).
+    // Add → Текст centers each new block on the viewport center (10, 20)
+    // when no visible pane geometry is available.
     expect(layouts.get(b)).toEqual({
-      x: 50,
-      y: 60,
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
       width: TEXT_NODE_INITIAL_WIDTH,
       // height: NOT stored initially — content-driven with minHeight floor
     });
@@ -798,6 +803,7 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
     fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
     const id = useEditorStore.getState().document.blocks[0].id;
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
     return id;
@@ -816,7 +822,12 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
 
     resizeCorner(id, 640, 300);
 
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 640, height: 300 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 640,
+      height: 300,
+    });
     const nodes = rfState.nodes as { width?: number; height?: number }[];
     expect(nodes[0].width).toBe(640);
     expect(nodes[0].height).toBe(300);
@@ -828,10 +839,20 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
     const id = addTextBlockSelected();
 
     resizeCorner(id, 800, 400);
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 800, height: 400 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 800,
+      height: 400,
+    });
 
     resizeCorner(id, 500, 260);
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 500, height: 260 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 500,
+      height: 260,
+    });
   });
 
   it('a corner resize can exceed the old artificial 1200 max (no clamp anywhere in the store/overlay path)', () => {
@@ -839,7 +860,12 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
 
     resizeCorner(id, 1600, 1300);
 
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 1600, height: 1300 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 1600,
+      height: 1300,
+    });
     const nodes = rfState.nodes as { width?: number; height?: number }[];
     expect(nodes[0].width).toBe(1600);
     expect(nodes[0].height).toBe(1300);
@@ -852,10 +878,20 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
     expect(loadBlockLayouts(5).get(id)?.width).toBe(640);
 
     resizeCorner(id, 1600, 900);
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 1600, height: 900 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 1600,
+      height: 900,
+    });
 
     resizeCorner(id, 2100, 950);
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 2100, height: 950 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 2100,
+      height: 950,
+    });
   });
 
   it('a right-edge line resize moves only the width (the stored height survives)', () => {
@@ -870,13 +906,23 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
         { id, type: 'dimensions', resizing: true, setAttributes: 'width', dimensions: { width: 800, height: 200 } },
       ]);
     });
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 800, height: 200 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 800,
+      height: 200,
+    });
 
     // the terminating frame (no setAttributes) changes nothing
     act(() => {
       rfState.onNodesChange?.([{ id, type: 'dimensions', resizing: false, dimensions: { width: 800, height: 200 } }]);
     });
-    expect(loadBlockLayouts(5).get(id)).toEqual({ x: 10, y: 20, width: 800, height: 200 });
+    expect(loadBlockLayouts(5).get(id)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 800,
+      height: 200,
+    });
   });
 
   it('measurement round-trips (resizing unset) never freeze the content-driven size', () => {
@@ -890,8 +936,8 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
     });
     // Initial layout has width only; height is content-driven (no overlay entry)
     expect(loadBlockLayouts(5).get(id)).toEqual({
-      x: 10,
-      y: 20,
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
       width: TEXT_NODE_INITIAL_WIDTH,
       // height: NOT stored initially — content-driven with minHeight floor
     });
@@ -971,7 +1017,12 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
       rfState.onNodeDragStop?.({}, { id: b, position: { x: 500, y: 500 } });
     });
 
-    expect(loadBlockLayouts(5).get(a)).toEqual({ x: 10, y: 20, width: 640, height: 300 });
+    expect(loadBlockLayouts(5).get(a)).toEqual({
+      x: 10 - TEXT_NODE_INITIAL_WIDTH / 2,
+      y: 20 - TEXT_NODE_INITIAL_HEIGHT / 2,
+      width: 640,
+      height: 300,
+    });
     expect(loadBlockLayouts(5).get(b)).toEqual({ x: 500, y: 500, width: 420, height: 180 });
   });
 });

@@ -1028,8 +1028,8 @@ describe('editorStore — dockBlockVertically (position-only up/down, never reor
       blocks.text2.id,
       blocks.image.id,
     ]);
-    // Docked under the previous TEXT: 900 + 80 + 16 — NOT y = 0.
-    expect(after.document.blocks[2].position).toEqual({ x: 80, y: 900 + 80 + 16 });
+    // Docked under the previous TEXT (joins its x=60 column): 900 + 80 + 16 — NOT y = 0.
+    expect(after.document.blocks[2].position).toEqual({ x: 60, y: 900 + 80 + 16 });
     expect(after.revision).toBe(revisionBefore + 1);
     expect(after.isDirty).toBe(true);
   });
@@ -1068,8 +1068,8 @@ describe('editorStore — dockBlockVertically (position-only up/down, never reor
       blocks.image.id,
       blocks.text2.id,
     ]);
-    // IMAGE docked under TEXT2: 900 + 80 + 16.
-    expect(after.document.blocks[1].position).toEqual({ x: 80, y: 900 + 80 + 16 });
+    // IMAGE docked under TEXT2 (joins its x=60 column): 900 + 80 + 16.
+    expect(after.document.blocks[1].position).toEqual({ x: 60, y: 900 + 80 + 16 });
     // IMAGE moved up from y=1500 to y=996, not to y=0.
     expect(after.document.blocks[1].position.y).toBeLessThan(1500);
   });
