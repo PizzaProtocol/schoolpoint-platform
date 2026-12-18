@@ -16,6 +16,7 @@ import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.authorization.security.repository.RoleRepository;
 import ru.ildar.schoolpoint.config.JwtService;
 import ru.ildar.schoolpoint.support.BaseIntegrationTest;
+import ru.ildar.schoolpoint.user.dto.UpdatePreferencesRequest;
 import ru.ildar.schoolpoint.user.dto.UpdateUserSettingsRequest;
 import ru.ildar.schoolpoint.user.entity.CreateUserCommand;
 import ru.ildar.schoolpoint.user.service.UserSettingsService;
@@ -32,6 +33,7 @@ import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -332,4 +334,117 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                         .header("Authorization", "Bearer " + jwtToken))
                 .andExpect(status().isNotFound());
     }
+
+
+    @Test
+    void patchPreferences_validValue_persistsAndReturns200() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(12))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(12));
+
+        assertThat(userRepository.findById(testUser.getId()))
+                .isPresent()
+                .get()
+                .satisfies(u -> assertThat(u.getDefaultLessonsPerTopic()).isEqualTo(12));
+    }
+
+    @Test
+    void patchPreferences_thenGet_returnsSavedValue() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(12))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(12));
+    }
+
+    @Test
+    void patchPreferences_boundaryValues_accepted() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(1))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(1));
+
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(50))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(50));
+    }
+
+    @Test
+    void patchPreferences_zero_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(0))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void patchPreferences_fiftyOne_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(51))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void patchPreferences_missingField_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void patchPreferences_nullValue_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"defaultLessonsPerTopic\": null}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void patchPreferences_nonIntegerValue_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"defaultLessonsPerTopic\": \"abc\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void patchPreferences_withoutAuth_returns401() throws Exception {
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(12))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void patchPreferences_deletedUser_returnsNotFound() throws Exception {
+        setField(testUser, "deletedAt", Instant.now());
+        userRepository.saveAndFlush(testUser);
+
+        mockMvc.perform(patch("/api/v1/users/me/preferences")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(12))))
+                .andExpect(status().isNotFound());
+    }
 }
+
