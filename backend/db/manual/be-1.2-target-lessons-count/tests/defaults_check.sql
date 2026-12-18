@@ -42,7 +42,7 @@ FROM information_schema.columns
 WHERE table_name = 'topic'
   AND column_name = 'target_lessons_count';
 
--- 7. Проверка存在 CHECK-констрейнтов
+-- 7. Проверка CHECK-констрейнтов
 SELECT conname, pg_get_constraintdef(oid) AS definition
 FROM pg_constraint
 WHERE conrelid IN ('users'::regclass, 'topic'::regclass)
