@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import ru.ildar.schoolpoint.authorization.security.model.PermissionCode;
 import ru.ildar.schoolpoint.user.dto.UpdatePreferencesRequest;
 import ru.ildar.schoolpoint.user.dto.UserPreferencesResponse;
 import ru.ildar.schoolpoint.user.service.UserSettingsService;
@@ -40,7 +39,7 @@ public class AdminUserPreferencesController {
 
     @Operation(
             summary = "Get another user's lesson preferences (admin)",
-            description = "Returns the lesson preferences of the user identified by {@code userId}. "
+            description = "Returns the lesson preferences of the user identified by `userId`. "
                     + "Available only to administrators (USER_VIEW)."
     )
     @ApiResponses({
@@ -59,7 +58,7 @@ public class AdminUserPreferencesController {
 
     @Operation(
             summary = "Update another user's lesson preferences (admin)",
-            description = "Partially updates the lesson preferences of the user identified by {@code userId}. "
+            description = "Partially updates the lesson preferences of the user identified by `userId`. "
                     + "Available only to administrators (USER_EDIT)."
     )
     @ApiResponses({
