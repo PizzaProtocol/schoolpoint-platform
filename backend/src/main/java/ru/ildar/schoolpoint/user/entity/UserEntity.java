@@ -110,6 +110,10 @@ public class UserEntity extends BaseEntity {
     @Column(name = "bootstrap_account", nullable = false)
     private boolean bootstrapAccount;
 
+    @Setter
+    @Column(name = "default_lessons_per_topic", nullable = false)
+    private Integer defaultLessonsPerTopic = 5;
+
     public UserEntity(String username, String email, String passwordHash, String displayName,
                       Gender gender, String avatarUrl, CreationAttributes attributes) {
         this.username = username;

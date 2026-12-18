@@ -41,6 +41,15 @@ public class UserSettingsService {
     private final UserSettingsRepository userSettingsRepository;
     private final Audit audit;
 
+    /** Default value for {@code default_lessons_per_topic} when the stored value is {@code null}. */
+    public static final int DEFAULT_LESSONS_PER_TOPIC = 5;
+
+    /** Minimum allowed value for {@code default_lessons_per_topic}. */
+    public static final int MIN_LESSONS_PER_TOPIC = 1;
+
+    /** Maximum allowed value for {@code default_lessons_per_topic}. */
+    public static final int MAX_LESSONS_PER_TOPIC = 50;
+
     /**
      * Returns the current user's settings, creating a default record on first read.
      */
@@ -75,6 +84,53 @@ public class UserSettingsService {
             .by(currentUser.userId(), currentUser.username(), currentUser.displayName(), currentUser.roles())
             .commit();
         return UserSettingsResponse.fromEntity(saved);
+    }
+
+    /**
+     * Returns the user's {@code default_lessons_per_topic} value.
+     *
+     * <p>If the user does not exist, throws {@link NotFoundException}.
+     * If the stored value is {@code null} (legacy data), returns {@link #DEFAULT_LESSONS_PER_TOPIC}.
+     *
+     * @param userId the user id
+     * @return the default lessons per topic (never {@code null})
+     */
+    @Transactional(readOnly = true)
+    public Integer getDefaultLessonsPerTopic(Long userId) {
+        UserEntity user = loadActiveUserById(userId);
+        Integer value = user.getDefaultLessonsPerTopic();
+        return value != null ? value : DEFAULT_LESSONS_PER_TOPIC;
+    }
+
+    /**
+     * Updates the user's {@code default_lessons_per_topic} value.
+     *
+     * <p>Rejects {@code null} and values outside {@code [1, 50]} before touching the database.
+     * If the user does not exist, throws {@link NotFoundException}.
+     *
+     * @param userId the user id
+     * @param value the new value (must be between 1 and 50 inclusive)
+     * @return the persisted value
+     */
+    @Transactional
+    public Integer updateDefaultLessonsPerTopic(Long userId, Integer value) {
+        if (value == null) {
+            throw new IllegalArgumentException("defaultLessonsPerTopic must not be null");
+        }
+        if (value < MIN_LESSONS_PER_TOPIC || value > MAX_LESSONS_PER_TOPIC) {
+            throw new IllegalArgumentException(
+                "defaultLessonsPerTopic must be between %d and %d".formatted(MIN_LESSONS_PER_TOPIC, MAX_LESSONS_PER_TOPIC));
+        }
+        int updated = userRepository.updateDefaultLessonsPerTopic(userId, value);
+        if (updated == 0) {
+            throw new NotFoundException("User not found: id=" + userId);
+        }
+        return value;
+    }
+
+    private UserEntity loadActiveUserById(Long userId) {
+        return userRepository.findNonDeletedById(userId)
+                .orElseThrow(() -> new NotFoundException("User not found: id=" + userId));
     }
 
     /**
