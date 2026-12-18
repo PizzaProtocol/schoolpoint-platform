@@ -31,10 +31,13 @@ import ru.ildar.schoolpoint.user.repository.UserSettingsRepository;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -290,6 +293,16 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void updateCurrentUserSettings_malformedJson_returns400WithoutPreferencesMessage() throws Exception {
+        mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"language\": }"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(not(containsString("defaultLessonsPerTopic"))));
+    }
+
+    @Test
     void updateCurrentUserSettings_withoutAuth_returns401() throws Exception {
         UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
                 "ru", "dark", "UTC", true, false
@@ -389,7 +402,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(0))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
@@ -399,7 +412,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdatePreferencesRequest(51))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
@@ -409,7 +422,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
@@ -419,7 +432,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"defaultLessonsPerTopic\": null}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     @Test
@@ -433,15 +446,13 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void patchPreferences_numericStringValue_returns200() throws Exception {
-        // Jackson accepts строковое представление целого числа "7" и преобразует его в Integer 7,
-        // который проходит валидацию (1 <= 7 <= 50). См. StrictIntegerDeserializer.
+    void patchPreferences_numericStringValue_returns400WithMessage() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/preferences")
                         .header("Authorization", "Bearer " + jwtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"defaultLessonsPerTopic\": \"7\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.defaultLessonsPerTopic").value(7));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("defaultLessonsPerTopic must be an integer between 1 and 50"));
     }
 
     /**
@@ -449,7 +460,7 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
      * Эндпоинт {@code PATCH /api/v1/users/me/preferences} берёт пользователя из
      * {@link CurrentUser} (токена авторизации), а не из пути или тела запроса.
      * Чужой userId передать невозможно, поэтому сценарий „чужой профиль“ недостижим
-     * для этого эндпоинта. См. {@link UserSettingsController#updateCurrentUserPreferences}.
+     * для этого эндпоинта. См. {@link UserPreferencesController#updateCurrentUserPreferences}.
      * Искусственный 403 не добавляется.
      */
     @Test

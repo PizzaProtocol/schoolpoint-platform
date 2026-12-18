@@ -9,10 +9,9 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import java.io.IOException;
 
 /**
- * Десериализатор {@link Integer}, который отвергает дробные значения (например, {@code 7.5}).
- * Строка, которую можно распарсить как целое число (например, {@code "7"}), принимается,
- * так как Jackson по умолчанию приводит её к {@link Integer}.
- * Нецелые числа и неконвертируемые строки приводят к {@code MismatchedInputException},
+ * Десериализатор {@link Integer}, который принимает только JSON-число без дробной части.
+ * Строковые значения (включая числовые строки вроде {@code "7"}), дробные значения
+ * (например, {@code 7.5}) и любые другие токены отклоняются с {@code MismatchedInputException},
  * который Spring оборачивает в {@code HttpMessageNotReadableException}.
  */
 public class StrictIntegerDeserializer extends JsonDeserializer<Integer> {
@@ -27,12 +26,7 @@ public class StrictIntegerDeserializer extends JsonDeserializer<Integer> {
             throw MismatchedInputException.from(p, Integer.class, "Floating-point value not allowed for integer field");
         }
         if (t == JsonToken.VALUE_STRING) {
-            String str = p.getText().trim();
-            try {
-                return Integer.parseInt(str);
-            } catch (NumberFormatException e) {
-                throw MismatchedInputException.from(p, Integer.class, "Cannot parse string as integer: " + str);
-            }
+            throw MismatchedInputException.from(p, Integer.class, "String value not allowed for integer field");
         }
         throw MismatchedInputException.from(p, Integer.class, "Expected integer value but got " + t);
     }
