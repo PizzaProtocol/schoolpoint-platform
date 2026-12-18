@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.user.dto.UpdateUserSettingsRequest;
+import ru.ildar.schoolpoint.user.dto.UserPreferencesResponse;
 import ru.ildar.schoolpoint.user.dto.UserSettingsResponse;
 import ru.ildar.schoolpoint.user.service.UserSettingsService;
 
@@ -43,6 +44,24 @@ public class UserSettingsController {
     @GetMapping("/me/settings")
     public ResponseEntity<UserSettingsResponse> getCurrentUserSettings(CurrentUser currentUser) {
         return ResponseEntity.ok(userSettingsService.getCurrentUserSettings(currentUser));
+    }
+
+    @Operation(
+            summary = "Get current user's lesson preferences",
+            description = "Returns the authenticated user's lesson preferences. "
+                    + "Currently exposes {@code defaultLessonsPerTopic}; if the stored value is "
+                    + "null (legacy data), the service falls back to 5."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Preferences returned",
+                    content = @Content(schema = @Schema(implementation = UserPreferencesResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Forbidden", content = @Content)
+    })
+    @GetMapping("/me/preferences")
+    public ResponseEntity<UserPreferencesResponse> getCurrentUserPreferences(CurrentUser currentUser) {
+        Integer defaultLessonsPerTopic = userSettingsService.getDefaultLessonsPerTopic(currentUser.userId());
+        return ResponseEntity.ok(UserPreferencesResponse.of(defaultLessonsPerTopic));
     }
 
     @Operation(
