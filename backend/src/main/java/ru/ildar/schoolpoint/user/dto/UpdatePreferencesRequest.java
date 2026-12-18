@@ -7,11 +7,12 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * Request body for {@code PATCH /api/v1/users/me/preferences}.
+ * Request body for {@code PATCH /api/v1/users/me/preferences} and
+ * {@code PATCH /api/v1/admin/users/{userId}/preferences}.
  *
- * <p>Contains a single optional field — {@code defaultLessonsPerTopic}.
- * {@link Integer} is used (not {@code int}) so that the absence of the field
- * can be distinguished from an explicit {@code 0}; {@code null} and values
+ * <p>Currently exposes a single required field — {@code defaultLessonsPerTopic}.
+ * {@link Integer} is used (not {@code int}) so that a missing field
+ * can be distinguished from {@code 0}; {@code null} and values
  * outside {@code [1, 50]} are rejected by Bean Validation, producing HTTP 400.
  * Fractional values (e.g. {@code 7.5}) are rejected by Jackson via
  * {@link StrictIntegerDeserializer}.
