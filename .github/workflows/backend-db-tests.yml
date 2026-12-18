@@ -35,7 +35,7 @@ jobs:
         run: docker info --format '{{.ServerVersion}}'
 
       - name: Run DB constraint tests
-        run: ./mvnw -B test -Dtest=DbConstraintsIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false
+        run: ./mvnw -B test -Dtest=DbConstraintsIntegrationTest
 
       - name: Upload test reports
         if: always()
