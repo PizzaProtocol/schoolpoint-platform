@@ -24,18 +24,18 @@
 
 **Соответствие архитектуре:** ✅ Полное соответствие DATABASE_MODEL.md
 
-### 2. Error Handling (RFC 9457)
-- ✅ `ErrorResponse` - модель ошибки RFC 9457 Problem Details
-  - type (URI)
-  - title
-  - status
-  - detail
-  - instance
-  - timestamp
-  - errors (для валидации)
+### 2. Error Handling (`ErrorResponse`)
+- ✅ `ErrorResponse` - единый контракт ошибок проекта (не RFC 9457 Problem Details)
+  - message
+  - code
+  - resource
+  - childResource
+  - errors (для валидации/десериализации)
+  - existingDraftId
+  - details
 - ✅ `GlobalExceptionHandler` - глобальный обработчик исключений
   - Обработка всех стандартных исключений
-  - Формат RFC 9457
+  - Формат `ErrorResponse` (см. раздел 9 `REST_API_SPECIFICATION.md`)
   - Логирование
   - Правильные HTTP коды
 

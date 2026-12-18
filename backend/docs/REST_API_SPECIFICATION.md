@@ -89,9 +89,11 @@ GET /api/v1/lessons/123
 - `404 Not Found` — ресурс не найден
 - `409 Conflict` — конфликт (optimistic lock, дубликат)
 - `412 Precondition Failed` — не прошла валидация
-- `422 Unprocessable Entity` — семантическая ошибка
 - `429 Too Many Requests` — превышен rate limit
 - `500 Internal Server Error` — внутренняя ошибка
+
+> `422 Unprocessable Entity` в текущем `GlobalExceptionHandler` не используется:
+> ошибки Bean Validation и десериализации возвращаются как `400 Bad Request`.
 
 ### 1.7. Pagination
 
@@ -174,13 +176,17 @@ PUT /api/v1/lessons/123
 **Пример ошибки:**
 ```json
 {
-  "type": "https://schoolpoint.ru/errors/optimistic-lock",
-  "title": "Optimistic Lock Exception",
-  "status": 409,
-  "detail": "Resource was modified by another user",
-  "instance": "/api/v1/lessons/123"
+  "message": "Resource was modified by another user. Please refresh and retry.",
+  "code": "optimistic-lock",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
 }
 ```
+
+Формат ошибок описан в разделе 9 (`ErrorResponse`).
 
 ### 1.12. Аутентификация
 
@@ -204,30 +210,43 @@ Authorization: Bearer <token>
 public LessonResponse create(...)
 ```
 
-### 1.14. Error Model (RFC 9457)
+### 1.14. Error Model (`ErrorResponse`)
 
-**Формат:** Problem Details
+**Формат:** единый `ErrorResponse` (`ru.ildar.schoolpoint.common.exception.ErrorResponse`).
+RFC 9457 Problem Details (`type`, `title`, `status`, `detail`, `instance`, `timestamp`)
+в текущей реализации не используется; см. раздел 9.
 
 **Структура:**
 ```json
 {
-  "type": "https://schoolpoint.ru/errors/not-found",
-  "title": "Resource Not Found",
-  "status": 404,
-  "detail": "Lesson with id 123 not found",
-  "instance": "/api/v1/lessons/123",
-  "timestamp": "2024-01-15T10:30:00Z"
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "resource": null,
+  "childResource": null,
+  "errors": [
+    {
+      "field": "title",
+      "rejectedValue": "",
+      "message": "Title must not be blank"
+    }
+  ],
+  "existingDraftId": null,
+  "details": null
 }
 ```
 
-**Стандартные типы ошибок:**
-- `https://schoolpoint.ru/errors/not-found` — 404
-- `https://schoolpoint.ru/errors/validation` — 422
-- `https://schoolpoint.ru/errors/optimistic-lock` — 409
-- `https://schoolpoint.ru/errors/access-denied` — 403
-- `https://schoolpoint.ru/errors/unauthorized` — 401
-- `https://schoolpoint.ru/errors/conflict` — 409
-- `https://schoolpoint.ru/errors/bad-request` — 400
+**Коды ошибок:**
+- `VALIDATION_ERROR` — 400 (Bean Validation, ошибки десериализации тела)
+- `NOT_FOUND` — 404
+- `optimistic-lock` — 409
+- `ACCESS_DENIED` — 403
+- `UNAUTHORIZED` — 401
+- `BUSINESS_CONFLICT` / `conflict` — 409
+- `BUSINESS_ERROR` / `bad-request` — 400
+- `INTERNAL_ERROR` — 500
+
+Все перечисленные поля `ErrorResponse` всегда присутствуют в JSON; неприменимые
+поля имеют значение `null` (структура и примеры — в разделе 9).
 
 ---
 
@@ -958,6 +977,7 @@ public LessonResponse create(...)
       "title": "Натуральные числа",
       "description": "Раздел математики",
       "sortOrder": 1,
+      "targetLessonsCount": 10,
       "currentVersion": 1,
       "publishedVersion": 1,
       "createdAt": "2024-01-15T10:30:00Z",
@@ -983,6 +1003,7 @@ public LessonResponse create(...)
   "title": "Натуральные числа",
   "description": "Раздел математики",
   "sortOrder": 1,
+  "targetLessonsCount": 10,
   "currentVersion": 1,
   "publishedVersion": 1,
   "snapshotId": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
@@ -1006,7 +1027,8 @@ public LessonResponse create(...)
   "gradeSubjectId": 1,
   "title": "Натуральные числа",
   "description": "Раздел математики",
-  "sortOrder": 1
+  "sortOrder": 1,
+  "targetLessonsCount": 10
 }
 ```
 
@@ -1014,7 +1036,26 @@ public LessonResponse create(...)
 
 `visibilityScope` не принимается в запросе: сервер автоматически создаёт Topic с `VisibilityScope.PRIVATE`. Клиент не может выбрать значение видимости при создании; изменение видимости выполняется отдельным запросом.
 
+Отсутствие поля `targetLessonsCount` в теле запроса трактуется как `null` (поле не задано).
+Это поведение покрыто `TopicControllerTargetLessonsCountValidationTest`.
+
 **Response:** `201 Created`
+
+```json
+{
+  "topicId": 1,
+  "gradeSubjectId": 1,
+  "code": "TOP-000001",
+  "title": "Натуральные числа",
+  "description": "Раздел математики",
+  "sortOrder": 1,
+  "targetLessonsCount": 10,
+  "currentVersion": 1,
+  "publishedVersion": null,
+  "createdAt": "2024-01-15T10:30:00Z",
+  "updatedAt": "2024-01-15T10:30:00Z"
+}
+```
 
 **Permissions:** `TOPIC_CREATE`
 
@@ -1028,7 +1069,25 @@ public LessonResponse create(...)
 
 #### PUT /api/v1/topics/{id}
 
-**Назначение:** Обновить тему
+**Назначение:** Полное обновление темы (full replacement, не partial update)
+
+Все обязательные поля (`title`, `sortOrder`) должны присутствовать в теле запроса.
+Отсутствующее поле трактуется как `null` — **omitted ≡ null** (full replacement, не partial update);
+это сбрасывает значение. `PUT` остаётся полной заменой; для частичного обновления
+используется `PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id}` (см. ADR-002 и раздел ниже).
+
+Семантика `targetLessonsCount` (override в колонке `topic.target_lessons_count`, nullable):
+
+| Значение в теле PUT | Поведение |
+|---|---|
+| целое число `1..50` | сохраняется в `topic.target_lessons_count`; в ответе `targetLessonsCount` = число |
+| явный `null` | сбрасывает override: в БД пишется `NULL`; в ответе `targetLessonsCount` = `null` |
+| поле отсутствует (omitted) | трактуется как `null` (**omitted ≡ null**, full replacement): в БД пишется `NULL`; в ответе `targetLessonsCount` = `null` (ключ присутствует, значение `null`) |
+
+После сброса (`null`) значение можно снова установить числом, и наоборот.
+DTO использует `Integer`, потому что отсутствие поля и явный `null` намеренно
+неразличимы для full update; отдельная обёртка `PatchField`/`JsonNullable`
+потребовалась бы только для partial update (PATCH).
 
 **Request:**
 ```json
@@ -1038,6 +1097,7 @@ public LessonResponse create(...)
   "title": "Натуральные числа (обновлено)",
   "description": "Обновленное описание",
   "sortOrder": 1,
+  "targetLessonsCount": 10,
   "version": 2
 }
 ```
@@ -1053,6 +1113,120 @@ public LessonResponse create(...)
 **Aggregate Root:** Topic
 
 **Transaction Boundary:** Topic update + CMF Draft update
+
+#### PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id}
+
+**Назначение:** Частичное обновление темы (presence-семантика, ADR-002).
+
+Поля `title`, `description`, `sortOrder`, `estimatedHours`, `targetLessonsCount`
+применяются только если присутствуют в теле запроса:
+
+| Поле в теле PATCH | Поведение |
+|---|---|
+| поле отсутствует | существующее значение не меняется |
+| поле присутствует со значением | значение валидируется и сохраняется |
+| поле присутствует со значением `null` | поле очищается (для nullable-полей: `description`, `estimatedHours`, `targetLessonsCount`) |
+
+Все целочисленные поля PATCH (`sortOrder`, `estimatedHours`, `targetLessonsCount`)
+десериализуются строго через `StrictIntegerDeserializer`: JSON-строки (`"5"`),
+дробные (`5.0`), булевы (`true`), массивы и объекты отклоняются с `400 Bad Request`
+без коэрции. Для `targetLessonsCount` дополнительно действует диапазон: JSON-целое
+`1..50` либо `null` (сброс override); отсутствие поля не меняет текущее значение.
+Неизвестное поле в теле отклоняется с `400 Bad Request`.
+
+Пустое тело `{}` допускается: это no-op по данным (все поля сохраняют текущие значения),
+но успешный PATCH инкрементирует `currentVersion` и фиксирует событие аудита `TOPIC_UPDATED`.
+
+**Порядок проверок (зафиксирован и покрыт тестами):**
+
+1. **Права доступа** (`TOPIC_EDIT`) — `403 Forbidden`. Проверяется security-фильтром
+   до чтения/валидации тела запроса (дублируется `@PreAuthorize` на контроллере),
+   поэтому ни валидный, ни невалидный `targetLessonsCount` не может обойти проверку прав.
+2. **Существование темы** — `404 Not Found` (в т.ч. при невалидном теле).
+3. **Валидация присутствующих полей тела** — `400 Bad Request`.
+
+**Request:**
+```json
+{
+  "targetLessonsCount": 25
+}
+```
+
+**Response:** `200 OK` (полный `TopicResponse` с обновлёнными полями)
+
+**Permissions:** `TOPIC_EDIT`
+
+**Domain Events:** `TopicUpdatedEvent`
+
+**Application Service:** `TopicService.patch()` → `TopicCommandService.patch()`
+
+**Aggregate Root:** Topic
+
+**Transaction Boundary:** Topic patch update + CMF Draft update
+
+#### Валидация `targetLessonsCount` (POST /topics, PUT /topics/{id}, PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id})
+
+Допустимые значения: JSON-целое число от `1` до `50` включительно либо `null`.
+Отсутствие поля трактуется как `null` (не задано / сброс значения).
+Коэрция типов не выполняется.
+
+**Разделение слоёв:**
+
+| Слой | Что проверяет | Отклоняет |
+|------|---------------|-----------|
+| `StrictIntegerDeserializer` | JSON-тип и отсутствие коэрции | строки (`"10"`, `"abc"`, `""`), булевы (`true`, `false`), дробные (`1.5`, `3.14`, **`10.0`**), массивы (`[]`), объекты (`{}`), `NaN`/`Infinity` (как строки), `1e400` |
+| Bean Validation (`@Min(1)`, `@Max(50)`) | диапазон уже распарсенного `Integer` | целые вне диапазона: `0`, `-1`, `51`, `100` |
+| `GlobalExceptionHandler` | HTTP-контракт ошибки | преобразует обе категории в `400 Bad Request` с `errors[0].field = targetLessonsCount` |
+
+`10.0` **отклоняется**: это JSON-дробное, а не целое, поэтому строгий десериализатор
+не приводит его к `10`. Внутренний код Jackson (`VALUE_NUMBER_FLOAT`) в публичный
+ответ не попадает — клиент получает человекочитаемое сообщение
+`"targetLessonsCount must be an integer"`.
+
+Невалидные значения возвращают `400 Bad Request` в общем формате ошибок проекта
+(`ErrorResponse`, `code = VALIDATION_ERROR`). Пример ответа 400 для значения вне диапазона:
+```json
+{
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "resource": null,
+  "childResource": null,
+  "errors": [
+    {
+      "field": "targetLessonsCount",
+      "rejectedValue": 51,
+      "message": "Target lessons count must be at most 50"
+    }
+  ],
+  "existingDraftId": null,
+  "details": null
+}
+```
+
+Для ошибки типа (`"10"`, `1.5`, `10.0`, `true`, `[]`, `{}`, `1e400`) `errors[0].field`
+равен `targetLessonsCount`, `rejectedValue` равен `null`, а `errors[0].message` —
+человекочитаемое сообщение `"targetLessonsCount must be an integer"`. Внутренние коды
+Jackson (`VALUE_NUMBER_FLOAT`, `VALUE_STRING` и т.п.) в публичный ответ не попадают.
+Для `1e400` поле заполняется так же, как для остальных ошибок типа.
+
+Пример ответа 400 для ошибки типа (`10.0`, `"10"` или `1e400`):
+```json
+{
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "resource": null,
+  "childResource": null,
+  "errors": [
+    {
+      "field": "targetLessonsCount",
+      "rejectedValue": null,
+      "message": "targetLessonsCount must be an integer"
+    }
+  ],
+  "existingDraftId": null,
+  "details": null
+}
+```
 
 #### DELETE /api/v1/topics/{id}
 
@@ -2633,93 +2807,144 @@ public LessonResponse create(...)
 
 ---
 
-## 9. Error Model (RFC 9457)
+## 9. Error Model (`ErrorResponse`)
 
-### 9.1. 400 Bad Request
+**Фактический контракт:** единый `ErrorResponse`
+(`ru.ildar.schoolpoint.common.exception.ErrorResponse`).
+RFC 9457 Problem Details (`type`, `title`, `status`, `detail`, `instance`, `timestamp`)
+в текущей реализации **не используется**. Исторические RFC-примеры заменены фактическим форматом.
+
+### 9.1. Структура ответа
 
 ```json
 {
-  "type": "https://schoolpoint.ru/errors/bad-request",
-  "title": "Bad Request",
-  "status": 400,
-  "detail": "Invalid request parameters",
-  "instance": "/api/v1/lessons",
-  "timestamp": "2024-01-15T10:30:00Z"
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "resource": null,
+  "childResource": null,
+  "errors": [
+    {
+      "field": "targetLessonsCount",
+      "rejectedValue": 51,
+      "message": "Target lessons count must be at most 50"
+    }
+  ],
+  "existingDraftId": null,
+  "details": null
 }
 ```
 
-### 9.2. 401 Unauthorized
+`ErrorResponse` — Java record из семи полей; все семь **всегда присутствуют** в JSON
+(глобальная настройка Jackson не исключает `null`). Поля `message` и `code` заполнены
+всегда. Остальные поля заполняются только в соответствующих сценариях, иначе `null`:
+
+- `resource`, `childResource` — для `RESOURCE_HAS_ACTIVE_CHILDREN` (HTTP 409);
+- `errors` — для ошибок Bean Validation и десериализации тела (список может быть пустым);
+- `existingDraftId` — для `DraftAlreadyExistsException`;
+- `details` — для `StorageConflictException`.
+
+### 9.2. 400 Bad Request (Bean Validation / десериализация)
 
 ```json
 {
-  "type": "https://schoolpoint.ru/errors/unauthorized",
-  "title": "Unauthorized",
-  "status": 401,
-  "detail": "Authentication required",
-  "instance": "/api/v1/lessons/123",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### 9.3. 403 Forbidden
-
-```json
-{
-  "type": "https://schoolpoint.ru/errors/access-denied",
-  "title": "Access Denied",
-  "status": 403,
-  "detail": "You do not have permission to perform this action",
-  "instance": "/api/v1/lessons/123",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### 9.4. 404 Not Found
-
-```json
-{
-  "type": "https://schoolpoint.ru/errors/not-found",
-  "title": "Resource Not Found",
-  "status": 404,
-  "detail": "Lesson with id 123 not found",
-  "instance": "/api/v1/lessons/123",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### 9.5. 409 Conflict (Optimistic Lock)
-
-```json
-{
-  "type": "https://schoolpoint.ru/errors/optimistic-lock",
-  "title": "Optimistic Lock Exception",
-  "status": 409,
-  "detail": "Resource was modified by another user",
-  "instance": "/api/v1/lessons/123",
-  "timestamp": "2024-01-15T10:30:00Z"
-}
-```
-
-### 9.6. 422 Unprocessable Entity (Validation)
-
-```json
-{
-  "type": "https://schoolpoint.ru/errors/validation",
-  "title": "Validation Error",
-  "status": 422,
-  "detail": "Request validation failed",
-  "instance": "/api/v1/lessons",
-  "timestamp": "2024-01-15T10:30:00Z",
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "resource": null,
+  "childResource": null,
   "errors": [
     {
       "field": "title",
+      "rejectedValue": "",
       "message": "Title must not be blank"
-    },
-    {
-      "field": "topicId",
-      "message": "Topic ID must not be null"
     }
-  ]
+  ],
+  "existingDraftId": null,
+  "details": null
+}
+```
+
+Для ошибки типа значения (например, `targetLessonsCount: "10"`, `1.5`, `10.0` или `1e400`)
+`errors[0].field` содержит имя поля, `rejectedValue` равен `null`, а `errors[0].message` —
+человекочитаемое сообщение `"targetLessonsCount must be an integer"` (внутренние коды
+Jackson в ответ не попадают). Для синтаксически некорректного JSON без привязки к полю
+`errors` возвращается пустым массивом `[]`.
+
+Пример ответа 400 для ошибки типа `targetLessonsCount`:
+```json
+{
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "resource": null,
+  "childResource": null,
+  "errors": [
+    {
+      "field": "targetLessonsCount",
+      "rejectedValue": null,
+      "message": "targetLessonsCount must be an integer"
+    }
+  ],
+  "existingDraftId": null,
+  "details": null
+}
+```
+
+### 9.3. 401 Unauthorized
+
+```json
+{
+  "message": "Authentication required",
+  "code": "UNAUTHORIZED",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
+}
+```
+
+> При 401 на уровне Spring Security `CustomAuthenticationEntryPoint` сериализует
+> `ErrorResponse.of(...)`: `message = "Unauthorized: Authentication required"`,
+> `code = "401"`, остальные поля `null`.
+
+### 9.4. 403 Forbidden
+
+```json
+{
+  "message": "Access denied",
+  "code": "ACCESS_DENIED",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
+}
+```
+
+### 9.5. 404 Not Found
+
+```json
+{
+  "message": "Resource not found",
+  "code": "NOT_FOUND",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
+}
+```
+
+### 9.6. 409 Conflict (Optimistic Lock)
+
+```json
+{
+  "message": "Resource was modified by another user. Please refresh and retry.",
+  "code": "optimistic-lock",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
 }
 ```
 
@@ -2727,12 +2952,13 @@ public LessonResponse create(...)
 
 ```json
 {
-  "type": "https://schoolpoint.ru/errors/rate-limit",
-  "title": "Too Many Requests",
-  "status": 429,
-  "detail": "Rate limit exceeded. Try again in 60 seconds",
-  "instance": "/api/v1/lessons",
-  "timestamp": "2024-01-15T10:30:00Z"
+  "message": "Too many requests. Please try again later.",
+  "code": "rate-limit",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
 }
 ```
 
@@ -2740,14 +2966,20 @@ public LessonResponse create(...)
 
 ```json
 {
-  "type": "https://schoolpoint.ru/errors/internal-error",
-  "title": "Internal Server Error",
-  "status": 500,
-  "detail": "An unexpected error occurred",
-  "instance": "/api/v1/lessons/123",
-  "timestamp": "2024-01-15T10:30:00Z"
+  "message": "Internal server error",
+  "code": "INTERNAL_ERROR",
+  "resource": null,
+  "childResource": null,
+  "errors": null,
+  "existingDraftId": null,
+  "details": null
 }
 ```
+
+### 9.9. 422 Unprocessable Entity
+
+Не используется текущим `GlobalExceptionHandler`: ошибки Bean Validation
+и десериализации тела возвращаются как `400 Bad Request` (см. 9.2).
 
 ---
 
@@ -2874,7 +3106,8 @@ public LessonResponse create(...)
 
 ✅ **Используются коды ответа:**
 - 200, 201, 204 — успех
-- 400, 401, 403, 404, 409, 422, 500 — ошибки
+- 400, 401, 403, 404, 409, 429, 500 — ошибки
+- 422 — не используется: ошибки валидации возвращаются как 400 (см. раздел 9)
 
 ✅ **Используется HATEOAS (опционально):**
 - Может быть добавлено в будущем

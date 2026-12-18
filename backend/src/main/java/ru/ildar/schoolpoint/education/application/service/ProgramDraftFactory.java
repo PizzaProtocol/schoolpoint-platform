@@ -106,7 +106,7 @@ public class ProgramDraftFactory {
         for (Topic topic : sourceTopics) {
             Topic savedTopic = topicRepository.save(new Topic(
                     targetSubject, topic.getCode(), topic.getTitle(), topic.getDescription(),
-                    topic.getSortOrder(), topic.getEstimatedHours(), topic.getVisibilityScope(), userId));
+                    topic.getSortOrder(), topic.getEstimatedHours(), topic.getTargetLessonsCount(), topic.getVisibilityScope(), userId));
             copyLessons(savedTopic, topic, userId);
         }
     }

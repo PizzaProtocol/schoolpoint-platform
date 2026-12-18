@@ -9,6 +9,7 @@ import ru.ildar.schoolpoint.authorization.security.model.PermissionCode;
 import ru.ildar.schoolpoint.common.exception.ForbiddenException;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.TopicPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicResponse;
 import ru.ildar.schoolpoint.education.application.dto.TopicUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicVisibilityChangeRequest;
@@ -55,8 +56,27 @@ public class TopicService {
     @Transactional
     public TopicResponse update(Long subjectId, Long id, TopicUpdateRequest request, Long userId) {
         Topic topic = editableStructureService.resolveTopic(subjectId, id, userId);
+        Integer oldTargetLessonsCount = topic.getTargetLessonsCount();
         Topic saved = topicCommandService.update(topic, request, userId);
-        topicAuditService.recordUpdated(saved, userId);
+        topicAuditService.recordUpdated(saved, userId, oldTargetLessonsCount, saved.getTargetLessonsCount());
+        return topicQueryService.toResponse(saved);
+    }
+
+    /**
+     * Частичное обновление темы (PATCH, ADR-002) — presence-семантика.
+     * <p>
+     * Порядок проверок: права доступа (на уровне security-фильтра и
+     * {@code @PreAuthorize}) → существование темы
+     * ({@link EditableStructureService#resolveTopic(Long, Long, Long)}) →
+     * валидация присутствующих полей запроса
+     * ({@link TopicCommandService#patch(Topic, TopicPatchRequest, Long)}).
+     */
+    @Transactional
+    public TopicResponse patch(Long subjectId, Long id, TopicPatchRequest request, Long userId) {
+        Topic topic = editableStructureService.resolveTopic(subjectId, id, userId);
+        Integer oldTargetLessonsCount = topic.getTargetLessonsCount();
+        Topic saved = topicCommandService.patch(topic, request, userId);
+        topicAuditService.recordUpdated(saved, userId, oldTargetLessonsCount, saved.getTargetLessonsCount());
         return topicQueryService.toResponse(saved);
     }
 

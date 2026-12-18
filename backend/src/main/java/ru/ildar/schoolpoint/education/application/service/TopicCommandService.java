@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import ru.ildar.schoolpoint.cmf.domain.enums.VisibilityScope;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicCreateRequest;
+import ru.ildar.schoolpoint.education.application.dto.TopicPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.TopicUpdateRequest;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
@@ -42,11 +43,33 @@ public class TopicCommandService {
     public Topic update(Topic topic, TopicUpdateRequest request, Long userId) {
         topicValidationService.validateSortOrder(
                 topic.getProgramGradeSubject().getId(), request.getSortOrder(), topic.getId());
+        // PUT — full replacement: отсутствие targetLessonsCount в JSON уже
+        // десериализовано как null, что сбрасывает override в БД (NULL).
         topic.update(
                 request.getTitle(),
                 request.getDescription(),
                 request.getSortOrder(),
                 request.getEstimatedHours(),
+                request.getTargetLessonsCount(),
+                userId
+        );
+        Topic saved = topicPersistenceService.save(topic);
+        topicOperationLogger.updated(saved);
+        return saved;
+    }
+
+    public Topic patch(Topic topic, TopicPatchRequest request, Long userId) {
+        topicValidationService.validatePatch(request);
+        if (request.isSortOrderPresent()) {
+            topicValidationService.validateSortOrder(
+                    topic.getProgramGradeSubject().getId(), request.getSortOrder(), topic.getId());
+        }
+        topic.patch(
+                request.getTitle(), request.isTitlePresent(),
+                request.getDescription(), request.isDescriptionPresent(),
+                request.getSortOrder(), request.isSortOrderPresent(),
+                request.getEstimatedHours(), request.isEstimatedHoursPresent(),
+                request.getTargetLessonsCount(), request.isTargetLessonsCountPresent(),
                 userId
         );
         Topic saved = topicPersistenceService.save(topic);

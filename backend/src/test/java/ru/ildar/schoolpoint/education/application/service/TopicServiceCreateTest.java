@@ -79,7 +79,8 @@ class TopicServiceCreateTest {
                 "Натуральные числа",
                 "Описание",
                 sortOrder,
-                2
+                2,
+                null
         );
     }
 

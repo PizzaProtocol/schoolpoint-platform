@@ -1,9 +1,13 @@
 package ru.ildar.schoolpoint.common.exception;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
 import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
 import ru.ildar.schoolpoint.media.domain.model.DeletionJobAlreadyActiveException;
@@ -78,5 +82,31 @@ class GlobalExceptionHandlerTest {
         assertThat(resolver.resolve("CURRICULUM_MUST_HAVE_TOPICS")).isEqualTo(HttpStatus.CONFLICT);
         assertThat(resolver.resolve("CURRICULUM_RESTORE_CONFLICT")).isEqualTo(HttpStatus.CONFLICT);
         assertThat(resolver.resolve("PROGRAM_EDUCATION_SYSTEM_REQUIRED")).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void mismatchedInputWithNonIntegerTargetType_returnsFallbackMessage() {
+        MismatchedInputException cause = MismatchedInputException.from(
+                null,
+                String.class,
+                "Cannot deserialize value of type `java.lang.String` from Object value"
+        );
+        cause.prependPath(new JsonMappingException.Reference(null, "title"));
+        HttpMessageNotReadableException ex = new HttpMessageNotReadableException(
+                "Request body is not readable",
+                cause,
+                new MockHttpInputMessage(new byte[0])
+        );
+
+        ResponseEntity<ErrorResponse> response = handler.handleMessageNotReadable(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("VALIDATION_ERROR");
+        assertThat(response.getBody().errors()).hasSize(1);
+        ErrorResponse.FieldError error = response.getBody().errors().get(0);
+        assertThat(error.field()).isEqualTo("title");
+        assertThat(error.rejectedValue()).isNull();
+        assertThat(error.message()).isEqualTo("Invalid value for field 'title'");
     }
 }

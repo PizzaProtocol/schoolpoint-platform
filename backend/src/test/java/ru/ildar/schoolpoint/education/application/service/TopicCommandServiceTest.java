@@ -95,11 +95,11 @@ class TopicCommandServiceTest {
     }
 
     private TopicCreateRequest topicRequest(Integer sortOrder) {
-        return new TopicCreateRequest("Натуральные числа", "Описание", sortOrder, 2);
+        return new TopicCreateRequest("Натуральные числа", "Описание", sortOrder, 2, null);
     }
 
     private TopicUpdateRequest updateRequest() {
-        return new TopicUpdateRequest("Новое название", "Новое описание", 3, 5);
+        return new TopicUpdateRequest("Новое название", "Новое описание", 3, 5, null);
     }
 
     // ─── create ─────────────────────────────────────────────────────
@@ -161,7 +161,7 @@ class TopicCommandServiceTest {
 
         verify(topicRepository).existsByProgramGradeSubjectIdAndSortOrderAndIdNotAndIsDeletedFalse(
                 SUBJECT_ID, 3, TOPIC_ID);
-        verify(topic).update("Новое название", "Новое описание", 3, 5, USER_ID);
+        verify(topic).update("Новое название", "Новое описание", 3, 5, null, USER_ID);
         verify(topicRepository).save(topic);
         assertThat(result).isSameAs(saved);
     }
@@ -179,7 +179,7 @@ class TopicCommandServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("sort order");
 
-        verify(topic, never()).update(any(), any(), any(), any(), any());
+        verify(topic, never()).update(any(), any(), any(), any(), any(), any());
         verify(topicRepository, never()).save(any());
     }
 
@@ -218,7 +218,7 @@ class TopicCommandServiceTest {
     private Topic sourceTopic() {
         Topic source = new Topic(
                 activePgs(), "TOP-000124", "Натуральные числа", "Описание раздела",
-                2, 4, VisibilityScope.PUBLIC, USER_ID);
+                2, 4, null, VisibilityScope.PUBLIC, USER_ID);
         assignId(source, TOPIC_ID);
         return source;
     }

@@ -10,5 +10,10 @@ public interface TopicMapper {
 
     @Mapping(source = "programGradeSubject.id", target = "programGradeSubjectId")
     @Mapping(source = "programGradeSubject.subject.name", target = "subjectName")
+    @Mapping(source = "targetLessonsCount", target = "targetLessonsCount")
+    @Mapping(target = "curriculumId", ignore = true)
+    @Mapping(target = "curriculumTitle", ignore = true)
+    @Mapping(target = "lessonCount", ignore = true)
+    @Mapping(target = "activityCount", ignore = true)
     TopicResponse toResponse(Topic topic);
 }

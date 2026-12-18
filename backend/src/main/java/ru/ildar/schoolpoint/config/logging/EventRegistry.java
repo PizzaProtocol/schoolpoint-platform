@@ -69,7 +69,8 @@ public final class EventRegistry {
         // ── Validation ────────────────────────────────────────────
         reg(LogEvent.UNAUTHORIZED,                 "WARN",  "Authentication required",          "Provide valid credentials and retry.", "SECURITY", 401, "MEDIUM", "auth/unauthorized", "auth.unauthorized", "AUTH", "auth.unauthorized");
         reg(LogEvent.FORBIDDEN,                    "WARN",  "Access denied",                    "Current user has insufficient permissions.", "SECURITY", 403, "MEDIUM", "auth/forbidden", "auth.forbidden", "AUTH", "auth.forbidden");
-        reg(LogEvent.VALIDATION_ERROR,             "WARN",  "Request validation failed",        "Check field validation errors in the response body.", "VALIDATION", 422, "MEDIUM", "validation/error", "validation.error", "VALIDATION", "validation.error");
+        // HTTP 400 matches GlobalExceptionHandler and ErrorRegistry (validation contract, BE-3.2).
+        reg(LogEvent.VALIDATION_ERROR,             "WARN",  "Request validation failed",        "Check field validation errors in the response body.", "VALIDATION", 400, "MEDIUM", "validation/error", "validation.error", "VALIDATION", "validation.error");
 
         // ── Request ───────────────────────────────────────────────
         reg(LogEvent.BUSINESS_ERROR,               "WARN",  "Business validation failed",       "Verify request body and business rules.", "BUSINESS", 400, "LOW",  "business/validation-failed", "business.validation.failed", "BUSINESS", "business.validation.failed");
