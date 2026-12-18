@@ -27,7 +27,6 @@ import ru.ildar.schoolpoint.user.entity.UserSettingsEntity;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.user.repository.UserSettingsRepository;
 
-import java.util.List;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
