@@ -10,11 +10,13 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
+import ru.ildar.schoolpoint.user.dto.UpdatePreferencesRequest;
 import ru.ildar.schoolpoint.user.dto.UpdateUserSettingsRequest;
 import ru.ildar.schoolpoint.user.dto.UserPreferencesResponse;
 import ru.ildar.schoolpoint.user.dto.UserSettingsResponse;
@@ -62,6 +64,31 @@ public class UserSettingsController {
     public ResponseEntity<UserPreferencesResponse> getCurrentUserPreferences(CurrentUser currentUser) {
         Integer defaultLessonsPerTopic = userSettingsService.getDefaultLessonsPerTopic(currentUser.userId());
         return ResponseEntity.ok(UserPreferencesResponse.of(defaultLessonsPerTopic));
+    }
+
+
+
+    @Operation(
+            summary = "Update current user's lesson preferences",
+            description = "Partially updates the authenticated user's lesson preferences. "
+                    + "Currently only defaultLessonsPerTopic can be updated. "
+                    + "The value must be between 1 and 50 inclusive."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Preferences updated",
+                    content = @Content(schema = @Schema(implementation = UserPreferencesResponse.class))),
+            @ApiResponse(responseCode = "400", description = "Validation error (defaultLessonsPerTopic must be between 1 and 50)", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Forbidden", content = @Content),
+            @ApiResponse(responseCode = "404", description = "User not found", content = @Content)
+    })
+    @PatchMapping("/me/preferences")
+    public ResponseEntity<UserPreferencesResponse> updateCurrentUserPreferences(
+            CurrentUser currentUser,
+            @Valid @RequestBody UpdatePreferencesRequest request
+    ) {
+        Integer value = userSettingsService.updateDefaultLessonsPerTopic(currentUser.userId(), request.defaultLessonsPerTopic());
+        return ResponseEntity.ok(UserPreferencesResponse.of(value));
     }
 
     @Operation(
