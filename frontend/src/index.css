@@ -181,22 +181,6 @@ button {
   vertical-align: middle;
 }
 
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--sp-color-border);
-  border-radius: var(--sp-radius-chip);
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--sp-color-text-muted);
-}
-
 /* Отключаем нативный рендер полей ввода от PDF.js, чтобы не было "призраков" под React-слоем */
 .annotationLayer {
   display: none !important;
@@ -329,4 +313,247 @@ textarea:focus::placeholder {
 [data-pdf-night="on"].pdf-field-props select:disabled,
 [data-pdf-night="on"].pdf-field-props button:disabled {
   opacity: 0.6;
+}
+
+/* ============================================================
+   Custom Scrollbar Styles — Unified accent-colored scrollbars
+   with glow effect for editor canvas, preview, and panels
+   ============================================================ */
+
+/* Base scrollbar variables (using accent color tokens) */
+:root {
+  --scrollbar-thumb-width: 4px;
+  --scrollbar-thumb-width-hover: 8px;
+  --scrollbar-track-width: 12px;
+  --scrollbar-transition: 150ms ease;
+  --scrollbar-glow-shadow: 0 0 12px var(--accent-primary-glow, color-mix(in srgb, var(--accent-primary, #4ade80) 50%, transparent));
+}
+
+/* WebKit scrollbar (Chrome, Safari, Edge) */
+::-webkit-scrollbar {
+  width: var(--scrollbar-track-width);
+  height: var(--scrollbar-track-width);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 9999px;
+  margin: 4px 0;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 60%, transparent);
+  border-radius: 9999px;
+  border: 4px solid transparent;
+  background-clip: content-box;
+  min-height: 32px;
+  transition: width var(--scrollbar-transition), opacity var(--scrollbar-transition), box-shadow var(--scrollbar-transition), background-color var(--scrollbar-transition);
+}
+
+/* Hover/active state - expand thumb and add glow */
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 100%, transparent);
+  box-shadow: var(--scrollbar-glow-shadow);
+  width: var(--scrollbar-thumb-width-hover);
+  border: 2px solid transparent;
+}
+
+/* Track hover - subtle track background */
+::-webkit-scrollbar-track:hover {
+  background: var(--accent-primary-soft, rgba(74, 222, 128, 0.12));
+}
+
+/* Corner */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Firefox scrollbar - only apply when WebKit scrollbar is not supported */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-primary, #4ade80) transparent;
+  }
+  
+  .scrollbar-styled,
+  .scrollbar-styled * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-primary, #4ade80) transparent;
+  }
+
+  /* Lesson document renderer / preview scrollbars */
+  .lesson-document-renderer,
+  .lesson-preview,
+  .preview-content {
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-primary, #4ade80) transparent;
+  }
+
+  /* Panel scrollbars (sidebars, docks, etc.) */
+  .panel-scroll,
+  .sidebar-scroll,
+  .dock-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-primary, #4ade80) transparent;
+  }
+}
+
+/* CanvasVerticalScrollbar specific styles (for the custom React Flow scrollbar) */
+.canvas-vertical-scrollbar {
+  --scrollbar-accent: var(--accent-primary, #4ade80);
+  --scrollbar-accent-glow: color-mix(in srgb, var(--accent-primary, #4ade80) 50%, transparent);
+}
+
+.canvas-vertical-scrollbar-track {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 12px;
+  height: 100%;
+  border-radius: 9999px;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 150ms ease;
+  z-index: 50;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.canvas-vertical-scrollbar-track:hover,
+.canvas-vertical-scrollbar-track.active {
+  opacity: 0.3;
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 20%, transparent);
+}
+
+.canvas-vertical-scrollbar-thumb {
+  position: absolute;
+  right: 2px;
+  width: 4px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 45%, transparent);
+  opacity: 0.5;
+  min-height: 32px;
+  transition: width 150ms ease, opacity 150ms ease, box-shadow 150ms ease, transform 100ms ease;
+  transform-origin: center;
+  z-index: 51;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.canvas-vertical-scrollbar-track:hover .canvas-vertical-scrollbar-thumb,
+.canvas-vertical-scrollbar-track.active .canvas-vertical-scrollbar-thumb,
+.canvas-vertical-scrollbar-thumb:hover,
+.canvas-vertical-scrollbar-thumb.dragging {
+  width: 8px;
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 80%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-primary, #4ade80) 50%, transparent), 0 2px 8px color-mix(in srgb, var(--accent-primary, #4ade80) 25%, transparent);
+}
+
+.canvas-vertical-scrollbar-thumb.dragging {
+  cursor: grabbing;
+  transform: scaleX(1.1);
+}
+
+/* Lesson document renderer / preview scrollbars */
+.lesson-document-renderer::-webkit-scrollbar,
+.lesson-preview::-webkit-scrollbar,
+.preview-content::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.lesson-document-renderer::-webkit-scrollbar-track,
+.lesson-preview::-webkit-scrollbar-track,
+.preview-content::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 9999px;
+  margin: 4px 0;
+}
+
+.lesson-document-renderer::-webkit-scrollbar-thumb,
+.lesson-preview::-webkit-scrollbar-thumb,
+.preview-content::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 60%, transparent);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  min-height: 32px;
+  transition: width 150ms ease, opacity 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.lesson-document-renderer::-webkit-scrollbar-thumb:hover,
+.lesson-preview::-webkit-scrollbar-thumb:hover,
+.preview-content::-webkit-scrollbar-thumb:hover,
+.lesson-document-renderer:hover::-webkit-scrollbar-thumb,
+.lesson-preview:hover::-webkit-scrollbar-thumb,
+.preview-content:hover::-webkit-scrollbar-thumb {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 100%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-primary, #4ade80) 50%, transparent);
+  width: 8px;
+  border: 1px solid transparent;
+}
+
+.lesson-document-renderer::-webkit-scrollbar-track:hover,
+.lesson-preview::-webkit-scrollbar-track:hover,
+.preview-content::-webkit-scrollbar-track:hover {
+  background: var(--accent-primary-soft, rgba(74, 222, 128, 0.12));
+}
+
+/* Panel scrollbars (sidebars, docks, etc.) */
+.panel-scroll::-webkit-scrollbar,
+.sidebar-scroll::-webkit-scrollbar,
+.dock-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.panel-scroll::-webkit-scrollbar-track,
+.sidebar-scroll::-webkit-scrollbar-track,
+.dock-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 9999px;
+  margin: 2px 0;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb,
+.sidebar-scroll::-webkit-scrollbar-thumb,
+.dock-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 60%, transparent);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  min-height: 24px;
+  transition: width 150ms ease, opacity 150ms ease, box-shadow 150ms ease;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb:hover,
+.sidebar-scroll::-webkit-scrollbar-thumb:hover,
+.dock-scroll::-webkit-scrollbar-thumb:hover,
+.panel-scroll:hover::-webkit-scrollbar-thumb,
+.sidebar-scroll:hover::-webkit-scrollbar-thumb,
+.dock-scroll:hover::-webkit-scrollbar-thumb {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent-primary, #4ade80) 100%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent-primary, #4ade80) 50%, transparent);
+  width: 6px;
+  border: 1px solid transparent;
+}
+
+/* Dark theme adjustments */
+[data-sp-theme='dark'] {
+  --accent-primary-glow: color-mix(in srgb, var(--accent-primary, #4ade80) 60%, transparent);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  ::-webkit-scrollbar-thumb,
+  .canvas-vertical-scrollbar-thumb,
+  .lesson-document-renderer::-webkit-scrollbar-thumb,
+  .panel-scroll::-webkit-scrollbar-thumb {
+    transition: none;
+  }
 }

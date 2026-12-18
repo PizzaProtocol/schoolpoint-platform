@@ -125,6 +125,14 @@ export const useAuthState = (): AuthState => {
   return context;
 };
 
+/**
+ * Tolerant auth state for presentational components that may be mounted
+ * outside the app providers (unit tests, standalone previews). Returns null
+ * when no AuthProvider is present instead of throwing.
+ */
+export const useOptionalAuthState = (): AuthState | null =>
+  useContext(AuthStateContext) ?? null;
+
 export const useAuthActions = (): AuthActions => {
   const context = useContext(AuthActionsContext);
   if (context === undefined) {

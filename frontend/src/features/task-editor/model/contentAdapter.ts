@@ -143,9 +143,11 @@ function sanitizeParagraphsWithInlineAnswers(children: BlockChildNode[]): BlockC
   for (const node of children) {
     if (node.type === 'paragraph') {
       mergedInlineChildren.push(...node.children);
-    } else {
-      mergedInlineChildren.push(node as InlineNode);
+    } else if (node.type === 'text' || node.type === 'link' || node.type === 'inline-answer' || node.type === 'inline-highlight' || node.type === 'inline-icon') {
+      // Only inline nodes are valid here; skip lists and other block-level nodes
+      mergedInlineChildren.push(node);
     }
+    // Note: ListNode and other block-level nodes are not supported in task editor inline context
   }
 
   return [{ type: 'paragraph', children: mergedInlineChildren }];

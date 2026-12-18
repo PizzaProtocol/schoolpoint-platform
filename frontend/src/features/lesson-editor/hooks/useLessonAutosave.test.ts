@@ -1015,6 +1015,55 @@ describe('useLessonAutosave — hydration / dirty-flag regression (PDF autosave-
     expect(useEditorStore.getState().isDirty).toBe(false);
   });
 
+  it('clears isDirty BEFORE publishing the save echo to the query cache', async () => {
+    const client = createTestQueryClient();
+    saveDraftMock.mockImplementation(async (_topicId, _lessonId, request) => ({
+      lessonId: 1,
+      publishedVersion: null,
+      draft: {
+        documentVersion: 1,
+        lockVersion: 0,
+        schemaVersion: 1,
+        content: request.content,
+      },
+    }));
+
+    const documentKey = lessonDocumentKeys.document(1, 1);
+    let dirtyWhenEchoPublished: boolean | null = null;
+    const unsub = client.getQueryCache().subscribe((event) => {
+      if (
+        'query' in event &&
+        JSON.stringify(event.query.queryKey) === JSON.stringify(documentKey)
+      ) {
+        dirtyWhenEchoPublished = useEditorStore.getState().isDirty;
+      }
+    });
+
+    try {
+      const { result } = renderHook(
+        () => useLessonAutosave({ topicId: 1, lessonId: 1 }),
+        {
+          wrapper: ({ children }) =>
+            createElement(QueryClientProvider, { client }, children),
+        },
+      );
+      act(() => result.current.setExpectedVersion(null, { topicId: 1, lessonId: 1, generation: 0 }));
+
+      useEditorStore.getState().insertBlock('TEXT');
+      await flush();
+      vi.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS + 50);
+      await flush();
+
+      expect(saveDraftMock).toHaveBeenCalledTimes(1);
+      // The echo lands in the query cache after markClean(); otherwise the
+      // store-level dirty guard would reject the echo's passive apply.
+      expect(dirtyWhenEchoPublished).toBe(false);
+      expect(useEditorStore.getState().isDirty).toBe(false);
+    } finally {
+      unsub();
+    }
+  });
+
   it('a save with an asset-less shell keeps the dirty flag (shell never reaches the server)', async () => {
     saveDraftMock.mockResolvedValue(draftResponse(1));
     const { result } = renderHook(() => useLessonAutosave({ topicId: 1, lessonId: 1 }), { wrapper: createWrapper() });

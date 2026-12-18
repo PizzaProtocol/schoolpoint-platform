@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditableRichBlock } from './EditableRichBlock';
+import type { TextFormattingToolbarProps } from './TextFormattingToolbar';
 import { htmlToBlockChildren } from '../model/textAstHtml';
 import type { BlockChildNode, InlineNode } from '../model/types';
 
@@ -822,5 +823,123 @@ describe('EditableRichBlock — inline icon insertion (icon only, no label text)
     expect(nodes[1]).toEqual({ type: 'inline-icon', id: expect.any(String), iconId: 'lightbulb' });
     expect(nodes[1]).not.toHaveProperty('children');
     expect(nodes[2]).toEqual({ type: 'text', text: ' ' });
+  });
+});
+
+describe('EditableRichBlock — paste/blur value preservation', () => {
+  it('paste ignores a stale selection outside the editor and commits the text', () => {
+    const onCommit = vi.fn<(next: BlockChildNode[]) => void>();
+    const { editor } = renderBlock([], onCommit);
+
+    const outside = document.createElement('div');
+    outside.textContent = 'outside text';
+    document.body.appendChild(outside);
+    const staleRange = document.createRange();
+    staleRange.selectNodeContents(outside);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(staleRange);
+
+    fireEvent.paste(editor, {
+      clipboardData: { getData: () => 'My name is Anna...' },
+    });
+
+    expect(editor.textContent).toContain('My name is Anna...');
+    expect(outside.textContent).toBe('outside text');
+    const last = onCommit.mock.calls[onCommit.mock.calls.length - 1]?.[0];
+    expect(JSON.stringify(last)).toContain('My name is Anna...');
+
+    outside.remove();
+    selection?.removeAllRanges();
+  });
+
+  it('blur never overwrites a non-empty value with an empty DOM snapshot', () => {
+    const onCommit = vi.fn<(next: BlockChildNode[]) => void>();
+    const { editor } = renderBlock(sheet([{ type: 'text', text: 'My name is Anna...' }]), onCommit);
+
+    // Simulate a stale/empty editing surface (selection/paint race).
+    editor.innerHTML = '<p><br></p>';
+    fireEvent.blur(editor);
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(editor.textContent).toContain('My name is Anna...');
+  });
+
+  it('autoFocus uses preventScroll and installs the selection inside the editor', () => {
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      const { getByRole } = render(
+        <EditableRichBlock value={[]} onChange={vi.fn()} autoFocus placeholder="Введите текст…" />,
+      );
+      const editor = getByRole('textbox');
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+      const selection = document.getSelection();
+      expect(selection?.rangeCount ?? 0).toBeGreaterThan(0);
+      expect(editor.contains(selection!.anchorNode)).toBe(true);
+    } finally {
+      focusSpy.mockRestore();
+    }
+  });
+});
+
+describe('EditableRichBlock — customToolbar (heading color-only toolbar)', () => {
+  function ColorOnlyToolbar({ onSetTextColor }: Pick<TextFormattingToolbarProps, 'onSetTextColor'>) {
+    return (
+      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => onSetTextColor('#FF0000')}>
+        Только цвет
+      </button>
+    );
+  }
+
+  it('replaces the default toolbar and applies color to the whole inline block without selection', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn<(next: BlockChildNode[]) => void>();
+    const { getByRole, queryByRole } = render(
+      <EditableRichBlock
+        inline
+        customToolbar={ColorOnlyToolbar as React.ComponentType<TextFormattingToolbarProps>}
+        value={[{ type: 'text', text: 'Заголовок' }]}
+        onChange={onCommit}
+      />,
+    );
+    const editor = getByRole('textbox');
+    await focusEditor(user, editor);
+
+    expect(queryByRole('button', { name: 'Жирный' })).toBeNull();
+    await user.click(getByRole('button', { name: 'Только цвет' }));
+
+    const last = onCommit.mock.calls[onCommit.mock.calls.length - 1]?.[0];
+    expect(last).toEqual([
+      { type: 'text', text: 'Заголовок', marks: [{ type: 'textColor', color: '#FF0000' }] },
+    ]);
+  });
+});
+
+describe('EditableRichBlock — inline paint when focus lands before useEffect', () => {
+  it('renders the existing heading text even if the surface is already focused on mount', () => {
+    function FocusBeforePaint() {
+      const hostRef = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => {
+        // Runs before EditableRichBlock's passive paint effect — the exact
+        // focus-before-paint race that used to leave the heading empty.
+        hostRef.current
+          ?.querySelector<HTMLElement>('[contenteditable="true"]')
+          ?.focus();
+      }, []);
+      return (
+        <div ref={hostRef}>
+          <EditableRichBlock
+            inline
+            value={[{ type: 'text', text: 'Заголовок' }]}
+            onChange={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    render(<FocusBeforePaint />);
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(editor);
+    expect(editor.textContent).toBe('Заголовок');
   });
 });

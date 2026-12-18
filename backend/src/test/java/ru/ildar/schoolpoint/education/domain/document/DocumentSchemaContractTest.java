@@ -169,6 +169,103 @@ class DocumentSchemaContractTest {
                 .isInstanceOf(BlockValidationException.class);
     }
 
+    // ── TEXT hide settings ────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("TEXT hideMode/hiddenByDefault: valid enum + boolean, invalid values rejected, absent stays valid")
+    void textHideSettingsContract() {
+        for (String mode : new String[]{"none", "blur", "collapse"}) {
+            assertThatCode(() -> validateContent(document(block("TEXT",
+                    "{\"children\": [{\"type\": \"text\", \"text\": \"x\"}], \"hideMode\": \"" + mode
+                            + "\", \"hiddenByDefault\": true}"))))
+                    .as("hideMode " + mode + " must be valid")
+                    .doesNotThrowAnyException();
+        }
+        assertThatCode(() -> validateContent(document(block("TEXT",
+                "{\"children\": [{\"type\": \"text\", \"text\": \"x\"}]}"))))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> validateContent(document(block("TEXT",
+                "{\"children\": [{\"type\": \"text\", \"text\": \"x\"}], \"hideMode\": \"fade\"}"))))
+                .isInstanceOf(BlockValidationException.class);
+        assertThatThrownBy(() -> validateContent(document(block("TEXT",
+                "{\"children\": [{\"type\": \"text\", \"text\": \"x\"}], \"hiddenByDefault\": \"yes\"}"))))
+                .isInstanceOf(BlockValidationException.class);
+    }
+
+    // ── TEXT inline-answer (Cloze) ────────────────────────────────────────
+
+    @Test
+    @DisplayName("inline-answer: валиден в TEXT/QUOTE/CALLOUT/HEADING (paragraph, list-item, root) + blanks round-trip")
+    void inlineAnswerClozeContract() {
+        assertThatCode(() -> validateContent(document(block("TEXT", """
+                {"children": [
+                  {"type": "paragraph", "children": [
+                    {"type": "text", "text": "My name is "},
+                    {"type": "inline-answer", "id": "blank_1", "answerType": "TEXT"},
+                    {"type": "text", "text": "."}
+                  ]},
+                  {"type": "inline-answer", "id": "answer_2", "answerType": "NUMBER"},
+                  {"type": "list", "ordered": false, "items": [
+                    {"type": "list-item", "children": [
+                      {"type": "paragraph", "children": [
+                        {"type": "inline-answer", "id": "answer_3", "answerType": "DECIMAL"}
+                      ]}
+                    ]}
+                  ]}
+                ],
+                "blanks": {
+                  "blank_1": {"id": "blank_1", "answers": ["Anna"], "caseSensitive": false},
+                  "answer_2": {"id": "answer_2", "answers": ["42"]}
+                }}
+                """))))
+                .doesNotThrowAnyException();
+
+        assertThatCode(() -> validateContent(document(
+                block("QUOTE", """
+                {"children": [{"type": "inline-answer", "id": "q_1", "answerType": "TEXT"}]}
+                """),
+                block("CALLOUT", """
+                {"children": [{"type": "paragraph", "children": [
+                  {"type": "inline-answer", "id": "c_1", "answerType": "TEXT"}
+                ]}]}
+                """),
+                block("HEADING", """
+                {"level": 2, "children": [{"type": "inline-answer", "id": "h_1", "answerType": "TEXT"}]}
+                """))))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("inline-answer: неизвестный answerType, пустой/длинный id и лишние поля отклоняются")
+    void inlineAnswerValidationRejectsMalformedNodes() {
+        String[] malformed = {
+                "{\"type\": \"inline-answer\", \"id\": \"a\", \"answerType\": \"BOOLEAN\"}",
+                "{\"type\": \"inline-answer\", \"id\": \"\", \"answerType\": \"TEXT\"}",
+                "{\"type\": \"inline-answer\", \"id\": \"" + "x".repeat(65) + "\", \"answerType\": \"TEXT\"}",
+                "{\"type\": \"inline-answer\", \"id\": \"a\", \"answerType\": \"TEXT\", \"extra\": 1}",
+        };
+        for (String node : malformed) {
+            assertThatThrownBy(() -> validateContent(document(block("TEXT",
+                    "{\"children\": [{\"type\": \"paragraph\", \"children\": [" + node + "]}]}"))))
+                    .as("malformed inline-answer must be rejected: " + node)
+                    .isInstanceOf(BlockValidationException.class);
+        }
+        assertThatThrownBy(() -> validateContent(document(block("TEXT", """
+                {"children": [{"type": "inline-answer", "id": "a", "answerType": "TEXT"}],
+                 "blanks": {"a": {"id": "a", "answers": "not-array"}}}
+                """)))).isInstanceOf(BlockValidationException.class);
+    }
+
+    @Test
+    @DisplayName("inline-answer is meaningful content even without surrounding text")
+    void inlineAnswerIsMeaningful() {
+        assertThat(MeaningfulContentPolicy.isMeaningful(block("TEXT", """
+                {"children": [{"type": "paragraph", "children": [
+                  {"type": "inline-answer", "id": "blank_1", "answerType": "TEXT"}
+                ]}]}
+                """))).isTrue();
+    }
+
     // ── EPUB ──────────────────────────────────────────────────────────────
 
     @Test

@@ -23,7 +23,13 @@ import { TEXT_NODE_INITIAL_WIDTH } from './TextNode';
 import { LessonEditorContext } from './LessonEditorContext';
 import type { LessonEditorContextValue } from './LessonEditorContext';
 import { useEditorStore } from '../model/editorStore';
-import { INSERTION_PADDING, STACK_GAP, defaultBlockSizeForType, loadBlockLayouts } from '../model/blockLayout';
+import {
+  INSERTION_PADDING,
+  STACK_GAP,
+  defaultBlockSizeForType,
+  loadBlockLayouts,
+  placementFootprintForType,
+} from '../model/blockLayout';
 import { createQuestionReferenceBlock } from '../model/adapters';
 import { STICKY_NOTE_INITIAL_HEIGHT, STICKY_NOTE_INITIAL_WIDTH } from '../model/constants';
 import { resetRegistry } from '../registry/blockRegistry';
@@ -137,6 +143,10 @@ vi.mock('../../../shared/editor/toolbar', () => {
             role: 'menuitem',
             onClick: () => onAddBlock('TEXT')
           }, 'Текст'),
+          React.createElement('div', {
+            role: 'menuitem',
+            onClick: () => onAddBlock('IMAGE')
+          }, 'Изображение'),
           React.createElement('div', {
             role: 'menuitem',
             onClick: () => onAddBlock('QUESTION_REFERENCE')
@@ -294,6 +304,10 @@ function addTextCard(): void {
   fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
 }
 
+function addImageCard(): void {
+  fireEvent.click(screen.getByRole('menuitem', { name: /Изображение/ }));
+}
+
 function lastBlockPosition(): { x: number; y: number } {
   const blocks = useEditorStore.getState().document.blocks;
   return { ...blocks[blocks.length - 1].position };
@@ -391,6 +405,73 @@ describe('initial placement — a new block must fit the visible working area', 
     // global sidebar.
     expect(position).toEqual({ x: 200, y: 100 + INSERTION_PADDING });
     expect(position.x + size.width).toBeLessThanOrEqual(200 + 800);
+  });
+
+  it('centres a new IMAGE inside the visible pane with its REAL 760x580 footprint', () => {
+    renderCanvas();
+    addImageCard();
+
+    const visible = { x: 0, y: 0, width: 1200, height: 700 };
+    const size = placementFootprintForType('IMAGE', visible);
+    expect(size).toEqual({ width: 760, height: 580 });
+    const blockId = blockIdOfLastBlock();
+    const position = lastBlockPosition();
+
+    expect(position).toEqual({
+      x: (1200 - size.width) / 2,
+      y: (700 - size.height) / 2,
+    });
+    expect(position.x).toBeGreaterThanOrEqual(0);
+    expect(position.y).toBeGreaterThanOrEqual(0);
+    expect(position.x + size.width).toBeLessThanOrEqual(1200);
+    expect(position.y + size.height).toBeLessThanOrEqual(700);
+    expect(renderedNodePosition(blockId)).toEqual(position);
+    expect(loadBlockLayouts(5).get(blockId)).toEqual(position);
+  });
+
+  it('centres a new IMAGE even before the pane reports its size (pane 0)', () => {
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+    try {
+      rfState.pane = { width: 0, height: 0 };
+      renderCanvas();
+      addImageCard();
+
+      const visible = { x: 0, y: 0, width: 1400, height: 900 };
+      const size = placementFootprintForType('IMAGE', visible);
+      expect(size).toEqual({ width: 760, height: 580 });
+      const blockId = blockIdOfLastBlock();
+      const position = lastBlockPosition();
+      expect(position).toEqual({
+        x: (1400 - size.width) / 2,
+        y: (900 - size.height) / 2,
+      });
+      expect(renderedNodePosition(blockId)).toEqual(position);
+      expect(loadBlockLayouts(5).get(blockId)).toEqual(position);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight });
+    }
+  });
+
+  it('centres a new IMAGE in a panned/zoomed visible pane', () => {
+    rfState.viewport = { x: -300, y: -150, zoom: 1.5 };
+    renderCanvas();
+    addImageCard();
+
+    // Visible pane in flow units: origin (200, 100), size 800 × 466.67.
+    const visible = { x: 200, y: 100, width: 800, height: 700 / 1.5 };
+    const size = placementFootprintForType('IMAGE', visible);
+    expect(size).toEqual({ width: 760, height: 700 / 1.5 - 32 });
+    const position = lastBlockPosition();
+    expect(position.x).toBeCloseTo(visible.x + (visible.width - size.width) / 2, 5);
+    expect(position.y).toBeCloseTo(visible.y + (visible.height - size.height) / 2, 5);
+    expect(position.x).toBeGreaterThanOrEqual(visible.x);
+    expect(position.y).toBeGreaterThanOrEqual(visible.y);
+    expect(position.x + size.width).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(position.y + size.height).toBeLessThanOrEqual(visible.y + visible.height);
   });
 
   it('fits other block types through the same shared mechanism (TEXT regression)', () => {
@@ -605,5 +686,39 @@ describe('initial placement — a new question card never covers the block above
     expect(renderedNodePosition(newBlockId)).toEqual(position);
     // … and what survives a reload (the layout overlay mirrors it).
     expect(loadBlockLayouts(5).get(newBlockId)).toEqual(position);
+  });
+});
+
+describe('CanvasControls — bottom-right anchor', () => {
+  beforeEach(() => {
+    resetRegistry();
+    registerAllBlocks();
+    localStorage.clear();
+    useEditorStore.getState().reset();
+    useEditorStore.getState().setReadOnly(false);
+    rfState.pane = { width: 1200, height: 700 };
+    rfState.viewport = { x: 0, y: 0, zoom: 1 };
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('anchors to the bottom-right of the canvas, outside the ReactFlow transform', () => {
+    renderCanvas();
+
+    const controls = screen.getByTestId('canvas-controls');
+    // Absolute inside the canvas's `position: relative` box. `left: auto`
+    // cancels the shared bottom-left default so the strip sits at the right
+    // edge instead of against the MainLayout sidebar.
+    expect(controls).toHaveStyle({
+      position: 'absolute',
+      left: 'auto',
+      right: '24px',
+      bottom: '24px',
+    });
+    // Sibling of the ReactFlow surface, never its descendant: the viewport
+    // pan/zoom transform must not move or scale the controls.
+    expect(screen.getByTestId('rf').contains(controls)).toBe(false);
   });
 });

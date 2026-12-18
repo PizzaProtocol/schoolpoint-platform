@@ -103,8 +103,13 @@ blockquote p {
 
 hr {
   border: none;
-  border-top: 1px solid #e0e0e0;
-  margin: 16px 0;
+  height: 1px;
+  width: 100%;
+  margin: 24px 0;
+  padding: 0;
+  color: rgba(0, 0, 0, 0.18);
+  background: linear-gradient(90deg, transparent 0%, currentColor 15%, currentColor 85%, transparent 100%);
+  opacity: 1;
 }
 
 code {

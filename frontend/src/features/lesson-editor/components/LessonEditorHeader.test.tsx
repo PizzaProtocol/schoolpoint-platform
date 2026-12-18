@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
+import type { ComponentProps } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LessonEditorHeader } from './LessonEditorHeader';
@@ -88,7 +89,7 @@ const BASE_PROPS = {
   titleSaveError: null,
 };
 
-function renderHeader(overrides: Partial<typeof BASE_PROPS> = {}): void {
+function renderHeader(overrides: Partial<ComponentProps<typeof LessonEditorHeader>> = {}): void {
   render(<LessonEditorHeader {...BASE_PROPS} {...overrides} />);
 }
 
@@ -110,6 +111,14 @@ describe('LessonEditorHeader navigation', () => {
     await waitFor(() => {
       expect(navigate).toHaveBeenCalledWith('/content/topics/5/lessons');
     });
+  });
+
+  it('renders «Сбросить вид» and calls the reset handler', async () => {
+    const user = userEvent.setup();
+    const onResetView = vi.fn();
+    renderHeader({ onResetView });
+    await user.click(screen.getByRole('button', { name: 'Сбросить вид' }));
+    expect(onResetView).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -166,3 +175,26 @@ describe('LessonEditorHeader lifecycle status (server lesson.status)', () => {
     expect(screen.queryByRole('button', { name: 'Дополнительные действия' })).toBeNull();
   });
 });
+
+describe('LessonEditorHeader — no retell buttons in header', () => {
+  beforeEach(() => {
+    navigate.mockReset();
+    editorContext.readOnly = false;
+  });
+
+  it('never renders the retell button (retell controls live on the text toolbar)', () => {
+    renderHeader();
+    expect(screen.queryByRole('button', { name: /скрытия/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lesson-toggle-retell')).toBeNull();
+    expect(screen.queryByTestId('lesson-retell-hide-all')).toBeNull();
+    expect(screen.queryByTestId('lesson-retell-show-all')).toBeNull();
+  });
+
+  it('students never see retell controls', () => {
+    renderHeader();
+    expect(screen.queryByRole('button', { name: /скрытия/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Скрыть все' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Показать все' })).not.toBeInTheDocument();
+  });
+});
+

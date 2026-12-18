@@ -84,10 +84,19 @@ export function useReorderLessons(topicId: number) {
   });
 }
 
-/** GET /api/v1/lessons/drafts — current user's draft lessons for Dashboard. */
-export function useLessonDrafts() {
+const DASHBOARD_DRAFTS_SIZE = 100;
+
+export function useLessonDrafts(params?: {
+  page?: number;
+  size?: number;
+  unfinishedOnly?: boolean;
+}) {
+  const page = params?.page ?? 0;
+  const size = params?.size ?? DASHBOARD_DRAFTS_SIZE;
+  const unfinishedOnly = params?.unfinishedOnly ?? false;
+
   return useQuery({
-    queryKey: lessonKeys.drafts,
-    queryFn: () => lessonsApi.drafts({ size: 5 }),
+    queryKey: [...lessonKeys.drafts, page, size, unfinishedOnly] as const,
+    queryFn: () => lessonsApi.drafts({ page, size, unfinishedOnly }),
   });
 }

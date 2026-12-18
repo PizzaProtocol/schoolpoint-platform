@@ -51,10 +51,18 @@ interface CanvasToolState {
   eraserSize: EraserSize;
   /** Pencil stroke color (one of PENCIL_COLORS). */
   pencilColor: PencilColor;
+  /**
+   * Monotonic counter bumped by «Сбросить вид» in the editor header. The
+   * canvas listens to it and returns to the identity viewport (0, 0, zoom 1).
+   * The viewport itself is never stored anywhere (not in the draft, not in
+   * localStorage).
+   */
+  viewportResetToken: number;
   setTool: (tool: CanvasTool) => void;
   setTemporaryPan: (temporaryPan: boolean) => void;
   setEraserSize: (size: EraserSize) => void;
   setPencilColor: (color: PencilColor) => void;
+  requestViewportReset: () => void;
 }
 
 export const useCanvasToolStore = createWithEqualityFn<CanvasToolState>()(
@@ -63,10 +71,13 @@ export const useCanvasToolStore = createWithEqualityFn<CanvasToolState>()(
     temporaryPan: false,
     eraserSize: DEFAULT_ERASER_SIZE,
     pencilColor: DEFAULT_PENCIL_COLOR,
+    viewportResetToken: 0,
     setTool: (tool) => set({ tool }),
     setTemporaryPan: (temporaryPan) => set({ temporaryPan }),
     setEraserSize: (eraserSize) => set({ eraserSize }),
     setPencilColor: (pencilColor) => set({ pencilColor }),
+    requestViewportReset: () =>
+      set((state) => ({ viewportResetToken: state.viewportResetToken + 1 })),
   }),
   Object.is,
 );
@@ -91,6 +102,11 @@ export function usePencilColor(): PencilColor {
   return useStore(useCanvasToolStore, (state) => state.pencilColor);
 }
 
+/** Reset-view request counter (incremented by the header button). */
+export function useCanvasViewportResetToken(): number {
+  return useStore(useCanvasToolStore, (state) => state.viewportResetToken);
+}
+
 /** Imperative access for window-level handlers (hotkeys, pointer logic). */
 export function setCanvasTool(tool: CanvasTool): void {
   useCanvasToolStore.getState().setTool(tool);
@@ -98,4 +114,9 @@ export function setCanvasTool(tool: CanvasTool): void {
 
 export function setCanvasTemporaryPan(temporaryPan: boolean): void {
   useCanvasToolStore.getState().setTemporaryPan(temporaryPan);
+}
+
+/** Ask the canvas to reset pan to (0, 0) and zoom to 1. */
+export function requestCanvasViewportReset(): void {
+  useCanvasToolStore.getState().requestViewportReset();
 }

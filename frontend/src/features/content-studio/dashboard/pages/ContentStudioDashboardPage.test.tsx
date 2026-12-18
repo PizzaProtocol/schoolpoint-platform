@@ -1,13 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ContentStudioDashboardPage } from './ContentStudioDashboardPage';
-import { formatDateTime } from '@/shared/utils/date-utils';
 import type { PageResponse } from '../../../../shared/api/types/api-response.types';
 import type { Topic } from '../../topics/types/Topic';
+import type { LessonDraftResponse } from '../../lessons/types/LessonDraftResponse';
 
 const fixtures = vi.hoisted(() => {
   const mockContext = {
@@ -24,9 +24,10 @@ const fixtures = vi.hoisted(() => {
   };
 
   const topicsByStatus = vi.fn<(subjectId: number, status: string) => Promise<PageResponse<Topic>>>();
+  const lessonDrafts = vi.fn<() => Promise<PageResponse<LessonDraftResponse>>>();
   const hasPermission = vi.fn(() => true);
 
-  return { mockContext, topicsByStatus, hasPermission };
+  return { mockContext, topicsByStatus, lessonDrafts, hasPermission };
 });
 
 vi.mock('@/shared/context/academic/useAcademicContext', () => ({
@@ -67,6 +68,32 @@ vi.mock('@/features/content-studio/dashboard/api/dashboard.api', () => ({
   dashboardApi: { topicsByStatus: fixtures.topicsByStatus },
 }));
 
+vi.mock('@/features/content-studio/lessons/api/lessons.api', () => ({
+  lessonsApi: { drafts: fixtures.lessonDrafts },
+}));
+
+const RECENT_UPDATED_AT = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+const makeLessonDraft = (overrides: Partial<LessonDraftResponse>): LessonDraftResponse => ({
+  id: 101,
+  code: 'L101',
+  title: 'Свойства сложения',
+  status: 'DRAFT',
+  topicId: 1,
+  topicTitle: 'Тема урока',
+  readinessSummary: { systemReady: true, authorReady: true, required: 3, actual: 3 },
+  updatedAt: RECENT_UPDATED_AT,
+  ...overrides,
+});
+
+const makePage = <T,>(items: T[]): PageResponse<T> => ({
+  content: items,
+  totalElements: items.length,
+  totalPages: 1,
+  page: 0,
+  size: items.length,
+});
+
 const makeTopic = (overrides: Partial<Topic>): Topic => ({
   id: 1,
   code: 'T1',
@@ -80,13 +107,21 @@ const makeTopic = (overrides: Partial<Topic>): Topic => ({
   ...overrides,
 });
 
-const makePage = (topics: Topic[]): PageResponse<Topic> => ({
-  content: topics,
-  totalElements: topics.length,
-  totalPages: 1,
-  page: 0,
-  size: topics.length,
-});
+const defaultLessonDrafts = () => [
+  makeLessonDraft({ id: 101, title: 'Свойства сложения' }),
+  makeLessonDraft({
+    id: 102,
+    code: 'L102',
+    title: 'Числа и величины',
+    readinessSummary: { systemReady: true, authorReady: true, required: 0, actual: 2 },
+  }),
+  makeLessonDraft({
+    id: 103,
+    code: 'L103',
+    title: 'Требует подтверждения автора',
+    readinessSummary: { systemReady: true, authorReady: false, required: 0, actual: 0 },
+  }),
+];
 
 const fixtureData = () => {
   fixtures.topicsByStatus.mockImplementation(async (_subjectId, status) => {
@@ -127,6 +162,8 @@ const renderPage = () => {
 beforeEach(() => {
   fixtures.hasPermission.mockReturnValue(true);
   fixtures.topicsByStatus.mockReset();
+  fixtures.lessonDrafts.mockReset();
+  fixtures.lessonDrafts.mockResolvedValue(makePage(defaultLessonDrafts()));
 });
 
 describe('ContentStudioDashboardPage', () => {
@@ -205,7 +242,7 @@ describe('ContentStudioDashboardPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /повторить|retry/i }));
 
-    expect(await screen.findByText('После ретрая')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Опубликовано/ })).toHaveTextContent('5');
     expect(screen.queryByText('Ошибка загрузки')).not.toBeInTheDocument();
   });
 
@@ -239,15 +276,48 @@ describe('ContentStudioDashboardPage', () => {
     renderPage();
 
     await screen.findByText('Свойства сложения');
-    // В карточке «Продолжить работу» видна агрегация из backend
-    // (4 урока · 6 активностей у черновика «Свойства сложения»)
-    expect(await screen.findByText(/4 урока · 6 активностей/)).toBeInTheDocument();
-    expect(screen.getByText('Свойства сложения')).toBeInTheDocument();
-
-    const expectedDate = formatDateTime('2026-08-05T10:00:00Z');
-    expect(screen.getByText(expectedDate)).toBeInTheDocument();
+    expect(screen.getByText('Прогресс: 3 / 3 · 100%')).toBeInTheDocument();
+    expect(screen.getByText('Вопросы: 2 / — · требования не заданы')).toBeInTheDocument();
+    expect(screen.getAllByText('Требует подтверждения автора').length).toBeGreaterThan(0);
 
     expect(screen.queryByText(/мин назад/)).not.toBeInTheDocument();
     expect(screen.queryByText(/час.? назад/)).not.toBeInTheDocument();
+  });
+
+  it('оставляет только «Продолжить работу» и показывает в нём 734 без дублей', async () => {
+    fixtureData();
+    fixtures.lessonDrafts.mockResolvedValue(makePage([
+      makeLessonDraft({
+        id: 734,
+        code: 'LES-000088',
+        title: 'Первый урок по PS',
+        topicId: 834,
+        topicTitle: 'Present Simple',
+        updatedAt: '2026-10-07T12:03:01.829349Z',
+        readinessSummary: { systemReady: false, authorReady: false, required: 3, actual: 1 },
+      }),
+      makeLessonDraft({ id: 101, title: 'Свойства сложения' }),
+      makeLessonDraft({
+        id: 849,
+        code: 'LES-000849',
+        title: 'Черновик 849',
+        readinessSummary: { systemReady: true, authorReady: false, required: 0, actual: 0 },
+      }),
+    ]));
+    renderPage();
+
+    const continueBlock = (await screen.findByText('Продолжить работу')).parentElement!;
+
+    expect(screen.queryByText('Требуют внимания')).not.toBeInTheDocument();
+    expect(within(continueBlock).getByText('Первый урок по PS')).toBeInTheDocument();
+    expect(within(continueBlock).getByText('Прогресс: 1 / 3 · 33%')).toBeInTheDocument();
+    expect(within(continueBlock).getByText('Свойства сложения')).toBeInTheDocument();
+    expect(within(continueBlock).getByText('Черновик 849')).toBeInTheDocument();
+    expect(within(continueBlock).getByText('Следующий шаг: Добавить ещё 2 упражнения')).toBeInTheDocument();
+    expect(within(continueBlock).getByText('Следующий шаг: Подтвердить готовность автором')).toBeInTheDocument();
+
+    expect(screen.getAllByText('Первый урок по PS')).toHaveLength(1);
+    expect(screen.getAllByText('Свойства сложения')).toHaveLength(1);
+    expect(screen.getAllByText('Черновик 849')).toHaveLength(1);
   });
 });

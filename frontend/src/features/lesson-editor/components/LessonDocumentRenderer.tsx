@@ -1,13 +1,28 @@
 import type { ReactNode } from 'react';
-import { Box, Typography, Paper, Stack } from '@mui/material';
-import { Image as ImageIcon } from '@mui/icons-material';
+import { Box, Button, Typography, Paper, Stack } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
+import {
+  Image as ImageIcon,
+  Visibility as VisibilityIcon,
+  VisibilityOff as VisibilityOffIcon,
+} from '@mui/icons-material';
 import { useEditorBlocks } from '../model/editorStore';
 import type { LessonBlock, InlineNode } from '../model/types';
 import { renderBlock } from '../registry/blockRegistry';
 import { InlineNodesView, ParagraphNodesView } from './InlineNodesView';
+import { HideableTextBlock } from './HideableTextBlock';
+import { RetellBlockToggle } from './RetellBlockToggle';
+import { isRetellHideableBlock, retellHideableBlockIds } from '../model/retellMode';
+import { getTextBlockHideMode } from '../model/textHide';
+import {
+  useRetellCanControl,
+  useRetellHiddenBlockIds,
+  useRetellModeActive,
+  useRetellModeStore,
+} from '../model/retellModeStore';
 import { useAssetObjectUrl } from '../hooks/useLessonAsset';
 import { CALLOUT_DEFINITIONS } from '../model/calloutRegistry';
-import { DividerLine } from '../blocks/divider/DividerBlock';
+import { DividerBlockRenderer } from '../blocks/divider/DividerBlock';
 import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
 import { SchoolPointAudioPlayer } from '../../../shared/audio';
 import katex from 'katex';
@@ -59,6 +74,11 @@ function YoutubeView({ url }: { url: string }): ReactNode {
       )}
     </Box>
   );
+}
+
+function DividerBlockView(): ReactNode {
+  const theme = useTheme();
+  return <DividerBlockRenderer accentColor={theme.palette.primary.main} />;
 }
 
 function ImageView({
@@ -129,9 +149,30 @@ function HeadingView({ level, nodes }: { level: number; nodes: readonly InlineNo
  * Read-only renderer for a single block — independent from the editor
  * components (used by the preview dialog and the lesson page).
  */
-export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
+export function BlockRenderer({
+  block,
+  retellActive = false,
+}: {
+  block: LessonBlock;
+  /** Retell presentation mode: hide controls are owned by the retell session. */
+  retellActive?: boolean;
+}): ReactNode {
   switch (block.type) {
     case 'TEXT':
+      // In retell mode hiding is driven solely by the transient retell store
+      // (opaque placeholder / teacher-only toggle); the local preview hide
+      // controls are bypassed so a student has no reveal path.
+      if (retellActive) {
+        return <ParagraphNodesView children={block.data.children} />;
+      }
+      return (
+        <HideableTextBlock
+          hideMode={block.data.hideMode}
+          hiddenByDefault={block.data.hiddenByDefault}
+        >
+          <ParagraphNodesView children={block.data.children} />
+        </HideableTextBlock>
+      );
     case 'QUOTE':
       return <ParagraphNodesView children={block.data.children} />;
     case 'CALLOUT': {
@@ -166,11 +207,7 @@ export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
     case 'HEADING':
       return <HeadingView level={block.data.level} nodes={block.data.children} />;
     case 'DIVIDER':
-      return (
-        <Box sx={{ width: '100%', px: 1, py: 2 }}>
-          <DividerLine />
-        </Box>
-      );
+      return <DividerBlockView />;
     case 'MATH':
       return <MathView latex={block.data.latex} />;
     case 'YOUTUBE':
@@ -202,16 +239,171 @@ export function BlockRenderer({ block }: { block: LessonBlock }): ReactNode {
   }
 }
 
-/** Renders the whole document — the preview surface. */
+/** Renders the whole document — the preview / lesson presentation surface. */
 export function LessonDocumentRenderer(): ReactNode {
   const blocks = useEditorBlocks();
+  const retellActive = useRetellModeActive();
+  const canControlRetell = useRetellCanControl();
+  const hiddenIds = useRetellHiddenBlockIds();
+  const hideableIds = retellActive ? retellHideableBlockIds(blocks) : [];
+  const allHidden = hideableIds.length > 0 && hideableIds.every((id) => hiddenIds.has(id));
+
   return (
-    <Stack spacing={0.5}>
-      {blocks.map((block) => (
-        <Box key={block.id} sx={{ minWidth: 0 }}>
-          <BlockRenderer block={block} />
-        </Box>
-      ))}
-    </Stack>
+    <Box className="lesson-document-renderer scrollbar-styled" sx={{ minWidth: 0, overflowY: 'auto', maxHeight: '100%' }}>
+      {retellActive && canControlRetell && (
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          alignItems="center"
+          flexWrap="wrap"
+          data-testid="retell-controls"
+          sx={{
+            mb: 1.5,
+            pb: 1.25,
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+            '@media print': { display: 'none !important' },
+          }}
+        >
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<VisibilityOffIcon />}
+            data-testid="retell-hide-all"
+            disabled={allHidden}
+            onClick={() => {
+              useRetellModeStore.getState().hideAll(retellHideableBlockIds(blocks));
+            }}
+            sx={{ textTransform: 'none' }}
+          >
+            Скрыть все тексты
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<VisibilityIcon />}
+            data-testid="retell-show-all"
+            disabled={hiddenIds.size === 0}
+            onClick={() => {
+              useRetellModeStore.getState().showAll();
+            }}
+            sx={{ textTransform: 'none' }}
+          >
+            Показать все тексты
+          </Button>
+        </Stack>
+      )}
+      <Stack spacing={0.5}>
+        {blocks.map((block) => {
+          const hideable = isRetellHideableBlock(block);
+          const hidden = retellActive && hideable && hiddenIds.has(block.id);
+          return (
+            <Box
+              key={block.id}
+              data-retell-block-id={retellActive && hideable ? block.id : undefined}
+              data-retell-hidden={retellActive && hideable ? (hidden ? 'true' : 'false') : undefined}
+              data-retell-hidden-mode={
+                retellActive && hideable && hidden
+                  ? block.type === 'TEXT' && getTextBlockHideMode(block.data) === 'collapse'
+                    ? 'collapse'
+                    : 'blur'
+                  : undefined
+              }
+              sx={{
+                minWidth: 0,
+                position: retellActive && hideable ? 'relative' : undefined,
+              }}
+            >
+              {hidden ? (
+                block.type === 'TEXT' && getTextBlockHideMode(block.data) === 'collapse' ? (
+                  <>
+                    <Box
+                      aria-hidden="true"
+                      data-retell-hidden-mode="collapse"
+                      data-text-hide-content=""
+                      sx={{
+                        display: 'grid',
+                        gridTemplateRows: '0fr',
+                        overflow: 'hidden',
+                        opacity: 0,
+                        pointerEvents: 'none',
+                        userSelect: 'none',
+                        transition: 'grid-template-rows 0.25s ease, opacity 0.25s ease',
+                        '& > [data-text-hide-content-inner]': {
+                          overflow: 'hidden',
+                          minHeight: 0,
+                        },
+                      }}
+                    >
+                      <Box data-text-hide-content-inner>
+                        <BlockRenderer block={block} retellActive={retellActive} />
+                      </Box>
+                    </Box>
+                    {canControlRetell && (
+                      <Button
+                        type="button"
+                        variant="outlined"
+                        size="small"
+                        data-testid={`retell-toggle-${block.id}`}
+                        onClick={() => useRetellModeStore.getState().showBlock(block.id)}
+                        startIcon={<VisibilityIcon />}
+                        sx={{
+                          textTransform: 'none',
+                          whiteSpace: 'normal',
+                          overflowWrap: 'anywhere',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        Показать текст
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Box
+                      data-retell-hidden-mode="blur"
+                      sx={{
+                        filter: 'blur(6px)',
+                        pointerEvents: 'none',
+                        userSelect: 'none',
+                      }}
+                    >
+                      <BlockRenderer block={block} retellActive={retellActive} />
+                    </Box>
+                    {canControlRetell && (
+                      <Box sx={{ position: 'absolute', top: 4, right: 4, zIndex: 4 }}>
+                        <RetellBlockToggle
+                          hidden
+                          testId={`retell-toggle-${block.id}`}
+                          onToggle={() => {
+                            useRetellModeStore.getState().showBlock(block.id);
+                          }}
+                        />
+                      </Box>
+                    )}
+                  </>
+                )
+              ) : (
+                <>
+                  <BlockRenderer block={block} retellActive={retellActive} />
+                  {retellActive && hideable && canControlRetell && (
+                    <Box sx={{ position: 'absolute', top: 4, right: 4, zIndex: 4 }}>
+                      <RetellBlockToggle
+                        hidden={false}
+                        testId={`retell-toggle-${block.id}`}
+                        onToggle={() => {
+                          useRetellModeStore.getState().hideBlock(block.id);
+                        }}
+                      />
+                    </Box>
+                  )}
+                </>
+              )}
+            </Box>
+          );
+        })}
+      </Stack>
+    </Box>
   );
 }

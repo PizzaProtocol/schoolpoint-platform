@@ -468,6 +468,86 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
     // ── PUT document: no-mutation ─────────────────────────────────
 
     @Test
+    @DisplayName("PUT document: TEXT hideMode/hiddenByDefault сохраняются и читаются после reload (200)")
+    void putDocument_textHideSettings_roundTrip() throws Exception {
+        String contentWithHide = """
+                {"schemaVersion": 1, "blocks": [
+                  {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1,
+                   "position": {"x": 10, "y": 20},
+                   "data": {
+                     "children": [{"type": "paragraph", "children": [{"type": "text", "text": "Секретный текст"}]}],
+                     "hideMode": "blur",
+                     "hiddenByDefault": true
+                   }},
+                  {"id": "b2c3d4e5-1111-2222-3333-444455556666", "type": "TEXT", "version": 1,
+                   "position": {"x": 10, "y": 220},
+                   "data": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Второй блок"}]}]}}
+                ]}
+                """;
+        String docUrl = "/api/v1/topics/" + topicA + "/lessons/" + lessonA + "/document";
+        mockMvc.perform(put(docUrl).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(null, contentWithHide)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.content.blocks[0].id").value("a1b2c3d4-1111-2222-3333-444455556666"))
+                .andExpect(jsonPath("$.draft.content.blocks[1].id").value("b2c3d4e5-1111-2222-3333-444455556666"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.hideMode").value("blur"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.hiddenByDefault").value(true));
+
+        mockMvc.perform(get(docUrl).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.content.blocks[0].id").value("a1b2c3d4-1111-2222-3333-444455556666"))
+                .andExpect(jsonPath("$.draft.content.blocks[1].id").value("b2c3d4e5-1111-2222-3333-444455556666"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.hideMode").value("blur"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.hiddenByDefault").value(true));
+    }
+
+    @Test
+    @DisplayName("PUT document: TEXT с inline-answer (Cloze) и blanks сохраняется и перечитывается без потерь (200)")
+    void putDocument_inlineAnswerCloze_roundTrip() throws Exception {
+        String contentWithCloze = """
+                {"schemaVersion": 1, "blocks": [
+                  {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "TEXT", "version": 1,
+                   "position": {"x": 10, "y": 20},
+                   "data": {
+                     "children": [
+                       {"type": "paragraph", "children": [
+                         {"type": "text", "text": "My name is "},
+                         {"type": "inline-answer", "id": "blank_1", "answerType": "TEXT"}
+                       ]},
+                       {"type": "list", "ordered": false, "items": [
+                         {"type": "list-item", "children": [
+                           {"type": "paragraph", "children": [
+                             {"type": "inline-answer", "id": "answer_2", "answerType": "NUMBER"}
+                           ]}
+                         ]}
+                       ]}
+                     ],
+                     "blanks": {
+                       "blank_1": {"id": "blank_1", "answers": ["Anna"], "caseSensitive": false},
+                       "answer_2": {"id": "answer_2", "answers": ["42"]}
+                     }
+                   }}
+                ]}
+                """;
+        String docUrl = "/api/v1/topics/" + topicA + "/lessons/" + lessonA + "/document";
+        mockMvc.perform(put(docUrl).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(null, contentWithCloze)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].children[1].type").value("inline-answer"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].children[1].id").value("blank_1"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.blanks.blank_1.answers[0]").value("Anna"));
+
+        mockMvc.perform(get(docUrl).header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].children[1].type").value("inline-answer"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].children[1].id").value("blank_1"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[0].children[1].answerType").value("TEXT"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.children[1].items[0].children[0].children[0].type").value("inline-answer"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.blanks.blank_1.answers[0]").value("Anna"))
+                .andExpect(jsonPath("$.draft.content.blocks[0].data.blanks.answer_2.answers[0]").value("42"));
+    }
+
+    @Test
     @DisplayName("PUT document: последовательные save создают ревизии v1 → v2 (инкремент на каждый PUT)")
     void putDocument_sequentialSaves_incrementDocumentVersion() throws Exception {
         saveDraft(lessonA, null, CONTENT_TEXT);
@@ -810,6 +890,45 @@ class LessonContentLifecycleIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.content.length()").value(2))
                 .andExpect(jsonPath("$.content[0].id").value(lessonA))
                 .andExpect(jsonPath("$.content[1].id").value(lessonB));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: unfinishedOnly=true исключает готовые черновики")
+    void draftsEndpoint_unfinishedOnlyFiltersOutReadyDrafts() throws Exception {
+        mockMvc.perform(put("/api/v1/topics/{topicId}/lessons/{id}/readiness/author", topicA, lessonA)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authorReady").value(true));
+
+        mockMvc.perform(get("/api/v1/lessons/drafts")
+                        .param("unfinishedOnly", "true")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(lessonB))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        mockMvc.perform(get("/api/v1/lessons/drafts").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("GET /lessons/drafts: при равном updatedAt сортировка стабильна — id DESC")
+    void draftsEndpoint_equalUpdatedAt_sortedByIdDesc() throws Exception {
+        em.createNativeQuery("UPDATE lesson SET updated_at = TIMESTAMP '2026-01-01 00:00:00' "
+                        + "WHERE id IN (:lessonA, :lessonB)")
+                .setParameter("lessonA", lessonA)
+                .setParameter("lessonB", lessonB)
+                .executeUpdate();
+
+        mockMvc.perform(get("/api/v1/lessons/drafts")
+                        .param("sort", "updatedAt,desc")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(Math.max(lessonA, lessonB)))
+                .andExpect(jsonPath("$.content[1].id").value(Math.min(lessonA, lessonB)));
     }
 
     @Test

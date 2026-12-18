@@ -10,6 +10,7 @@ import { useLessonAutosave, type LessonAutosaveSavedInfo } from '../hooks/useLes
 import { useLessonTitleAutosave } from '../hooks/useLessonTitleAutosave';
 import { useLessonPublishing } from '../hooks/useLessonPublishing';
 import { useEditorStore, emptyDocument } from '../model/editorStore';
+import { requestCanvasViewportReset } from '../model/canvasTool';
 import { payloadToDocument } from '../model/adapters';
 import { lessonDocumentKeys } from '../api/lessonDocumentKeys';
 import { LessonEditorContext, type LessonEditorContextValue } from '../components/LessonEditorContext';
@@ -18,6 +19,10 @@ import { LessonEditor } from '../components/LessonEditor';
 import { ConflictDialog } from '../components/ConflictDialog';
 import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog';
 import { PdfFullscreenPortal } from '../components/PdfFullscreenPortal';
+import {
+  useRetellModeActive,
+  useRetellModeStore,
+} from '../model/retellModeStore';
 
 function parseIntParam(value: string | undefined): number | null {
   if (value == null) return null;
@@ -40,6 +45,7 @@ export function LessonEditorPage() {
   const academicReadOnly = useIsAcademicContextReadOnly();
   const { hasPermission } = usePermissions();
   const queryClient = useQueryClient();
+  const retellActive = useRetellModeActive();
 
   const { data: lesson, isLoading: lessonLoading } = useLesson(topicId, lessonId);
   const docQuery = useLessonDocument(topicId, lessonId);
@@ -218,13 +224,15 @@ export function LessonEditorPage() {
       if (!isCurrentLifecycle(capturedLifecycle)) return;
       const draft = currentDoc?.draft;
       if (draft != null) {
-        // FIX: explicit user decision ("load server version") — force the apply
-        // FIX: even when the server draft has the same block structure, otherwise
-        // FIX: the store shape-guard would swallow same-shape content edits.
+        // FIX: explicit user decision ("load server version") — force the
+        // apply unconditionally so even byte-identical content replaces the
+        // local document reference (the passive apply is content-aware and
+        // would otherwise no-op on identical documents).
         applyServerDraftRef.current(draft.documentVersion, draft.content, generation, { force: true });
       } else {
-        // Confirmed: current lesson has no draft — apply empty document.
-        useEditorStore.getState().setDocument(emptyDocument());
+        // Confirmed: current lesson has no draft — explicit "load server
+        // version" must replace even a dirty local document.
+        useEditorStore.getState().setDocument(emptyDocument(), { force: true });
         autosave.setExpectedVersion(null, capturedLifecycle);
       }
     },
@@ -354,8 +362,8 @@ export function LessonEditorPage() {
       // Idempotency guard: this exact server version is already applied —
       // re-applying would only rewrite the same refs and re-arm persistence
       // tracking (lastSaved reset) for zero new content. Explicit user loads
-      // (conflict resolution, force:true) always go through: same-shape
-      // content edits must still be restored over the shape-guard.
+      // (conflict resolution, force:true) always go through, even when the
+      // server document is content-identical to the current store.
       if (
         options?.force !== true &&
         appliedRef.current?.lessonId === lessonId &&
@@ -487,10 +495,27 @@ export function LessonEditorPage() {
     }
   }, [document, document?.draft, document?.lessonId, lessonId, applyServerDraft, setExpectedVersion, syncServerVersion, isCurrentLifecycle]);
 
-  // read-only binding (archived / no edit permission / no lesson)
+  // read-only binding (archived / no edit permission / no lesson / retell)
+  // Retell mode is a presentation on the canvas: while it is active the editor
+  // is read-only so hidden blocks render the opaque placeholder and editing
+  // interactions (typing, drag, delete, history) are disabled. Exiting restores
+  // the canonical editor readonly state.
   useEffect(() => {
-    useEditorStore.getState().setReadOnly(editorReadOnly);
-  }, [editorReadOnly]);
+    useEditorStore.getState().setReadOnly(editorReadOnly || retellActive);
+  }, [editorReadOnly, retellActive]);
+
+  // Retell presentation state is global/transient: leave it when the lesson
+  // changes or the editor page unmounts so the next lesson never opens in a
+  // stale presentation mode.
+  useEffect(() => {
+    useRetellModeStore.getState().exit();
+  }, [lessonId]);
+  useEffect(
+    () => () => {
+      useRetellModeStore.getState().exit();
+    },
+    [],
+  );
 
   // purge editor state when leaving the editor context
   // Architecture: do NOT rely on React effect cleanup (StrictMode double-invoke).
@@ -526,7 +551,8 @@ export function LessonEditorPage() {
       topicId: topicId ?? -1,
       lessonId: lessonId ?? -1,
       lessonTitle: lesson?.title ?? UNTITLED_TITLE_PLACEHOLDER,
-      readOnly: editorReadOnly,
+      // In retell presentation mode the canvas is a read-only lesson view.
+      readOnly: editorReadOnly || retellActive,
       disabled,
       canEdit,
       canPublish,
@@ -534,7 +560,7 @@ export function LessonEditorPage() {
       canRestore,
       canUnpublish: canPublish,
     }),
-    [topicId, lessonId, lesson?.title, editorReadOnly, disabled, canEdit, canPublish, canArchive, canRestore],
+    [topicId, lessonId, lesson?.title, editorReadOnly, retellActive, disabled, canEdit, canPublish, canArchive, canRestore],
   );
 
   return (
@@ -570,6 +596,7 @@ export function LessonEditorPage() {
           onTitleRetry={titleAutosave.retry}
           titleSaving={titleAutosave.saving}
           titleSaveError={titleAutosave.error}
+          onResetView={requestCanvasViewportReset}
         />
         {/* FIX (remount-loop): the editor surface stays mounted unconditionally —
             Skeleton / not-found are overlays on top. The previous ternary

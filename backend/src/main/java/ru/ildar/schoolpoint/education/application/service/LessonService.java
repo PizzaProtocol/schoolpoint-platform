@@ -46,8 +46,8 @@ public class LessonService {
         return lessonQueryService.findByTopic(topicId, search, pageable);
     }
 
-    public Page<LessonDraftResponse> findDraftLessons(Long userId, Pageable pageable) {
-        return lessonQueryService.findDraftLessons(userId, pageable);
+    public Page<LessonDraftResponse> findDraftLessons(Long userId, Pageable pageable, boolean unfinishedOnly) {
+        return lessonQueryService.findDraftLessons(userId, pageable, unfinishedOnly);
     }
 
     public LessonResponse findById(Long topicId, Long id) {

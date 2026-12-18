@@ -47,10 +47,23 @@ export const lessonsApi = {
   },
 
   /** GET /api/v1/lessons/drafts — current user's draft lessons, sorted by updatedAt DESC. */
-  drafts: (params?: { page?: number; size?: number }): Promise<PageResponse<LessonDraftResponse>> => {
+  drafts: (params?: { page?: number; size?: number; unfinishedOnly?: boolean }): Promise<PageResponse<LessonDraftResponse>> => {
+    const queryParams: {
+      page: number;
+      size: number;
+      sort: string;
+      unfinishedOnly?: boolean;
+    } = {
+      page: params?.page ?? 0,
+      size: params?.size ?? 5,
+      sort: 'updatedAt,desc',
+    };
+    if (params?.unfinishedOnly !== undefined) {
+      queryParams.unfinishedOnly = params.unfinishedOnly;
+    }
     return apiClient.get<PageResponse<LessonDraftResponse>>(
       API_ENDPOINTS.content.lessonDrafts,
-      { params: { page: params?.page ?? 0, size: params?.size ?? 5, sort: 'updatedAt,desc' } },
+      { params: queryParams },
     );
   },
 

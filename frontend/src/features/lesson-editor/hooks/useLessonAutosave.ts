@@ -338,6 +338,20 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
         setLastError(null);
         setConflict(null);
         setLastSavedAt(new Date());
+        // Edits that landed while the request was in flight must not be lost:
+        // re-arm the debounce effect so they reach the server too.
+        const latest = useEditorStore.getState().revision;
+        const coversWholeDocument = payload.blocks.length === document.blocks.length;
+        // Clear the dirty flag BEFORE the response reaches the React Query
+        // cache. `setDocument` refuses passive applies while the store is
+        // dirty (H4 regression guard), so an own-save echo must observe a
+        // clean store or it would be dropped (e.g. when the echo adds backend
+        // normalization: YOUTUBE videoId). Only a payload that covered the
+        // whole local document can make the store clean: asset-less
+        // IMAGE/AUDIO/PDF shells are legitimately omitted from the wire.
+        if (latest <= capturedRevision && coversWholeDocument) {
+          useEditorStore.getState().markClean();
+        }
         // Mark the saved version as already applied BEFORE it lands in the
         // query cache: the page hydration effect reacts to the cache change
         // and would otherwise replace the local document with this own-save
@@ -351,9 +365,6 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
         // This is a UI optimization — the authoritative source remains
         // PostgreSQL, and a fresh GET will always return the true state.
         queryClient.setQueryData(lessonDocumentKeys.document(capturedLifecycle.topicId, capturedLifecycle.lessonId), response);
-        // Edits that landed while the request was in flight must not be lost:
-        // re-arm the debounce effect so they reach the server too.
-        const latest = useEditorStore.getState().revision;
         if (latest > capturedRevision) {
           setHasUnsavedChanges(true);
           setSaveState('unsaved');
@@ -361,17 +372,6 @@ export function useLessonAutosave({ topicId, lessonId, lifecycleGeneration = 0, 
         } else {
           setHasUnsavedChanges(false);
           setSaveState('saved');
-          // The store content just reached the server — clear the dirty flag
-          // so the hydration guard stops treating the own-save echo as a
-          // threat. ONLY when the payload covered the whole store document:
-          // asset-less IMAGE/AUDIO/PDF shells are legitimately omitted from
-          // the wire (documentToPayload) and stay server-unknown, so a doc
-          // holding them must remain dirty to keep its passive-hydration
-          // protection (and the onSaved/appliedRef echo-skip still guards the
-          // own-save case). markClean is a strict no-op when already clean.
-          if (payload.blocks.length === document.blocks.length) {
-            useEditorStore.getState().markClean();
-          }
         }
         return true;
       } catch (error) {

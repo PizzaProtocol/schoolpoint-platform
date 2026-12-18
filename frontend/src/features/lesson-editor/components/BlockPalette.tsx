@@ -11,11 +11,19 @@ import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 import { requestEpubPick } from '../blocks/epub/epubPickRequest';
 import {
   alignBlocksVertically,
+  computeCenteredBlockPlacement,
+  computeNewBlockPlacement,
+  defaultBlockSizeForType,
+  placementFootprintForType,
+  documentBlocksToRects,
   findAnchorBlock,
   loadBlockLayouts,
+  restackBlocksBelowAnchor,
   saveBlockLayout,
 } from '../model/blockLayout';
 import { usePdfPanelStore } from '../model/pdfPanelStore';
+import { useCanvasViewportCenter, useCanvasVisiblePane } from './CanvasVisiblePaneContext';
+import { useBlockMeasurement } from './BlockMeasurementContext';
 
 /**
  * Block palette (toolbar panel). Consumed from the registry — a future
@@ -28,6 +36,15 @@ import { usePdfPanelStore } from '../model/pdfPanelStore';
  */
 export function BlockPalette(): ReactNode {
   const definitions = getPaletteDefinitions();
+  const visiblePane = useCanvasVisiblePane();
+  const viewportCenter = useCanvasViewportCenter();
+  // Optional live measurements. `BlockMeasurementProvider` currently lives
+  // inside CanvasViewport, so the sibling palette receives `undefined` in the
+  // production tree and `documentBlocksToRects` falls back to the documented
+  // conservative floors (escape-cascade still guarantees no overlap). If the
+  // provider is lifted above the palette later, the same call automatically
+  // reserves the real rendered footprints instead.
+  const measureBlock = useBlockMeasurement();
   const { disabled, lessonId } = useLessonEditorContext();
   const [audioMenuAnchor, setAudioMenuAnchor] = useState<HTMLElement | null>(null);
   const [pendingAudioId, setPendingAudioId] = useState<string | null>(null);
@@ -46,13 +63,14 @@ export function BlockPalette(): ReactNode {
       const index = blocks.findIndex((block) => block.id === anchorBlock.id);
       if (index >= 0) at = index + 1;
     }
-    // Geometry snapshot BEFORE the insert (canonical document). The chain
-    // slot is computed STRICTLY through `alignBlocksVertically`: the fresh
-    // block is appended at the chain end, so it docks exactly under the
-    // previous block (`STACK_GAP`) with x = 0 — no escape search, no
-    // diagonal. The palette has no live measurements: overlay sizes feed
-    // the height map, everything else resolves inside `align` (collapsed
-    // PDF → 48, expanded PDF → 700, audio → 64, floors).
+    // Geometry snapshot BEFORE the insert (canonical document). When the
+    // live canvas viewport is available, place the new block in the CENTRE
+    // of the visible pane (clamped into it, avoiding existing rects) so a
+    // panned/zoomed or long-chain document cannot birth it at the edge /
+    // off-screen. Without viewport geometry (headless tests, previews) keep
+    // the legacy chain slot computed STRICTLY through `alignBlocksVertically`:
+    // appended at the chain end, docked exactly under the previous block
+    // (`STACK_GAP`) with x = 0.
     const prevBlocks = blocks;
     const prevLayouts = loadBlockLayouts(lessonId);
     const id = insertBlockAt(type, at);
@@ -62,21 +80,118 @@ export function BlockPalette(): ReactNode {
     // otherwise the block stays at the factory default on top of the
     // previous one. Only the new block is committed: blocks above keep
     // their exact positions even when the ideal chain drifted.
-    const panelState = usePdfPanelStore.getState();
-    const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
-    const measured = new Map<string, number>();
-    for (const block of prevBlocks) {
-      const height = prevLayouts.get(block.id)?.height;
-      if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
-        measured.set(block.id, height);
+    const legacyChainPlacement = (): { x: number; y: number } => {
+      const panelState = usePdfPanelStore.getState();
+      const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
+      const measured = new Map<string, number>();
+      for (const block of prevBlocks) {
+        const height = prevLayouts.get(block.id)?.height;
+        if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+          measured.set(block.id, height);
+        }
       }
-    }
-    const created = useEditorStore.getState().document.blocks.find((block) => block.id === id);
+      const created = useEditorStore.getState().document.blocks.find((block) => block.id === id);
+      if (created != null) {
+        const aligned = alignBlocksVertically([...prevBlocks, created], effectiveExpanded, measured);
+        const slot = aligned[aligned.length - 1];
+        if (slot != null) return { x: slot.position.x, y: slot.position.y };
+      }
+      return { x: 0, y: 0 };
+    };
+
     let entry = { x: 0, y: 0 };
-    if (created != null) {
-      const aligned = alignBlocksVertically([...prevBlocks, created], effectiveExpanded, measured);
-      const slot = aligned[aligned.length - 1];
-      if (slot != null) entry = { x: slot.position.x, y: slot.position.y };
+    const visible = visiblePane?.() ?? null;
+    if (anchorBlock != null) {
+      // Every new block docks directly under the block it follows (selected
+      // block, else the last canvas block) — DIVIDER participates with its
+      // full 49px footprint, so a block added after a divider lands at
+      // `divider.y + divider.height + STACK_GAP`. Following blocks are
+      // re-stacked in the same single flow pass so an insert in the middle
+      // never overlaps the tail.
+      const size = placementFootprintForType(type, visible);
+      const panelState = usePdfPanelStore.getState();
+      const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
+      const beforeStack = useEditorStore.getState().document.blocks;
+      const measuredHeights = new Map<string, number>();
+      for (const block of prevBlocks) {
+        const live = measureBlock?.(block.id)?.height;
+        const stored = prevLayouts.get(block.id)?.height;
+        const height =
+          typeof live === 'number' && Number.isFinite(live) && live > 0
+            ? live
+            : typeof stored === 'number' && Number.isFinite(stored) && stored > 0
+              ? stored
+              : defaultBlockSizeForType(block.type).height;
+        measuredHeights.set(block.id, height);
+      }
+      measuredHeights.set(id, size.height);
+      const restacked = restackBlocksBelowAnchor(
+        beforeStack,
+        anchorBlock.id,
+        effectiveExpanded,
+        measuredHeights,
+        { newBlockId: id },
+      );
+      const previousPositions = new Map(
+        beforeStack.map((block) => [block.id, block.position] as const),
+      );
+      const entries = restacked
+        .map((block) => {
+          const prev = previousPositions.get(block.id);
+          if (
+            prev != null &&
+            prev.x === block.position.x &&
+            prev.y === block.position.y
+          ) {
+            return null;
+          }
+          return { id: block.id, x: block.position.x, y: block.position.y };
+        })
+        .filter((value): value is { id: string; x: number; y: number } => value != null);
+      useEditorStore.getState().setBlockPositions(entries);
+      const placed = restacked.find((block) => block.id === id);
+      if (placed != null) entry = { x: placed.position.x, y: placed.position.y };
+    } else if (type !== 'TEXT' && type !== 'HEADING') {
+      const measuredSizes = new Map<string, { width: number; height: number }>();
+      if (measureBlock != null) {
+        for (const block of prevBlocks) {
+          const size = measureBlock(block.id);
+          if (size != null) measuredSizes.set(block.id, size);
+        }
+      }
+      const existingRects = documentBlocksToRects(
+        prevBlocks,
+        prevLayouts,
+        measuredSizes.size > 0 ? { measuredSizes } : undefined,
+      );
+      // IMAGE reserves its REAL painted footprint (760 × 580, clamped into
+      // the visible pane) instead of the 320 × 240 collision floor; otherwise
+      // centring the floor leaves the 760-wide card hanging off the right and
+      // bottom edges of the pane.
+      const size = placementFootprintForType(type, visible);
+      if (visible != null) {
+        const center = {
+          x: visible.x + visible.width / 2,
+          y: visible.y + visible.height / 2,
+        };
+        entry = computeCenteredBlockPlacement(type, center, existingRects, size, visible);
+      } else {
+        // First render before the pane size arrives: use the live viewport
+        // centre (flow coordinates) as the placement pivot instead of
+        // falling straight back to the document chain.
+        const center = viewportCenter?.() ?? null;
+        if (center != null) {
+          const base = {
+            x: center.x - size.width / 2,
+            y: center.y - size.height / 2,
+          };
+          entry = computeNewBlockPlacement(type, base, existingRects, size, null);
+        } else {
+          entry = legacyChainPlacement();
+        }
+      }
+    } else {
+      entry = legacyChainPlacement();
     }
     useEditorStore.getState().setBlockPositions([{ id, x: entry.x, y: entry.y }]);
     saveBlockLayout(lessonId, id, entry);

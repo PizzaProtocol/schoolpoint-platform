@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Box, Button, Popover, TextField, Tooltip, Typography } from '@mui/material';
 import { ArrowDropDown as ArrowIcon } from '@mui/icons-material';
+import { TEXT_TOOLBAR_MENU_Z_INDEX } from './toolbarLayers';
 
 /** Backend range: integer px only. */
 export const FONT_SIZE_MIN = 8;
@@ -92,6 +93,7 @@ export function FontSizePicker({ size, onChange, onClear, onOpenChange }: FontSi
         anchorEl={anchorEl}
         onClose={closePicker}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        sx={{ zIndex: TEXT_TOOLBAR_MENU_Z_INDEX }}
       >
         <Box sx={{ p: 1.5, width: 200 }}>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>

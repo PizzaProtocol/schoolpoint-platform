@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import {
+
   AppBar,
   Toolbar,
   Typography,
@@ -31,6 +32,7 @@ import {
   Unarchive as RestoreIcon,
   ErrorOutline as ErrorOutlineIcon,
   MoreVert as MoreVertIcon,
+  RestartAlt as ResetViewIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { contentTopicLessonsRoute } from '../../../app/router/routes';
@@ -38,6 +40,7 @@ import { useAcademicContext } from '@/shared/context/academic/useAcademicContext
 import { useLessonEditorContext } from './LessonEditorContext';
 import { SaveStatus } from './SaveStatus';
 import { useEditorReadOnly, useCanUndo, useCanRedo, useEditorStore } from '../model/editorStore';
+import { requestCanvasViewportReset } from '../model/canvasTool';
 import type { SaveState } from '../hooks/useLessonAutosave';
 import type { LessonStatus } from '../../content-studio/lessons/types/Lesson';
 import { DocumentPreview } from '../../document-export/components/DocumentPreview';
@@ -75,6 +78,8 @@ interface LessonEditorHeaderProps {
   onTitleRetry: () => void;
   titleSaving: boolean;
   titleSaveError: string | null;
+  /** Returns the canvas to pan (0, 0) and zoom 1. */
+  onResetView?: () => void;
 }
 
 /**
@@ -101,6 +106,7 @@ export function LessonEditorHeader({
   onTitleRetry,
   titleSaving,
   titleSaveError,
+  onResetView,
 }: LessonEditorHeaderProps): ReactNode {
   const navigate = useNavigate();
   const { topicId, lessonId, readOnly: contextReadOnly } = useLessonEditorContext();
@@ -163,6 +169,11 @@ export function LessonEditorHeader({
     }
   }, [documentExport, pdfExport, lessonId, topicId, titleValue]);
 
+  const handleResetView = useCallback((): void => {
+    if (onResetView) onResetView();
+    else requestCanvasViewportReset();
+  }, [onResetView]);
+
   return (
     <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
       <Toolbar sx={{ gap: 0.5, minHeight: 56, px: { xs: 1, md: 1.5 } }}>
@@ -218,6 +229,18 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
           onExport={handleExportPdf}
           isExporting={pdfExport.isExporting}
         />
+
+        <Tooltip title="Сбросить вид">
+          <Button
+            startIcon={<ResetViewIcon />}
+            onClick={handleResetView}
+            size="small"
+            sx={{ flexShrink: 0 }}
+            data-testid="lesson-reset-view"
+          >
+            Сбросить вид
+          </Button>
+        </Tooltip>
 
         {!contentReadOnly && (
           <>
@@ -371,136 +394,88 @@ function EditableTitle({
 
   if (readOnly) {
     return (
-      <Typography noWrap sx={{ fontWeight: 600, fontSize: '1rem', lineHeight: 1.3 }}>
+      <Typography noWrap sx={{ fontWeight: 600, fontSize: '1.125rem', lineHeight: 1.3, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {display}
       </Typography>
     );
   }
 
-  if (!editing) {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: { xs: 140, sm: 240, md: 320 } }}>
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, width: '100%', minWidth: 0 }}>
+      {editing ? (
+        <TextField
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onCommit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onCommit();
+            if (e.key === 'Escape') onDiscard();
+          }}
+          autoFocus
+          size="small"
+          sx={{ flex: 1, minWidth: 0 }}
+          InputProps={{ disableUnderline: true }}
+          placeholder={UNTITLED_TITLE_PLACEHOLDER}
+          aria-label="Название урока"
+        />
+      ) : (
         <Typography
           noWrap
-          onClick={() => setEditing(true)}
-          title="Редактировать название"
           sx={{
             fontWeight: 600,
-            fontSize: '1rem',
+            fontSize: '1.125rem',
             lineHeight: 1.3,
             cursor: 'text',
-            borderRadius: 1,
-            px: 0.5,
-            mx: -0.5,
+            flex: 1,
+            minWidth: 0,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
-            '&:hover': { bgcolor: 'action.hover' },
-            ...(value.trim().length === 0 ? { color: 'text.disabled', fontStyle: 'italic' } : {}),
+            userSelect: 'none',
           }}
+          onClick={() => setEditing(true)}
+          aria-label="Название урока (клик для редактирования)"
         >
           {display}
         </Typography>
-        {saving && <CircularProgress size={12} />}
-        {error && (
-          <Tooltip title={`${error} — нажмите, чтобы повторить`}>
-            <IconButton size="small" onClick={onRetry} sx={{ p: 0.25 }} aria-label="Повторить сохранение названия">
-              <ErrorOutlineIcon sx={{ fontSize: 16, color: 'error.main' }} />
-            </IconButton>
-          </Tooltip>
-        )}
-      </Box>
-    );
-  }
-
-  return (
-    <TextField
-      autoFocus
-      size="small"
-      variant="standard"
-      value={value}
-      placeholder="Введите название урока и нажмите Enter"
-      inputProps={{ maxLength: 255 }}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          setEditing(false);
-          onCommit();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          setEditing(false);
-          onDiscard();
-        }
-      }}
-      onBlur={() => {
-        setEditing(false);
-        onCommit();
-      }}
-      sx={{
-        maxWidth: { xs: 200, sm: 360 },
-        '& .MuiInputBase-root': { fontSize: '1rem', fontWeight: 600 },
-      }}
-    />
+      )}
+      {saving && <CircularProgress size={16} color="primary" />}
+      {error && <IconButton size="small" onClick={onRetry} aria-label="Повторить сохранение"><ErrorOutlineIcon fontSize="small" /></IconButton>}
+    </Box>
   );
 }
 
-type HistoryAction = 'undo' | 'redo';
-
-function getHistoryShortcutLabel(action: HistoryAction): string {
-  const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-  if (action === 'undo') {
-    return isMac ? 'Отменить (⌘Z)' : 'Отменить (Ctrl+Z)';
-  }
-  return isMac ? 'Повторить (⌘⇧Z)' : 'Повторить (Ctrl+Shift+Z)';
+function getHistoryShortcutLabel(action: 'undo' | 'redo'): string {
+  const isMac = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
+  const modifier = isMac ? '⌘' : 'Ctrl';
+  return `${modifier}+${action === 'undo' ? 'Z' : isMac ? 'Shift+Z' : 'Y'}`;
 }
 
-const CONFIRM_TEXT: Record<Exclude<LifecycleAction, never>, { title: string; body: string; confirm: string }> = {
-  publish: {
-    title: 'Опубликовать урок?',
-    body: 'Текущая версия документа станет видимой для учеников. Изменения из черновика не будут потеряны.',
-    confirm: 'Опубликовать',
-  },
-  unpublish: {
-    title: 'Снять с публикации?',
-    body: 'Урок перестанет быть доступен ученикам. Черновик документа сохранится.',
-    confirm: 'Снять с публикации',
-  },
-  archive: {
-    title: 'Архивировать урок?',
-    body: 'Урок станет доступен только для чтения в архиве. Его можно восстановить позже.',
-    confirm: 'Архивировать',
-  },
-  restore: {
-    title: 'Восстановить урок?',
-    body: 'Урок вернётся в активный статус и снова станет редактируемым.',
-    confirm: 'Восстановить',
-  },
-};
-
-function ConfirmDialog({
-  action,
-  onClose,
-  onConfirm,
-  busy,
-}: {
-  action: LifecycleAction | null;
+interface ConfirmDialogProps {
+  action: 'publish' | 'unpublish' | 'archive' | 'restore' | null;
   onClose: () => void;
   onConfirm: () => void;
   busy: boolean;
-}): ReactNode {
-  const text = action != null ? CONFIRM_TEXT[action] : null;
+}
+
+function ConfirmDialog({ action, onClose, onConfirm, busy }: ConfirmDialogProps): ReactNode {
+  if (action === null) return null;
+  const labels: Record<Exclude<ConfirmDialogProps['action'], null>, { title: string; text: string }> = {
+    publish: { title: 'Опубликовать урок?', text: 'Урок станет доступен ученикам. Продолжить?' },
+    unpublish: { title: 'Снять с публикации?', text: 'Урок станет недоступен ученикам. Продолжить?' },
+    archive: { title: 'Переместить в архив?', text: 'Урок будет скрыт из основного списка. Продолжить?' },
+    restore: { title: 'Восстановить из архива?', text: 'Урок вернётся в черновики. Продолжить?' },
+  };
+  const { title, text } = labels[action];
   return (
-    <Dialog open={action != null} onClose={onClose}>
-      <DialogTitle>{text?.title}</DialogTitle>
+    <Dialog open onClose={onClose} maxWidth="xs" aria-labelledby="confirm-dialog-title">
+      <DialogTitle id="confirm-dialog-title">{title}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{text?.body}</DialogContentText>
+        <DialogContentText>{text}</DialogContentText>
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={busy}>
-          Отмена
-        </Button>
-        <Button onClick={onConfirm} variant="contained" disabled={busy} autoFocus>
-          {text?.confirm}
+      <DialogActions sx={{ px: 2, pb: 1 }}>
+        <Button onClick={onClose} disabled={busy}>Отмена</Button>
+        <Button variant="contained" color="primary" onClick={onConfirm} disabled={busy} autoFocus>
+          {action === 'publish' ? 'Опубликовать' : action === 'unpublish' ? 'Снять' : action === 'archive' ? 'В архив' : 'Восстановить'}
         </Button>
       </DialogActions>
     </Dialog>

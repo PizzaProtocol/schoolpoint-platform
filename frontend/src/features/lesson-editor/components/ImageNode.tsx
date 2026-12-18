@@ -1,8 +1,11 @@
-import { createElement, memo, useCallback, useRef, useState } from 'react';
+import { createElement, memo, useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, IconButton, Tooltip } from '@mui/material';
+import { Box, CircularProgress, IconButton, Tooltip } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { DeleteOutline as DeleteIcon } from '@mui/icons-material';
+import {
+  ArrowUpward as UpIcon,
+  DeleteOutline as DeleteIcon,
+} from '@mui/icons-material';
 import { useReactFlow } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import {
@@ -18,6 +21,9 @@ import { useDoublePressToEdit } from './useDoublePressToEdit';
 import type { ImageBlock } from '../model/types';
 import { getEditorAny } from '../registry/blockRegistry';
 import type { CanvasNodeData } from '../model/canvasAdapter';
+import { canMoveBlockUp, commitMoveBlockUp } from '../model/stackMove';
+import { useBlockMeasurement } from './BlockMeasurementContext';
+import { LessonEditorContext } from './LessonEditorContext';
 import {
   clampDisplayWidth,
   MAX_IMAGE_DISPLAY_WIDTH,
@@ -103,6 +109,22 @@ function ImageNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
   const selectedBlockIds = useEditorSelectionIds();
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
+  // Stack-move arrow («Переместить выше»): position-only — the block docks
+  // under its previous VISUAL canvas neighbour (skipping DIVIDER and pinned
+  // AUDIO) and the suffix is pulled under its new bottom edge. Document array
+  // order is NOT changed and there is no baselineY re-stack from the top.
+  const lessonEditorContext = useContext(LessonEditorContext);
+  const lessonId = lessonEditorContext?.lessonId ?? null;
+  const measureBlock = useBlockMeasurement();
+  const canMoveUp = useEditorStore((s) =>
+    blockId == null ? false : canMoveBlockUp(s.document.blocks, blockId),
+  );
+  const moveUp = useCallback((): void => {
+    if (blockId == null) return;
+    commitMoveBlockUp(blockId, lessonId, {
+      measure: measureBlock,
+    });
+  }, [blockId, lessonId, measureBlock]);
   // Manual double-press detection (see useDoublePressToEdit): a fast second
   // press is committed only when it resolves as a click, so click-to-select
   // followed by an immediate drag never opens the editor.
@@ -207,6 +229,17 @@ function ImageNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
             const data: ImageBlock['data'] = { ...block.data, width: next.width };
             store.updateBlock(block.id, () => data);
           }
+          // Push-Down / Pull-Up: the picture height follows the width, so a
+          // BOTTOM-anchored corner drag grows/shrinks the card's lower edge and
+          // every block below must move by the same delta. A TOP-anchored drag
+          // re-anchors the origin by `dy` (the opposite corner stays fixed), so
+          // the bottom edge does not move and nothing below shifts.
+          if (!anchor.top) {
+            const heightDelta = next.width / aspect - startHeight;
+            if (Number.isFinite(heightDelta) && heightDelta !== 0) {
+              store.applyBlockHeightDelta(block.id, heightDelta);
+            }
+          }
         };
         const onUp = (upEvent: PointerEvent): void => {
           finish(upEvent);
@@ -236,7 +269,6 @@ function ImageNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
   // editing, never while the canvas pans (HAND / Space), never in read-only.
   const resizable = !readOnly && hasAsset && !isEditing && selected && tool === 'select' && !temporaryPan;
   const cursor = tool === 'select' && !temporaryPan ? 'grab' : 'default';
-
   return (
     <Box
       data-block-id={block.id}
@@ -338,22 +370,84 @@ function ImageNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): ReactNode {
             </Tooltip>
           )}
         </>
+      ) : objectUrl != null ? (
+        <Box
+          ref={imageRef}
+          component="img"
+          src={objectUrl}
+          alt={block.data.alt ?? 'Изображение'}
+          draggable={false}
+          sx={{
+            display: 'block',
+            width: live?.width ?? block.data.width ?? undefined,
+            maxWidth: '100%',
+            height: 'auto',
+          }}
+        />
       ) : (
-        objectUrl != null && (
-          <Box
-            ref={imageRef}
-            component="img"
-            src={objectUrl}
-            alt={block.data.alt ?? 'Изображение'}
-            draggable={false}
-            sx={{
-              display: 'block',
-              width: live?.width ?? block.data.width ?? undefined,
-              maxWidth: '100%',
-              height: 'auto',
-            }}
-          />
-        )
+        // The block HAS an assetId but its authenticated download is still in
+        // flight (or failed): render an explicit loading placeholder instead
+        // of dropping the <img>. Returning nothing here made a reloaded IMAGE
+        // look like it had disappeared while `useAssetObjectUrl` resolved.
+        <Box
+          role="status"
+          aria-label="Загрузка изображения"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minWidth: 120,
+            minHeight: 80,
+            color: 'text.secondary',
+          }}
+        >
+          <CircularProgress size={28} />
+        </Box>
+      )}
+      {resizable && (
+        <Box
+          className="nodrag nopan"
+          data-image-move-control="true"
+          onDoubleClick={(event) => event.stopPropagation()}
+          sx={{
+            position: 'absolute',
+            top: -12,
+            right: -34,
+            zIndex: 3,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.5,
+          }}
+        >
+          <Tooltip title="Переместить выше">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Переместить выше"
+                disabled={!canMoveUp}
+                onPointerDownCapture={(event) => event.stopPropagation()}
+                onMouseDownCapture={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  moveUp();
+                }}
+                sx={{
+                  p: 0.4,
+                  borderRadius: '50%',
+                  bgcolor: 'background.paper',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  boxShadow: 1,
+                  color: 'text.secondary',
+                  '&:hover': { color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.08) },
+                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
+                }}
+              >
+                <UpIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+        </Box>
       )}
       {resizable &&
         objectUrl != null &&

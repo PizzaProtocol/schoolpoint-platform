@@ -987,7 +987,7 @@ function LessonEpubHostInner({ block }: { block: EpubBlock; readOnly?: boolean }
         onClose={() => setTocAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-        slotProps={{ paper: { sx: { width: 300, maxWidth: '80vw', maxHeight: 360, overflowY: 'auto' } } }}
+        slotProps={{ paper: { sx: { width: 300, maxWidth: '80vw', maxHeight: 360, overflowY: 'auto' }, className: 'panel-scroll' } }}
       >
         <List dense disablePadding aria-label="Оглавление книги">
           {toc.map((entry, index) => {

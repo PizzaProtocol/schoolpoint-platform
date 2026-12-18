@@ -1,4 +1,4 @@
-import type { InlineAnswerNode, InlineNode, InlineTextNode, BlockChildNode, ParagraphNode, TextMark } from './types';
+import type { InlineAnswerNode, InlineNode, InlineTextNode, BlockChildNode, ParagraphNode, TextMark, ListNode, ListItemNode } from './types';
 import {
   getFontSize,
   getTextColor,
@@ -85,6 +85,36 @@ function inlineNodeToHtml(node: InlineNode): string {
   return `<a href="${escapeHtml(node.url)}">${inner}</a>`;
 }
 
+function listItemToHtml(item: ListItemNode, parentQuestionId?: string): string {
+  const parts: string[] = [];
+  let inlineBuffer: InlineNode[] = [];
+  const parentAttr = parentQuestionId ? ` data-parent-question-id="${escapeHtml(parentQuestionId)}"` : '';
+
+  const flushInlines = (): void => {
+    if (inlineBuffer.length > 0) {
+      parts.push(`<p${parentAttr}>${inlineBuffer.map(inlineNodeToHtml).join('')}</p>`);
+      inlineBuffer = [];
+    }
+  };
+
+  for (const child of item.children) {
+    if (child.type === 'paragraph') {
+      flushInlines();
+      parts.push(`<p${parentAttr}>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
+    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
+      inlineBuffer.push(child);
+    }
+  }
+  flushInlines();
+  return parts.join('');
+}
+
+function listNodeToHtml(list: ListNode, parentQuestionId?: string): string {
+  const tag = list.ordered ? 'ol' : 'ul';
+  const itemsHtml = list.items.map(item => `<li>${listItemToHtml(item, parentQuestionId)}</li>`).join('');
+  return `<${tag}>${itemsHtml}</${tag}>`;
+}
+
 /** Blocks-level HTML for contentEditable surface. */
 export function blockChildrenToHtml(children: readonly BlockChildNode[], parentQuestionId?: string): string {
   const parts: string[] = [];
@@ -102,6 +132,9 @@ export function blockChildrenToHtml(children: readonly BlockChildNode[], parentQ
     if (child.type === 'paragraph') {
       flushInlines();
       parts.push(`<p${parentAttr}>${child.children.length === 0 ? '<br>' : child.children.map(inlineNodeToHtml).join('')}</p>`);
+    } else if (child.type === 'list') {
+      flushInlines();
+      parts.push(listNodeToHtml(child, parentQuestionId));
     } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
       inlineBuffer.push(child);
     }
@@ -310,6 +343,75 @@ function isParagraphElement(el: Element): boolean {
   return el.tagName.toLowerCase() === 'p';
 }
 
+function isListElement(el: Element): boolean {
+  const tag = el.tagName.toLowerCase();
+  return tag === 'ol' || tag === 'ul';
+}
+
+function isListItemElement(el: Element): boolean {
+  return el.tagName.toLowerCase() === 'li';
+}
+
+/**
+ * Parse a list element (<ol> or <ul>) into a ListNode.
+ */
+function parseListElement(el: Element): ListNode | null {
+  const tag = el.tagName.toLowerCase();
+  const ordered = tag === 'ol';
+  const items: ListItemNode[] = [];
+  
+  for (const child of Array.from(el.childNodes)) {
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+    const itemEl = child as Element;
+    if (!isListItemElement(itemEl)) continue;
+    
+    const itemChildren: BlockChildNode[] = [];
+    let inlineBuffer: InlineNode[] = [];
+    
+    const flushInlines = (): void => {
+      if (inlineBuffer.length > 0) {
+        itemChildren.push({ type: 'paragraph', children: inlineBuffer });
+        inlineBuffer = [];
+      }
+    };
+    
+    for (const node of Array.from(itemEl.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const raw = normalizeTextRun(node.textContent ?? '');
+        if (raw.length > 0) {
+          inlineBuffer.push(...collectInlineFromElement(wrapText(raw)));
+        }
+        continue;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      const elNode = node as Element;
+      if (isParagraphElement(elNode)) {
+        flushInlines();
+        const inline = collectInlineFromElement(elNode);
+        if (inline.length > 0) {
+          itemChildren.push({ type: 'paragraph', children: inline });
+        } else {
+          itemChildren.push(emptyParagraph());
+        }
+        continue;
+      }
+      if (isListElement(elNode)) {
+        // Nested list - parse recursively
+        flushInlines();
+        const nestedList = parseListElement(elNode);
+        if (nestedList) itemChildren.push(nestedList);
+        continue;
+      }
+      inlineBuffer.push(...collectInlineFromElement(elNode));
+    }
+    flushInlines();
+    
+    items.push({ type: 'list-item', children: itemChildren });
+  }
+  
+  return { type: 'list', ordered, items };
+}
+
 /**
  * Parse block-level HTML (produced by blockChildrenToHtml) back into AST.
  * Always returns a well-formed list: paragraphs are preserved; stray inline
@@ -353,12 +455,32 @@ export function htmlToBlockChildren(html: string): BlockChildNode[] {
         }
         continue;
       }
+      if (isListElement(el)) {
+        flush();
+        const list = parseListElement(el);
+        if (list) children.push(list);
+        continue;
+      }
       buffer.push(...collectInlineFromElement(el));
     }
     flush();
   };
 
   visit(root);
+  // Strip leading empty paragraphs — they create unwanted vertical space at the top of the block
+  // (the browser can generate them during editing, paste, or conversion)
+  let firstNonEmpty = 0;
+  while (firstNonEmpty < children.length) {
+    const child = children[firstNonEmpty];
+    if (child.type === 'paragraph' && child.children.length === 0) {
+      firstNonEmpty++;
+    } else {
+      break;
+    }
+  }
+  if (firstNonEmpty > 0) {
+    return children.slice(firstNonEmpty);
+  }
   return children;
 }
 
@@ -407,12 +529,19 @@ export function extractInlineAnswers(children: readonly BlockChildNode[]): Inlin
       // inline-icon has no children — skip
     }
   };
-  for (const child of children) {
-    if (child.type === 'paragraph') {
-      walkNodes(child.children);
-    } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
-      walkNodes([child]);
+  const walkBlockChildren = (children: readonly BlockChildNode[]) => {
+    for (const child of children) {
+      if (child.type === 'paragraph') {
+        walkNodes(child.children);
+      } else if (child.type === 'list') {
+        for (const item of child.items) {
+          walkBlockChildren(item.children);
+        }
+      } else if (child.type === 'link' || child.type === 'text' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
+        walkNodes([child]);
+      }
     }
-  }
+  };
+  walkBlockChildren(children);
   return answers;
 }

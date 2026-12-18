@@ -33,6 +33,8 @@ import type {
   LessonBlock,
   LessonBlockType,
   LessonDocumentPayload,
+  ListItemNode,
+  ListNode,
   MathBlock,
   ParagraphNode,
   PdfBlock,
@@ -68,6 +70,7 @@ import { DEFAULT_BLOCK_POSITION } from './blockLayout';
 import { isCalloutVariant, DEFAULT_CALLOUT_VARIANT } from './calloutRegistry';
 import type { CalloutVariant } from './calloutRegistry';
 import { isInlineIconId } from './inlineIconRegistry';
+import { isTextHideMode } from './textHide';
 
 /**
  * Backend ↔ editor model adapter.
@@ -207,6 +210,35 @@ function sanitizeParagraphNode(value: unknown): ParagraphNode | null {
   return { type: 'paragraph', children };
 }
 
+function sanitizeListItemNode(value: unknown): ListItemNode | null {
+  if (!isPlainObject(value) || value.type !== 'list-item') return null;
+  if (!Array.isArray(value.children)) return null;
+  const children: BlockChildNode[] = [];
+  for (const child of value.children.slice(0, 256)) {
+    if (!isPlainObject(child)) continue;
+    if (child.type === 'paragraph') {
+      const paragraph = sanitizeParagraphNode(child);
+      if (paragraph) children.push(paragraph);
+    } else {
+      const inline = sanitizeInlineNode(child);
+      if (inline) children.push(inline);
+    }
+  }
+  return { type: 'list-item', children };
+}
+
+function sanitizeListNode(value: unknown): ListNode | null {
+  if (!isPlainObject(value) || value.type !== 'list') return null;
+  if (typeof value.ordered !== 'boolean') return null;
+  if (!Array.isArray(value.items)) return null;
+  const items: ListItemNode[] = [];
+  for (const item of value.items.slice(0, 64)) {
+    const listItem = sanitizeListItemNode(item);
+    if (listItem) items.push(listItem);
+  }
+  return { type: 'list', ordered: value.ordered, items };
+}
+
 /** Full sanitization for TEXT/QUOTE/CALLOUT children. */
 function sanitizeBlockChildren(value: unknown): BlockChildNode[] {
   if (!Array.isArray(value)) return [];
@@ -216,6 +248,9 @@ function sanitizeBlockChildren(value: unknown): BlockChildNode[] {
     if (child.type === 'paragraph') {
       const paragraph = sanitizeParagraphNode(child);
       if (paragraph) out.push(paragraph);
+    } else if (child.type === 'list') {
+      const list = sanitizeListNode(child);
+      if (list) out.push(list);
     } else {
       const inline = sanitizeInlineNode(child);
       if (inline) out.push(inline);
@@ -449,7 +484,20 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
   switch (type) {
     case 'TEXT': {
       const blanks = sanitizeInlineBlanks(data.blanks);
-      const block: TextBlock = { id, type, version: BLOCK_VERSION, position, data: { children: sanitizeBlockChildren(data.children), ...(blanks ? { blanks } : {}) } };
+      const hideMode = isTextHideMode(data.hideMode) ? data.hideMode : undefined;
+      const hiddenByDefault = typeof data.hiddenByDefault === 'boolean' ? data.hiddenByDefault : undefined;
+      const block: TextBlock = {
+        id,
+        type,
+        version: BLOCK_VERSION,
+        position,
+        data: {
+          children: sanitizeBlockChildren(data.children),
+          ...(blanks ? { blanks } : {}),
+          ...(hideMode !== undefined ? { hideMode } : {}),
+          ...(hiddenByDefault !== undefined ? { hiddenByDefault } : {}),
+        },
+      };
       return block;
     }
     case 'HEADING': {
@@ -670,6 +718,13 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
     case 'TEXT': {
       const data: TextBlock['data'] = { children: block.data.children };
       if (block.data.blanks && Object.keys(block.data.blanks).length > 0) data.blanks = block.data.blanks;
+      // Persist only non-default hide settings: absent hideMode means 'none'
+      // and absent hiddenByDefault means false. This keeps legacy payloads
+      // clean (no redundant hideMode:'none' / hiddenByDefault:false keys).
+      if (isTextHideMode(block.data.hideMode) && block.data.hideMode !== 'none') {
+        data.hideMode = block.data.hideMode;
+      }
+      if (block.data.hiddenByDefault === true) data.hiddenByDefault = true;
       const result: TextBlock = {
         id: block.id,
         type: 'TEXT',
@@ -1019,11 +1074,22 @@ function cloneInlineNode(node: InlineNode): InlineNode {
   return { ...node, marks: node.marks ? [...node.marks] : undefined };
 }
 
-/** Deep-clone the TEXT/QUOTE/CALLOUT children (paragraph + inline), nesting included. */
+function cloneListItemNode(item: ListItemNode): ListItemNode {
+  return { type: 'list-item', children: cloneBlockChildren(item.children) };
+}
+
+function cloneListNode(list: ListNode): ListNode {
+  return { type: 'list', ordered: list.ordered, items: list.items.map(cloneListItemNode) };
+}
+
+/** Deep-clone the TEXT/QUOTE/CALLOUT children (paragraph + inline + list), nesting included. */
 export function cloneBlockChildren(children: readonly BlockChildNode[]): BlockChildNode[] {
   return children.map((child) => {
     if (child.type === 'paragraph') {
       return { type: 'paragraph', children: child.children.map(cloneInlineNode) };
+    }
+    if (child.type === 'list') {
+      return cloneListNode(child);
     }
     return cloneInlineNode(child);
   });
@@ -1042,14 +1108,17 @@ export function cloneInlineNodes(children: readonly InlineNode[]): InlineNode[] 
 export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBlock['data'] {
   switch (block.type) {
     case 'TEXT': {
-      const data: TextBlock['data'] = { children: cloneBlockChildren(block.data.children) };
-      if ((block.data as TextBlock['data']).blanks) data.blanks = { ...((block.data as TextBlock['data']).blanks ?? {}) };
+      const source = block.data as TextBlock['data'];
+      const data: TextBlock['data'] = { children: cloneBlockChildren(source.children) };
+      if (source.blanks) data.blanks = { ...source.blanks };
       // Deep clone blanks answers arrays
       if (data.blanks) {
         for (const k of Object.keys(data.blanks)) {
           data.blanks[k] = { ...data.blanks[k], answers: [...data.blanks[k].answers] };
         }
       }
+      if (source.hideMode !== undefined) data.hideMode = source.hideMode;
+      if (source.hiddenByDefault !== undefined) data.hiddenByDefault = source.hiddenByDefault;
       return data;
     }
     case 'QUOTE':
@@ -1155,6 +1224,10 @@ function hasMeaningfulChildren(children: readonly BlockChildNode[]): boolean {
   for (const child of children) {
     if (child.type === 'paragraph') {
       if (inlineNodesHaveContent(child.children)) return true;
+    } else if (child.type === 'list') {
+      for (const item of child.items) {
+        if (hasMeaningfulChildren(item.children)) return true;
+      }
     } else if (child.type === 'text' || child.type === 'link' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
       if (inlineNodesHaveContent([child])) return true;
     }

@@ -186,10 +186,23 @@ export interface ParagraphNode {
   children: InlineNode[];
 }
 
+export interface ListItemNode {
+  type: 'list-item';
+  /** max 256 */
+  children: BlockChildNode[];
+}
+
+export interface ListNode {
+  type: 'list';
+  ordered: boolean;
+  /** max 64 */
+  items: ListItemNode[];
+}
+
 /**
  * Valid child of TEXT / QUOTE / CALLOUT blocks.
  */
-export type BlockChildNode = ParagraphNode | InlineNode;
+export type BlockChildNode = ParagraphNode | ListNode | InlineNode;
 
 /* ── Inline blank (Cloze) ─────────────────────────────────────────────── */
 
@@ -201,9 +214,29 @@ export interface InlineBlankAnswer {
 
 /* ── Block data payloads (mirror backend document-schema) ───────────────── */
 
+/**
+ * How a TEXT block can be temporarily hidden while the lesson is shown to
+ * students (the document itself is never edited by the hide action).
+ *  - 'none'     — no configured hide style (interactive quick action falls
+ *                 back to blur);
+ *  - 'blur'     — the text stays in place, blurred and non-interactive;
+ *  - 'collapse' — the text folds into a compact "text collapsed" bar.
+ * Missing/legacy value is treated as 'none'.
+ */
+export const TEXT_HIDE_MODES = ['none', 'blur', 'collapse'] as const;
+export type TextHideMode = (typeof TEXT_HIDE_MODES)[number];
+
 export interface TextBlockData {
   children: BlockChildNode[];
   blanks?: Record<string, InlineBlankAnswer>;
+  /** Preferred hide style for viewer/preview controls (default 'none'). */
+  hideMode?: TextHideMode;
+  /**
+   * Whether the block starts hidden when a lesson/preview is opened
+   * (default false). Purely a local viewing default — the teacher can reveal
+   * or hide it at any time without changing the document.
+   */
+  hiddenByDefault?: boolean;
 }
 
 export interface HeadingBlockData {

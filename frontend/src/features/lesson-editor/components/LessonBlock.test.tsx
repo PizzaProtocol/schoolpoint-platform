@@ -82,28 +82,46 @@ describe('LessonBlock — selection', () => {
 });
 
 describe('LessonBlock — keyboard reorder controls', () => {
-  it('moves the block up via "Переместить выше"', async () => {
+  it('moves the block up via "Переместить выше" (position-only, array order kept)', async () => {
     const a = createTextBlock();
     const b = createTextBlock();
+    // Position a above b so b can move up under a.
+    a.position = { x: 0, y: 0 };
+    b.position = { x: 0, y: 200 };
     useEditorStore.getState().setDocument(docWith([a, b]));
     const user = userEvent.setup();
     renderBlock(b.id);
 
     await user.click(screen.getByRole('button', { name: 'Переместить выше' }));
 
-    expect(blockIds()).toEqual([b.id, a.id]);
+    // Array order unchanged — b stays after a.
+    expect(blockIds()).toEqual([a.id, b.id]);
+    // b docked under a: a.y(0) + a.height + STACK_GAP.
+    const state = useEditorStore.getState();
+    const bBlock = state.document.blocks.find((block) => block.id === b.id)!;
+    expect(bBlock.position.y).toBeGreaterThan(0);
+    expect(bBlock.position.y).toBeLessThan(200);
   });
 
-  it('moves the block down via "Переместить ниже"', async () => {
+  it('moves the block down via "Переместить ниже" (position-only, array order kept)', async () => {
     const a = createTextBlock();
     const b = createTextBlock();
+    // Position a above b so a can move down toward b.
+    a.position = { x: 0, y: 0 };
+    b.position = { x: 0, y: 400 };
     useEditorStore.getState().setDocument(docWith([a, b]));
     const user = userEvent.setup();
     renderBlock(a.id);
 
     await user.click(screen.getByRole('button', { name: 'Переместить ниже' }));
 
-    expect(blockIds()).toEqual([b.id, a.id]);
+    // Array order unchanged — a stays before b.
+    expect(blockIds()).toEqual([a.id, b.id]);
+    // a docked above b: b.y(400) - a.height - STACK_GAP.
+    const state = useEditorStore.getState();
+    const aBlock = state.document.blocks.find((block) => block.id === a.id)!;
+    expect(aBlock.position.y).toBeGreaterThan(0);
+    expect(aBlock.position.y).toBeLessThan(400);
   });
 
   it('disables move-up for the first block', () => {

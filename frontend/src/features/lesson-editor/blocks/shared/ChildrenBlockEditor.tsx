@@ -1,11 +1,16 @@
 import { useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { BlockChildNode, LessonBlock } from '../../model/types';
+import type { BlockChildNode, LessonBlock, TextBlockData, TextHideMode } from '../../model/types';
 import type { ConvertToMathPayload } from '../../model/textSplit';
 import type { ConversionResult } from '../../model/canvasAdapter';
 import { EditableRichBlock } from '../../components/EditableRichBlock';
-import type { EditableRichBlockHandle, InsertionReservation } from '../../components/EditableRichBlock';
+import type {
+  EditableRichBlockHandle,
+  FloatingToolbarViewportSource,
+  InsertionReservation,
+} from '../../components/EditableRichBlock';
 import { useEditorStore } from '../../model/editorStore';
+import { useRetellModeActive, useRetellCanControl } from '../../model/retellModeStore';
 
 /**
  * Shared contentEditable editor for block types whose data payload is
@@ -18,12 +23,17 @@ export function useChildrenBlockUpdate(blockId: string) {
       const existing = state.document.blocks.find((b) => b.id === blockId) as Extract<LessonBlock, { data: { children: BlockChildNode[] } }> | undefined;
       const blanks = (existing?.data as { blanks?: Record<string, import('../../model/types').InlineBlankAnswer> })?.blanks;
       useEditorStore.getState().updateBlock(blockId, (prev) => {
-        // Preserve blanks from existing data if next doesn't include them
+        // Preserve all existing TEXT data fields (blanks, hide settings) —
+        // editing the text content must not reset them.
+        const prevRecord = prev as unknown as Record<string, unknown>;
         const prevBlanks = (prev as { blanks?: Record<string, import('../../model/types').InlineBlankAnswer> }).blanks;
+        const nextData: Record<string, unknown> = { ...prevRecord, children: next };
         if (prevBlanks || blanks) {
-          return { children: next, ...(prevBlanks ? { blanks: prevBlanks } : blanks ? { blanks } : {}) } as typeof prev;
+          nextData.blanks = prevBlanks ?? blanks;
+        } else {
+          delete nextData.blanks;
         }
-        return { children: next } as typeof prev;
+        return nextData as typeof prev;
       });
     },
     [blockId],
@@ -45,6 +55,16 @@ interface ChildrenBlockEditorProps {
    * editing and the document content is untouched.
    */
   insertionReservations?: readonly InsertionReservation[];
+  /** Floating toolbar mode (canvas TEXT blocks): renders toolbar above the block. */
+  floatingToolbar?: boolean;
+  /** React Flow viewport subscription used to keep the floating Popper aligned. */
+  floatingToolbarViewportSource?: FloatingToolbarViewportSource;
+  /** Maximum content height in px (flow units for canvas blocks). When set, the contentEditable surface will be capped at this height with internal vertical scrolling. */
+  maxContentHeight?: number | null;
+  /** Block ID for retell controls (canvas TEXT blocks only). */
+  blockId?: string;
+  /** Force show toolbar even when not focused (e.g., retell mode read-only). */
+  forceShowToolbar?: boolean;
 }
 
 function generateBlankIdForBlock(block: Extract<LessonBlock, { data: { children: BlockChildNode[] } }>): string {
@@ -74,9 +94,38 @@ export function ChildrenBlockEditor({
   autoFocus,
   onConvertToMath,
   insertionReservations,
+  floatingToolbar,
+  floatingToolbarViewportSource,
+  maxContentHeight = null,
+  blockId,
+  forceShowToolbar = false,
 }: ChildrenBlockEditorProps): ReactNode {
   const update = useChildrenBlockUpdate(block.id);
   const editableRef = useRef<EditableRichBlockHandle>(null);
+  const isTextBlock = block.type === 'TEXT';
+  const textData = isTextBlock ? (block.data as TextBlockData) : null;
+
+  const handleHideModeChange = useCallback(
+    (mode: TextHideMode) => {
+      if (!isTextBlock || readOnly) return;
+      useEditorStore.getState().updateBlock(block.id, (prev) => {
+        const data = prev as TextBlockData;
+        return { ...data, hideMode: mode } as typeof prev;
+      });
+    },
+    [block.id, isTextBlock, readOnly],
+  );
+
+  const handleHiddenByDefaultChange = useCallback(
+    (next: boolean) => {
+      if (!isTextBlock || readOnly) return;
+      useEditorStore.getState().updateBlock(block.id, (prev) => {
+        const data = prev as TextBlockData;
+        return { ...data, hiddenByDefault: next } as typeof prev;
+      });
+    },
+    [block.id, isTextBlock, readOnly],
+  );
   const handleInsertBlank = useCallback(() => {
     if (block.type !== 'TEXT') return;
     const blankId = generateBlankIdForBlock(block as Extract<LessonBlock, { data: { children: BlockChildNode[] } }>);
@@ -114,7 +163,15 @@ export function ChildrenBlockEditor({
       onInsertInlineBlank={block.type === 'TEXT' ? handleInsertBlank : undefined}
       insertionReservations={insertionReservations}
       reservationBlockId={block.id}
-      blockId={block.id}
+      blockId={blockId ?? block.id}
+      floatingToolbar={floatingToolbar}
+      floatingToolbarViewportSource={floatingToolbarViewportSource}
+      maxContentHeight={maxContentHeight}
+      hideMode={isTextBlock ? textData?.hideMode : undefined}
+      hiddenByDefault={isTextBlock ? textData?.hiddenByDefault : undefined}
+      onHideModeChange={isTextBlock && !readOnly ? handleHideModeChange : undefined}
+      onHiddenByDefaultChange={isTextBlock && !readOnly ? handleHiddenByDefaultChange : undefined}
+      forceShowToolbar={forceShowToolbar}
     />
   );
 }

@@ -230,15 +230,23 @@ describe('hydration guard contract — dirty check (PDF race regression)', () =>
     expect(state.document.blocks).toHaveLength(2);
   });
 
-  it('setDocument clears the dirty flag — hydration may apply again', () => {
-    useEditorStore.getState().insertBlockAt('TEXT', 0);
+  it('passive setDocument is a no-op while dirty; explicit force clears the dirty flag', () => {
+    const localId = useEditorStore.getState().insertBlockAt('TEXT', 0);
     expect(useEditorStore.getState().isDirty).toBe(true);
 
     const block = createBlock('TEXT');
-    const doc = payloadToDocument(serverPayload([block]));
-    useEditorStore.getState().setDocument(doc!);
+    const doc = payloadToDocument(serverPayload([block]))!;
+
+    // Passive hydration must preserve the unsaved local block.
+    useEditorStore.getState().setDocument(doc);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(useEditorStore.getState().document.blocks.map((b) => b.id)).toEqual([localId]);
+
+    // Only an explicit server load may replace it.
+    useEditorStore.getState().setDocument(doc, { force: true });
     expect(useEditorStore.getState().isDirty).toBe(false);
     expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect(useEditorStore.getState().document.blocks[0].id).toBe(block.id);
   });
 
   it('a late empty server document must not wipe locally added blocks while dirty', () => {

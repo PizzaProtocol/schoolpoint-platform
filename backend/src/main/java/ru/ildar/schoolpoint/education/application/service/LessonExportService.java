@@ -48,7 +48,7 @@ public class LessonExportService {
      * @return the export document response
      */
     public ExportDocumentResponse toExportDocument(String title, JsonNode content,
-                                                    ExportAudience audience) {
+                                                   ExportAudience audience) {
         return toExportDocument(title, content, audience, Map.of());
     }
 
@@ -68,8 +68,8 @@ public class LessonExportService {
      * @return the export document response
      */
     public ExportDocumentResponse toExportDocument(String title, JsonNode content,
-                                                    ExportAudience audience,
-                                                    Map<UUID, QuestionResponse> questions) {
+                                                   ExportAudience audience,
+                                                   Map<UUID, QuestionResponse> questions) {
         List<ExportLessonBlockResponse> blocks = new ArrayList<>();
 
         if (content != null && content.has("blocks") && content.get("blocks").isArray()) {
@@ -371,12 +371,52 @@ public class LessonExportService {
             return ExportBlockChildResponse.paragraph(children);
         }
 
+        if ("list".equals(type)) {
+            return mapListNode(childNode);
+        }
+
+        if ("list-item".equals(type)) {
+            // list-item should only appear inside list, but handle gracefully
+            return null;
+        }
+
         ExportInlineNodeResponse inline = mapInlineNode(childNode);
         if (inline != null) {
             return ExportBlockChildResponse.paragraph(List.of(inline));
         }
 
         return null;
+    }
+    
+    private ExportBlockChildResponse mapListNode(JsonNode listNode) {
+        if (listNode == null) {
+            return null;
+        }
+        
+        boolean ordered = listNode.has("ordered") && listNode.get("ordered").asBoolean(false);
+        List<ExportBlockChildResponse.ExportListItemResponse> items = new ArrayList<>();
+        
+        if (listNode.has("items") && listNode.get("items").isArray()) {
+            for (JsonNode itemNode : listNode.get("items")) {
+                if (!itemNode.isObject() || !itemNode.has("type") || !"list-item".equals(itemNode.path("type").asText(""))) {
+                    continue;
+                }
+                
+                List<ExportBlockChildResponse> itemChildren = new ArrayList<>();
+                if (itemNode.has("children") && itemNode.get("children").isArray()) {
+                    for (JsonNode child : itemNode.get("children")) {
+                        ExportBlockChildResponse mapped = mapBlockChild(child);
+                        if (mapped != null) {
+                            itemChildren.add(mapped);
+                        }
+                    }
+                }
+                
+                items.add(new ExportBlockChildResponse.ExportListItemResponse(itemChildren));
+            }
+        }
+        
+        return ExportBlockChildResponse.list(ordered, items);
     }
 
     private List<ExportInlineNodeResponse> mapInlineNodes(JsonNode nodesNode) {

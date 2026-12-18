@@ -54,7 +54,18 @@ export interface ExportParagraph {
   children: ExportInlineNode[];
 }
 
-export type ExportBlockChild = ExportParagraph | ExportInlineNode;
+export interface ExportListItem {
+  type: 'list-item';
+  children: ExportBlockChild[];
+}
+
+export interface ExportListNode {
+  type: 'list';
+  ordered: boolean;
+  items: ExportListItem[];
+}
+
+export type ExportBlockChild = ExportParagraph | ExportListNode | ExportInlineNode;
 
 /* ── Block types ────────────────────────────────────────────────────────── */
 
@@ -89,6 +100,8 @@ export interface ExportCalloutBlock {
 export interface ExportDividerBlock {
   type: 'divider';
   id: string;
+  /** Optional accent override for the divider line (HEX, RGB, or CSS variable). */
+  accentColor?: string;
 }
 
 export interface ExportMathBlock {

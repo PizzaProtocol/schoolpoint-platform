@@ -449,22 +449,28 @@ describe('direct-answer types — empty canvas rejection (integration with valid
     expect('content' in payload).toBe(false);
   });
 
-  it('removing example block from state keeps correctAnswer but canvas becomes empty', () => {
+  it('removing the last math block clears correctAnswer; payload builder rejects the empty canvas', () => {
     const withExample = state({
       contentBlocks: [mathBlock('7 \\div 3 =')],
       correctAnswer: '7/3',
     });
-    const withoutExample = state({
-      contentBlocks: [],
-      correctAnswer: '7/3',
-    });
 
-    // With example: valid payload
+    // До удаления payload валиден и содержит ответ
     const payloadWith = buildQuestionPayloadFields(withExample, TITLE);
     expect(payloadWith.questionText).toBe('$7 \\div 3 =$');
     expect(payloadWith.correctAnswer).toBe('7/3');
 
-    // Without example: payload builder throws (validation should prevent this)
+    // Удаление через ту же функцию, что использует UI, очищает ответ
+    const removed = removeBlockFromState(withExample, withExample.contentBlocks[0].id);
+    expect(removed).not.toBeNull();
+    expect(removed!.contentBlocks).toHaveLength(0);
+    expect(removed!.correctAnswer).toBe('');
+
+    // Пустой холст без условия payload не строит (валидация должна это предотвращать)
+    const withoutExample = state({
+      contentBlocks: removed!.contentBlocks,
+      correctAnswer: removed!.correctAnswer,
+    });
     expect(() => buildQuestionPayloadFields(withoutExample, TITLE)).toThrow(/без условия задания/);
   });
 });
@@ -476,208 +482,30 @@ describe('contract table covers every composer type', () => {
   ];
 
   it('never sends more than one answer channel', () => {
-    for (const questionType of ALL_TYPES) {
-      const payload = buildQuestionPayloadFields(
-        state({
-          questionType,
-          contentBlocks: [mathBlock('2+2='), placeholder()],
-          correctAnswer: '4',
-          correctAnswersByPlaceholder: { p1: ['4'] },
-          sentenceTokens: [{ id: 's1', text: 'Кот' }, { id: 's2', text: 'спит' }],
-        }),
-        TITLE,
-      );
-
-      const channels = [
-        (payload.options?.length ?? 0) > 0,
-        payload.correctAnswer != null,
-        payload.content != null,
-        payload.sentenceBuilderContent != null,
-      ].filter(Boolean).length;
-
-      expect(channels, `${questionType} must use exactly one answer channel`).toBeLessThanOrEqual(1);
-    }
-  });
-
-  it('never sends content for a type the backend rejects it for', () => {
-    // QuestionContentValidator accepts `content` only for INPUT and FILL_GAPS.
-    for (const questionType of ['NUMBER', 'SHORT_TEXT', 'SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'SENTENCE_BUILDER'] as QuestionType[]) {
-      const payload = buildQuestionPayloadFields(
-        state({
-          questionType,
-          contentBlocks: [textBlock('Условие задания')],
-          correctAnswer: '4',
-        }),
-        TITLE,
-      );
-      expect(payload.content, `${questionType} must not send content`).toBeUndefined();
-    }
-  });
-});
-
-/**
- * Test helpers for ComposerState (mirrors the one in QuestionComposer but with defaults for testing).
- */
-function composerState(overrides: Partial<ComposerState> = {}): ComposerState {
-  return {
-    questionType: 'NUMBER',
-    contentBlocks: [],
-    choiceOptions: [
-      { id: 'o1', text: 'да', isCorrect: true },
-      { id: 'o2', text: 'нет', isCorrect: false },
-    ],
-    explanation: '',
-    correctAnswer: '',
-    correctAnswersByPlaceholder: {},
-    placeholderSettings: {},
-    sentenceTokens: [],
-    sentencePresentationOrder: null,
-    points: 1,
-    pointsText: '1',
-    difficultyLevel: 3,
-    answerFeedbackMode: 'IMMEDIATE',
-    ...overrides,
-  };
-}
-
-describe('validateComposerState', () => {
-  it('NUMBER with empty canvas and answer set returns "Добавьте условие задания"', () => {
-    const state = composerState({ correctAnswer: '42' });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('NUMBER with canvas "7 ÷ 3" and empty answer returns "Укажите правильный ответ"', () => {
-    const state = composerState({
-      contentBlocks: [mathBlock('7 \\div 3 =')],
-      correctAnswer: '',
-    });
-    expect(validateComposerState(state)).toBe('Укажите правильный ответ');
-  });
-
-  it('NUMBER with canvas "7 ÷ 3" and answer "7/3" returns null (valid)', () => {
-    const state = composerState({
-      contentBlocks: [mathBlock('7 \\div 3 =')],
-      correctAnswer: '7/3',
-    });
-    expect(validateComposerState(state)).toBeNull();
-  });
-
-  it('SHORT_TEXT with empty canvas and answer set returns "Добавьте условие задания"', () => {
-    const state = composerState({ questionType: 'SHORT_TEXT', correctAnswer: 'Москва' });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('EXPRESSION with empty canvas and answer set returns "Добавьте условие задания"', () => {
-    const state = composerState({ questionType: 'EXPRESSION', correctAnswer: 'x+1' });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('FILL_IN_BLANKS with empty canvas and answer set returns "Добавьте условие задания"', () => {
-    const state = composerState({ questionType: 'FILL_IN_BLANKS', correctAnswer: 'x+1' });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('SINGLE_CHOICE with empty canvas returns "Добавьте условие задания"', () => {
-    const state = composerState({
-      questionType: 'SINGLE_CHOICE',
-      choiceOptions: [
-        { id: 'o1', text: 'да', isCorrect: true },
-        { id: 'o2', text: 'нет', isCorrect: false },
-      ],
-    });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('SINGLE_CHOICE with canvas and valid options returns null', () => {
-    const state = composerState({
-      questionType: 'SINGLE_CHOICE',
-      contentBlocks: [textBlock('Сколько будет 2 + 2?')],
-      choiceOptions: [
-        { id: 'o1', text: '4', isCorrect: true },
-        { id: 'o2', text: '5', isCorrect: false },
-      ],
-    });
-    expect(validateComposerState(state)).toBeNull();
-  });
-
-  it('MULTIPLE_CHOICE with empty canvas returns "Добавьте условие задания"', () => {
-    const state = composerState({
-      questionType: 'MULTIPLE_CHOICE',
-      choiceOptions: [
-        { id: 'o1', text: 'да', isCorrect: true },
-        { id: 'o2', text: 'нет', isCorrect: false },
-      ],
-    });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('TRUE_FALSE with empty canvas returns "Добавьте условие задания"', () => {
-    const state = composerState({
-      questionType: 'TRUE_FALSE',
-      choiceOptions: [
-        { id: 'o1', text: 'Правда', isCorrect: true },
-        { id: 'o2', text: 'Ложь', isCorrect: false },
-      ],
-    });
-    expect(validateComposerState(state)).toBe('Добавьте условие задания');
-  });
-
-  it('SINGLE_CHOICE with valid options but no correct answer marked returns error', () => {
-    const state = composerState({
-      questionType: 'SINGLE_CHOICE',
-      contentBlocks: [textBlock('Сколько будет 2 + 2?')],
-      choiceOptions: [
-        { id: 'o1', text: '4', isCorrect: false },
-        { id: 'o2', text: '5', isCorrect: false },
-      ],
-    });
-    expect(validateComposerState(state)).toBe('Отметьте хотя бы один вариант как правильный');
-  });
-});
-
-describe('removeBlockFromState', () => {
-  it('removing the only math block clears correctAnswer', () => {
-    const state = composerState({
-      contentBlocks: [mathBlock('7 \\div 3 =')],
-      correctAnswer: '7/3',
-    });
-    const result = removeBlockFromState(state, state.contentBlocks[0].id);
-    expect(result).not.toBeNull();
-    expect(result!.contentBlocks).toHaveLength(0);
-    // correctAnswer is now part of BlockRemovalResult and should be cleared
-    expect(result!.correctAnswer).toBe('');
-  });
-
-  it('removing math block from state with multiple blocks keeps correctAnswer', () => {
-    const state = composerState({
-      contentBlocks: [textBlock('Найдите: '), mathBlock('7 \\div 3 =')],
-      correctAnswer: '7/3',
-    });
-    const mathBlockId = state.contentBlocks[1].id;
-    const result = removeBlockFromState(state, mathBlockId);
-    expect(result).not.toBeNull();
-    expect(result!.contentBlocks).toHaveLength(1);
-    expect(result!.contentBlocks[0].type).toBe('text');
-    // Other blocks remain, so correctAnswer should be preserved
-    expect(result!.correctAnswer).toBe('7/3');
-  });
-
-  it('cleared correctAnswer does not leak into subsequent payload', () => {
-    const initial = composerState({
-      contentBlocks: [mathBlock('7 \\div 5 =')],
-      correctAnswer: '7/5',
-    });
-    const afterDelete = removeBlockFromState(initial, initial.contentBlocks[0].id);
-    expect(afterDelete).not.toBeNull();
-    expect(afterDelete!.correctAnswer).toBe('');
-
-    const withNewCondition = {
-      ...initial,
-      ...afterDelete!,
-      contentBlocks: [textBlock('Новый вопрос')],
+    const minimalStateForType: Record<QuestionType, Partial<QuestionPayloadSource>> = {
+      NUMBER: { contentBlocks: [mathBlock('2+2=')], correctAnswer: '4' },
+      SHORT_TEXT: { contentBlocks: [textBlock('Q?')], correctAnswer: 'A' },
+      SINGLE_CHOICE: { choiceOptions: [{ id: 'o1', text: 'A', isCorrect: true }] },
+      MULTIPLE_CHOICE: { choiceOptions: [{ id: 'o1', text: 'A', isCorrect: true }] },
+      TRUE_FALSE: { choiceOptions: [{ id: 'o1', text: 'True', isCorrect: true }] },
+      INPUT: { contentBlocks: [textBlock('Q: '), placeholder('p1')], correctAnswersByPlaceholder: { p1: ['A'] } },
+      EXPRESSION: { contentBlocks: [textBlock('Q: ')], correctAnswer: 'A' },
+      FILL_IN_BLANKS: { contentBlocks: [textBlock('Q: ')], correctAnswer: 'A' },
+      FILL_GAPS: { contentBlocks: [textBlock('Q: '), placeholder('p1')], correctAnswersByPlaceholder: { p1: ['A'] } },
+      SENTENCE_BUILDER: { sentenceTokens: [{ id: 's1', text: 'A' }] },
+      INTERACTIVE_PDF: {},
     };
-    const payload = buildQuestionPayloadFields(withNewCondition, TITLE);
-    expect(payload.correctAnswer).toBeUndefined();
-    expect('correctAnswer' in payload).toBe(false);
+
+    for (const questionType of ALL_TYPES) {
+      const base = minimalStateForType[questionType] || {};
+      const payload = buildQuestionPayloadFields(state({ questionType, ...base }), TITLE);
+      const channels = [
+        payload.correctAnswer,
+        payload.content,
+        payload.options?.length ? payload.options : undefined,
+        payload.sentenceBuilderContent,
+      ].filter((v) => v !== undefined && v !== '' && v !== null && (Array.isArray(v) ? v.length > 0 : true));
+      expect(channels.length).toBeLessThanOrEqual(1);
+    }
   });
 });

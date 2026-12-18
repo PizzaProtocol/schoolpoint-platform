@@ -65,8 +65,12 @@ export function getAccentContrastText(accentHex: string): string {
     : ACCENT_CONTRAST_DARK;
 }
 
-export function readAppAccentPrimary(): string {
-  if (typeof document === 'undefined') return APP_ACCENT_FALLBACK;
+export function readOptionalAppAccentPrimary(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
   const val = document.documentElement.style.getPropertyValue(APP_ACCENT_CSS_VAR);
-  return val.trim() || APP_ACCENT_FALLBACK;
+  return val.trim() || undefined;
+}
+
+export function readAppAccentPrimary(): string {
+  return readOptionalAppAccentPrimary() ?? APP_ACCENT_FALLBACK;
 }

@@ -1,7 +1,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Box, Button, Popover, TextField } from '@mui/material';
-import type { BlockChildNode, InlineMark, InlineNode } from '../model/types';
+import type { ComponentType, ReactNode } from 'react';
+import { Box, Button, Popover, Popper, TextField } from '@mui/material';
+import type { Instance, Options } from '@popperjs/core';
+import type { BlockChildNode, InlineMark, InlineNode, ListItemNode, TextHideMode } from '../model/types';
 import { blockChildrenToHtml, htmlToBlockChildren, inlineNodesToHtml, htmlToInlineNodes } from '../model/textAstHtml';
 import { CALLOUT_DEFINITIONS, type CalloutVariant } from '../model/calloutRegistry';
 import { getInlineIcon, type InlineIconDefinition } from '../model/inlineIconRegistry';
@@ -26,8 +27,40 @@ import { detectMathExpression, type MathDetectionResult } from '../model/mathDet
 import { splitTextBlockAtSelection } from '../model/textSplit';
 import type { ConvertToMathPayload } from '../model/textSplit';
 import type { ConversionResult } from '../model/canvasAdapter';
-import { TextFormattingToolbar } from './TextFormattingToolbar';
+import { TextFormattingToolbar, type TextFormattingToolbarProps } from './TextFormattingToolbar';
+import { TEXT_TOOLBAR_MENU_Z_INDEX, TEXT_TOOLBAR_Z_INDEX } from './toolbarLayers';
 import { updateTextSelectionSnapshot } from '../model/textSelectionSnapshot';
+
+/**
+ * Minimal React Flow store subscription contract used to keep the portaled
+ * floating toolbar aligned while the canvas pans/zooms. TextNode passes its
+ * store adapter's `subscribe`; other surfaces may omit it.
+ */
+export interface FloatingToolbarViewportSource {
+  subscribe(listener: () => void): () => void;
+}
+
+const FLOATING_TOOLBAR_OFFSET_MODIFIER: Options['modifiers'] = [
+  { name: 'offset', options: { offset: [0, -8] } },
+  {
+    name: 'sameWidth',
+    enabled: true,
+    phase: 'beforeWrite',
+    requires: ['computeStyles'],
+    fn: ({ state }) => {
+      state.styles.popper.width = `${state.rects.reference.width}px`;
+    },
+    effect: ({ state }) => {
+      const reference = state.elements.reference as HTMLElement | null;
+      if (reference != null) {
+        state.elements.popper.style.width = `${reference.getBoundingClientRect().width}px`;
+      }
+      return () => {};
+    },
+  },
+];
+
+const FLOATING_TOOLBAR_POPPER_OPTIONS: Partial<Options> = { strategy: 'fixed' };
 
 declare global {
   interface Window {
@@ -104,6 +137,27 @@ export interface EditableRichBlockProps {
   autoFocus?: boolean;
   /** Plain-text surfaces (heading): suppress the formatting toolbar entirely. */
   hideToolbar?: boolean;
+  /** Force show toolbar even when not focused (e.g., retell mode read-only). */
+  forceShowToolbar?: boolean;
+  /**
+   * Custom toolbar component for special cases (e.g., the heading editor with
+   * only a text-color picker). Replaces the default TextFormattingToolbar when
+   * provided and hideToolbar is false. Receives the same callbacks as the
+   * default toolbar, so color/mark operations still go through the canonical
+   * DOM → AST → onChange/updateBlock pipeline.
+   */
+  customToolbar?: ComponentType<TextFormattingToolbarProps>;
+  /**
+   * Floating toolbar mode (canvas TEXT blocks): renders the toolbar in a MUI
+   * Popper portal attached to the editor shell, above the lesson header and
+   * canvas stacking contexts. The parent editor shell is the Popper anchor.
+   */
+  floatingToolbar?: boolean;
+  /**
+   * Optional React Flow viewport subscription (TextNode passes its store
+   * adapter) — every pan/zoom transform change triggers a Popper update.
+   */
+  floatingToolbarViewportSource?: FloatingToolbarViewportSource;
   /**
    * Persistent MATH insertions that reserve space while editing (canvas-only,
    * see InsertionReservation). Applies the reservation as CSS margins on the
@@ -153,6 +207,36 @@ export interface EditableRichBlockProps {
   onInsertInlineBlank?(): void;
   /** Block id for inline blank double-click handling. */
   blockId?: string;
+  /**
+   * Maximum content height in px (flow units for canvas blocks). When set,
+   * the contentEditable surface will be capped at this height with internal
+   * vertical scrolling. This prevents the text block from growing beyond the
+   * visible canvas area while keeping the floating toolbar, delete button,
+   * and move handle always visible.
+   */
+  maxContentHeight?: number | null;
+  /**
+   * Optional font size for the editor surface (in px). Useful for HEADING blocks
+   * in inline mode to match the visual scale of the heading level (H1/H2/H3...).
+   */
+  editorFontSize?: number;
+  /**
+   * Optional font weight for the editor surface. Defaults to 700 for headings.
+   */
+  editorFontWeight?: number;
+  /**
+   * Optional line height for the editor surface. Defaults to 1.3 for headings.
+   */
+  editorLineHeight?: number;
+  /**
+   * Lesson Editor TEXT block hide settings (optional; only TEXT blocks pass
+   * these). `hideMode`/`hiddenByDefault` drive the toolbar menu, callbacks
+   * commit through the canonical updateBlock pipeline.
+   */
+  hideMode?: TextHideMode;
+  hiddenByDefault?: boolean;
+  onHideModeChange?(mode: TextHideMode): void;
+  onHiddenByDefaultChange?(hidden: boolean): void;
 }
 
 function inlinesAreEmpty(nodes: readonly InlineNode[]): boolean {
@@ -168,11 +252,25 @@ function inlinesAreEmpty(nodes: readonly InlineNode[]): boolean {
   });
 }
 
+function listItemIsEmpty(item: ListItemNode): boolean {
+  return item.children.every((child: BlockChildNode) => {
+    if (child.type === 'paragraph') return inlinesAreEmpty(child.children);
+    if (child.type === 'text') return typeof child.text === 'string' ? child.text.length === 0 : true;
+    if (child.type === 'link') return Array.isArray(child.children) ? child.children.length === 0 : true;
+    if (child.type === 'inline-answer') return false;
+    if (child.type === 'inline-highlight') return false;
+    if (child.type === 'inline-icon') return false;
+    if (child.type === 'list') return child.items.every(listItemIsEmpty);
+    return true;
+  });
+}
+
 function blocksAreEmpty(children: readonly BlockChildNode[]): boolean {
   if (!Array.isArray(children) || children.length === 0) return true;
   return children.every((child) => {
     if (child == null || typeof child !== 'object') return true;
     if (child.type === 'paragraph') return inlinesAreEmpty(child.children);
+    if (child.type === 'list') return child.items.every(listItemIsEmpty);
     if (child.type === 'text') return typeof child.text === 'string' ? child.text.length === 0 : true;
     if (child.type === 'link') return Array.isArray(child.children) ? child.children.length === 0 : true;
     if (child.type === 'inline-answer') return false; // Inline answers are never empty
@@ -190,6 +288,9 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     placeholder,
     autoFocus = false,
     hideToolbar = false,
+    customToolbar,
+    floatingToolbar = false,
+    floatingToolbarViewportSource,
     insertionReservations,
     reservationBlockId,
     onChange = () => {},
@@ -201,6 +302,15 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     onInsertIcon,
     onInsertInlineBlank,
     blockId,
+    maxContentHeight = null,
+    editorFontSize,
+    editorFontWeight,
+    editorLineHeight,
+    hideMode,
+    hiddenByDefault,
+    onHideModeChange,
+    onHiddenByDefaultChange,
+    forceShowToolbar = false,
   },
   ref,
 ) {
@@ -209,12 +319,17 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     [value],
   );
   const rootRef = useRef<HTMLDivElement>(null);
+  /** Anchor element for the portaled floating toolbar (the editor shell). */
+  const [shellEl, setShellEl] = useState<HTMLDivElement | null>(null);
+  const popperInstanceRef = useRef<Instance | null>(null);
   const [focused, setFocused] = useState(false);
   const [linkAnchorEl, setLinkAnchorEl] = useState<HTMLElement | null>(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [selectionMarks, setSelectionMarks] = useState<SelectionMarkState>(emptySelectionMarkState);
   const [mathDetection, setMathDetection] = useState<MathDetectionResult>({ isMath: false, confidence: 0 });
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** Cached list state for toolbar button active highlighting. Updated in refreshMarks. */
+  const [listState, setListState] = useState<{ ordered: boolean; unordered: boolean }>({ ordered: false, unordered: false });
 
   const valueKey = useMemo(() => JSON.stringify(safeValue), [safeValue]);
   const lastPaintedKey = useRef('');
@@ -357,8 +472,18 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
    * so the placeholder is driven by an attribute instead of CSS `:empty`.
    */
   const empty = useMemo(
-    () => (inline ? inlinesAreEmpty(safeValue as InlineNode[]) : blocksAreEmpty(safeValue)),
-    [inline, safeValue],
+    () => {
+      // When focused, check the live DOM for content to immediately hide placeholder
+      // while typing, before the parent store/value updates.
+      if (focused && rootRef.current) {
+        const text = rootRef.current.textContent?.trim();
+        if (text && text.length > 0) {
+          return false;
+        }
+      }
+      return inline ? inlinesAreEmpty(safeValue as InlineNode[]) : blocksAreEmpty(safeValue);
+    },
+    [inline, safeValue, focused],
   );
 
   const renderHtml = useCallback((): string => {
@@ -371,16 +496,29 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
   const paint = useCallback((): void => {
     try {
       const root = rootRef.current;
-      const activeEl = root?.ownerDocument.activeElement;
-      if (!root || ((activeEl != null && (activeEl === root || root.contains(activeEl))) && !convertedRef.current)) {
-        return;
+      if (!root) return;
+      const activeEl = root.ownerDocument.activeElement;
+      const focusedInside = activeEl != null && (activeEl === root || root.contains(activeEl));
+      if (focusedInside && !convertedRef.current) {
+        // Never clobber live edits while focused — EXCEPT when the surface
+        // is still empty although the value has content (focus-before-paint
+        // race or remount). In that case initialize the DOM so the existing
+        // heading text is visible immediately on entering edit mode.
+        const valueEmpty = inline
+          ? inlinesAreEmpty(safeValue as InlineNode[])
+          : blocksAreEmpty(safeValue);
+        if (valueEmpty) return;
+        const domHasContent =
+          (root.textContent?.trim().length ?? 0) > 0 ||
+          root.querySelector('img, .inline-answer, .inline-highlight, .inline-icon') != null;
+        if (domHasContent) return;
       }
       root.innerHTML = renderHtml();
       lastPaintedKey.current = valueKey;
     } catch {
       // Defensive: render errors should never crash the editor.
     }
-  }, [renderHtml, valueKey]);
+  }, [renderHtml, valueKey, inline, safeValue]);
 
   const commit = useCallback((html: string): void => {
     try {
@@ -464,7 +602,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
 
   useImperativeHandle(ref, () => ({
     focus() {
-      rootRef.current?.focus();
+      rootRef.current?.focus({ preventScroll: true });
     },
     syncFromValue: paint,
     insertHtmlAtCursor,
@@ -537,12 +675,20 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     if (!autoFocus) return;
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    // preventScroll keeps the canvas viewport stable when editing opens.
+    root.focus({ preventScroll: true });
+    // Always install a fresh Range INSIDE the editor root. Mutating the Range
+    // returned by getRangeAt() only works when the browser returns a live
+    // selection range — when it returns a copy, the live selection can stay
+    // outside the contenteditable and the very next paste/input lands in the
+    // wrong place while commit(root.innerHTML) serializes an empty block.
     const selection = root.ownerDocument.getSelection();
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
+    if (selection) {
+      const range = root.ownerDocument.createRange();
       range.selectNodeContents(root);
       range.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(range);
     }
   }, [autoFocus]);
 
@@ -553,6 +699,8 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     // Typing invalidates any captured/stale range — the next picker op must
     // not format text the user just rewrote.
     savedRangeRef.current = null;
+    // Merge adjacent lists of the same type to prevent numbering reset
+    mergeAdjacentLists(root);
     commit(root.innerHTML);
   }, [commit]);
 
@@ -574,6 +722,35 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     // Popover onClose (outside click / Escape) or on submit.
     const root = rootRef.current;
     if (!root) return;
+
+    // Guard against a stale/empty DOM overwriting committed content. When
+    // the store already holds non-empty text but the DOM is empty at blur
+    // (selection/paint race, programmatic reset), committing the DOM would
+    // call onChange([]) and erase the block. Restore the authoritative value
+    // instead; a genuine clear has already been committed by onInput.
+    let domNext: BlockChildNode[] | null;
+    try {
+      domNext = inline
+        ? (htmlToInlineNodes(root.innerHTML) as unknown as BlockChildNode[])
+        : htmlToBlockChildren(root.innerHTML);
+    } catch {
+      domNext = null;
+    }
+    if (domNext != null) {
+      const domEmpty = inline
+        ? inlinesAreEmpty(domNext as InlineNode[])
+        : blocksAreEmpty(domNext);
+      const valueEmpty = inline
+        ? inlinesAreEmpty(safeValue as InlineNode[])
+        : blocksAreEmpty(safeValue);
+      if (domEmpty && !valueEmpty) {
+        root.innerHTML = renderHtml();
+        lastPaintedKey.current = valueKey;
+        if (!pickerOpen) onFocusChange?.(false);
+        return;
+      }
+    }
+
     if (!inline) {
       try {
         const current = htmlToBlockChildren(root.innerHTML);
@@ -594,7 +771,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     if (!pickerOpen) {
       onFocusChange?.(false);
     }
-  }, [inline, commit, onFocusChange, pickerOpen]);
+  }, [inline, commit, onFocusChange, pickerOpen, safeValue, renderHtml, valueKey]);
 
   /**
    * When a picker closes and the editor has no focus, propagate the blur to
@@ -610,26 +787,168 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     prevPickerOpen.current = pickerOpen;
   }, [pickerOpen, focused, onFocusChange]);
 
+  const showFloatingToolbar =
+    floatingToolbar && shellEl != null && (focused || pickerOpen || forceShowToolbar);
+
+  const setPopperInstance = useCallback((instance: Instance | null): void => {
+    popperInstanceRef.current = instance;
+  }, []);
+
+  const updateFloatingToolbarPosition = useCallback((): void => {
+    const instance = popperInstanceRef.current;
+    if (instance != null && typeof instance.update === 'function') {
+      void instance.update();
+    }
+  }, []);
+
+  /**
+   * Keep the portaled toolbar glued to the editor shell:
+   *  - React Flow viewport pan/zoom → store subscription from TextNode;
+   *  - block/content size changes → ResizeObserver on the shell + content;
+   *  - scrolling / window resize / ancestor transform changes → listeners +
+   *    MutationObserver fallback (works even without a viewport source).
+   */
+  useEffect(() => {
+    if (!showFloatingToolbar || shellEl == null) return;
+    let cancelled = false;
+    let rafId: number | null = null;
+    const sync = (): void => {
+      if (!cancelled) updateFloatingToolbarPosition();
+    };
+    const schedule = (): void => {
+      if (cancelled) return;
+      if (typeof requestAnimationFrame === 'function') {
+        if (rafId != null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          sync();
+        });
+      } else {
+        sync();
+      }
+    };
+
+    sync();
+    schedule();
+
+    const unsubscribeViewport = floatingToolbarViewportSource?.subscribe(schedule);
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(schedule);
+      resizeObserver.observe(shellEl);
+      const contentEl = shellEl.querySelector<HTMLElement>('[data-text-content]');
+      if (contentEl != null && contentEl !== shellEl) resizeObserver.observe(contentEl);
+    }
+    window.addEventListener('resize', schedule);
+    document.addEventListener('scroll', schedule, true);
+
+    const mutationObservers: MutationObserver[] = [];
+    if (typeof MutationObserver !== 'undefined') {
+      let node: HTMLElement | null = shellEl.parentElement;
+      let depth = 0;
+      while (node != null && depth < 24) {
+        const observer = new MutationObserver(schedule);
+        observer.observe(node, { attributes: true, attributeFilter: ['style', 'class'] });
+        mutationObservers.push(observer);
+        if (node === document.body) break;
+        node = node.parentElement;
+        depth += 1;
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      if (rafId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      unsubscribeViewport?.();
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', schedule);
+      document.removeEventListener('scroll', schedule, true);
+      mutationObservers.forEach((observer) => observer.disconnect());
+    };
+  }, [
+    showFloatingToolbar,
+    shellEl,
+    updateFloatingToolbarPosition,
+    floatingToolbarViewportSource,
+  ]);
+
   const handlePaste = useCallback((event: React.ClipboardEvent): void => {
     event.preventDefault();
     const text = event.clipboardData.getData('text/plain');
     const root = rootRef.current;
-    if (!root) return;
+    if (!root || text.length === 0) return;
     savedRangeRef.current = null;
-    root.focus();
+    root.focus({ preventScroll: true });
     const selection = root.ownerDocument.getSelection();
-    if (!selection || selection.rangeCount === 0) {
-      root.textContent = text;
-      commit(root.innerHTML);
-      return;
+
+    // Resolve the insertion range and NEVER trust a selection that points
+    // outside this editor (stale range from another block / focus theft).
+    // Inserting into such a range leaves the contenteditable empty while the
+    // text lands outside it; commit(root.innerHTML) would then serialize an
+    // empty AST and the pasted text would vanish on exit.
+    let range: Range;
+    if (selection && selection.rangeCount > 0) {
+      const candidate = selection.getRangeAt(0);
+      if (root.contains(candidate.startContainer) && root.contains(candidate.endContainer)) {
+        range = candidate;
+      } else {
+        range = root.ownerDocument.createRange();
+        range.selectNodeContents(root);
+        range.collapse(false);
+      }
+    } else {
+      range = root.ownerDocument.createRange();
+      range.selectNodeContents(root);
+      range.collapse(false);
     }
-    const range = selection.getRangeAt(0);
-    range.deleteContents();
-    const node = root.ownerDocument.createTextNode(text);
-    range.insertNode(node);
-    range.collapse(false);
-    selection.removeAllRanges();
-    selection.addRange(range);
+
+    // Keep the live Selection in sync with the range we are about to mutate
+    // (some browsers return a detached copy from getRangeAt()).
+    selection?.removeAllRanges();
+    selection?.addRange(range.cloneRange());
+
+    if (!range.collapsed) {
+      range.deleteContents();
+    } else if (range.startContainer.nodeType === Node.TEXT_NODE) {
+      // Range.insertNode() inserts BEFORE the start container when it is a
+      // text node; split the run so single-line paste lands at the caret.
+      const textNode = range.startContainer as Text;
+      const offset = Math.min(range.startOffset, textNode.length);
+      if (offset > 0) {
+        textNode.splitText(offset);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+      }
+    }
+
+    // Split by newlines and wrap each line in <p>; single-line paste inserts
+    // a plain text node at the caret (normalized to a paragraph by commit).
+    const lines = text.split('\n').filter((line) => line.length > 0);
+    let lastNode: Node | null;
+    if (lines.length > 1) {
+      const fragment = root.ownerDocument.createDocumentFragment();
+      for (const line of lines) {
+        const p = root.ownerDocument.createElement('p');
+        p.textContent = line;
+        fragment.appendChild(p);
+      }
+      lastNode = fragment.lastChild;
+      range.insertNode(fragment);
+    } else {
+      lastNode = root.ownerDocument.createTextNode(text);
+      range.insertNode(lastNode);
+    }
+
+    if (lastNode != null) {
+      const newRange = root.ownerDocument.createRange();
+      newRange.setStartAfter(lastNode);
+      newRange.collapse(true);
+      selection?.removeAllRanges();
+      selection?.addRange(newRange);
+    } else if (selection) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
     commit(root.innerHTML);
   }, [commit]);
 
@@ -670,12 +989,39 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     }
   }, []);
 
+  /**
+   * Get current list state from the live DOM selection.
+   * Works for both collapsed caret and non-collapsed selection.
+   */
+  const getListStateFromRange = useCallback((range: Range | null): { ordered: boolean; unordered: boolean } => {
+    const root = rootRef.current;
+    if (!root || !range) return { ordered: false, unordered: false };
+    if (!root.contains(range.startContainer)) return { ordered: false, unordered: false };
+    
+    let node: Node | null = range.startContainer;
+    if (node.nodeType === Node.TEXT_NODE) {
+      node = node.parentElement;
+    }
+    
+    while (node && node !== root) {
+      const el = node as HTMLElement;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'ol') return { ordered: true, unordered: false };
+      if (tag === 'ul') return { ordered: false, unordered: true };
+      node = node.parentElement;
+    }
+    
+    return { ordered: false, unordered: false };
+  }, []);
+
   const refreshMarks = useCallback((): void => {
     const root = rootRef.current;
     if (!root) return;
     const range = getEffectiveRange();
     const next = range == null ? emptySelectionMarkState() : getSelectionMarks(range, root);
     setSelectionMarks((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    // Update list state for toolbar buttons — use LIVE range (incl. collapsed caret)
+    setListState(getListStateFromRange(getCurrentRange(root)));
     // Σ eligibility is re-derived from the same effective range on every
     // selection change: non-collapsed, inside the editor, single paragraph,
     // no link crossing. The detector provides confidence for the tooltip hint.
@@ -706,7 +1052,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       const next = detectMathExpression(getTextFromRange(caretRange));
       return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
     });
-  }, [onConvertToMath, onConvertWholeBlock, getEffectiveRange, getTextFromRange, getCaretParagraphRange]);
+  }, [onConvertToMath, onConvertWholeBlock, getEffectiveRange, getTextFromRange, getCaretParagraphRange, getListStateFromRange]);
 
   /**
    * Re-compute the toolbar mark state from the live DOM selection while the
@@ -781,10 +1127,19 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       const live = getCurrentRange(root);
       const snapshot = savedRangeRef.current;
       savedRangeRef.current = null;
-      const range = live != null && !live.collapsed ? live : snapshot;
+      let range: Range | null = live != null && !live.collapsed ? live : snapshot;
+      // Inline blocks (HEADING) are a single line: when the user has no
+      // selection (collapsed caret / no Range at all), a color command must
+      // apply to the WHOLE heading rather than being silently ignored.
+      if ((range == null || range.collapsed) && inline) {
+        const whole = root.ownerDocument.createRange();
+        whole.selectNodeContents(root);
+        if (!whole.collapsed) range = whole;
+      }
       if (!range || range.collapsed) return;
       const segments = op(range, root);
-      root.focus();
+      // Keep the viewport stable while restoring focus after a picker op.
+      root.focus({ preventScroll: true });
       // Re-arm the snapshot with the freshly restored post-mutation range:
       // picker popovers (MUI Modal) restore focus on close and can collapse
       // the document selection, but the DOM range itself stays valid — the
@@ -793,7 +1148,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       commit(root.innerHTML);
       refreshMarks();
     },
-    [commit, refreshMarks],
+    [commit, refreshMarks, inline],
   );
 
   const applyMark = useCallback(
@@ -859,6 +1214,443 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     setLinkAnchorEl(event.currentTarget as HTMLElement);
     setLinkUrl('');
   }, []);
+
+  /**
+   * Toggle ordered list (1. 2. 3.) on the current selection or paragraph.
+   * Works with both collapsed caret and non-collapsed selection.
+   * Uses clean DOM manipulation instead of execCommand.
+   */
+  const toggleOrderedList = useCallback((): void => {
+    const root = rootRef.current;
+    if (!root || readOnly) return;
+    
+    // Get range: live > caretSnapshot > savedRange
+    const live = getCurrentRange(root);
+    const range = live ?? caretSnapshotRef.current ?? savedRangeRef.current;
+    if (!range) return;
+    
+    root.focus();
+    
+    // Restore selection
+    const selection = root.ownerDocument.getSelection();
+    if (selection) {
+      selection.removeAllRanges();
+      selection.addRange(range.cloneRange());
+    }
+    
+    // Check current list state from the range
+    const { ordered } = getListStateFromRange(range);
+    
+    if (ordered) {
+      // Convert ordered list items back to paragraphs
+      unwrapList(root, 'ol');
+    } else {
+      // Convert to ordered list
+      wrapInList(root, 'ol', range);
+    }
+    
+    savedRangeRef.current = null;
+    caretSnapshotRef.current = null;
+    commit(root.innerHTML);
+    refreshMarks();
+  }, [readOnly, commit, refreshMarks, getListStateFromRange]);
+
+  /**
+   * Toggle unordered list (•) on the current selection or paragraph.
+   * Works with both collapsed caret and non-collapsed selection.
+   * Uses clean DOM manipulation instead of execCommand.
+   */
+  const toggleUnorderedList = useCallback((): void => {
+    const root = rootRef.current;
+    if (!root || readOnly) return;
+    
+    // Get range: live > caretSnapshot > savedRange
+    const live = getCurrentRange(root);
+    const range = live ?? caretSnapshotRef.current ?? savedRangeRef.current;
+    if (!range) return;
+    
+    root.focus();
+    
+    // Restore selection
+    const selection = root.ownerDocument.getSelection();
+    if (selection) {
+      selection.removeAllRanges();
+      selection.addRange(range.cloneRange());
+    }
+    
+    // Check current list state from the range
+    const { unordered } = getListStateFromRange(range);
+    
+    if (unordered) {
+      // Convert unordered list items back to paragraphs
+      unwrapList(root, 'ul');
+    } else {
+      // Convert to unordered list
+      wrapInList(root, 'ul', range);
+    }
+    
+    savedRangeRef.current = null;
+    caretSnapshotRef.current = null;
+    commit(root.innerHTML);
+    refreshMarks();
+  }, [readOnly, commit, refreshMarks, getListStateFromRange]);
+
+  /**
+   * Handle Enter key to exit list on empty list item.
+   * Uses clean DOM manipulation instead of execCommand.
+   */
+  const handleKeyDown = useCallback((event: React.KeyboardEvent): void => {
+    if (event.key !== 'Enter') return;
+    
+    const root = rootRef.current;
+    if (!root) return;
+    
+    const selection = root.ownerDocument.getSelection();
+    if (!selection || selection.rangeCount === 0) return;
+    
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.startContainer)) return;
+    
+    // Check if we're in an empty list item
+    let node: Node | null = range.startContainer;
+    if (node.nodeType === Node.TEXT_NODE) {
+      node = node.parentElement;
+    }
+    
+    while (node && node !== root) {
+      const el = node as HTMLElement;
+      if (el.tagName.toLowerCase() === 'li') {
+        // Check if the list item is empty (only contains <br> or whitespace)
+        const text = el.textContent?.trim();
+        if (!text || text === '') {
+          event.preventDefault();
+          // Convert empty <li> to <p> after the list
+          const list = el.parentElement;
+          const p = root.ownerDocument.createElement('p');
+          p.innerHTML = '<br>';
+          if (list && list.parentNode) {
+            list.parentNode.insertBefore(p, list.nextSibling);
+            // Remove the empty li
+            el.remove();
+            // If list is now empty, remove it too
+            if (list.children.length === 0) list.remove();
+          }
+          commit(root.innerHTML);
+          refreshMarks();
+        }
+        break;
+      }
+      node = node.parentElement;
+    }
+  }, [commit, refreshMarks]);
+
+  /**
+   * Helper: wrap selected paragraphs (or the current paragraph at caret) in a list.
+   * Splits multi-line paragraphs (containing <br> or \n) into separate <li> items.
+   */
+  const wrapInList = (root: HTMLElement, listTag: 'ol' | 'ul', range: Range): void => {
+    // Ensure we have a valid selection range
+    const selection = root.ownerDocument.getSelection();
+    if (!selection) return;
+    selection.removeAllRanges();
+    selection.addRange(range.cloneRange());
+    
+    // Get all block elements (p, div, li) that the selection touches
+    const blocks = getAffectedBlocks(root, range);
+    if (blocks.length === 0) return;
+    
+    // Check if all blocks are already in the target list type
+    const allInTargetList = blocks.every(block => {
+      const parent = block.parentElement;
+      return parent?.tagName.toLowerCase() === listTag;
+    });
+    
+    // Check if blocks are in a different list type (need to convert)
+    const inDifferentList = blocks.some(block => {
+      const parent = block.parentElement;
+      return parent && (parent.tagName.toLowerCase() === 'ol' || parent.tagName.toLowerCase() === 'ul') && parent.tagName.toLowerCase() !== listTag;
+    });
+    
+    if (allInTargetList) {
+      // Already in target list - unwrap
+      unwrapList(root, listTag);
+      // Restore selection to first created paragraph
+      const firstP = root.querySelector('p');
+      if (firstP && selection) {
+        const newRange = root.ownerDocument.createRange();
+        newRange.selectNodeContents(firstP);
+        newRange.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(newRange);
+      }
+      return;
+    }
+    
+    if (inDifferentList) {
+      // Convert between list types
+      convertListType(root, blocks, listTag);
+      // Restore selection to first created list item
+      const firstLi = root.querySelector('li');
+      if (firstLi && selection) {
+        const newRange = root.ownerDocument.createRange();
+        newRange.selectNodeContents(firstLi);
+        newRange.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(newRange);
+      }
+      return;
+    }
+    
+    // Check if we have a mixed selection: some blocks already in target list, some not
+    // In this case, we should merge everything into a single list
+    const someInTargetList = blocks.some(block => {
+      const parent = block.parentElement;
+      return parent?.tagName.toLowerCase() === listTag;
+    });
+    
+    if (someInTargetList) {
+      // Find all adjacent blocks that should be in the same list
+      // Get the first and last block's parent lists if they exist
+      let firstListParent: HTMLElement | null = null;
+      let lastListParent: HTMLElement | null = null;
+      
+      for (const block of blocks) {
+        const parent = block.parentElement;
+        if (parent && (parent.tagName.toLowerCase() === 'ol' || parent.tagName.toLowerCase() === 'ul')) {
+          if (!firstListParent) firstListParent = parent;
+          lastListParent = parent;
+        }
+      }
+      
+      // If all selected blocks that are in lists are in the SAME list, just add the paragraphs to it
+      if (firstListParent && firstListParent === lastListParent && firstListParent.tagName.toLowerCase() === listTag) {
+        // Add the non-list blocks to this existing list
+        const list = firstListParent;
+        for (const block of blocks) {
+          const parent = block.parentElement;
+          if (parent !== list) {
+            // This block is not in the list, add it
+            const items = splitBlockIntoItems(block, root.ownerDocument);
+            for (const item of items) {
+              list.appendChild(item);
+            }
+            block.remove();
+          }
+        }
+        // Restore selection
+        const firstLi = list.querySelector('li');
+        if (firstLi && selection) {
+          const newRange = root.ownerDocument.createRange();
+          newRange.selectNodeContents(firstLi);
+          newRange.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(newRange);
+        }
+        return;
+      }
+    }
+    
+    // Create new list wrapping the blocks
+    const list = root.ownerDocument.createElement(listTag);
+    const firstBlock = blocks[0];
+    const parent = firstBlock.parentNode;
+    if (!parent) return;
+    
+    parent.insertBefore(list, firstBlock);
+    
+    for (const block of blocks) {
+      // Split block content by <br> or \n into separate list items
+      const items = splitBlockIntoItems(block, root.ownerDocument);
+      for (const item of items) {
+        list.appendChild(item);
+      }
+      // Remove the original block to avoid duplicates
+      block.remove();
+    }
+    
+    // Merge with adjacent lists of the same type
+    mergeAdjacentLists(root);
+    
+    // Restore selection to first created list item
+    const firstLi = list.querySelector('li');
+    if (firstLi && selection) {
+      const newRange = root.ownerDocument.createRange();
+      newRange.selectNodeContents(firstLi);
+      newRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(newRange);
+    }
+  };
+
+
+  /**
+   * Helper: merge adjacent lists of the same type (ol+ol or ul+ul) into a single list.
+   * This prevents numbering reset when multiple lists of the same type are created
+   * next to each other (e.g. by wrapInList, convertListType, or user input).
+   */
+  const mergeAdjacentLists = (root: HTMLElement): void => {
+    const lists = Array.from(root.querySelectorAll('ol, ul')) as HTMLElement[];
+    if (lists.length < 2) return;
+    
+    for (let i = 0; i < lists.length - 1; ) {
+      const current = lists[i];
+      const next = lists[i + 1];
+      
+      const currentTag = current.tagName.toLowerCase();
+      const nextTag = next.tagName.toLowerCase();
+      
+      // Only merge if they're the same type and adjacent (no non-whitespace nodes between)
+      if (currentTag === nextTag) {
+        let node: Node | null = current.nextSibling;
+        let hasContentBetween = false;
+        while (node && node !== next) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            if ((node.textContent ?? '').trim().length > 0) {
+              hasContentBetween = true;
+              break;
+            }
+          } else if (node.nodeType === Node.ELEMENT_NODE) {
+            // Any element between lists prevents merging
+            hasContentBetween = true;
+            break;
+          }
+          node = node.nextSibling;
+        }
+        
+        if (!hasContentBetween) {
+          // Merge next into current
+          while (next.firstChild) {
+            current.appendChild(next.firstChild);
+          }
+          next.remove();
+          // Remove the merged list from our array and don't increment i
+          lists.splice(i + 1, 1);
+          continue; // Re-check current position with new next sibling
+        }
+      }
+      i++;
+    }
+  };
+
+  /**
+   * Helper: unwrap list items back to paragraphs.
+   */
+  const unwrapList = (root: HTMLElement, listTag: 'ol' | 'ul'): void => {
+    const lists = root.querySelectorAll(listTag);
+    for (const list of Array.from(lists)) {
+      const parent = list.parentNode;
+      if (!parent) continue;
+      
+      // Move each <li> as <p> before the list
+      for (const li of Array.from(list.querySelectorAll(':scope > li'))) {
+        const p = root.ownerDocument.createElement('p');
+        p.innerHTML = li.innerHTML || '<br>';
+        parent.insertBefore(p, list);
+      }
+      list.remove();
+    }
+    // After unwrapping, merge any adjacent lists that might have been created
+    mergeAdjacentLists(root);
+  };
+
+  /**
+   * Helper: convert between list types (ol <-> ul).
+   */
+  const convertListType = (root: HTMLElement, blocks: HTMLElement[], targetTag: 'ol' | 'ul'): void => {
+    const lists = new Set<HTMLElement>();
+    for (const block of blocks) {
+      const parent = block.parentElement;
+      if (parent && (parent.tagName.toLowerCase() === 'ol' || parent.tagName.toLowerCase() === 'ul')) {
+        lists.add(parent);
+      }
+    }
+    
+    for (const list of lists) {
+      const newList = root.ownerDocument.createElement(targetTag);
+      // Move all children
+      while (list.firstChild) {
+        newList.appendChild(list.firstChild);
+      }
+      const parent = list.parentNode;
+      if (parent) {
+        parent.replaceChild(newList, list);
+      }
+    }
+    // After conversion, merge any adjacent lists of the same type
+    mergeAdjacentLists(root);
+  };
+
+  /**
+   * Get all block-level elements (p, div, li) that intersect with the range.
+   */
+  const getAffectedBlocks = (root: HTMLElement, range: Range): HTMLElement[] => {
+    const blocks: HTMLElement[] = [];
+    const walker = root.ownerDocument.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      {
+        acceptNode: (node) => {
+          const tag = (node as Element).tagName.toLowerCase();
+          return (tag === 'p' || tag === 'div' || tag === 'li') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+      }
+    );
+    
+    const startContainer = range.startContainer;
+    const endContainer = range.endContainer;
+    let inRange = false;
+    
+    while (walker.nextNode()) {
+      const node = walker.currentNode as HTMLElement;
+      if (node === startContainer || node.contains(startContainer)) inRange = true;
+      if (inRange) blocks.push(node);
+      if (node === endContainer || node.contains(endContainer)) break;
+    }
+    
+    // Fallback: if no blocks found, use the common ancestor
+    if (blocks.length === 0) {
+      const ancestor = range.commonAncestorContainer;
+      let node: Node | null = ancestor;
+      if (node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+      while (node && node !== root) {
+        const el = node as HTMLElement;
+        if (['p', 'div', 'li'].includes(el.tagName.toLowerCase())) {
+          blocks.push(el);
+          break;
+        }
+        node = node.parentElement;
+      }
+    }
+    
+    return blocks;
+  };
+
+  /**
+   * Split a block's content by <br> or \n into separate <li> elements.
+   */
+  const splitBlockIntoItems = (block: HTMLElement, doc: Document): HTMLElement[] => {
+    const items: HTMLElement[] = [];
+    const html = block.innerHTML;
+    
+    // Split by <br> tags OR \n (case insensitive)
+    const parts = html.split(/<br\s*\/?>|\r?\n/gi).filter(p => p.trim() !== '');
+    
+    if (parts.length <= 1 && !html.includes('<br') && !html.includes('\n')) {
+      // Single item - just wrap the content
+      const li = doc.createElement('li');
+      li.innerHTML = html || '<br>';
+      items.push(li);
+    } else {
+      // Multiple lines - create li for each
+      for (const part of parts) {
+        const li = doc.createElement('li');
+        li.innerHTML = part.trim() || '<br>';
+        items.push(li);
+      }
+    }
+    
+    return items;
+  };
 
   /**
    * Convert the selection OR the caret paragraph into a MATH block.
@@ -1020,7 +1812,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     setLinkUrl('');
   }, [linkUrl, wrapSelection]);
 
-  const toolbar: ReactNode = hideToolbar ? null : focused || pickerOpen ? (
+  const toolbar: ReactNode = hideToolbar ? null : (focused || pickerOpen || forceShowToolbar) ? (
     <TextFormattingToolbar
           marks={selectionMarks}
           onToggleLegacyMark={applyMark}
@@ -1039,8 +1831,35 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
           onInsertHighlight={onInsertHighlight ?? handleInsertHighlight}
           onInsertIcon={onInsertIcon ?? handleInsertIcon}
           mathDetection={mathDetection}
+          onToggleOrderedList={toggleOrderedList}
+          isOrderedListActive={listState.ordered}
+          onToggleUnorderedList={toggleUnorderedList}
+          isUnorderedListActive={listState.unordered}
+          hideMode={hideMode}
+          hiddenByDefault={hiddenByDefault}
+          onHideModeChange={onHideModeChange}
+          onHiddenByDefaultChange={onHiddenByDefaultChange}
+          blockId={blockId}
         />
   ) : null;
+
+  // Custom toolbar (e.g. heading color-only toolbar). Same callbacks as the
+  // default toolbar, so formatting still commits through the single
+  // HTML → AST → updateBlock pipeline.
+  const CustomToolbar = customToolbar;
+  const customToolbarElement: ReactNode = hideToolbar || !CustomToolbar || !(focused || pickerOpen || forceShowToolbar) ? null : (
+    <CustomToolbar
+      marks={selectionMarks}
+      onToggleLegacyMark={applyMark}
+      onSetTextColor={applyTextColor}
+      onClearTextColor={applyClearTextColor}
+      onSetFontSize={applyFontSize}
+      onClearFontSize={applyClearFontSize}
+      onLinkClick={openLinkDialog}
+      onPickerOpenChange={setPickerOpen}
+      onMouseDown={captureSelection}
+    />
+  );
 
   const linkPopover: ReactNode = (
     <Popover
@@ -1048,6 +1867,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
       anchorEl={linkAnchorEl}
       onClose={() => setLinkAnchorEl(null)}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+      sx={{ zIndex: TEXT_TOOLBAR_MENU_Z_INDEX }}
     >
       <Box sx={{ display: 'flex', gap: 1, p: 1.5, alignItems: 'center', minWidth: 320 }}>
         <TextField
@@ -1069,9 +1889,90 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
     </Popover>
   );
 
+  // Floating toolbar mode (canvas TEXT blocks): portal to document.body via
+  // MUI Popper anchored to the editor shell, above the lesson header and the
+  // React Flow stacking context (CSS transform/overflow no longer clips it).
+  const floatingToolbarElement = showFloatingToolbar ? (
+    <Popper
+      open
+      anchorEl={shellEl}
+      placement="top-start"
+      popperRef={setPopperInstance}
+      modifiers={FLOATING_TOOLBAR_OFFSET_MODIFIER}
+      popperOptions={FLOATING_TOOLBAR_POPPER_OPTIONS}
+      className="nodrag nopan"
+      data-testid="floating-formatting-toolbar-popper"
+      sx={{ zIndex: TEXT_TOOLBAR_Z_INDEX }}
+    >
+      <Box
+        data-formatting-toolbar
+        className="nodrag nopan"
+        sx={{
+          width: '100%',
+          // Floating toolbar styling: paper background, border, radius, shadow
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: '12px',
+          boxShadow: 3,
+          // Same internal layout as regular toolbar
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'nowrap',
+          gap: 0.25,
+          boxSizing: 'border-box',
+          height: 44,
+          px: 1,
+          py: 0.5,
+          overflowX: 'auto',
+          overflowY: 'hidden',
+          scrollbarWidth: 'none',
+          '&::-webkit-scrollbar': { display: 'none' },
+        }}
+        onMouseDown={(event) => {
+          // Prevent the contentEditable from losing focus/selection when the
+          // portaled toolbar (or one of its portals' triggers) is pressed.
+          event.preventDefault();
+          event.stopPropagation();
+          captureSelection();
+        }}
+      >
+        <TextFormattingToolbar
+          marks={selectionMarks}
+          onToggleLegacyMark={applyMark}
+          onSetTextColor={applyTextColor}
+          onClearTextColor={applyClearTextColor}
+          onSetFontSize={applyFontSize}
+          onClearFontSize={applyClearFontSize}
+          onLinkClick={openLinkDialog}
+          onPickerOpenChange={setPickerOpen}
+          onMouseDown={captureSelection}
+          onConvertToMath={
+            onConvertWholeBlock != null ? handleConvertWholeBlockClick : convertToMath
+          }
+          onInsertInlineAnswer={onInsertInlineAnswer}
+          onInsertInlineBlank={onInsertInlineBlank}
+          onInsertHighlight={onInsertHighlight ?? handleInsertHighlight}
+          onInsertIcon={onInsertIcon ?? handleInsertIcon}
+          mathDetection={mathDetection}
+          onToggleOrderedList={toggleOrderedList}
+          isOrderedListActive={listState.ordered}
+          onToggleUnorderedList={toggleUnorderedList}
+          isUnorderedListActive={listState.unordered}
+          hideMode={hideMode}
+          hiddenByDefault={hiddenByDefault}
+          onHideModeChange={onHideModeChange}
+          onHiddenByDefaultChange={onHiddenByDefaultChange}
+          blockId={blockId}
+        />
+      </Box>
+    </Popper>
+  ) : null;
+
   return (
     <Box
       data-editor-shell
+      ref={floatingToolbar ? setShellEl : undefined}
       sx={{
         // ONE visual editor block: the toolbar row and the editing surface
         // share this frame. Border, radius, width and the focus state (green
@@ -1086,9 +1987,17 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
         overflow: 'visible',
         maxWidth: '100%',
         transition: 'border-color 120ms ease',
+        // For floating toolbar, the shell needs position relative
+        ...(floatingToolbar ? { position: 'relative' } : {}),
+        // Use flex layout so the contentEditable fills the entire shell
+        // (which in turn fills the TextNode outer box when editing)
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
       }}
     >
-      {toolbar}
+      {!floatingToolbar && (CustomToolbar ? customToolbarElement : toolbar)}
+      {floatingToolbar && floatingToolbarElement}
       <Box
         ref={rootRef}
         contentEditable={!readOnly}
@@ -1097,6 +2006,7 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
         aria-label={placeholder ?? 'Содержимое блока'}
         aria-multiline="true"
         onInput={handleInput}
+        onKeyDown={handleKeyDown}
         onFocus={() => {
           setFocused(true);
           onFocusChange?.(true);
@@ -1114,13 +2024,29 @@ export const EditableRichBlock = forwardRef<EditableRichBlockHandle, EditableRic
           // occupies the same height in editing and idle modes — the user can
           // position other canvas blocks against the text and keep that
           // geometry after blur.
+          height: 'auto',
+          minHeight: '1.2em',
+          maxHeight: maxContentHeight != null ? maxContentHeight : undefined,
+          overflowY: maxContentHeight != null ? 'auto' : undefined,
           px: 1.5,
           py: 0.5,
           whiteSpace: 'pre-wrap',
           wordBreak: 'break-word',
+          overflowWrap: 'anywhere',
+          // Fill the entire editor shell so clicking anywhere in the green frame
+          // focuses the text area (no empty gaps at the bottom when resized)
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          // Apply heading font size/weight/lineHeight when provided (for inline/heading mode)
+          fontSize: editorFontSize ? `${editorFontSize}px` : undefined,
+          fontWeight: editorFontWeight ?? undefined,
+          lineHeight: editorLineHeight ?? undefined,
           '&[contenteditable="false"]': { cursor: 'default' },
           '& p': { m: 0 },
           '& p + p': { mt: 0.5 },
+          '& ol, & ul': { margin: 0, paddingLeft: '1.5em', listStylePosition: 'outside' },
+          '& li': { marginBottom: '0.25em' },
           '& a': { color: 'primary.main' },
           '& code': {
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',

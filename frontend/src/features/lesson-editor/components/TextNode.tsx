@@ -1,9 +1,14 @@
-import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, IconButton, Tooltip } from '@mui/material';
+import { Box, Button, IconButton, Tooltip } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { DeleteOutline as DeleteIcon, DragIndicator as DragIndicatorIcon } from '@mui/icons-material';
-import { NodeResizeControl, ResizeControlVariant, useStore } from '@xyflow/react';
+import {
+  DeleteOutline as DeleteIcon,
+  DragIndicator as DragIndicatorIcon,
+  ArrowUpward as MoveTopIcon,
+  Visibility as ShowIcon,
+} from '@mui/icons-material';
+import { NodeResizeControl, ResizeControlVariant, useStore, useStoreApi } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import {
   useEditorBlock,
@@ -14,13 +19,31 @@ import {
   blockChildrenHaveContent,
 } from '../model/editorStore';
 import { useCanvasTool, useCanvasTemporaryPan } from '../model/canvasTool';
-import type { BlockChildNode, InlineNode, TextBlock } from '../model/types';
+import { useBlockMeasurement, useCanvasBlockPresence } from './BlockMeasurementContext';
+import { useCanvasVisiblePane } from './CanvasVisiblePaneContext';
+import { commitMoveToTop } from '../blocks/pdf/pdfMoveToTop';
+import type { BlockChildNode, InlineNode, TextBlock, ListItemNode } from '../model/types';
 import { ChildrenBlockEditor } from '../blocks/shared/ChildrenBlockEditor';
 import { ParagraphNodesView } from './InlineNodesView';
 import { focusBlockEditor } from './focusBlockEditor';
 import type { CanvasNodeData, ConversionResult } from '../model/canvasAdapter';
-import { DEFAULT_BLOCK_POSITION, INSERTION_PADDING, removeBlockLayout, saveBlockLayout } from '../model/blockLayout';
+import {
+  DEFAULT_BLOCK_POSITION,
+  INSERTION_PADDING,
+  maxTextBlockFlowWidth,
+  removeBlockLayout,
+  saveBlockLayout,
+} from '../model/blockLayout';
 import { LessonEditorContext } from './LessonEditorContext';
+import { RetellBlockToggle } from './RetellBlockToggle';
+import {
+  useIsHiddenForRetell,
+  useRetellCanControl,
+  useRetellModeActive,
+  useRetellModeStore,
+} from '../model/retellModeStore';
+import { getTextBlockHideMode } from '../model/textHide';
+import { useCanvasPaneWidth, useCanvasPaneHeight } from './CanvasVisiblePaneContext';
 import type { ConvertToMathPayload } from '../model/textSplit';
 import { useMathInsertionPreview, useMathDraggingId } from '../model/mathInsertion';
 
@@ -105,21 +128,21 @@ import { useMathInsertionPreview, useMathDraggingId } from '../model/mathInserti
  * Canonical TEXT block dimensions.
  *
  * A TEXT block is a real block, not an input field: a fresh one must already be
- * a comfortable click target with the placeholder inside it. Two layers make
- * that true:
- *  - the CANONICAL INITIAL size below — written into the block layout overlay
- *    when the block is created (CanvasViewport → `saveBlockLayout`), so the
- *    canvas adapter projects exact `width`/`height` onto the node and the block
- *    keeps its own size while the text grows (still user-resizable);
- *  - the content-driven MIN size (`TEXT_NODE_MIN_WIDTH`/`_HEIGHT`) — the floor
- *    for every TEXT node that has no stored size yet (older documents,
- *    duplicated / converted blocks).
+ * a comfortable click target with the placeholder inside it.
+ *  - The CANONICAL INITIAL size below is the placement footprint written into
+ *    the block layout overlay when the block is created (CanvasViewport →
+ *    `saveBlockLayout`); its width is the wrapping width (still user-resizable).
+ *  - Height is CONTENT-DRIVEN: the frame hugs the actual text. Only an explicit
+ *    author-resized height stored in the layout overlay (`storedHeight` on the
+ *    node data) may floor it — React Flow's measured `height` prop never does.
+ *    `TEXT_NODE_MIN_WIDTH` bounds the content-driven width; `_HEIGHT` is kept
+ *    as a legacy export (no DOM min-height floor is applied).
  */
-export const TEXT_NODE_INITIAL_WIDTH = 320;
+export const TEXT_NODE_INITIAL_WIDTH = 600;
 export const TEXT_NODE_INITIAL_HEIGHT = 120;
 export const TEXT_NODE_MIN_WIDTH = 240;
 export const TEXT_NODE_MIN_HEIGHT = 96;
-export const TEXT_NODE_MAX_WIDTH = 360;
+export const TEXT_NODE_MAX_WIDTH = 640;
 /** Resize bounds: lower limits only — the canvas is unlimited (see above). */
 export const TEXT_NODE_RESIZE_MIN_WIDTH = 240;
 export const TEXT_NODE_RESIZE_MIN_HEIGHT = 60;
@@ -174,9 +197,14 @@ const MOVE_HANDLE_CLASS = 'text-node-move-handle';
  */
 function pressBelongsToEditingSurface(target: HTMLElement): boolean {
   if (target.closest(`.${MOVE_HANDLE_CLASS}`) != null) return false;
+  // Resize controls (corner handle + edge lines) must NOT be swallowed:
+  // they need pointerdown/mousedown to reach NodeResizeControl so the user
+  // can resize the block while editing. The controls carry the `nodrag` class
+  // so they never compete with node dragging.
+  if (target.closest('.react-flow__resize-control') != null) return false;
   return (
     target.closest(
-      '[data-editor-shell], input, textarea, button, a, label, [contenteditable="true"], .react-flow__resize-control',
+      '[data-editor-shell], input, textarea, button, a, label, [contenteditable="true"]',
     ) != null
   );
 }
@@ -221,7 +249,10 @@ function pressIsOutsideNode(target: HTMLElement, node: HTMLElement | null): bool
  * and the preview text — is the text area: one click there starts editing.
  */
 function pressBelongsToNodeControl(target: HTMLElement): boolean {
-  return target.closest('button, a, input, textarea, .react-flow__resize-control') != null;
+  // Resize controls are handled by NodeResizeControl and must NOT count as
+  // "node controls" that would block the click-to-edit gesture. When the user
+  // clicks a resize handle/line they intend to resize, not to start editing.
+  return target.closest('button, a, input, textarea') != null;
 }
 
 function inlineIsEmpty(node: InlineNode): boolean {
@@ -234,22 +265,53 @@ function inlineIsEmpty(node: InlineNode): boolean {
   return true;
 }
 
+function listItemIsEmpty(item: ListItemNode): boolean {
+  return item.children.every((child: BlockChildNode) => {
+    if (child.type === 'paragraph') return child.children.every(inlineIsEmpty);
+    if (child.type === 'list') return child.items.every(listItemIsEmpty);
+    return inlineIsEmpty(child);
+  });
+}
+
 function childrenAreEmpty(children: readonly BlockChildNode[]): boolean {
   if (!Array.isArray(children) || children.length === 0) return true;
   return children.every((child) => {
     if (child == null || typeof child !== 'object') return true;
-    return child.type === 'paragraph'
-      ? Array.isArray(child.children) ? child.children.every(inlineIsEmpty) : true
-      : inlineIsEmpty(child);
+    if (child.type === 'paragraph') return Array.isArray(child.children) ? child.children.every(inlineIsEmpty) : true;
+    if (child.type === 'list') return child.items.every(listItemIsEmpty);
+    return inlineIsEmpty(child);
   });
 }
 
-function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>): ReactNode {
+function TextNodeInner({ data, width }: NodeProps<Node<CanvasNodeData>>): ReactNode {
   const theme = useTheme();
   const blockId = data.kind === 'text' ? (data.blockId ?? null) : null;
   const block = useEditorBlock(blockId) as TextBlock | undefined;
   const readOnly = useEditorReadOnly();
   const focusedBlockId = useEditorFocusedBlockId();
+  const reactFlowStore = useStoreApi();
+  /**
+   * Optional viewport subscription for the portaled floating toolbar: every
+   * React Flow pan/zoom transform change bumps Popper.update(). Guarded for
+   * light unit-test mocks that do not expose `subscribe`.
+   */
+  const floatingToolbarViewportSource = useMemo(() => {
+    const store = reactFlowStore as unknown as {
+      subscribe?: (
+        listener: (
+          state: { transform?: unknown } | undefined,
+          prevState: { transform?: unknown } | undefined,
+        ) => void,
+      ) => () => void;
+    } | null | undefined;
+    if (store == null || typeof store.subscribe !== 'function') return undefined;
+    return {
+      subscribe: (listener: () => void) =>
+        store.subscribe!((state, prevState) => {
+          if (state?.transform !== prevState?.transform) listener();
+        }),
+    };
+  }, [reactFlowStore]);
   // Selection is editor state, not canvas node state (see canvasAdapter):
   // the ring is rendered from the store so node objects stay drag-stable.
   // Task 5: the ring honors the full multi-selection set.
@@ -262,6 +324,23 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
   const lessonEditorContext = useContext(LessonEditorContext);
   const [hovered, setHovered] = useState(false);
   const selected = blockId != null && selectedBlockIds.includes(blockId);
+  
+  // Move-to-top geometry hooks (shared with PdfBlock, EpubBlock, QuestionReferenceBlock, ActivityReferenceBlock)
+  const measureBlock = useBlockMeasurement();
+  const isCanvasBlock = useCanvasBlockPresence();
+  const visiblePane = useCanvasVisiblePane();
+  const lessonId = lessonEditorContext?.lessonId ?? null;
+  
+  const handleMoveToTop = useCallback((): void => {
+    if (blockId == null || lessonId == null) return;
+    const storeReadOnly = useEditorStore.getState().readOnly;
+    if (storeReadOnly) return;
+    commitMoveToTop(blockId, lessonId, measureBlock, {
+      visible: visiblePane?.(),
+      isCanvasBlock,
+    });
+  }, [blockId, lessonId, measureBlock, visiblePane, isCanvasBlock]);
+  
   const insertionPreview = useMathInsertionPreview();
   const isMathDragging = useMathDraggingId();
   const isInsertionTarget = blockId != null && insertionPreview?.textBlockId === blockId;
@@ -390,9 +469,123 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
     [blockId, lessonEditorContext, data],
   );
 
+  // Visible pane limits (flow units) — only when live geometry is available.
+  // In tests (jsdom) pane dimensions are 0, so we skip the limits and keep
+  // the existing behaviour (no artificial cap, existing unit tests pass).
+  // Hooks must run unconditionally BEFORE the `block == null` early return.
+  const paneWidth = useCanvasPaneWidth();
+  const paneHeight = useCanvasPaneHeight();
+  const maxVisibleWidth = maxTextBlockFlowWidth(paneWidth);
+  const maxVisibleHeight = (paneHeight != null && paneHeight > 0) ? Math.max(160, paneHeight * 0.72) : null;
+  const hiddenForRetell = useIsHiddenForRetell(blockId);
+  const canControlRetell = useRetellCanControl();
+  const retellActive = useRetellModeActive();
+
   if (block == null || block.type !== 'TEXT') return null;
 
+  // Retell/presentation mode: a hidden block renders per its hideMode
+  // (blur → размытие, collapse → сворачивание) ONLY in a read-only lesson
+  // view. In the editor (`readOnly === false`) the text is always visible and
+  // hiding never affects the document/AST.
+  if (hiddenForRetell && readOnly) {
+    const hideMode = getTextBlockHideMode(block.data);
+    const isCollapseMode = hideMode === 'collapse';
+    // 'blur' and legacy 'none' both render as blurred, non-interactive text.
+    const isBlurMode = !isCollapseMode;
+
+    return (
+      <Box
+        data-block-id={block.id}
+        data-canvas-block="text"
+        data-retell-hidden="true"
+        data-retell-hidden-mode={isBlurMode ? 'blur' : 'collapse'}
+        sx={{
+          position: 'relative',
+          width: typeof width === 'number' ? '100%' : undefined,
+          minWidth: TEXT_NODE_MIN_WIDTH,
+          maxWidth: typeof width === 'number'
+            ? 'none'
+            : (maxVisibleWidth != null ? maxVisibleWidth : TEXT_NODE_MAX_WIDTH),
+        }}
+      >
+        {isBlurMode ? (
+          <>
+            <Box
+              data-retell-hidden-mode="blur"
+              sx={{
+                filter: 'blur(6px)',
+                pointerEvents: 'none',
+                userSelect: 'none',
+              }}
+            >
+              <ParagraphNodesView children={block.data.children} />
+            </Box>
+            {canControlRetell && (
+              <Box sx={{ position: 'absolute', top: 4, right: 4, zIndex: 4 }}>
+                <RetellBlockToggle
+                  hidden
+                  testId={`retell-node-toggle-${block.id}`}
+                  onToggle={() => {
+                    useRetellModeStore.getState().showBlock(block.id);
+                  }}
+                />
+              </Box>
+            )}
+          </>
+        ) : (
+          <>
+            <Box
+              aria-hidden="true"
+              data-retell-hidden-mode="collapse"
+              data-text-hide-content=""
+              sx={{
+                display: 'grid',
+                gridTemplateRows: '0fr',
+                overflow: 'hidden',
+                opacity: 0,
+                pointerEvents: 'none',
+                userSelect: 'none',
+                transition: 'grid-template-rows 0.25s ease, opacity 0.25s ease',
+                '& > [data-text-hide-content-inner]': {
+                  overflow: 'hidden',
+                  minHeight: 0,
+                },
+              }}
+            >
+              <Box data-text-hide-content-inner>
+                <ParagraphNodesView children={block.data.children} />
+              </Box>
+            </Box>
+            {canControlRetell && (
+              <Button
+                type="button"
+                variant="outlined"
+                size="small"
+                data-testid={`retell-node-toggle-${block.id}`}
+                onClick={() => {
+                  useRetellModeStore.getState().showBlock(block.id);
+                }}
+                startIcon={<ShowIcon sx={{ fontSize: 18 }} />}
+                sx={{
+                  mt: 0.25,
+                  textTransform: 'none',
+                  whiteSpace: 'normal',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                Показать текст
+              </Button>
+            )}
+          </>
+        )}
+      </Box>
+    );
+  }
+
   const blockChildren: readonly BlockChildNode[] = Array.isArray(block.data.children) ? block.data.children : [];
+
+  // Retell mode: show hide button on visible blocks when teacher can control
+  const showRetellToggle = retellActive && canControlRetell && !hiddenForRetell;
 
   // Hairline outlines instead of borders: `outline` never changes the node's
   // measured size, so React Flow dimensions stay identical across states.
@@ -402,10 +595,20 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
   // exact box: the editor stretches to the whole node and the text wraps at
   // the new width. Without one the node keeps its content-driven size.
   const fixedWidth = typeof width === 'number';
-  const fixedHeight = typeof height === 'number';
-  // Resize is a SELECT-tool gesture: never while editing text, never while
-  // the canvas pans (HAND / Space) and never in read-only.
-  const resizable = !readOnly && !isEditing && tool === 'select' && !temporaryPan;
+  // Height is CONTENT-DRIVEN: only an explicit author-resized layout height
+  // (projected as `data.storedHeight`) may floor it. NodeProps `height` is
+  // React Flow's measured height — using it as minHeight froze every transient
+  // tall measurement (editing chrome, a temporary long paste) into a permanent
+  // empty box below the text.
+  const storedHeight = data.kind === 'text' ? data.storedHeight : undefined;
+  const hasStoredHeight =
+    typeof storedHeight === 'number' && Number.isFinite(storedHeight) && storedHeight > 0;
+
+  // Resize is a SELECT-tool gesture: never while the canvas pans (HAND / Space)
+  // and never in read-only. Editing mode is now allowed — resize controls
+  // (corner handle + edge lines) are available while editing so the user can
+  // adjust the block width/height without leaving the editor.
+  const resizable = !readOnly && tool === 'select' && !temporaryPan;
 
   const resizeBounds = {
     minWidth: TEXT_NODE_RESIZE_MIN_WIDTH,
@@ -428,6 +631,17 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
               // its mousedown must survive so the editor keeps the selection.
               if (pressBelongsToFloatingToolbar(event.target as HTMLElement)) return;
               if (pressIsOutsideNode(event.target as HTMLElement, nodeRef.current)) return;
+              // Cmd/Ctrl press = clone-drag gesture: hand the press to React
+              // Flow's node drag (d3-drag) even from the editing surface, so
+              // Cmd+drag copies the block while the editor stays intact. A
+              // plain press (or a press on an interactive control) still
+              // belongs to the editor (stopPropagation).
+              if (
+                (event.metaKey || event.ctrlKey) &&
+                (event.target as HTMLElement).closest('button, a, input, textarea') == null
+              ) {
+                return;
+              }
               // See pressBelongsToEditingSurface: only the editing surface
               // swallows the gesture; the frame and the move grip hand it to
               // React Flow's own node drag.
@@ -466,6 +680,16 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
               // editor, and lose the click — see pressBelongsToFloatingToolbar.
               if (pressBelongsToFloatingToolbar(target)) return;
               if (pressIsOutsideNode(target, nodeRef.current)) return;
+              // Cmd/Ctrl press = clone-drag gesture: let mousedown reach
+              // React Flow's node drag (d3-drag) from the editing surface too.
+              // d3-drag's dragDisable suppresses native text drag/selection for
+              // the duration of the gesture, so the text stays untouched.
+              if (
+                (event.metaKey || event.ctrlKey) &&
+                target.closest('button, a, input, textarea') == null
+              ) {
+                return;
+              }
               // `mousedown` is the event React Flow's node drag listens to
               // (d3-drag on the node wrapper) — the editing surface must not
               // reach it, or a text press would drag the node.
@@ -480,9 +704,11 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
               // keeps the caret from jumping on the extra press. Prevent the
               // focus steal for presses that are not on an interactive
               // control — the surface keeps focus and the session survives.
+              // Resize controls are explicitly excluded: clicking them must not
+              // trigger preventDefault (which would break NodeResizeControl).
               if (
                 target.closest(
-                  'input, textarea, button, a, label, [contenteditable="true"], .react-flow__resize-control',
+                  'input, textarea, button, a, label, [contenteditable="true"]',
                 ) == null
               ) {
                 event.preventDefault();
@@ -517,18 +743,38 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
         // During a MATH drag, disable pointer events on TEXT so the MATH node
         // (rendered on top) can receive drag events. The gap is visual-only.
         pointerEvents: isMathDragging ? 'none' : undefined,
-        // After a user resize the node is an exact box: the editor fills it.
-        // Without one the node fills the React Flow measured width (same as
-        // Task Editor — no `width` / no `max-content`).
+        // Content-driven sizing: height is ALWAYS auto. Only an explicit
+        // author-resized stored layout height acts as minHeight; the measured
+        // React Flow height never does, so shrinking text removes the box's
+        // empty space instead of freezing the tallest past measurement.
         width: fixedWidth ? '100%' : undefined,
-        minWidth: fixedWidth ? undefined : TEXT_NODE_MIN_WIDTH,
-        maxWidth: fixedWidth ? 'none' : TEXT_NODE_MAX_WIDTH,
-        height: fixedHeight ? '100%' : undefined,
-        // Floor for a content-driven TEXT node (no stored size): even a single
-        // short line keeps a full block-sized click target.
-        minHeight: fixedHeight ? undefined : TEXT_NODE_MIN_HEIGHT,
-        px: 0.5,
-        py: 0.25,
+        minWidth: fixedWidth
+          ? undefined
+          : (maxVisibleWidth != null
+              ? Math.min(TEXT_NODE_MIN_WIDTH, maxVisibleWidth)
+              : TEXT_NODE_MIN_WIDTH),
+        // Cap by the visible pane (paneWidth - 48) at render time — even for a
+        // stored/manual-resize width wider than the pane (legacy overlays,
+        // zoomed-in view). Without pane geometry keep the existing cap.
+        maxWidth: maxVisibleWidth != null
+          ? maxVisibleWidth
+          : (fixedWidth ? 'none' : TEXT_NODE_MAX_WIDTH),
+        height: 'auto',
+        // Long words / unbroken strings wrap inside the block instead of
+        // overflowing past the right edge of the working area.
+        wordBreak: 'break-word',
+        overflowWrap: 'anywhere',
+        minHeight: hasStoredHeight
+          ? Math.max(storedHeight, TEXT_NODE_RESIZE_MIN_HEIGHT)
+          : undefined,
+        overflow: 'visible',
+        // Use flex layout so the editor shell (when editing) can fill the entire node
+        display: 'flex',
+        flexDirection: 'column',
+        // Vertical padding lives on the content wrapper (same 4px as the
+        // editing surface) — no extra outer bottom padding inflating the box.
+        px: isEditing ? 0 : 0.5,
+        py: 0,
         borderRadius: 0.5,
         outline: '1px solid',
         // While editing, the frame belongs ONLY to the editor surface:
@@ -536,19 +782,34 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
         // around toolbar + text. The node ring is suppressed so no second
         // green frame ever appears around the editor; the idle selection
         // ring stays unchanged.
-        outlineColor: isEditing ? 'transparent' : selected ? theme.palette.primary.main : 'transparent',
+        // For idle empty blocks, show a subtle outline so they never disappear
+        // on dark backgrounds; for selected blocks, show the green ring.
+        outlineColor: isEditing
+          ? 'transparent'
+          : selected
+            ? theme.palette.primary.main
+            : childrenAreEmpty(blockChildren)
+              ? alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.2 : 0.15)
+              : 'transparent',
         outlineOffset: 2,
         cursor: 'text',
         transition: 'outline-color 120ms ease, background-color 120ms ease',
-        // Idle: no chrome at all. Hover: a very thin, unobtrusive outline —
-        // never a card (hover is overridden while selected or editing).
-        '&:hover': { outlineColor: isEditing || selected ? undefined : idleHoverOutline },
-        '&:hover .block-delete-button': { opacity: 1 },
+        // Idle: subtle outline for empty blocks, hover enhancement
+        '&:hover': { 
+          outlineColor: isEditing || selected
+            ? undefined
+            : childrenAreEmpty(blockChildren)
+              ? alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.3 : 0.25)
+              : idleHoverOutline 
+        },
+        '&:hover .block-delete-button, &:hover .block-move-top-button': { opacity: 1 },
       }}
     >
+
       {resizable && (
         <>
-          {(selected || hovered) && (
+          {/* Corner handle: visible when selected, hovered, or editing */}
+          {(selected || hovered || isEditing) && (
             <NodeResizeControl
               position="bottom-right"
               variant={ResizeControlVariant.Handle}
@@ -565,101 +826,221 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
               }}
             />
           )}
-          {selected && (
+          {/* Edge lines (right + bottom + left): visible when selected or editing.
+              Hover alone does NOT show the edge lines — only the corner handle.
+              We give the lines a generous 8px hit area (via transparent background)
+              so they are easy to grab, but make the VISIBLE border transparent so
+              the editorShell's green border is the ONLY visible frame. */}
+          {(selected || isEditing) && (
             <>
               <NodeResizeControl
                 position="right"
                 variant={ResizeControlVariant.Line}
                 className={RESIZE_CLASS.line}
                 {...resizeBounds}
-                style={{ borderColor: alpha(theme.palette.primary.main, 0.5) }}
+                style={{
+                  borderColor: 'transparent',
+                  // 8px wide transparent hit area centered on the right edge
+                  width: 8,
+                  backgroundColor: 'transparent',
+                }}
               />
               <NodeResizeControl
                 position="bottom"
                 variant={ResizeControlVariant.Line}
                 className={RESIZE_CLASS.line}
                 {...resizeBounds}
-                style={{ borderColor: alpha(theme.palette.primary.main, 0.5) }}
+                style={{
+                  borderColor: 'transparent',
+                  // 8px tall transparent hit area centered on the bottom edge
+                  height: 8,
+                  backgroundColor: 'transparent',
+                }}
+              />
+              <NodeResizeControl
+                position="left"
+                variant={ResizeControlVariant.Line}
+                className={RESIZE_CLASS.line}
+                {...resizeBounds}
+                style={{
+                  borderColor: 'transparent',
+                  // 8px wide transparent hit area centered on the left edge
+                  width: 8,
+                  backgroundColor: 'transparent',
+                }}
               />
             </>
           )}
         </>
       )}
       {!readOnly && isEditing && (
-        <Tooltip title="Переместить блок">
-          <Box
-            className={MOVE_HANDLE_CLASS}
-            data-testid="text-node-move-handle"
-            role="button"
-            tabIndex={-1}
-            aria-label="Переместить блок"
-            sx={{
-              position: 'absolute',
-              top: -12,
-              left: -12,
-              zIndex: 2,
-              width: 18,
-              height: 18,
-              borderRadius: '50%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              bgcolor: 'background.paper',
-              border: '1px solid',
-              borderColor: 'divider',
-              boxShadow: 1,
-              color: 'text.secondary',
-              cursor: 'grab',
-              '&:active': { cursor: 'grabbing' },
-            }}
-          >
-            <DragIndicatorIcon fontSize="small" />
-          </Box>
-        </Tooltip>
+        <>
+          {/* Move handle (drag grip) - top-left corner */}
+          <Tooltip title="Переместить блок">
+            <Box
+              className={MOVE_HANDLE_CLASS}
+              data-testid="text-node-move-handle"
+              role="button"
+              tabIndex={-1}
+              aria-label="Переместить блок"
+              sx={{
+                position: 'absolute',
+                top: -12,
+                left: -12,
+                zIndex: 2,
+                width: 18,
+                height: 18,
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                bgcolor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                boxShadow: 1,
+                color: 'text.secondary',
+                cursor: 'grab',
+                '&:active': { cursor: 'grabbing' },
+              }}
+            >
+              <DragIndicatorIcon fontSize="small" />
+            </Box>
+          </Tooltip>
+          {/* Move to top button - positioned on the right to avoid floating toolbar */}
+          <Tooltip title="Переместить наверх">
+            <IconButton
+              className="block-move-top-button"
+              size="small"
+              aria-label="Переместить наверх"
+              onPointerDownCapture={(event) => event.stopPropagation()}
+              onMouseDownCapture={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleMoveToTop();
+              }}
+              sx={{
+                position: 'absolute',
+                top: 0,
+                right: -24,
+                zIndex: 3,
+                p: 0.4,
+                borderRadius: '50%',
+                bgcolor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                boxShadow: 1,
+                color: 'text.secondary',
+                '&:hover': { color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.08) },
+              }}
+            >
+              <MoveTopIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
       )}
       {!readOnly && !isEditing && (
-        <Tooltip title="Удалить">
-          <IconButton
-            className="block-delete-button"
-            size="small"
-            aria-label="Удалить"
-            onPointerDownCapture={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              useEditorStore.getState().deleteBlock(block.id);
+        <>
+          {/* Move to top button - top-left corner */}
+          <Tooltip title="Переместить наверх">
+            <IconButton
+              className="block-move-top-button"
+              size="small"
+              aria-label="Переместить наверх"
+              onPointerDownCapture={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleMoveToTop();
+              }}
+              sx={{
+                position: 'absolute',
+                top: -12,
+                left: -12,
+                zIndex: 2,
+                p: 0.4,
+                // small floating action button in the block corner, revealed
+                // only on node hover / button focus (task spec: hover action)
+                borderRadius: '50%',
+                opacity: 0,
+                transition: 'opacity 120ms',
+                bgcolor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                boxShadow: 1,
+                '&:focus-visible': { opacity: 1 },
+              }}
+            >
+              <MoveTopIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          {/* Delete button - top-right corner */}
+          <Tooltip title="Удалить">
+            <IconButton
+              className="block-delete-button"
+              size="small"
+              aria-label="Удалить"
+              onPointerDownCapture={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                useEditorStore.getState().deleteBlock(block.id);
+              }}
+              sx={{
+                position: 'absolute',
+                top: -12,
+                right: -12,
+                zIndex: 2,
+                p: 0.4,
+                // small floating action button in the block corner, revealed
+                // only on node hover / button focus (task spec: hover action)
+                borderRadius: '50%',
+                opacity: 0,
+                transition: 'opacity 120ms',
+                bgcolor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                boxShadow: 1,
+                '&:focus-visible': { opacity: 1 },
+              }}
+            >
+              <DeleteIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
+      )}
+
+      {showRetellToggle && (
+        <Box sx={{ position: 'absolute', top: 4, right: 4, zIndex: 4 }}>
+          <RetellBlockToggle
+            hidden={false}
+            testId={`retell-node-toggle-${block.id}`}
+            onToggle={() => {
+              useRetellModeStore.getState().hideBlock(block.id);
             }}
-            sx={{
-              position: 'absolute',
-              top: -12,
-              right: -12,
-              zIndex: 2,
-              p: 0.4,
-              // small floating action button in the block corner, revealed
-              // only on node hover / button focus (task spec: hover action)
-              borderRadius: '50%',
-              opacity: 0,
-              transition: 'opacity 120ms',
-              bgcolor: 'background.paper',
-              border: '1px solid',
-              borderColor: 'divider',
-              boxShadow: 1,
-              '&:focus-visible': { opacity: 1 },
-            }}
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
+          />
+        </Box>
       )}
       <Box
         data-text-content=""
         sx={{
-          // A resized node is a real box: content fills the exact size and
-          // anything taller than the box is clipped (the toolbar and the text
-          // surface stay inside — a fixed height means a fixed height).
-          ...(fixedWidth || fixedHeight
-            ? { width: '100%', maxWidth: 'none', height: fixedHeight ? '100%' : undefined, overflow: fixedHeight ? 'hidden' : undefined }
-            : undefined),
-          py: 0.5,
+          // Content-driven sizing: always auto height, visible overflow.
+          // Width fills a stored/manual-size node; maxWidth caps by the
+          // visible pane (paneWidth - 48) so text can never push past it.
+          width: fixedWidth ? '100%' : undefined,
+          minWidth: 0,
+          maxWidth: maxVisibleWidth != null
+            ? maxVisibleWidth
+            : (fixedWidth ? 'none' : undefined),
+          height: 'auto',
+          overflow: 'visible',
+          // When editing, use flex to fill the entire node and remove padding
+          // so the editorShell sits flush with the resize handles/lines
+          ...(isEditing ? {
+            py: 0,
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+          } : {
+            py: 0.5,
+          }),
           // One canonical default for the block text, set on the single
           // wrapper that holds BOTH renderers (idle preview and editing
           // shell), so idle and editing keep identical metrics. Runs without
@@ -669,9 +1050,12 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
           fontSize: `${TEXT_BLOCK_DEFAULT_FONT_SIZE}px`,
           whiteSpace: 'pre-wrap',
           wordBreak: 'break-word',
+          overflowWrap: 'anywhere',
           userSelect: 'text',
           '& p': { m: 0 },
           '& p + p': { mt: 0.5 },
+          '& ol, & ul': { margin: 0, paddingLeft: '1.5em', listStylePosition: 'outside' },
+          '& li': { marginBottom: '0.25em' },
           '& a': { color: 'primary.main' },
           '& code': {
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -688,11 +1072,15 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
             block={block}
             placeholder="Введите текст…"
             readOnly={readOnly}
-            autoFocus
+            autoFocus={isEditing}
             onConvertToMath={handleConvertToMath}
             insertionReservations={persistentGaps
               .filter((gap) => gap.height > 0)
               .map((gap) => ({ paragraphIndex: gap.index, height: gap.height }))}
+            floatingToolbar
+            floatingToolbarViewportSource={floatingToolbarViewportSource}
+            maxContentHeight={maxVisibleHeight}
+            blockId={block.id}
           />
         ) : childrenAreEmpty(blockChildren) ? (
           <Box sx={{ color: 'text.disabled' }}>Введите текст…</Box>
@@ -703,6 +1091,7 @@ function TextNodeInner({ data, width, height }: NodeProps<Node<CanvasNodeData>>)
             gapIndex={isInsertionTarget ? insertionPreview.paragraphIndex : null}
             gapHeight={isInsertionTarget ? insertionPreview.gapHeight : 0}
             persistentGaps={persistentGaps.filter((gap) => gap.height > 0)}
+            maxContentHeight={maxVisibleHeight}
           />
         )}
       </Box>

@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Box } from '@mui/material';
+import { Box, Button } from '@mui/material';
+import { VisibilityOff as ExitRetellIcon } from '@mui/icons-material';
 import { CanvasViewport } from './CanvasViewport';
 import { PdfPanelDock } from './PdfPanelDock';
 import { PinnedAudioArea } from './PinnedAudioArea';
 import { useLessonEditorContext } from './LessonEditorContext';
 import { isPdfDocked, isPdfTakeover, usePdfPanelStore } from '../model/pdfPanelStore';
 import { useLessonEditorStateSync } from '../hooks/useLessonEditorStateSync';
+import { useRetellCanControl, useRetellModeStore } from '../model/retellModeStore';
 
 /**
  * LessonEditor: the editor surface. Hosts the spatial canvas viewport and,
@@ -55,6 +57,7 @@ export function LessonEditor(): ReactNode {
   const { topicId, lessonId } = useLessonEditorContext();
   const dock = usePdfPanelStore((state) => state.dock);
   const bindLesson = usePdfPanelStore((state) => state.bindLesson);
+  const retellControllable = useRetellCanControl();
 
   useEffect(() => {
     if (lessonId > 0) bindLesson(lessonId);
@@ -77,6 +80,7 @@ export function LessonEditor(): ReactNode {
   return (
     <Box
       sx={{
+        position: 'relative',
         flex: 1,
         minHeight: 0,
         minWidth: 0,
@@ -84,6 +88,28 @@ export function LessonEditor(): ReactNode {
         flexDirection: 'column',
       }}
     >
+      {retellControllable && (
+        <Button
+          type="button"
+          size="small"
+          variant="contained"
+          startIcon={<ExitRetellIcon />}
+          aria-label="Завершить режим скрытия"
+          aria-pressed="true"
+          data-testid="retell-toggle-mode"
+          onClick={() => useRetellModeStore.getState().exit()}
+          sx={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            zIndex: 20,
+            textTransform: 'none',
+            boxShadow: 2,
+          }}
+        >
+          Завершить режим скрытия
+        </Button>
+      )}
       <PinnedAudioArea slot="top" />
       <Box
         sx={{

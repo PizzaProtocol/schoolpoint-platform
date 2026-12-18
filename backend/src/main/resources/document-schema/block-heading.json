@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Heading Block",
-  "description": "Заголовок с уровнем 1..6; children — только inline-ноды (text/link), без paragraph.",
+  "description": "Заголовок с уровнем 1..6; children — только inline-ноды (text/link/inline-answer), без paragraph.",
   "type": "object",
   "additionalProperties": false,
   "required": ["level", "children"],
@@ -14,12 +14,23 @@
       "items": {
         "oneOf": [
           { "$ref": "#/definitions/textNode" },
-          { "$ref": "#/definitions/linkNode" }
+          { "$ref": "#/definitions/linkNode" },
+          { "$ref": "#/definitions/inlineAnswerNode" }
         ]
       }
     }
   },
   "definitions": {
+    "inlineAnswerNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "answerType"],
+      "properties": {
+        "type": { "const": "inline-answer" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "answerType": { "type": "string", "enum": ["TEXT", "NUMBER", "DECIMAL"] }
+      }
+    },
     "textNode": {
       "type": "object",
       "additionalProperties": false,

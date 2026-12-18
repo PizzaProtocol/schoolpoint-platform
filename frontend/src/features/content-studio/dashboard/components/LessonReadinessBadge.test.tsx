@@ -23,7 +23,15 @@ describe('LessonReadinessBadge dashboard semantics', () => {
 
     expect(screen.getByText(/Не готов/)).toBeInTheDocument();
     expect(screen.getByText(/1 из 3 упражнения/)).toBeInTheDocument();
+    expect(screen.getByText('Прогресс: 1 / 3 · 33%')).toBeInTheDocument();
     expect(screen.queryByText(/5 вопросов/)).toBeNull();
+  });
+
+  it('renders progress without requirements when required=0 and LinearProgress value is 0', () => {
+    renderBadge({ systemReady: true, authorReady: false, required: 0, actual: 4 });
+
+    expect(screen.getByText(/Вопросы: 4 \/ — · требования не заданы/)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
   });
 
   it('renders the author-waiting state from backend flags only', () => {

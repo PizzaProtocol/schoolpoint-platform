@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { BlockRect } from '../model/blockLayout';
+import type { BlockLayout, BlockRect } from '../model/blockLayout';
 
 /**
  * Live visible React Flow pane in FLOW coordinates.
@@ -23,11 +23,24 @@ export type CanvasVisiblePaneLookup = () => BlockRect | null;
  *   REACTIVE: it changes with the zoom and with a window resize. A card that
  *   fills the working area needs it as a VALUE (a CSS width), not as a
  *   click-time reading.
+ * - `paneHeight` — the pane height in FLOW units (pane CSS px ÷ live zoom),
+ *   REACTIVE: same as paneWidth but for height.
+ * - `zoom` — the live React Flow zoom level, REACTIVE.
  */
 export interface CanvasVisiblePaneValue {
   lookup: CanvasVisiblePaneLookup;
   /** The pane width in FLOW units, or `null` when it is not known yet. */
   paneWidth: number | null;
+  /** The pane height in FLOW units, or `null` when it is not known yet. */
+  paneHeight: number | null;
+  /** The live zoom level, or `null` when it is not known yet. */
+  zoom: number | null;
+  /**
+   * Flow-space centre of the visible working area, or `null` when no usable
+   * viewport is available. Optional for backwards compatibility with
+   * hand-built test providers; the production host always supplies it.
+   */
+  viewportCenter?: () => BlockLayout | null;
 }
 
 const CanvasVisiblePaneContext = createContext<CanvasVisiblePaneValue | undefined>(undefined);
@@ -35,6 +48,15 @@ const CanvasVisiblePaneContext = createContext<CanvasVisiblePaneValue | undefine
 /** Live visible-pane lookup, or `undefined` outside the canvas surface. */
 export function useCanvasVisiblePane(): CanvasVisiblePaneLookup | undefined {
   return useContext(CanvasVisiblePaneContext)?.lookup;
+}
+
+/**
+ * Flow-space centre of the visible canvas area, or `undefined` outside the
+ * canvas surface. Used as the last-resort placement anchor when the pane
+ * geometry is temporarily unavailable during the first render.
+ */
+export function useCanvasViewportCenter(): (() => BlockLayout | null) | undefined {
+  return useContext(CanvasVisiblePaneContext)?.viewportCenter;
 }
 
 /**
@@ -49,6 +71,23 @@ export function useCanvasVisiblePane(): CanvasVisiblePaneLookup | undefined {
  */
 export function useCanvasPaneWidth(): number | null {
   const value = useContext(CanvasVisiblePaneContext)?.paneWidth;
+  return value != null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * The Canvas working-area height in FLOW units (pane CSS px ÷ live zoom), or
+ * `null` outside the canvas surface.
+ */
+export function useCanvasPaneHeight(): number | null {
+  const value = useContext(CanvasVisiblePaneContext)?.paneHeight;
+  return value != null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * The live React Flow zoom level, or `null` outside the canvas surface.
+ */
+export function useCanvasZoom(): number | null {
+  const value = useContext(CanvasVisiblePaneContext)?.zoom;
   return value != null && Number.isFinite(value) && value > 0 ? value : null;
 }
 
