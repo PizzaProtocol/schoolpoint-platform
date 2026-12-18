@@ -25,6 +25,13 @@ public final class TextAstValidator implements BlockValidator {
     private static final Set<String> ALLOWED_MARKS =
             Set.of("bold", "italic", "underline", "strikethrough", "inlineCode");
 
+    /** Допустимые типы ответа inline-answer (Cloze / INPUT). */
+    private static final Set<String> ALLOWED_ANSWER_TYPES =
+            Set.of("TEXT", "NUMBER", "DECIMAL");
+
+    /** Максимальная длина id inline-answer (синхронно с block-*.json). */
+    private static final int MAX_INLINE_ANSWER_ID_LENGTH = 64;
+
     private static final String MARK_TEXT_COLOR = "textColor";
     private static final String MARK_FONT_SIZE = "fontSize";
 
@@ -64,6 +71,9 @@ public final class TextAstValidator implements BlockValidator {
             case "text" -> validateTextNode(node);
             case "link" -> validateLinkNode(node, depth);
             case "paragraph" -> validateParagraphNode(node, depth);
+            case "inline-answer" -> validateInlineAnswerNode(node);
+            case "list" -> validateListNode(node, depth);
+            case "list-item" -> validateListItemNode(node, depth);
             default -> throw new BlockValidationException("Unknown text AST node type: " + type);
         }
     }
@@ -138,6 +148,20 @@ public final class TextAstValidator implements BlockValidator {
         }
     }
 
+    private void validateInlineAnswerNode(JsonNode node) {
+        JsonNode id = node.get("id");
+        if (id == null || !id.isTextual() || id.asText().isBlank()
+                || id.asText().length() > MAX_INLINE_ANSWER_ID_LENGTH) {
+            throw new BlockValidationException("inline-answer node must have a non-blank id up to "
+                    + MAX_INLINE_ANSWER_ID_LENGTH + " chars");
+        }
+        JsonNode answerType = node.get("answerType");
+        if (answerType == null || !answerType.isTextual()
+                || !ALLOWED_ANSWER_TYPES.contains(answerType.asText())) {
+            throw new BlockValidationException("inline-answer node has unknown answerType: " + answerType);
+        }
+    }
+
     private void validateLinkNode(JsonNode node, int depth) {
         if (depth >= DocumentLimits.MAX_NESTING_DEPTH) {
             throw new BlockValidationException("link node nesting exceeds max depth");
@@ -198,6 +222,10 @@ public final class TextAstValidator implements BlockValidator {
         Iterator<JsonNode> it = nodes.elements();
         while (it.hasNext()) {
             JsonNode node = it.next();
+            // Inline answer is a meaningful interactive blank even without text.
+            if ("inline-answer".equals(textOrNull(node, "type"))) {
+                return true;
+            }
             JsonNode text = node.get("text");
             if (text != null && text.isTextual() && !text.asText().isBlank()) {
                 return true;
@@ -208,6 +236,42 @@ public final class TextAstValidator implements BlockValidator {
             }
         }
         return false;
+    }
+
+    private void validateListNode(JsonNode node, int depth) {
+        if (depth >= DocumentLimits.MAX_NESTING_DEPTH) {
+            throw new BlockValidationException("list node nesting exceeds max depth");
+        }
+        JsonNode ordered = node.get("ordered");
+        if (ordered == null || !ordered.isBoolean()) {
+            throw new BlockValidationException("list node must have ordered boolean");
+        }
+        JsonNode items = node.get("items");
+        if (items == null || !items.isArray()) {
+            throw new BlockValidationException("list node must have items array");
+        }
+        if (items.size() > 64) {
+            throw new BlockValidationException("Too many list items: " + items.size() + " > 64");
+        }
+        for (JsonNode item : items) {
+            validateNode(item, depth + 1);
+        }
+    }
+
+    private void validateListItemNode(JsonNode node, int depth) {
+        if (depth >= DocumentLimits.MAX_NESTING_DEPTH) {
+            throw new BlockValidationException("list-item node nesting exceeds max depth");
+        }
+        JsonNode children = node.get("children");
+        if (children == null || !children.isArray()) {
+            throw new BlockValidationException("list-item node must have children array");
+        }
+        if (children.size() > MAX_SIBLINGS) {
+            throw new BlockValidationException("Too many children nodes: " + children.size());
+        }
+        for (JsonNode child : children) {
+            validateNode(child, depth + 1);
+        }
     }
 
     private static String textOrNull(JsonNode node, String field) {

@@ -31,6 +31,8 @@
  */
 
 import type { LessonBlock } from './types';
+import { DIVIDER_BLOCK_HEIGHT, DIVIDER_BLOCK_WIDTH } from './constants';
+import { MAX_IMAGE_DISPLAY_HEIGHT, MAX_IMAGE_DISPLAY_WIDTH } from '../blocks/image/imageSizing';
 
 export interface BlockLayout {
   x: number;
@@ -130,6 +132,64 @@ export const VERTICAL_FLOW_GAP = 24;
  * `anchor.y + 48 + 16`).
  */
 export const STACK_GAP = 16;
+
+/**
+ * Horizontal breathing room (in FLOW units) between a TEXT block and the
+ * visible working-area edges. A TEXT block's rendered width is capped at
+ * `paneWidth - TEXT_BLOCK_PANE_MARGIN` so long text always wraps inside the
+ * pane instead of overflowing to the right at any zoom level.
+ */
+export const TEXT_BLOCK_PANE_MARGIN = 48;
+
+/**
+ * Maximum visible width (FLOW units) for a TEXT block in a pane of
+ * `paneWidth` flow units: `paneWidth - TEXT_BLOCK_PANE_MARGIN`.
+ * Returns `null` when the pane width is unknown/not yet measured (jsdom,
+ * headless, first frame) — callers then keep their existing size cap.
+ * Pure — unit-tested.
+ */
+export function maxTextBlockFlowWidth(
+  paneWidth: number | null | undefined,
+): number | null {
+  if (
+    typeof paneWidth !== 'number' ||
+    !Number.isFinite(paneWidth) ||
+    paneWidth <= 0
+  ) {
+    return null;
+  }
+  return Math.max(1, paneWidth - TEXT_BLOCK_PANE_MARGIN);
+}
+
+/**
+ * Clamp a TEXT block width to the visible pane width:
+ * `min(width, paneWidth - TEXT_BLOCK_PANE_MARGIN)`.
+ *
+ * - `width` missing/invalid → `undefined` (content-driven block stays
+ *   content-driven; the renderer still caps it by the pane via CSS).
+ * - pane width unknown → `width` unchanged.
+ * - a block narrower than the pane keeps its own width (manual resize /
+ *   pasted width preserved).
+ *
+ * Used by Add TEXT, Cmd/Ctrl+V paste and Cmd/Ctrl+drag clone, and by the
+ * canvas projection so legacy overlays with an oversized width adapt at
+ * render time without rewriting the stored layout.
+ * Pure — unit-tested.
+ */
+export function clampTextBlockWidth(
+  width: number | null | undefined,
+  paneWidth: number | null | undefined,
+): number | undefined {
+  if (
+    typeof width !== 'number' ||
+    !Number.isFinite(width) ||
+    width <= 0
+  ) {
+    return undefined;
+  }
+  const maxWidth = maxTextBlockFlowWidth(paneWidth);
+  return maxWidth == null ? width : Math.min(width, maxWidth);
+}
 
 /**
  * Canonical content origin: the top-left of the document content in flow
@@ -341,6 +401,31 @@ export function visiblePaneRect(
   const height = paneEdgeInFlow(paneHeightPx, viewport.zoom);
   if (width == null || height == null) return null;
   return { x: corner.x, y: corner.y, width, height };
+}
+
+/**
+ * Visible-pane rect with a client-size fallback for the pre-measurement frame.
+ *
+ * `visiblePaneRect` returns `null` until React Flow reports the pane's
+ * `width`/`height` through `useStore` (first render, ResizeObserver not yet
+ * fired). Creation gestures must still centre the new block in the visible
+ * area instead of falling back to the document chain, so each unusable pane
+ * dimension is replaced independently with the supplied CSS-px fallback
+ * (container rect / window viewport). The viewport transform still comes from
+ * the live React Flow viewport, so pan and zoom remain exact.
+ */
+export function visiblePaneRectWithFallback(
+  viewport: { x: number; y: number; zoom: number } | null | undefined,
+  paneWidthPx: number | null | undefined,
+  paneHeightPx: number | null | undefined,
+  fallbackWidthPx: number | null | undefined,
+  fallbackHeightPx: number | null | undefined,
+): BlockRect | null {
+  const usable = (value: number | null | undefined): value is number =>
+    value != null && Number.isFinite(value) && value > 0;
+  const width = usable(paneWidthPx) ? paneWidthPx : fallbackWidthPx;
+  const height = usable(paneHeightPx) ? paneHeightPx : fallbackHeightPx;
+  return visiblePaneRect(viewport, width, height);
 }
 
 /**
@@ -667,7 +752,7 @@ export const QUESTION_REFERENCE_CARD_HEIGHT = 400;
 export function defaultBlockSizeForType(type: string): BlockSize {
   switch (type) {
     case 'TEXT':
-      return { width: 320, height: 120 };
+      return { width: 600, height: 120 };
     case 'AUDIO':
       return { width: 260, height: 72 };
     case 'PDF':
@@ -683,7 +768,10 @@ export function defaultBlockSizeForType(type: string): BlockSize {
     case 'HEADING':
       return { width: 160, height: 40 };
     case 'DIVIDER':
-      return { width: 280, height: 24 };
+      // The divider is a real flow block: 1px line + 24px margins top/bottom
+      // (see DividerBlockRenderer). The footprint must include those margins
+      // so the next block and content bounds never collapse onto it.
+      return { width: DIVIDER_BLOCK_WIDTH, height: DIVIDER_BLOCK_HEIGHT };
     case 'QUESTION_REFERENCE':
       // The NARROWEST variant of the type (`QUESTION_REFERENCE_CARD_*` above):
       // the SENTENCE_BUILDER card is that wide, while the TEXT question card
@@ -723,6 +811,56 @@ export function footprintForNewBlock(
     if (Number.isFinite(size.width) && size.width > width) width = size.width;
     if (Number.isFinite(size.height) && size.height > height) height = size.height;
   }
+  return { width, height };
+}
+
+/**
+ * Chrome drawn by the IMAGE editing card around the picture itself (padding,
+ * «Заменить»/size row, caption/alt fields and gaps). Placement reserves this
+ * on top of `MAX_IMAGE_DISPLAY_HEIGHT` so centring an IMAGE keeps the whole
+ * visible card inside the working area, not just the bitmap.
+ */
+export const IMAGE_PLACEMENT_UI_OVERHEAD = 60;
+
+/**
+ * Real footprint reserved for a NEW block of `type` when centring it in the
+ * working area.
+ *
+ * `defaultBlockSizeForType` stays the conservative COLLISION floor (and is
+ * unchanged for IMAGE: 320 × 240). IMAGE, however, paints up to
+ * `MAX_IMAGE_DISPLAY_WIDTH` × (`MAX_IMAGE_DISPLAY_HEIGHT` + editing chrome)
+ * right after upload, so centring the tiny floor put the real 760-wide card
+ * off the right/bottom edge. This helper returns that REAL footprint for
+ * IMAGE — clamped per axis into the visible pane minus `INSERTION_PADDING`
+ * (a pane narrower than the card shrinks the reserved footprint, matching
+ * what the upload sizing fits into the pane). Every other type keeps its
+ * canonical `defaultBlockSizeForType` footprint. Pure — unit-tested.
+ */
+export function placementFootprintForType(
+  type: string,
+  visible?: BlockRect | null,
+): BlockSize {
+  const base = defaultBlockSizeForType(type);
+  if (type !== 'IMAGE') return { width: base.width, height: base.height };
+
+  let width = MAX_IMAGE_DISPLAY_WIDTH;
+  let height = MAX_IMAGE_DISPLAY_HEIGHT + IMAGE_PLACEMENT_UI_OVERHEAD;
+
+  if (
+    visible != null &&
+    Number.isFinite(visible.x) &&
+    Number.isFinite(visible.y) &&
+    Number.isFinite(visible.width) &&
+    Number.isFinite(visible.height) &&
+    visible.width > 0 &&
+    visible.height > 0
+  ) {
+    const maxWidth = visible.width - 2 * INSERTION_PADDING;
+    const maxHeight = visible.height - 2 * INSERTION_PADDING;
+    if (maxWidth > 0) width = Math.min(width, maxWidth);
+    if (maxHeight > 0) height = Math.min(height, maxHeight);
+  }
+
   return { width, height };
 }
 
@@ -883,19 +1021,137 @@ export function computeNewBlockPlacement(
   const fitted = fitBaseInVisiblePane(visible ?? null, footprint);
   if (fitted != null && visible != null) {
     const interior = paneInterior(visible, footprint, INSERTION_PADDING);
-    return findFreePlacementInPane(
+    const placed = findFreePlacementInPane(
       existing,
       fitted,
       footprint,
       interior,
       type === 'AUDIO' || type === 'QUESTION_REFERENCE' ? 'down' : 'diagonal',
     );
+    return snapBelowPaneToContentBottom(placed, existing, footprint, visible);
   }
   const origin = fitted ?? base;
   if (type === 'AUDIO' || type === 'QUESTION_REFERENCE') {
     return findFreeAudioRectPlacement(existing, origin, footprint);
   }
   return findFreeRectPlacement(existing, origin, footprint);
+}
+
+/** Lowest bottom edge of all reserved rects, or `null` when there are none. */
+function lowestContentBottom(existing: ReadonlyArray<BlockRect>): number | null {
+  let lowest: number | null = null;
+  for (const rect of existing) {
+    if (!Number.isFinite(rect.y) || !Number.isFinite(rect.height)) continue;
+    const bottom = rect.y + rect.height;
+    if (lowest == null || bottom > lowest) lowest = bottom;
+  }
+  return lowest;
+}
+
+/**
+ * A cascade candidate that leaves the visible pane BELOW should land at the
+ * canonical `contentBottom + STACK_GAP` row instead of an arbitrary ring
+ * offset. The canvas is unbounded and pannable, so the card is allowed to sit
+ * outside the current viewport — it just must not cover existing content and
+ * must keep the same stack gap the appended contract uses.
+ */
+function snapBelowPaneToContentBottom(
+  placed: BlockLayout,
+  existing: ReadonlyArray<BlockRect>,
+  footprint: BlockSize,
+  visible: BlockRect,
+): BlockLayout {
+  const lowest = lowestContentBottom(existing);
+  if (lowest == null) return placed;
+  // Either the cascade has left the visible pane below, or it already sits
+  // under the whole content: use the canonical bottom row with STACK_GAP
+  // instead of an arbitrary cascade step that may leave a smaller gap.
+  const belowPane = placed.y > visible.y + visible.height;
+  const belowContent = placed.y >= lowest;
+  if (!belowPane && !belowContent) return placed;
+  const y = lowest + STACK_GAP;
+  const candidate: BlockRect = {
+    x: placed.x,
+    y,
+    width: footprint.width,
+    height: footprint.height,
+  };
+  if (existing.some((rect) => rectsOverlap(candidate, rect))) return placed;
+  return { x: placed.x, y };
+}
+
+/**
+ * Placement for a NEW block that prefers the CENTRE of the visible pane
+ * (both axes), clamped so the whole footprint stays inside `visible`.
+ *
+ * Unlike `computeNewBlockPlacement` (generic contract: horizontally centred,
+ * vertically anchored at the pane's top inset), this helper is for block
+ * creation gestures that must land where the user is looking (palette / Add
+ * toolbar). When the centred slot overlaps an existing rect, it escapes with
+ * the same bounded in-pane cascade as `computeNewBlockPlacement`. Without
+ * usable pane geometry it falls back to the legacy `computeNewBlockPlacement`
+ * base/cascade (cameras unavailable in headless tests).
+ *
+ * Pure — returns a fresh object.
+ */
+export function computeCenteredBlockPlacement(
+  type: string,
+  center: BlockLayout,
+  existing: ReadonlyArray<BlockRect>,
+  size?: BlockSize,
+  visible?: BlockRect | null,
+): BlockLayout {
+  const fallback = size ?? defaultBlockSizeForType(type);
+  const width = Number.isFinite(fallback.width) && fallback.width > 0 ? fallback.width : 0;
+  const height = Number.isFinite(fallback.height) && fallback.height > 0 ? fallback.height : 0;
+  const footprint: BlockSize = { width, height };
+  const usableVisible =
+    visible != null &&
+    Number.isFinite(visible.x) &&
+    Number.isFinite(visible.y) &&
+    Number.isFinite(visible.width) &&
+    Number.isFinite(visible.height) &&
+    visible.width > 0 &&
+    visible.height > 0;
+
+  if (!usableVisible || visible == null) {
+    return computeNewBlockPlacement(type, center, existing, footprint, null);
+  }
+
+  const centerX = Number.isFinite(center.x) ? center.x : visible.x + visible.width / 2;
+  const centerY = Number.isFinite(center.y) ? center.y : visible.y + visible.height / 2;
+  const minX = visible.x;
+  const minY = visible.y;
+  const maxX = Math.max(minX, visible.x + visible.width - width);
+  const maxY = Math.max(minY, visible.y + visible.height - height);
+  const base: BlockLayout = {
+    x: clampTo(centerX - width / 2, minX, maxX),
+    y: clampTo(centerY - height / 2, minY, maxY),
+  };
+
+  const candidate: BlockRect = { x: base.x, y: base.y, width, height };
+  if (!existing.some((rect) => rectsOverlap(candidate, rect))) return base;
+
+  const interior = paneInterior(visible, footprint, 0);
+  const rawEscaped = findFreePlacementInPane(
+    existing,
+    base,
+    footprint,
+    interior,
+    type === 'AUDIO' || type === 'QUESTION_REFERENCE' ? 'down' : 'diagonal',
+  );
+  const escaped = snapBelowPaneToContentBottom(rawEscaped, existing, footprint, visible);
+  // Post-clamp safety for the REAL footprint: if the escape result can be
+  // pulled back inside the pane without overlapping anything, do so. When the
+  // pane is genuinely too small, no-overlap wins (the canvas is pannable).
+  const clampedX = clampTo(escaped.x, minX, maxX);
+  const clampedY = clampTo(escaped.y, minY, maxY);
+  if (clampedX === escaped.x && clampedY === escaped.y) return escaped;
+  const clampedRect: BlockRect = { x: clampedX, y: clampedY, width, height };
+  if (!existing.some((rect) => rectsOverlap(clampedRect, rect))) {
+    return { x: clampedX, y: clampedY };
+  }
+  return escaped;
 }
 
 /**
@@ -1102,9 +1358,43 @@ export function findAnchorBlock<
 }
 
 /**
+ * Stack height of ONE chain block. Shared by `alignBlocksVertically` and the
+ * «Переместить выше/ниже» dock so both resolve the same size for the same
+ * block (live measurement → type-specific floor; expanded PDF/EPUB uses the
+ * expanded height, pinned AUDIO never reaches this helper).
+ */
+function chainHeightOf(
+  block: LessonBlock,
+  expandedBlockId: string | null | undefined,
+  measuredHeights: ReadonlyMap<string, number>,
+): number {
+  // DIVIDER has a fixed flow footprint (1px line + 24px margins). A stale
+  // stored size or a transient DOM measurement must never change the chain
+  // slot reserved for the separator.
+  if (block.type === 'DIVIDER') return DIVIDER_BLOCK_HEIGHT;
+  const measured = measuredHeights.get(block.id);
+  const live =
+    typeof measured === 'number' && Number.isFinite(measured) && measured > 0 ? measured : null;
+  if (block.type === 'PDF' || block.type === 'EPUB') {
+    if (expandedBlockId != null && block.id === expandedBlockId) return live ?? EXPANDED_PDF_HEIGHT;
+    // Non-expanded document: live measurement wins when present (a compact
+    // node renders placeholder + controls, taller than the 48px
+    // pre-measure floor) — otherwise positions baked from the floor
+    // overlap once the live DOM settles. Same "render truth wins" rule
+    // as every other type; hidden nodes contribute no live entry, so
+    // the floor still applies pre-measure.
+    return live ?? COLLAPSED_PDF_HEIGHT;
+  }
+  if (block.type === 'AUDIO') return live ?? AUDIO_STACK_HEIGHT;
+  return live ?? defaultBlockSizeForType(block.type).height;
+}
+
+/**
  * Vertical Stack Flow: snap every visible canvas block into one left-flush
  * column starting at y = 0 (`y[i] = prevY + prevHeight + STACK_GAP`,
- * `x = 0` for every block, document order kept — never re-sorted).
+ * `x = 0` for every block, document order kept — never re-sorted). This is a
+ * SINGLE pass over the raw `blocks` array: DIVIDER is a full flow participant
+ * (49px footprint) and is never skipped by a separate content-only pass.
  *
  * Stack-height resolution per block:
  * - expanded document (`id === expandedBlockId`, PDF or EPUB): live
@@ -1126,39 +1416,103 @@ export function alignBlocksVertically(
   expandedBlockId: string | null | undefined,
   measuredHeights: ReadonlyMap<string, number>,
 ): LessonBlock[] {
-  const heightOf = (block: LessonBlock): number => {
-    const measured = measuredHeights.get(block.id);
-    const live =
-      typeof measured === 'number' && Number.isFinite(measured) && measured > 0 ? measured : null;
-    if (block.type === 'PDF' || block.type === 'EPUB') {
-      if (expandedBlockId != null && block.id === expandedBlockId) return live ?? EXPANDED_PDF_HEIGHT;
-      // Non-expanded document: live measurement wins when present (a compact
-      // node renders placeholder + controls, taller than the 48px
-      // pre-measure floor) — otherwise positions baked from the floor
-      // overlap once the live DOM settles. Same "render truth wins" rule
-      // as every other type; hidden nodes contribute no live entry, so
-      // the floor still applies pre-measure.
-      return live ?? COLLAPSED_PDF_HEIGHT;
-    }
-    if (block.type === 'AUDIO') return live ?? AUDIO_STACK_HEIGHT;
-    return live ?? defaultBlockSizeForType(block.type).height;
-  };
+  const heightOf = (block: LessonBlock): number =>
+    chainHeightOf(block, expandedBlockId, measuredHeights);
+  // Process blocks in VISUAL ORDER (by position.y) so the vertical stack
+  // follows what the user sees, not the document array order. This matches
+  // the behaviour of `dockBlockToNeighbour` (move up/down arrows) which also
+  // uses visual order. The output array preserves the original document order.
+  const visualOrder = [...blocks.keys()].sort((a, b) => compareVisualOrder(blocks, a, b));
+  // ONE shared column for the whole chain: the x of the first visible block,
+  // or 0 when that first block still sits at the default (unplaced) origin.
+  // Previously each "placed" block kept its own x, so a moved IMAGE stayed
+  // offset to the right of the text/heading column after settle/align.
+  const firstIndex = visualOrder.find((index) => {
+    const block = blocks[index];
+    return !(block.type === 'AUDIO' && isPinnedAudioData((block as { data?: unknown }).data));
+  });
+  let chainX = 0;
+  if (firstIndex != null) {
+    const first = blocks[firstIndex];
+    const firstIsUnplaced =
+      first.position.x === DEFAULT_BLOCK_POSITION.x &&
+      first.position.y === DEFAULT_BLOCK_POSITION.y;
+    chainX =
+      !firstIsUnplaced &&
+      typeof first.position.x === 'number' &&
+      Number.isFinite(first.position.x)
+        ? first.position.x
+        : 0;
+  }
   let moved = false;
   let cursorY = 0;
-  const next = blocks.map((block) => {
+  const positionsByIndex = new Map<number, { x: number; y: number }>();
+  for (const index of visualOrder) {
+    const block = blocks[index];
     // Pinned AUDIO renders outside the canvas: never restack it and never
     // let it consume chain space.
     if (block.type === 'AUDIO' && isPinnedAudioData((block as { data?: unknown }).data)) {
-      return block;
+      continue;
     }
     const height = heightOf(block);
-    const slot = { x: 0, y: cursorY };
+    const slot = { x: chainX, y: cursorY };
     cursorY = cursorY + height + STACK_GAP;
-    if (block.position.x === slot.x && block.position.y === slot.y) return block;
-    moved = true;
+    if (block.position.x !== slot.x || block.position.y !== slot.y) {
+      moved = true;
+      positionsByIndex.set(index, slot);
+    }
+  }
+  if (!moved) return blocks as LessonBlock[];
+  const next = blocks.map((block, index) => {
+    const slot = positionsByIndex.get(index);
+    if (slot == null) return block;
     return { ...block, position: { x: slot.x, y: slot.y } };
   });
-  return moved ? (next as LessonBlock[]) : (blocks as LessonBlock[]);
+  return next as LessonBlock[];
+}
+
+/**
+ * Column x for a duplicated flow block (`Cmd/Ctrl+drag` clone and
+ * `Cmd/Ctrl+V` paste of TEXT/HEADING). The copy keeps its own drop/paste `y`
+ * but must not hang shifted horizontally relative to the chain:
+ *
+ *  - the previous block is resolved by VISUAL y: the canvas block with the
+ *    largest `position.y <= targetY` (nearest block above the copy);
+ *  - when the copy lands above every block, the nearest block below
+ *    (smallest `position.y > targetY`) is used instead;
+ *  - the result is that neighbour's `position.x` (`0` when the column is
+ *    left-flush, or when there is no neighbour).
+ *
+ * Pinned AUDIO has no canvas coordinate and is ignored. Pure.
+ */
+export function resolveCopyColumnX(
+  blocks: ReadonlyArray<LessonBlock>,
+  targetY: number,
+): number {
+  if (!Number.isFinite(targetY)) return 0;
+  let aboveIndex = -1;
+  let aboveY = -Infinity;
+  let belowIndex = -1;
+  let belowY = Infinity;
+  for (let index = 0; index < blocks.length; index += 1) {
+    const candidate = blocks[index];
+    if (isPinnedAudioBlockLike(candidate)) continue;
+    const y = candidate.position?.y;
+    if (typeof y !== 'number' || !Number.isFinite(y)) continue;
+    if (y <= targetY) {
+      if (y > aboveY) {
+        aboveY = y;
+        aboveIndex = index;
+      }
+    } else if (y < belowY) {
+      belowY = y;
+      belowIndex = index;
+    }
+  }
+  const neighbour = aboveIndex >= 0 ? blocks[aboveIndex] : belowIndex >= 0 ? blocks[belowIndex] : null;
+  if (neighbour == null) return 0;
+  const x = neighbour.position?.x;
+  return typeof x === 'number' && Number.isFinite(x) ? x : 0;
 }
 
 /**
@@ -1192,6 +1546,321 @@ export function computeVerticalStackCorrections(
     }
   }
   return entries;
+}
+
+/**
+ * Vertical dock used by the IMAGE (and other canvas blocks) «Переместить
+ * выше/ниже» arrows.
+ *
+ * POSITION-ONLY — the document order is NEVER changed. Reordering was the
+ * screenshot bug: moving an IMAGE up swapped it with its predecessor, so the
+ * chain re-anchored the card at `y = 0` and it jumped ABOVE the text/heading.
+ * Here the card keeps its array slot and only its `position.y` is docked to
+ * the neighbour:
+ *
+ * - `direction === -1` («выше»): under the previous VISUAL canvas block
+ *   (nearest non-pinned block with the largest `position.y` below this
+ *   block's `position.y`) — `y = prev.y + prev.height + STACK_GAP`;
+ *   document array order is irrelevant (a legacy document can keep the
+ *   IMAGE first in the array while painting it under a TEXT);
+ * - `direction === 1` («ниже»): above the next chain block —
+ *   `y = next.y - height - STACK_GAP`.
+ *
+ * Both formulas also close an existing gap/overlap in that direction: a
+ * floating card is pulled to the neighbour's edge, an already-docked card is a
+ * no-op. The formula for the moved card matches the TEXT/HEADING chain
+ * (`alignBlocksVertically`) exactly; the blocks AFTER it are then re-docked
+ * under its new bottom edge (pull-up / push-down), so the chain below follows
+ * instead of leaving a gap. Blocks before it are never moved. Pinned AUDIO
+ * consumes no chain space and is never used as an anchor.
+ *
+ * `measuredHeights` is the same live-height map `alignBlocksVertically` takes
+ * (React Flow measurement → overlay size → floor), so an IMAGE contributes its
+ * real 400–580 px height instead of the 240 px placeholder when the suffix or
+ * the "down" target is computed.
+ *
+ * Pure and immutable. Returns the INPUT reference for an unknown id, a pinned
+ * AUDIO card, no neighbour in that direction, or when the dock changes
+ * nothing (the store treats that as a full no-op).
+ */
+export function dockBlockToNeighbour(
+  blocks: ReadonlyArray<LessonBlock>,
+  movedId: string,
+  direction: -1 | 1,
+  expandedBlockId: string | null | undefined,
+  measuredHeights: ReadonlyMap<string, number>,
+): LessonBlock[] {
+  const index = blocks.findIndex((block) => block.id === movedId);
+  if (index < 0) return blocks as LessonBlock[];
+
+  const moved = blocks[index];
+  // Pinned AUDIO renders outside the canvas; its stored position is not a
+  // canvas coordinate, so it has nothing to dock.
+  if (moved.type === 'AUDIO' && isPinnedAudioData(moved.data)) return blocks as LessonBlock[];
+
+  const movedHeight = chainHeightOf(moved, expandedBlockId, measuredHeights);
+  const oldY = moved.position.y;
+  let neighbourIndex = -1;
+  let targetY: number;
+  let targetX: number;
+
+  if (direction < 0) {
+    // Previous block in VISUAL order: nearest canvas block above this one
+    // (strictly smaller position.y, largest such y). DIVIDER is a fixed
+    // boundary marker that does not move, but it IS a geometric anchor for
+    // «выше»: docking under it reserves its footprint so the moved card lands
+    // strictly below the separator instead of on top of it. Pinned AUDIO
+    // consumes no chain space and is never an anchor. Array order is not
+    // consulted — legacy documents may keep the IMAGE first in the array
+    // while it is painted under the TEXT.
+    let bestY = -Infinity;
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (i === index) continue;
+      const candidate = blocks[i];
+      if (isPinnedAudioBlockLike(candidate)) continue;
+      const y = candidate.position?.y;
+      if (typeof y !== 'number' || !Number.isFinite(y)) continue;
+      if (y < oldY && y > bestY) {
+        bestY = y;
+        neighbourIndex = i;
+      }
+    }
+    if (neighbourIndex < 0) return blocks as LessonBlock[];
+    const neighbour = blocks[neighbourIndex];
+    const neighbourHeight = chainHeightOf(neighbour, expandedBlockId, measuredHeights);
+    targetY = neighbour.position.y + neighbourHeight + STACK_GAP;
+    targetX =
+      typeof neighbour.position.x === 'number' && Number.isFinite(neighbour.position.x)
+        ? neighbour.position.x
+        : 0;
+  } else {
+    // Next block in VISUAL order: nearest canvas block below this one
+    // (strictly larger position.y, smallest such y). DIVIDER is a valid
+    // geometric anchor here too (a moved DIVIDER docks above the next block
+    // with its fixed 49px footprint); pinned AUDIO consumes no chain space
+    // and is never an anchor. The moved card is docked just above this
+    // neighbour.
+    let bestY = Infinity;
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (i === index) continue;
+      const candidate = blocks[i];
+      if (isPinnedAudioBlockLike(candidate)) continue;
+      const y = candidate.position?.y;
+      if (typeof y !== 'number' || !Number.isFinite(y)) continue;
+      if (y > oldY && y < bestY) {
+        bestY = y;
+        neighbourIndex = i;
+      }
+    }
+    if (neighbourIndex < 0) return blocks as LessonBlock[];
+    const neighbour = blocks[neighbourIndex];
+    targetY = neighbour.position.y - movedHeight - STACK_GAP;
+    targetX =
+      typeof neighbour.position.x === 'number' && Number.isFinite(neighbour.position.x)
+        ? neighbour.position.x
+        : 0;
+  }
+  if (!Number.isFinite(targetY)) return blocks as LessonBlock[];
+
+  let changed = targetY !== moved.position.y || targetX !== moved.position.x;
+  const next: LessonBlock[] = [...blocks];
+  if (changed) {
+    // The moved card joins its neighbour's column as well as its vertical
+    // slot (left edge of the chain when the neighbour sits at x = 0).
+    next[index] = { ...moved, position: { ...moved.position, x: targetX, y: targetY } };
+  }
+
+  // Keep the chain below attached: re-stack every block VISUALLY below the
+  // moved card's pre-drag position, in VISUAL y order — never array order.
+  // Array order can drift from the painted layout (a DIVIDER or another block
+  // stored at a different array slot than its y); walking `index + 1` leaves
+  // those blocks in place while squeezing the rest under the moved card, so
+  // they overlap. Blocks visually above/equal to oldY are never touched.
+  // DIVIDER participates with its fixed 49px slot + STACK_GAP; pinned AUDIO
+  // consumes no cursor space. x is preserved; only y changes.
+  const suffixIndexes: number[] = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (i === index) continue;
+    const block = blocks[i];
+    if (isPinnedAudioBlockLike(block)) continue;
+    const y = block.position?.y;
+    if (typeof y !== 'number' || !Number.isFinite(y) || y <= oldY) continue;
+    suffixIndexes.push(i);
+  }
+  suffixIndexes.sort((a, b) => compareVisualOrder(blocks, a, b));
+
+  let cursorY = targetY + movedHeight + STACK_GAP;
+  for (const suffixIndex of suffixIndexes) {
+    const block = blocks[suffixIndex];
+    const height = chainHeightOf(block, expandedBlockId, measuredHeights);
+    if (block.position.y !== cursorY) {
+      next[suffixIndex] = { ...block, position: { ...block.position, y: cursorY } };
+      changed = true;
+    }
+    cursorY = cursorY + height + STACK_GAP;
+  }
+
+  return changed ? next : (blocks as LessonBlock[]);
+}
+
+function isDividerBlock(block: { type: string }): boolean {
+  return block.type === 'DIVIDER';
+}
+
+function isPinnedAudioBlockLike(block: { type: string; data?: unknown }): boolean {
+  return block.type === 'AUDIO' && isPinnedAudioData(block.data);
+}
+
+function visualYOf(block: LessonBlock): number {
+  const y = block.position?.y;
+  return typeof y === 'number' && Number.isFinite(y) ? y : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Visual order: `position.y` ascending. Blocks sharing the same y (or lacking
+ * a finite y, e.g. an un-laid-out fixture) fall back to their array order so
+ * the previous deterministic behaviour is preserved when y carries no signal.
+ */
+function compareVisualOrder(
+  blocks: ReadonlyArray<LessonBlock>,
+  aIndex: number,
+  bIndex: number,
+): number {
+  const ay = visualYOf(blocks[aIndex]);
+  const by = visualYOf(blocks[bIndex]);
+  if (ay !== by) return ay < by ? -1 : 1;
+  return aIndex - bIndex;
+}
+
+function findVisualContentNeighbourIndex(
+  blocks: ReadonlyArray<LessonBlock>,
+  fromIndex: number,
+  direction: -1 | 1,
+  includeDivider = false,
+): number {
+  let neighbourIndex = -1;
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (i === fromIndex) continue;
+    const candidate = blocks[i];
+    // Pinned AUDIO occupies no canvas flow slot. DIVIDER is a fixed boundary
+    // marker; it is still a valid anchor for «выше» (moved card docks under
+    // it), but never a target in the down direction unless asked for.
+    if (isPinnedAudioBlockLike(candidate)) continue;
+    if (!includeDivider && isDividerBlock(candidate)) continue;
+    const relation = compareVisualOrder(blocks, i, fromIndex);
+    if (direction < 0) {
+      // Strictly before the moved block in visual order; keep the closest one.
+      if (relation >= 0) continue;
+      if (neighbourIndex < 0 || compareVisualOrder(blocks, i, neighbourIndex) > 0) {
+        neighbourIndex = i;
+      }
+    } else {
+      // Strictly after the moved block in visual order; keep the closest one.
+      if (relation <= 0) continue;
+      if (neighbourIndex < 0 || compareVisualOrder(blocks, i, neighbourIndex) < 0) {
+        neighbourIndex = i;
+      }
+    }
+  }
+  return neighbourIndex;
+}
+
+export function canMoveBlockUp(
+  blocks: ReadonlyArray<LessonBlock>,
+  movedId: string,
+): boolean {
+  const fromIndex = blocks.findIndex((block) => block.id === movedId);
+  if (fromIndex < 0) return false;
+  const moved = blocks[fromIndex];
+  // Pinned AUDIO has no canvas chain. DIVIDER itself may move up: any block
+  // above it (content or another DIVIDER) is a valid visual anchor.
+  if (isPinnedAudioBlockLike(moved)) return false;
+  return findVisualContentNeighbourIndex(blocks, fromIndex, -1, true) >= 0;
+}
+
+export function canMoveBlockDown(
+  blocks: ReadonlyArray<LessonBlock>,
+  movedId: string,
+): boolean {
+  const fromIndex = blocks.findIndex((block) => block.id === movedId);
+  if (fromIndex < 0) return false;
+  const moved = blocks[fromIndex];
+  if (isPinnedAudioBlockLike(moved)) return false;
+  return findVisualContentNeighbourIndex(blocks, fromIndex, 1, true) >= 0;
+}
+
+export function moveBlockUp(
+  blocks: ReadonlyArray<LessonBlock>,
+  movedId: string,
+  measuredHeights: ReadonlyMap<string, number> = new Map(),
+  expandedBlockId: string | null | undefined = null,
+): LessonBlock[] {
+  // Position-only «переместить выше»: docks the block under its previous
+  // VISUAL content block (skipping DIVIDER and pinned AUDIO) and pulls the
+  // suffix under its new bottom edge. The document array order is NOT changed
+  // and there is no baselineY re-stack from the top of the document — this is
+  // exactly what `dockBlockToNeighbour` does.
+  return dockBlockToNeighbour(blocks, movedId, -1, expandedBlockId, measuredHeights);
+}
+
+export function moveBlockDown(
+  blocks: ReadonlyArray<LessonBlock>,
+  movedId: string,
+  measuredHeights: ReadonlyMap<string, number> = new Map(),
+  expandedBlockId: string | null | undefined = null,
+): LessonBlock[] {
+  // Position-only «переместить ниже»: docks the block above its next VISUAL
+  // content block (skipping DIVIDER and pinned AUDIO) and pushes the suffix
+  // down. The document array order is NOT changed and there is no baselineY
+  // re-stack from the top of the document.
+  return dockBlockToNeighbour(blocks, movedId, 1, expandedBlockId, measuredHeights);
+}
+
+/**
+ * Dock every canvas block after `anchorId` in ONE flow pass below the anchor
+ * (document order kept, DIVIDER included with its fixed footprint).
+ *
+ * Used by the Add flows after inserting a new block right after the selected
+ * (or last) canvas block: the new block gets
+ * `y = anchor.y + anchor.height + STACK_GAP`, and every following block is
+ * re-stacked under it so inserting in the middle pushes the tail down instead
+ * of overlapping it. Blocks before the anchor keep their positions. The
+ * optional `newBlockId` is aligned to the anchor column (`x = anchor.x`).
+ * Pinned AUDIO occupies no canvas flow space and is passed through.
+ */
+export function restackBlocksBelowAnchor(
+  blocks: ReadonlyArray<LessonBlock>,
+  anchorId: string,
+  expandedBlockId: string | null | undefined,
+  measuredHeights: ReadonlyMap<string, number>,
+  options?: { newBlockId?: string },
+): LessonBlock[] {
+  const anchorIndex = blocks.findIndex((block) => block.id === anchorId);
+  if (anchorIndex < 0) return blocks as LessonBlock[];
+  const anchor = blocks[anchorIndex];
+  if (isPinnedAudioBlockLike(anchor)) return blocks as LessonBlock[];
+  const anchorY = anchor.position?.y;
+  if (typeof anchorY !== 'number' || !Number.isFinite(anchorY)) return blocks as LessonBlock[];
+  const anchorX = Number.isFinite(anchor.position?.x) ? anchor.position.x : 0;
+  let cursorY = anchorY + chainHeightOf(anchor, expandedBlockId, measuredHeights) + STACK_GAP;
+  let changed = false;
+  const next = blocks.map((block, index) => {
+    if (index <= anchorIndex) return block;
+    if (isPinnedAudioBlockLike(block)) return block;
+    const height = chainHeightOf(block, expandedBlockId, measuredHeights);
+    const y = cursorY;
+    cursorY = y + height + STACK_GAP;
+    const x =
+      options?.newBlockId != null && block.id === options.newBlockId
+        ? anchorX
+        : Number.isFinite(block.position?.x)
+          ? block.position.x
+          : 0;
+    if (block.position?.x === x && block.position?.y === y) return block;
+    changed = true;
+    return { ...block, position: { x, y } };
+  });
+  return changed ? next : (blocks as LessonBlock[]);
 }
 
 /**
@@ -1386,7 +2055,19 @@ export function blockFootprint(
 
   const fallback = defaultBlockSizeForType(block.type);
   const width = measuredWidth ?? layoutWidth ?? fallback.width;
-  const height = measuredHeight ?? layoutHeight ?? fallback.height;
+  // DIVIDER always occupies its canonical line + vertical margins footprint,
+  // regardless of stale stored layout sizes or a transient measurement.
+  const height =
+    block.type === 'DIVIDER'
+      ? DIVIDER_BLOCK_HEIGHT
+      : measuredHeight ?? layoutHeight ?? fallback.height;
+  if (block.type === 'DIVIDER') {
+    return {
+      rect: { x, y, width, height },
+      sizeKnown: true,
+      type: block.type,
+    };
+  }
   return {
     rect: { x, y, width, height },
     sizeKnown:

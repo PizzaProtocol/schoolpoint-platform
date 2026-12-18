@@ -7,6 +7,17 @@
 
 import type { StickyNoteColor } from './types';
 
+/**
+ * DIVIDER geometry shared by the renderer and the layout engine.
+ * The divider is a real flow block: its footprint is the 1px line plus the
+ * 24px top/bottom margins painted by `DividerBlockRenderer` = 49px total.
+ */
+export const DIVIDER_LINE_HEIGHT = 1;
+export const DIVIDER_VERTICAL_MARGIN = 24;
+export const DIVIDER_BLOCK_HEIGHT =
+  DIVIDER_LINE_HEIGHT + DIVIDER_VERTICAL_MARGIN * 2;
+export const DIVIDER_BLOCK_WIDTH = 600;
+
 export const STICKY_NOTE_INITIAL_POSITION = { x: 250, y: 140 };
 export const STICKY_NOTE_INITIAL_WIDTH = 220;
 export const STICKY_NOTE_INITIAL_HEIGHT = 220;

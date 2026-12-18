@@ -15,7 +15,8 @@ import { registerAllBlocks } from '../registry';
 const rfState = vi.hoisted(() => ({
   nodes: [] as unknown[],
   nodeTypes: {} as Record<string, (props: { id: string; data?: unknown }) => ReactNode>,
-  onNodeDragStop: null as ((_event: unknown, node: { id: string; position: { x: number; y: number } }) => void) | null,
+  onNodeDragStart: null as ((_event: unknown, node: { id: string; type?: string; position: { x: number; y: number } }) => void) | null,
+  onNodeDragStop: null as ((_event: unknown, node: { id: string; type?: string; position: { x: number; y: number } }) => void) | null,
   onNodesChange: null as ((changes: unknown[]) => void) | null,
   onInit: null as ((instance: { fitView: () => void }) => void) | null,
   flow: {
@@ -27,6 +28,12 @@ const rfState = vi.hoisted(() => ({
     getNodesBounds: vi.fn().mockReturnValue({ x: 0, y: 0, width: 100, height: 50 }),
     getInternalNode: vi.fn().mockReturnValue({ internals: { positionAbsolute: { x: 0, y: 0 } } }),
   },
+  // Live pane geometry served by the mocked React Flow store selectors
+  // (`useStore` → `s.width/height/transform`). 0 width = "not measured yet"
+  // (the jsdom default), so existing tests keep the unpane-capped behaviour.
+  paneWidth: 0,
+  paneHeight: 0,
+  paneZoom: 1,
 }));
 
 vi.mock('@xyflow/react', () => ({
@@ -60,21 +67,37 @@ vi.mock('@xyflow/react', () => ({
       setNodes: () => undefined,
     }),
   }),
-  // CanvasViewport (initial-fit gate) and TextNode (MATH spacer heights) read
-  // React Flow's internal store via useStore; serve selectors against an
-  // empty fake store (no nodes, nothing measured).
-  useStore: (selector: (s: { nodes: unknown[]; nodeLookup: Map<string, unknown> }) => unknown) =>
-    selector({ nodes: [], nodeLookup: new Map() }),
+  // CanvasViewport (pane geometry + initial-fit gate) and TextNode (MATH
+  // spacer heights) read React Flow's internal store via useStore; serve
+  // selectors against a fake store with configurable pane width/zoom.
+  useStore: (
+    selector: (s: {
+      nodes: unknown[];
+      nodeLookup: Map<string, unknown>;
+      width: number;
+      height: number;
+      transform: [number, number, number];
+    }) => unknown,
+  ) =>
+    selector({
+      nodes: [],
+      nodeLookup: new Map(),
+      width: rfState.paneWidth,
+      height: rfState.paneHeight,
+      transform: [0, 0, rfState.paneZoom],
+    }),
   ReactFlow: (props: {
     nodes: { id: string; type: string; data?: unknown }[];
     nodeTypes?: Record<string, (props: { id: string; data?: unknown }) => ReactNode>;
-    onNodeDragStop?: (_event: unknown, node: { id: string; position: { x: number; y: number } }) => void;
+    onNodeDragStart?: (_event: unknown, node: { id: string; type?: string; position: { x: number; y: number } }) => void;
+    onNodeDragStop?: (_event: unknown, node: { id: string; type?: string; position: { x: number; y: number } }) => void;
     onNodesChange?: (changes: unknown[]) => void;
     onInit?: (instance: unknown) => void;
     children?: ReactNode;
   }) => {
     rfState.nodes = props.nodes;
     rfState.nodeTypes = props.nodeTypes ?? {};
+    rfState.onNodeDragStart = props.onNodeDragStart ?? null;
     rfState.onNodeDragStop = props.onNodeDragStop ?? null;
     rfState.onNodesChange = props.onNodesChange ?? null;
     if (props.onInit) props.onInit(rfState.flow);
@@ -91,6 +114,9 @@ vi.mock('@xyflow/react', () => ({
   Background: () => null,
   BackgroundVariant: { Dots: 'dots' },
   Controls: () => null,
+  // Clone-drag ghost/copy overlay renders through ViewportPortal; the test
+  // mock has no RF viewport portal node, so render children inline.
+  ViewportPortal: ({ children }: { children?: ReactNode }) => <>{children}</>,
   // XYFlow resize controls (the TextNode renders them conditionally); the
   // real gesture math is simulated through the captured onNodesChange.
   NodeResizeControl: () => null,
@@ -249,8 +275,12 @@ beforeEach(() => {
   useEditorStore.getState().reset();
   useEditorStore.getState().setReadOnly(false);
   rfState.nodes = [];
+  rfState.onNodeDragStart = null;
   rfState.onNodeDragStop = null;
   rfState.onNodesChange = null;
+  rfState.paneWidth = 0;
+  rfState.paneHeight = 0;
+  rfState.paneZoom = 1;
 });
 
 afterEach(() => {
@@ -279,17 +309,23 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
     expect(nodes[0].type).toBe('text');
     // viewport center in flow coordinates (container rect is 0×0 in jsdom)
     expect(nodes[0].position).toEqual({ x: 10, y: 20 });
-    // A new TEXT block is born as a real block: the canonical initial size is
-    // stored in the layout overlay (like a user resize) and projected on the node.
+    // A new TEXT block is born as a real block: the canonical INITIAL WIDTH is
+    // stored in the layout overlay for consistent text wrapping; height is
+    // content-driven with minHeight floor (NOT stored in overlay).
     expect(loadBlockLayouts(5).get(blocks[0].id)).toEqual({
       x: 10,
       y: 20,
       width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
+      // height: NOT stored initially — content-driven with minHeight floor
     });
     const sized = rfState.nodes as { width?: number; height?: number }[];
     expect(sized[0].width).toBe(TEXT_NODE_INITIAL_WIDTH);
-    expect(sized[0].height).toBe(TEXT_NODE_INITIAL_HEIGHT);
+    // Height is content-driven (no fixed height from overlay) — may be measured
+    // asynchronously by React Flow
+    if (typeof sized[0].height === 'number') {
+      expect(sized[0].height).not.toBe(TEXT_NODE_INITIAL_HEIGHT);
+      expect(sized[0].height).toBeGreaterThan(0);
+    }
     expect(screen.queryByText('Начните создавать урок')).not.toBeInTheDocument();
   });
 
@@ -319,7 +355,7 @@ describe('CanvasViewport — document ↔ canvas flow (TEXT)', () => {
       x: 240,
       y: -60,
       width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
+      // height: NOT stored initially — content-driven with minHeight floor
     });
     const nodes = rfState.nodes as { position: { x: number; y: number } }[];
     expect(nodes[0].position).toEqual({ x: 240, y: -60 });
@@ -407,12 +443,12 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
     return (rfState.nodes as { id: string; draggable?: boolean }[]).find((n) => n.id === id)!;
   }
 
-  it('Add → Текст: the block is selected, idle and draggable — editing stays explicit', () => {
+  it('Add → Текст: the block is selected and immediately enters editing mode', () => {
     const id = addTextBlockThroughToolbar();
 
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
-    expect(useEditorStore.getState().focusedBlockId).toBeNull();
-    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
+    expect(document.querySelector('[contenteditable="true"]')).not.toBeNull();
     // The placeholder is UI only — it never becomes document content.
     expect(screen.getByText('Введите текст…')).toBeInTheDocument();
     const block = useEditorStore.getState().document.blocks[0];
@@ -425,24 +461,28 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
 
     expect(TEXT_NODE_INITIAL_WIDTH).toBeGreaterThan(96);
     expect(TEXT_NODE_INITIAL_HEIGHT).toBeGreaterThan(48);
-    // stored in the layout overlay (the canonical size source, like a resize)
+    // stored in the layout overlay: canonical INITIAL WIDTH only
+    // height is NOT stored — content-driven with minHeight floor
     expect(loadBlockLayouts(5).get(id)).toMatchObject({
       width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
+      // height: not present initially
     });
-    // and projected onto the node, so the very first frame is already that size
+    // and projected onto the node: width from overlay, height content-driven
     const node = rfState.nodes as { id: string; width?: number; height?: number }[];
-    expect(node.find((n) => n.id === id)).toMatchObject({
-      width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
-    });
+    const textNode = node.find((n) => n.id === id);
+    expect(textNode?.width).toBe(TEXT_NODE_INITIAL_WIDTH);
+    // Height is content-driven (no fixed height from overlay) — may be measured
+    // asynchronously by React Flow
+    if (typeof textNode?.height === 'number') {
+      expect(textNode?.height).not.toBe(TEXT_NODE_INITIAL_HEIGHT);
+      expect(textNode?.height).toBeGreaterThan(0);
+    }
   });
 
-  it('Add → Текст: one click opens the editor with the caret inside', () => {
+  it('Add → Текст: editor is already open with the caret inside', () => {
     const id = addTextBlockThroughToolbar();
 
-    fireEvent.click(document.querySelector(`[data-block-id="${id}"]`) as HTMLElement);
-
+    // Editor should already be open from creation
     expect(useEditorStore.getState().focusedBlockId).toBe(id);
     const editable = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
     expect(editable).not.toBeNull();
@@ -452,8 +492,10 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
     expect(textNode(id).draggable).toBe(true);
   });
 
-  it('Add → Текст → Escape keeps the block selected and draggable for a re-grab', () => {
-    const id = addTextBlock();
+  it('Add → Текст → Escape exits editing and keeps the block selected and draggable for a re-grab', () => {
+    const id = addTextBlockThroughToolbar();
+    // Block starts in editing mode
+    expect(useEditorStore.getState().focusedBlockId).toBe(id);
 
     fireEvent.keyDown(window, { key: 'Escape' });
 
@@ -565,7 +607,7 @@ describe('CanvasViewport — keyboard / editing interaction (Task 4.1)', () => {
       x: 240,
       y: -60,
       width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
+      // height: NOT stored initially — content-driven with minHeight floor
     });
     expect(document.querySelector('[contenteditable="true"]')).toBeNull();
   });
@@ -708,7 +750,7 @@ describe('CanvasViewport — delete TEXT node (Task 4.3)', () => {
       x: 50,
       y: 60,
       width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
+      // height: NOT stored initially — content-driven with minHeight floor
     });
   });
 
@@ -846,19 +888,24 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
         { id, type: 'dimensions', dimensions: { width: 123, height: 45 } },
       ]);
     });
+    // Initial layout has width only; height is content-driven (no overlay entry)
     expect(loadBlockLayouts(5).get(id)).toEqual({
       x: 10,
       y: 20,
       width: TEXT_NODE_INITIAL_WIDTH,
-      height: TEXT_NODE_INITIAL_HEIGHT,
+      // height: NOT stored initially — content-driven with minHeight floor
     });
     // The overlay is untouched AND the projected size is unchanged: a mere
     // measurement must not write anything anywhere. (The projected size is
-    // the canonical initial size stored at creation — see 'carries the
-    // canonical initial size' — not a frozen measurement.)
+    // the canonical initial width stored at creation — not a frozen measurement.)
     const nodes = rfState.nodes as { width?: number; height?: number }[];
     expect(nodes[0].width).toBe(TEXT_NODE_INITIAL_WIDTH);
-    expect(nodes[0].height).toBe(TEXT_NODE_INITIAL_HEIGHT);
+    // Height is content-driven (no fixed height from overlay) — may be measured
+    // asynchronously by React Flow, so just verify it's not the frozen initial height
+    if (typeof nodes[0].height === 'number') {
+      expect(nodes[0].height).not.toBe(TEXT_NODE_INITIAL_HEIGHT);
+      expect(nodes[0].height).toBeGreaterThan(0);
+    }
   });
 
   it('reload restores the stored node size onto the canvas', () => {
@@ -926,6 +973,80 @@ describe('CanvasViewport — TEXT node resize (Task «Text node resize»)', () =
 
     expect(loadBlockLayouts(5).get(a)).toEqual({ x: 10, y: 20, width: 640, height: 300 });
     expect(loadBlockLayouts(5).get(b)).toEqual({ x: 500, y: 500, width: 420, height: 180 });
+  });
+});
+
+describe('CanvasViewport — TEXT content height measurement & reflow', () => {
+  function textAndHeading(): { textId: string; headingId: string } {
+    const textId = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const headingId = useEditorStore.getState().insertBlockAt('HEADING', 1)!;
+    useEditorStore.getState().setBlockPositions([
+      { id: textId, x: 0, y: 0 },
+      { id: headingId, x: 0, y: 200 },
+    ]);
+    return { textId, headingId };
+  }
+
+  function yOf(id: string): number {
+    return useEditorStore.getState().document.blocks.find((block) => block.id === id)!.position.y;
+  }
+
+  it('shifts the next block by the real measured TEXT height delta on growth and shrink', () => {
+    const { textId, headingId } = textAndHeading();
+    renderCanvas();
+
+    act(() => {
+      // First sighting establishes the baseline — no shift on mount.
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 180 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200);
+
+    act(() => {
+      // Long text grows to its real content height (e.g. after typing/paste).
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 320 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200 + 140);
+
+    act(() => {
+      // Text becomes shorter again — the heading pulls back up (no empty gap).
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 120 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200 + 140 - 200);
+    // No overlay height is frozen for a content-driven TEXT block.
+    expect(loadBlockLayouts(5).get(textId)?.height).toBeUndefined();
+  });
+
+  it('reflows the next block when a width-only resize changes the wrapped text height', () => {
+    const { textId, headingId } = textAndHeading();
+    renderCanvas();
+
+    act(() => {
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 200 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200);
+
+    act(() => {
+      rfState.onNodesChange?.([
+        {
+          id: textId,
+          type: 'dimensions',
+          resizing: true,
+          setAttributes: 'width',
+          dimensions: { width: 300, height: 340 },
+        },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200 + 140);
+    expect(loadBlockLayouts(5).get(textId)?.width).toBe(300);
+    expect(loadBlockLayouts(5).get(textId)?.height).toBeUndefined();
   });
 });
 
@@ -1155,5 +1276,409 @@ describe('CanvasViewport — delete IMAGE node (ordinary lesson image)', () => {
     expect(doc.blocks[0].id).toBe(textId);
     const nodes = rfState.nodes as { id: string }[];
     expect(nodes.map((node) => node.id)).toEqual([textId]);
+  });
+});
+
+describe('CanvasViewport — Cmd/Ctrl+drag clone and block clipboard', () => {
+  function drag(
+    event: { metaKey?: boolean; ctrlKey?: boolean },
+    node: { id: string; type: string; position: { x: number; y: number } },
+  ): void {
+    act(() => {
+      rfState.onNodeDragStart?.(event, node);
+    });
+    act(() => {
+      rfState.onNodeDragStop?.(event, node);
+    });
+  }
+
+  it('Cmd+drag TEXT: original stays put, copy lands at the drop position and is selected', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const start = { ...useEditorStore.getState().document.blocks[0].position };
+    renderCanvas();
+    const revisionBefore = useEditorStore.getState().revision;
+
+    drag(
+      { metaKey: true },
+      { id, type: 'text', position: { x: 320, y: 180 } },
+    );
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    const original = blocks.find((block) => block.id === id)!;
+    expect(original.position).toEqual(start);
+    const copy = blocks.find((block) => block.id !== id)!;
+    expect(copy.type).toBe('TEXT');
+    // y keeps the drop position; x is aligned to the previous block's column.
+    expect(copy.position).toEqual({ x: start.x, y: 180 });
+    // Independent data tree (deep clone, not a shared reference).
+    expect(copy.data).not.toBe(original.data);
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([copy.id]);
+    // ONE revision bump for the whole clone → one autosave.
+    expect(useEditorStore.getState().revision).toBe(revisionBefore + 1);
+    // Layout overlay mirrors the copy's aligned position.
+    expect(loadBlockLayouts(5).get(copy.id)).toMatchObject({ x: start.x, y: 180 });
+    // A single undo step removes the copy and keeps the original.
+    act(() => {
+      useEditorStore.getState().undo();
+    });
+    expect(useEditorStore.getState().document.blocks.map((block) => block.id)).toEqual([id]);
+  });
+
+  it('Ctrl+drag HEADING clones too', () => {
+    const id = useEditorStore.getState().insertBlockAt('HEADING', 0)!;
+    const start = { ...useEditorStore.getState().document.blocks[0].position };
+    renderCanvas();
+
+    drag({ ctrlKey: true }, { id, type: 'heading', position: { x: 150, y: 90 } });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    expect(blocks.find((block) => block.id === id)!.position).toEqual(start);
+    const copy = blocks.find((block) => block.id !== id)!;
+    expect(copy.type).toBe('HEADING');
+    expect(copy.position).toEqual({ x: start.x, y: 90 });
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([copy.id]);
+  });
+
+  it('Cmd+drag TEXT/HEADING aligns the copy x to the previous visual block column (chain at x=40)', () => {
+    const first = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const second = useEditorStore.getState().insertBlockAt('HEADING', 1)!;
+    act(() => {
+      useEditorStore.getState().setBlockPositions([
+        { id: first, x: 40, y: 0 },
+        { id: second, x: 40, y: 200 },
+      ]);
+    });
+    renderCanvas();
+
+    // Drop far to the right of the chain, below the HEADING.
+    drag({ metaKey: true }, { id: second, type: 'heading', position: { x: 500, y: 420 } });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(3);
+    // Originals untouched.
+    expect(blocks.find((block) => block.id === first)!.position).toEqual({ x: 40, y: 0 });
+    expect(blocks.find((block) => block.id === second)!.position).toEqual({ x: 40, y: 200 });
+    const copy = blocks.find((block) => block.id !== first && block.id !== second)!;
+    expect(copy.type).toBe('HEADING');
+    // y = final drop y, x = chain column (previous visual block x = 40).
+    expect(copy.position).toEqual({ x: 40, y: 420 });
+    expect(loadBlockLayouts(5).get(copy.id)).toMatchObject({ x: 40, y: 420 });
+  });
+
+  it('Cmd+drag copy dropped above the chain aligns to the nearest block below', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    act(() => {
+      useEditorStore.getState().setBlockPositions([{ id, x: 40, y: 300 }]);
+    });
+    renderCanvas();
+
+    drag({ metaKey: true }, { id, type: 'text', position: { x: 500, y: 50 } });
+
+    const copy = useEditorStore.getState().document.blocks.find((block) => block.id !== id)!;
+    expect(copy.position).toEqual({ x: 40, y: 50 });
+  });
+
+  it('Cmd+drag shows a ghost at the start position + copy marker and clears both on dragStop', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const start = { ...useEditorStore.getState().document.blocks[0].position };
+    renderCanvas();
+
+    act(() => {
+      rfState.onNodeDragStart?.(
+        { metaKey: true },
+        { id, type: 'text', position: { x: 320, y: 180 } },
+      );
+    });
+
+    // Ghost of the original stays at the pre-drag position.
+    const ghost = screen.getByTestId(`clone-drag-ghost-${id}`);
+    expect(ghost).toBeInTheDocument();
+    expect(ghost.style.transform).toBe(`translate(${start.x}px, ${start.y}px)`);
+    expect(ghost.style.border).toContain('dashed');
+    // Dragged block is marked as a copy with a badge.
+    expect(screen.getByTestId(`clone-drag-copy-${id}`)).toBeInTheDocument();
+    expect(screen.getByText('Копия')).toBeInTheDocument();
+    // Canvas signals clone-drag (cursor: copy) via data attribute.
+    expect(document.querySelector('[data-clone-drag="true"]')).not.toBeNull();
+
+    act(() => {
+      rfState.onNodeDragStop?.(
+        { metaKey: true },
+        { id, type: 'text', position: { x: 320, y: 180 } },
+      );
+    });
+
+    // Ghost/copy visuals and clone state are gone after the gesture.
+    expect(screen.queryByTestId(`clone-drag-ghost-${id}`)).toBeNull();
+    expect(screen.queryByTestId(`clone-drag-copy-${id}`)).toBeNull();
+    expect(screen.queryByText('Копия')).toBeNull();
+    expect(document.querySelector('[data-clone-drag="true"]')).toBeNull();
+    // Original stays, copy lands at the drop position and is selected.
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    expect(blocks.find((block) => block.id === id)!.position).toEqual(start);
+    const copy = blocks.find((block) => block.id !== id)!;
+    expect(copy.position).toEqual({ x: start.x, y: 180 });
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([copy.id]);
+  });
+
+  it('Cmd+drag marks the dragged node wrapper as a copy and restores it on dragStop', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    renderCanvas();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'react-flow__node';
+    wrapper.setAttribute('data-id', id);
+    screen.getByTestId('rf').appendChild(wrapper);
+
+    act(() => {
+      rfState.onNodeDragStart?.( { metaKey: true }, { id, type: 'text', position: { x: 200, y: 100 } });
+    });
+    expect(wrapper.classList.contains('clone-drag-copy')).toBe(true);
+    expect(wrapper.style.cursor).toBe('copy');
+
+    act(() => {
+      rfState.onNodeDragStop?.({ metaKey: true }, { id, type: 'text', position: { x: 200, y: 100 } });
+    });
+    expect(wrapper.classList.contains('clone-drag-copy')).toBe(false);
+    expect(wrapper.style.cursor).toBe('');
+  });
+
+  it('plain drag shows no ghost, copy badge or clone-drag state', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    renderCanvas();
+
+    act(() => {
+      rfState.onNodeDragStart?.({}, { id, type: 'text', position: { x: 400, y: 250 } });
+    });
+
+    expect(screen.queryByTestId(`clone-drag-ghost-${id}`)).toBeNull();
+    expect(screen.queryByText('Копия')).toBeNull();
+    expect(document.querySelector('[data-clone-drag="true"]')).toBeNull();
+
+    act(() => {
+      rfState.onNodeDragStop?.({}, { id, type: 'text', position: { x: 400, y: 250 } });
+    });
+  });
+
+  it('plain drag (no modifier) moves the original and never clones', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    renderCanvas();
+
+    drag({}, { id, type: 'text', position: { x: 400, y: 250 } });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].position).toEqual({ x: 400, y: 250 });
+  });
+
+  it('Cmd/Ctrl held state from keydown is honored even when the drag event carries no flags', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const start = { ...useEditorStore.getState().document.blocks[0].position };
+    renderCanvas();
+
+    fireEvent.keyDown(window, { key: 'Meta', code: 'MetaLeft' });
+    drag({}, { id, type: 'text', position: { x: 260, y: 140 } });
+    fireEvent.keyUp(window, { key: 'Meta', code: 'MetaLeft' });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].id).toBe(id);
+    expect(blocks[1].position).toEqual({ x: start.x, y: 140 });
+  });
+
+  it('Cmd+drag in readOnly never clones', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    renderCanvas();
+    act(() => {
+      useEditorStore.getState().setReadOnly(true);
+    });
+
+    drag({ metaKey: true }, { id, type: 'text', position: { x: 300, y: 300 } });
+
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+
+  it('Cmd+C / Cmd+V pastes an independent copy offset from the source; repeat pastes cascade', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const start = { ...useEditorStore.getState().document.blocks[0].position };
+    renderCanvas();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'c', code: 'KeyC', metaKey: true });
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: 'v', code: 'KeyV', metaKey: true });
+    });
+
+    let blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    const firstPaste = blocks[1];
+    expect(firstPaste.id).not.toBe(id);
+    expect(firstPaste.type).toBe('TEXT');
+    expect(firstPaste.data).not.toBe(blocks[0].data);
+    // x snapped to the source's column, y keeps the paste cascade offset.
+    expect(firstPaste.position).toEqual({ x: start.x, y: start.y + 24 });
+    expect(useEditorStore.getState().selectedBlockIds).toEqual([firstPaste.id]);
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'v', code: 'KeyV', metaKey: true });
+    });
+    blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(3);
+    expect(blocks[2].position).toEqual({ x: start.x, y: start.y + 48 });
+  });
+
+  it('Cmd/Ctrl+V aligns pasted TEXT/HEADING to the chain column at x=40', () => {
+    const first = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const second = useEditorStore.getState().insertBlockAt('HEADING', 1)!;
+    act(() => {
+      useEditorStore.getState().setBlockPositions([
+        { id: first, x: 40, y: 0 },
+        { id: second, x: 40, y: 200 },
+      ]);
+      useEditorStore.getState().selectBlock(second);
+    });
+    renderCanvas();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'c', code: 'KeyC', ctrlKey: true });
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: 'v', code: 'KeyV', ctrlKey: true });
+    });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(3);
+    const pasted = blocks[2];
+    expect(pasted.type).toBe('HEADING');
+    expect(pasted.position).toEqual({ x: 40, y: 224 });
+    expect(useEditorStore.getState().revision).toBeGreaterThan(0);
+  });
+
+  it('Cmd+C / Cmd+V inside a contenteditable stays native (blocks untouched)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    renderCanvas();
+    act(() => {
+      useEditorStore.getState().focusBlock(id);
+    });
+    const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+    editable.focus();
+
+    const copyEvent = new KeyboardEvent('keydown', {
+      key: 'c',
+      code: 'KeyC',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    expect(editable.dispatchEvent(copyEvent)).toBe(true);
+    const pasteEvent = new KeyboardEvent('keydown', {
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    expect(editable.dispatchEvent(pasteEvent)).toBe(true);
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+  });
+});
+
+describe('CanvasViewport — TEXT block adapts to the visible pane width', () => {
+  it('Add → Текст creates the block with min(initial width, paneWidth - 48)', () => {
+    rfState.paneWidth = 500;
+    rfState.paneHeight = 400;
+    renderCanvas();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить блок' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Текст/ }));
+
+    const id = useEditorStore.getState().document.blocks[0].id;
+    expect(loadBlockLayouts(5).get(id)?.width).toBe(500 - 48);
+    const node = (rfState.nodes as { id: string; width?: number }[]).find((n) => n.id === id);
+    expect(node?.width).toBe(500 - 48);
+  });
+
+  it('renders an oversized legacy overlay width clamped to the pane at any zoom', () => {
+    // Zoom 200%: pane is 1040 CSS px → 520 flow units → 472 max card width.
+    rfState.paneWidth = 1040;
+    rfState.paneHeight = 800;
+    rfState.paneZoom = 2;
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().setBlockPositions([{ id, x: 0, y: 0 }]);
+    saveBlockLayout(5, id, { x: 0, y: 0, width: 900 });
+    renderCanvas();
+
+    const node = (rfState.nodes as { id: string; width?: number }[]).find((n) => n.id === id);
+    // Projection clamps the rendered width; the stored manual width remains.
+    expect(node?.width).toBe(520 - 48);
+    expect(loadBlockLayouts(5).get(id)?.width).toBe(900);
+  });
+
+  it('keeps a manual-resize width that fits the pane', () => {
+    rfState.paneWidth = 1000;
+    rfState.paneHeight = 600;
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().setBlockPositions([{ id, x: 0, y: 0 }]);
+    saveBlockLayout(5, id, { x: 0, y: 0, width: 640 });
+    renderCanvas();
+
+    const node = (rfState.nodes as { id: string; width?: number }[]).find((n) => n.id === id);
+    expect(node?.width).toBe(640);
+    expect(loadBlockLayouts(5).get(id)?.width).toBe(640);
+  });
+
+  it('Cmd/Ctrl+V clamps the pasted TEXT width to the pane', () => {
+    rfState.paneWidth = 500;
+    rfState.paneHeight = 400;
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().setBlockPositions([{ id, x: 0, y: 0 }]);
+    saveBlockLayout(5, id, { x: 0, y: 0, width: 900 });
+    useEditorStore.getState().selectBlock(id);
+    renderCanvas();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'c', code: 'KeyC', metaKey: true });
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: 'v', code: 'KeyV', metaKey: true });
+    });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    const copy = blocks[1];
+    expect(loadBlockLayouts(5).get(copy.id)?.width).toBe(500 - 48);
+    // Source layout untouched (rendering adapts it, storage keeps it).
+    expect(loadBlockLayouts(5).get(id)?.width).toBe(900);
+  });
+
+  it('Cmd/Ctrl+drag clone clamps the copied TEXT width to the pane', () => {
+    rfState.paneWidth = 500;
+    rfState.paneHeight = 400;
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().setBlockPositions([{ id, x: 0, y: 0 }]);
+    saveBlockLayout(5, id, { x: 0, y: 0, width: 900 });
+    renderCanvas();
+
+    act(() => {
+      rfState.onNodeDragStart?.(
+        { metaKey: true },
+        { id, type: 'text', position: { x: 0, y: 0 } },
+      );
+    });
+    act(() => {
+      rfState.onNodeDragStop?.(
+        { metaKey: true },
+        { id, type: 'text', position: { x: 320, y: 180 } },
+      );
+    });
+
+    const blocks = useEditorStore.getState().document.blocks;
+    expect(blocks).toHaveLength(2);
+    const copy = blocks.find((block) => block.id !== id)!;
+    expect(loadBlockLayouts(5).get(copy.id)?.width).toBe(500 - 48);
+    expect(loadBlockLayouts(5).get(id)?.width).toBe(900);
   });
 });

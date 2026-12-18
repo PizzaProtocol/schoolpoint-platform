@@ -11,6 +11,8 @@ import type {
   InlineNode,
   BlockChildNode,
   InlineTextNode,
+  ListNode,
+  ListItemNode,
 } from '../../lesson-editor/model/types';
 import { CALLOUT_DEFINITIONS } from '../../lesson-editor/model/calloutRegistry';
 import { INLINE_ICONS } from '../../lesson-editor/model/inlineIconRegistry';
@@ -21,6 +23,8 @@ import type {
   ExportInlineNode,
   ExportInlineMark,
   ExportTextNode,
+  ExportListItem,
+  ExportListNode,
 } from '../types/ExportDocument';
 import { resolveAssetToDataUrl } from '../assetResolver';
 
@@ -92,6 +96,13 @@ function mapBlockChild(child: BlockChildNode): ExportBlockChild | null {
       return { type: 'paragraph', children: [{ type: 'text', text: '' }] };
     }
     return { type: 'paragraph', children };
+  }
+  if (child.type === 'list') {
+    const items: ExportListItem[] = child.items.map((item) => ({
+      type: 'list-item',
+      children: mapChildren(item.children),
+    }));
+    return { type: 'list', ordered: child.ordered, items };
   }
   return mapInlineNode(child);
 }

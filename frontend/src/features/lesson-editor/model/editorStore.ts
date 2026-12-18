@@ -17,10 +17,24 @@ import { createBlock } from '../registry/blockRegistry';
 import { ensureBlocksRegistered } from '../registry/index';
 import { cloneBlock, cloneBlockChildren, cloneInlineNodes, createBlockId, defaultBlockPosition, isLocalOnlyBlock } from './adapters';
 import { usePdfPanelStore } from './pdfPanelStore';
-import { DEFAULT_BLOCK_POSITION, PLACEMENT_STEP, shiftBlocksBelow } from './blockLayout';
+import {
+  DEFAULT_BLOCK_POSITION,
+  PLACEMENT_STEP,
+  dockBlockToNeighbour,
+  moveBlockDown as moveBlockDownInOrder,
+  moveBlockUp as moveBlockUpInOrder,
+  shiftBlocksBelow,
+} from './blockLayout';
 import { inlineNodesHaveContent } from './textAst';
 import type { DrawingBlockContent } from './drawing';
 import { splitStrokesByEraser } from './drawing';
+
+export {
+  canMoveBlockDown,
+  canMoveBlockUp,
+  moveBlockUp,
+  moveBlockDown,
+} from './blockLayout';
 
 export const MAX_BLOCKS = 128;
 
@@ -125,6 +139,14 @@ interface EditorActions {
    * untouched. Selection/focus survive only if
    * the ids still exist in the new document.
    *
+   * Dirty-document protection (H4 regression): a passive apply (background
+   * refetch, cached/late server snapshot) must NEVER overwrite local
+   * unsaved edits — added TEXT, a committed IMAGE `assetId`, etc. When
+   * `isDirty === true`, `setDocument` without `{ force: true }` is a full
+   * no-op. Only an explicit server load (`force: true`, e.g. conflict
+   * resolution "load server version") replaces a dirty document. Clean
+   * documents still receive same-id content updates (assetId, text, width).
+   *
    * Local-only shell preservation: a server snapshot can never contain
    * asset-less IMAGE/AUDIO/PDF shells (the save path omits them, the load
    * path drops them), so without protection every passive apply — own-save
@@ -135,12 +157,16 @@ interface EditorActions {
    * original relative order, and the document stays dirty while they exist
    * (server-unknown bytes remain). `force` replaces wholesale.
    *
-   * Hydration-loop guard: when the incoming document has the same shape
-   * (schemaVersion + length + ordered block ids) the call is a no-op — no
-   * `set` call, so subscribers (CanvasViewport) are never notified and a
-   * RENDER → LOAD_EFFECT → setDocument → RENDER chain cannot form. Pass
-   * `{ force: true }` for EXPLICIT server loads (conflict resolution
-   * "load server version"), where same-shape content must still apply.
+   * Hydration-loop guard: when the incoming document is content-identical
+   * to the current one (same schemaVersion, same ordered block ids/types and
+   * deep-equal block content) the call is a no-op — no `set` call, so
+   * subscribers (CanvasViewport) are never notified and a
+   * RENDER → LOAD_EFFECT → setDocument → RENDER chain cannot form. Identity
+   * is NOT enough: a same-id snapshot that changes a block's data (for
+   * example an IMAGE `assetId` finally present in the server draft while the
+   * local block is still an asset-less shell) must apply. Pass `{ force: true }`
+   * for EXPLICIT server loads where even byte-identical content must replace
+   * the local document reference (conflict resolution "load server version").
    */
   setDocument: (document: EditorDocument, options?: { force?: boolean }) => void;
   reset: () => void;
@@ -150,6 +176,15 @@ interface EditorActions {
   insertBlock: (type: LessonBlockType, atIndex?: number) => string | null;
   insertBlockAt: (type: LessonBlockType, index: number) => string | null;
   insertExistingBlock: (block: LessonBlock, index?: number) => void;
+  /**
+   * Insert several already-built blocks in ONE document mutation (canvas
+   * Cmd/Ctrl+drag clone, Cmd/Ctrl+V paste). The blocks are appended at the end
+   * in the given order and become the new selection. ONE history entry and ONE
+   * `revision` bump → a single autosave / undo step for the whole batch.
+   * ReadOnly, an empty batch and a MAX_BLOCKS overflow are full no-ops (the
+   * batch is never inserted partially).
+   */
+  insertBlocks: (blocks: readonly LessonBlock[]) => void;
   updateBlock: (id: string, patch: (data: LessonBlock['data']) => LessonBlock['data']) => void;
   updateBlockData: (id: string, data: LessonBlock['data']) => void;
   /**
@@ -202,6 +237,53 @@ interface EditorActions {
    */
   moveBlock: (id: string, toIndex: number) => void;
   moveBlockBy: (id: string, delta: -1 | 1) => void;
+  /**
+   * One-step vertical move WITHOUT reordering the document array: docks the
+   * block under its previous VISUAL canvas neighbour (skipping DIVIDER and
+   * pinned AUDIO) and pulls the suffix under its new bottom edge. No
+   * baselineY re-stack from the top of the document. First block/unknown/
+   * readOnly are no-ops. See the pure `dockBlockToNeighbour`.
+   */
+  moveBlockUp: (
+    id: string,
+    measuredHeights?: ReadonlyMap<string, number>,
+    expandedBlockId?: string | null,
+  ) => void;
+  /**
+   * One-step vertical move WITHOUT reordering the document array: docks the
+   * block above its next VISUAL canvas neighbour (skipping DIVIDER and pinned
+   * AUDIO) and pushes the suffix down. No baselineY re-stack from the top of
+   * the document. Last block/unknown/readOnly are no-ops.
+   */
+  moveBlockDown: (
+    id: string,
+    measuredHeights?: ReadonlyMap<string, number>,
+    expandedBlockId?: string | null,
+  ) => void;
+  /**
+   * Dock a canvas block against its vertical neighbour WITHOUT reordering.
+   *
+   * «Переместить выше» (`direction = -1`) moves the card under its previous
+   * chain block (`y = prev.y + prev.height + STACK_GAP`); «Переместить ниже»
+   * (`direction = 1`) moves it above its next chain block
+   * (`y = next.y - height - STACK_GAP`). The document order is never changed —
+   * a reorder used to make the card the FIRST block, so the chain anchored it
+   * at `y = 0` above the text/heading (the reported bug). The blocks after it
+   * are re-docked under its new bottom edge; blocks before it and `x` are
+   * untouched. See the pure `dockBlockToNeighbour`.
+   *
+   * `measuredHeights` is the live rendered-height map (React Flow measurement
+   * → overlay size → floor) supplied by the caller, so an IMAGE contributes
+   * its real height instead of the 240 px placeholder. ONE revision → one
+   * autosave/undo step. Unknown id, missing neighbour, pinned AUDIO, readOnly
+   * and a no-change dock are full no-ops.
+   */
+  dockBlockVertically: (
+    id: string,
+    direction: -1 | 1,
+    measuredHeights: ReadonlyMap<string, number>,
+    expandedBlockId?: string | null,
+  ) => void;
   /** Set selection. `null` clears; unknown ids are NO-OPs (no dangling references, no state update). */
   selectBlock: (id: string | null) => void;
   /** Shift-click toggle: add the id to the selection, or remove it when already present. */
@@ -367,6 +449,73 @@ function isSameBlockData(a: LessonBlock['data'], b: LessonBlock['data']): boolea
   return true;
 }
 
+/**
+ * Deep structural equality for canonical document values (plain JSON: objects,
+ * arrays, primitives). Optional fields explicitly set to `undefined` compare
+ * equal to absent fields — the backend adapter builds `{ alt: undefined }`
+ * while the local editor may omit the key, and both serialize identically.
+ *
+ * Used by `setDocument`'s hydration guard: comparing only block ids made a
+ * same-id content update (e.g. the server snapshot finally carrying an
+ * IMAGE `assetId` while the local block is still an asset-less shell) a silent
+ * no-op. Comparing actual content keeps the loop-breaker for genuinely
+ * identical re-applies while allowing any real change through.
+ */
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
+  // Defensive handling for non-JSON values that could appear in data built by
+  // runtime code. Plain-object comparison alone would see two Dates / Maps /
+  // Sets as empty objects and report a false equality.
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    for (const [key, value] of a) {
+      if (!b.has(key) || !sameJsonValue(value, b.get(key))) return false;
+    }
+    return true;
+  }
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    for (const value of a) {
+      if (!b.has(value)) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!sameJsonValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRecord).filter((key) => aRecord[key] !== undefined);
+  const bKeys = Object.keys(bRecord).filter((key) => bRecord[key] !== undefined);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(bRecord, key)) return false;
+    if (!sameJsonValue(aRecord[key], bRecord[key])) return false;
+  }
+  return true;
+}
+
+/** Content equality for two already-validated editor documents. */
+function documentsHaveSameContent(current: EditorDocument, incoming: EditorDocument): boolean {
+  if (current.schemaVersion !== incoming.schemaVersion) return false;
+  if (current.blocks.length !== incoming.blocks.length) return false;
+  for (let i = 0; i < current.blocks.length; i += 1) {
+    const a = current.blocks[i];
+    const b = incoming.blocks[i];
+    if (a.id !== b.id || a.type !== b.type) return false;
+    if (!sameJsonValue(a, b)) return false;
+  }
+  return true;
+}
+
 /** Selection filter: keeps only ids that still exist as document blocks. */
 function pruneSelection(
   ids: readonly string[],
@@ -391,11 +540,15 @@ function hasInlineAnswer(document: EditorDocument, blockId: string, blankId: str
   return false;
 }
 
-/** Meaningful content check over split TEXT children (paragraphs + inline). */
+/** Meaningful content check over split TEXT children (paragraphs + inline + lists). */
 export function blockChildrenHaveContent(children: readonly BlockChildNode[]): boolean {
   for (const child of children) {
     if (child.type === 'paragraph') {
       if (inlineNodesHaveContent(child.children)) return true;
+    } else if (child.type === 'list') {
+      for (const item of child.items) {
+        if (blockChildrenHaveContent(item.children)) return true;
+      }
     } else if (inlineNodesHaveContent([child])) return true;
   }
   return false;
@@ -406,25 +559,36 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     ...makeInitialState(),
 
     setDocument: (document, options) => {
-      // FIX: hydration-loop breaker — skip the `set` call entirely when the
-      // FIX: incoming document has the same shape as the current one. No `set`
-      // FIX: means no subscriber notification (CanvasViewport never re-renders),
-      // FIX: so a replayed LOAD_EFFECT cannot restart the render chain. Compared
-      // FIX: by schemaVersion + length + ORDERED block ids: O(n) primitives, no
-      // FIX: JSON.stringify (slow, breaks on cyclic refs). Order matters — a
-      // FIX: reorder is a real change and must apply. Same-shape content edits
-      // FIX: still apply via `{ force: true }` (explicit server loads); passive
-      // FIX: hydration of same-shape data is always a replay, never new state.
-      // FIX: `revision` is intentionally NOT bumped here (it is the autosave
-      // FIX: driver — bumping on hydration would fire a spurious PUT) and
-      // FIX: `isDirty` is reset to false only on a real apply, never on skip.
+      // Passive-apply guards (in order):
+      // 1. DIRTY DOCUMENT: never overwrite unsaved local edits (typed TEXT,
+      //    freshly committed IMAGE assetId, local-only shells) with a passive
+      //    server snapshot. Explicit server loads pass `{ force: true }`.
+      // 2. HYDRATION LOOP: when the incoming document is content-equal to the
+      //    current one, skip the `set` call entirely — no subscriber
+      //    notification (CanvasViewport never re-renders), so a replayed
+      //    LOAD_EFFECT cannot restart the render chain.
+      // 3. SAME-ID CONTENT UPDATE: a clean document still accepts a snapshot
+      //    with the same ids but changed content (e.g. the server now carries
+      //    the IMAGE `assetId`/width). Order matters — a reorder is a real
+      //    change and must apply. `{ force: true }` applies even byte-identical
+      //    content (explicit server load / conflict resolution).
+      // `revision` is intentionally NOT bumped here (it is the autosave
+      // driver — bumping on hydration would fire a spurious PUT) and
+      // `isDirty` is reset to false only on a real apply, never on skip.
       const current = get().document;
-      const sameShape =
-        current.schemaVersion === document.schemaVersion &&
-        current.blocks.length === document.blocks.length &&
-        current.blocks.every((block, index) => block.id === document.blocks[index].id);
-      if (sameShape && options?.force !== true) {
-        return;
+      if (options?.force !== true) {
+        // A passive server snapshot (background refetch / stale cache / own
+        // save echo) must never discard unsaved local edits. Without this
+        // guard a same-id snapshot whose content differs (e.g. an older
+        // server draft without the freshly typed TEXT or without the IMAGE
+        // assetId) would be applied and the user's work would vanish.
+        // Explicit server loads pass `{ force: true }`.
+        if (get().isDirty) {
+          return;
+        }
+        if (documentsHaveSameContent(current, document)) {
+          return;
+        }
       }
       // Local-only shells (asset-less IMAGE/FILE/AUDIO/PDF/EPUB — the backend
       // can neither store nor return them) survive a passive server-snapshot
@@ -532,6 +696,26 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         history: historyManager.push(nextDocument),
         selectedBlockId: block.id,
         selectedBlockIds: [block.id],
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+    insertBlocks: (blocksToInsert) => {
+      const state = get();
+      if (state.readOnly) return;
+      if (blocksToInsert.length === 0) return;
+      // Store invariant: never exceed MAX_BLOCKS — the whole batch is rejected
+      // (never a partial insert that would skew selection/undo symmetry).
+      if (state.document.blocks.length + blocksToInsert.length > MAX_BLOCKS) return;
+      const blocks = [...state.document.blocks, ...blocksToInsert];
+      const ids = blocksToInsert.map((block) => block.id);
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        selectedBlockId: ids[ids.length - 1],
+        selectedBlockIds: ids,
         isDirty: true,
         revision: state.revision + 1,
       });
@@ -816,6 +1000,65 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       get().moveBlock(id, target);
     },
 
+    moveBlockUp: (id, measuredHeights = new Map(), expandedBlockId = null) => {
+      const state = get();
+      if (state.readOnly) return;
+      const blocks = moveBlockUpInOrder(
+        state.document.blocks,
+        id,
+        measuredHeights,
+        expandedBlockId,
+      );
+      if (blocks === state.document.blocks) return;
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+    moveBlockDown: (id, measuredHeights = new Map(), expandedBlockId = null) => {
+      const state = get();
+      if (state.readOnly) return;
+      const blocks = moveBlockDownInOrder(
+        state.document.blocks,
+        id,
+        measuredHeights,
+        expandedBlockId,
+      );
+      if (blocks === state.document.blocks) return;
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+    dockBlockVertically: (id, direction, measuredHeights, expandedBlockId = null) => {
+      const state = get();
+      if (state.readOnly) return;
+      const blocks = dockBlockToNeighbour(
+        state.document.blocks,
+        id,
+        direction,
+        expandedBlockId,
+        measuredHeights,
+      );
+      if (blocks === state.document.blocks) return; // unknown id / no neighbour / no-op
+      const nextDocument = { ...state.document, blocks };
+      set({
+        document: nextDocument,
+        history: historyManager.push(nextDocument),
+        isDirty: true,
+        revision: state.revision + 1,
+      });
+    },
+
+
     convertTextToMath: (sourceId, before, after, latex, mode = 'selection', mergeBefore = false, mergeAfter = false) => {
       ensureBlocksRegistered();
       const state = get();
@@ -884,7 +1127,15 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           for (const [k, v] of Object.entries(sourceBlanks)) if (remaining.has(k)) filtered[k] = v;
           if (Object.keys(filtered).length > 0) blanksPatch = filtered;
         }
-        blocks.splice(index, 1, { ...source, data: { children: sourceChildren, ...(blanksPatch ? { blanks: blanksPatch } : {}) } } as LessonBlock);
+        // Preserve the source TEXT data fields (blanks filter below, hide
+        // settings stay untouched): converting a fragment to MATH must not
+        // silently reset how the remaining text is hidden in the viewer.
+        const sourceData: Record<string, unknown> =
+          source.type === 'TEXT' ? { ...(source.data as unknown as Record<string, unknown>) } : {};
+        const nextTextData: Record<string, unknown> = { ...sourceData, children: sourceChildren };
+        if (blanksPatch) nextTextData.blanks = blanksPatch;
+        else delete nextTextData.blanks;
+        blocks.splice(index, 1, { ...source, data: nextTextData } as LessonBlock);
         // When !removeSource we always have partial content — insert MATH
         // after the TEXT if before is non-empty (preserving order), else before it.
         const keepBefore = !beforeEmpty;
@@ -1110,9 +1361,12 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         const nextBlanks = { ...(block.data.blanks ?? {}) };
         delete nextBlanks[blankId];
         const blanksToStore = Object.keys(nextBlanks).length > 0 ? nextBlanks : undefined;
+        const nextData: import('./types').TextBlockData = { ...block.data, children: nextChildren };
+        if (blanksToStore) nextData.blanks = blanksToStore;
+        else delete nextData.blanks;
         const nextBlock = {
           ...block,
-          data: { children: nextChildren, ...(blanksToStore ? { blanks: blanksToStore } : {}) },
+          data: nextData,
         } as import('./types').TextBlock;
         const blocks = [...state.document.blocks];
         blocks[idx] = nextBlock;

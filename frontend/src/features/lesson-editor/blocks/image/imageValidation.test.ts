@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_IMAGE_BYTES,
+  decodeImageDimensions,
   imageValidationMessage,
   validateImageFileMeta,
 } from './imageValidation';
@@ -15,6 +16,7 @@ describe('validateImageFileMeta', () => {
   it.each([
     ['photo.png', 'image/png'],
     ['photo.JPG', 'image/jpeg'],
+    ['photo.jpg', 'image/jpg'],
     ['photo.jpeg', 'image/jpeg'],
     ['diagram.webp', 'image/webp'],
   ])('accepts %s (%s)', (name, type) => {
@@ -57,5 +59,35 @@ describe('validateImageFileMeta', () => {
   it('produces human-readable messages', () => {
     expect(imageValidationMessage({ kind: 'unsupported-type' })).toContain('PNG');
     expect(imageValidationMessage({ kind: 'oversize', maxBytes: MAX_IMAGE_BYTES })).toContain('10');
+  });
+});
+
+describe('decodeImageDimensions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to HTMLImageElement when createImageBitmap rejects a valid file', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('unsupported')));
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      naturalWidth = 640;
+      naturalHeight = 480;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:decode-test'),
+      revokeObjectURL: vi.fn(),
+    });
+
+    await expect(decodeImageDimensions(new Blob(['image-bytes']))).resolves.toEqual({
+      width: 640,
+      height: 480,
+    });
   });
 });

@@ -562,9 +562,11 @@ export const useTaskEditorStore = createWithEqualityFn<TaskEditorState>((set) =>
         for (const child of node.data.children) {
           if (child.type === 'paragraph') {
             mergedInlineChildren.push(...child.children);
-          } else {
+          } else if (child.type === 'text' || child.type === 'link' || child.type === 'inline-answer' || child.type === 'inline-highlight' || child.type === 'inline-icon') {
+            // Only inline nodes are valid here; skip lists and other block-level nodes
             mergedInlineChildren.push(child);
           }
+          // Note: ListNode and other block-level nodes are not supported in task editor inline context
         }
         if (index < textNodesToMerge.length - 1) {
           mergedInlineChildren.push({ type: 'text', text: ' ' });

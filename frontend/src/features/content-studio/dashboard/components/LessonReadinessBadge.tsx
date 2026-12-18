@@ -1,5 +1,6 @@
 import React from 'react';
-import { Box, Typography } from '@mui/material';
+import { Box, LinearProgress, Typography } from '@mui/material';
+import { lessonProgressText, lessonProgressView } from '../readiness';
 import type { LessonReadinessSummary } from '../../lessons/types/LessonReadiness';
 
 interface LessonReadinessBadgeProps {
@@ -30,7 +31,7 @@ export const LessonReadinessBadge: React.FC<LessonReadinessBadgeProps> = ({ summ
 
   let status: string;
   let color: 'success.main' | 'warning.main';
-  let detail: string | null = null;
+  let detail: string;
 
   if (!systemReady) {
     status = 'Не готов';
@@ -56,27 +57,44 @@ export const LessonReadinessBadge: React.FC<LessonReadinessBadgeProps> = ({ summ
   }
 
   const authorNote = !systemReady && authorReady ? ' · автором подтверждено' : null;
+  const progress = lessonProgressView(summary);
+  const requiredValue = summary.required ?? 0;
+  const progressText = lessonProgressText(summary);
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-      <Box
-        sx={{
-          width: 6,
-          height: 6,
-          borderRadius: '50%',
-          bgcolor: color,
-          flexShrink: 0,
-        }}
-      />
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-      >
-        {status}
-        {detail != null ? ` · ${detail}` : null}
-        {authorNote}
-      </Typography>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 6,
+            height: 6,
+            borderRadius: '50%',
+            bgcolor: color,
+            flexShrink: 0,
+          }}
+        />
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        >
+          {status}
+          {` · ${detail}`}
+          {authorNote}
+        </Typography>
+      </Box>
+      {progress != null && progressText != null && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+          <LinearProgress
+            variant="determinate"
+            value={requiredValue === 0 ? 0 : progress.barValue}
+            sx={{ width: 56, height: 4, borderRadius: 2 }}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+            {progressText}
+          </Typography>
+        </Box>
+      )}
     </Box>
   );
 };

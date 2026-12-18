@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   STACK_GAP,
+  TEXT_BLOCK_PANE_MARGIN,
   alignBlocksVertically,
   areLayoutMapsEqual,
   AUDIO_ORIGIN_POSITION,
   audioFlowWidth,
   audioInitialBase,
+  clampTextBlockWidth,
   clearBlockLayouts,
+  maxTextBlockFlowWidth,
   COLLAPSED_PDF_HEIGHT,
   computeVerticalStackCorrections,
   createSettlePoll,
@@ -21,6 +24,7 @@ import {
   placeBelowRect,
   removeBlockLayout,
   resolveContentHeightShift,
+  resolveCopyColumnX,
   saveBlockLayout,
   shiftBlocksBelow,
   VERTICAL_FLOW_GAP,
@@ -497,44 +501,46 @@ describe('blockLayout — alignBlocksVertically (Snap-to-previous chain)', () =>
   const audioAt = (y: number) => mkBlock('AUDIO', 300, y);
   const textAt = (y: number) => mkBlock('TEXT', 50, y);
 
-  it('collapsed PDF → audio snaps to y = 0 + 48 + 16 with x = 0', () => {
+  it('collapsed PDF → audio snaps to y = 0 + 48 + 16 and aligns both to the first block x', () => {
+    // Visual order: PDF (y=999) first, then AUDIO (y=1500).
+    // The whole chain joins the first block's column (x = 120).
     const blocks = [pdfAt(999), audioAt(1500)];
     const next = alignBlocksVertically(blocks, null, new Map());
-    expect(next[0].position).toEqual({ x: 0, y: 0 });
-    expect(next[1].position).toEqual({ x: 0, y: 0 + 48 + 16 });
+    expect(next[0].position).toEqual({ x: 120, y: 0 });
+    expect(next[1].position).toEqual({ x: 120, y: 0 + 48 + 16 });
   });
 
-  it('expanded PDF (measured 700) → audio snaps to y = 0 + 700 + 16', () => {
+  it('expanded PDF (measured 700) → audio snaps to y = 0 + 700 + 16 and aligns x', () => {
     const pdf = pdfAt(0);
     const audio = audioAt(64);
     const next = alignBlocksVertically([pdf, audio], pdf.id, new Map([[pdf.id, 700]]));
-    expect(next[0].position).toEqual({ x: 0, y: 0 });
-    expect(next[1].position).toEqual({ x: 0, y: 0 + 700 + 16 });
+    expect(next[0].position).toEqual({ x: 120, y: 0 });
+    expect(next[1].position).toEqual({ x: 120, y: 0 + 700 + 16 });
   });
 
-  it('expanded PDF without measurement falls back to 700', () => {
+  it('expanded PDF without measurement falls back to 700, aligns x', () => {
     const pdf = pdfAt(0);
     const audio = audioAt(64);
     const next = alignBlocksVertically([pdf, audio], pdf.id, new Map());
-    expect(next[1].position).toEqual({ x: 0, y: 716 });
+    expect(next[1].position).toEqual({ x: 120, y: 716 });
   });
 
-  it('collapse pulls the chain back up (716 → 64)', () => {
+  it('collapse pulls the chain back up (716 → 64), aligns x', () => {
     const pdf = pdfAt(0);
     const audio = audioAt(716);
     const next = alignBlocksVertically([pdf, audio], null, new Map());
-    expect(next[1].position).toEqual({ x: 0, y: 64 });
+    expect(next[1].position).toEqual({ x: 120, y: 64 });
   });
 
-  it('a third block snaps under the audio (audio height 64 without measurement)', () => {
+  it('a third block snaps under the audio (audio height 64 without measurement), aligns x', () => {
     const pdf = pdfAt(0);
     const audio = audioAt(64);
     const text = textAt(900);
     const next = alignBlocksVertically([pdf, audio, text], null, new Map());
-    expect(next[2].position).toEqual({ x: 0, y: 64 + 64 + 16 });
+    expect(next[2].position).toEqual({ x: 120, y: 64 + 64 + 16 });
   });
 
-  it('uses live measurements when present (render truth wins)', () => {
+  it('uses live measurements when present (render truth wins), aligns x', () => {
     const pdf = pdfAt(0);
     const audio = audioAt(64);
     const text = textAt(200);
@@ -547,29 +553,41 @@ describe('blockLayout — alignBlocksVertically (Snap-to-previous chain)', () =>
       ]),
     );
     // audio measured 120 → text at 64 + 120 + 16.
-    expect(next[1].position).toEqual({ x: 0, y: 64 });
-    expect(next[2].position).toEqual({ x: 0, y: 64 + 120 + 16 });
+    // Visual order: pdf(y=0), audio(y=64), text(y=200); all share x=120.
+    expect(next[0].position).toEqual({ x: 120, y: 0 });
+    expect(next[1].position).toEqual({ x: 120, y: 64 });
+    expect(next[2].position).toEqual({ x: 120, y: 64 + 120 + 16 });
   });
 
-  it('keeps document order (never re-sorts by y) and forces one column', () => {
+  it('processes in visual order, preserves document order and aligns to the first block x', () => {
+    // text at y=0 first visually → its x (50) is the shared chain column.
     const text = textAt(0);
     const pdf = pdfAt(5000);
     const next = alignBlocksVertically([text, pdf], null, new Map());
     expect(next[0].id).toBe(text.id);
-    expect(next[0].position).toEqual({ x: 0, y: 0 });
-    // TEXT floor is 120 → pdf at 0 + 120 + 16.
-    expect(next[1].position).toEqual({ x: 0, y: 136 });
+    expect(next[0].position).toEqual({ x: 50, y: 0 });
+    // TEXT floor is 120 → pdf at 0 + 120 + 16, in the same column.
+    expect(next[1].position).toEqual({ x: 50, y: 136 });
   });
 
-  it('skips pinned AUDIO (untouched, consumes no chain space)', () => {
+  it('skips pinned AUDIO (untouched, consumes no chain space), aligns the chain x', () => {
     const pdf = pdfAt(0);
     const pinned = mkBlock('AUDIO', 300, 999, { pinned: true });
     const text = textAt(500);
     const next = alignBlocksVertically([pdf, pinned, text], null, new Map());
     expect(next[1]).toBe(pinned);
     expect(next[1].position).toEqual({ x: 300, y: 999 });
-    // text stacks right under the pdf as if the pinned block did not exist.
-    expect(next[2].position).toEqual({ x: 0, y: 64 });
+    // Visual order: pdf(y=0), text(y=500), pinned(y=999 but skipped)
+    // text stacks right under the pdf in pdf's column (x=120).
+    expect(next[2].position).toEqual({ x: 120, y: 64 });
+  });
+
+  it('uses x = 0 when the first visual block is still at the default unplaced origin', () => {
+    const first = mkBlock('TEXT', DEFAULT_BLOCK_POSITION.x, DEFAULT_BLOCK_POSITION.y);
+    const second = mkBlock('TEXT', 80, 500);
+    const next = alignBlocksVertically([first, second], null, new Map());
+    expect(next[0].position).toEqual({ x: 0, y: 0 });
+    expect(next[1].position).toEqual({ x: 0, y: 136 });
   });
 
   it('returns the same reference when nothing moved; [] stays []', () => {
@@ -780,5 +798,67 @@ describe('paintedCardFlowSize (overlay card screen px → flow units)', () => {
     expect(paintedCardFlowSize(640, 700, 0)).toBeUndefined();
     expect(paintedCardFlowSize(640, 700, -0.5)).toBeUndefined();
     expect(paintedCardFlowSize(640, 700, Number.NaN)).toBeUndefined();
+  });
+});
+
+describe('blockLayout — resolveCopyColumnX (clone/paste column alignment)', () => {
+  function blockAt(id: string, x: number, y: number): import('./types').LessonBlock {
+    return {
+      id,
+      type: 'TEXT',
+      version: 1,
+      position: { x, y },
+      data: { children: [] },
+    } as unknown as import('./types').LessonBlock;
+  }
+
+  it('returns the x of the nearest block above targetY (visual order, not array order)', () => {
+    const blocks = [blockAt('t2', 40, 300), blockAt('t1', 40, 0), blockAt('t3', 999, 500)];
+    expect(resolveCopyColumnX(blocks, 320)).toBe(40);
+    expect(resolveCopyColumnX(blocks, 350)).toBe(40);
+  });
+
+  it('uses the nearest block below when the copy lands above every block', () => {
+    const blocks = [blockAt('a', 80, 200), blockAt('b', 40, 100)];
+    expect(resolveCopyColumnX(blocks, 20)).toBe(40);
+  });
+
+  it('falls back to the left-flush column x = 0 when there is no neighbour', () => {
+    expect(resolveCopyColumnX([], 100)).toBe(0);
+    expect(resolveCopyColumnX([blockAt('a', 40, 0)], Number.NaN)).toBe(0);
+  });
+
+  it('uses a block at the exact same y as the previous neighbour', () => {
+    expect(resolveCopyColumnX([blockAt('a', 42, 100)], 100)).toBe(42);
+  });
+});
+
+describe('blockLayout — TEXT width vs visible pane (clampTextBlockWidth)', () => {
+  it('caps a block wider than the pane at paneWidth - 48', () => {
+    expect(TEXT_BLOCK_PANE_MARGIN).toBe(48);
+    expect(maxTextBlockFlowWidth(520)).toBe(472);
+    expect(clampTextBlockWidth(900, 520)).toBe(472);
+    expect(clampTextBlockWidth(600, 520)).toBe(472);
+  });
+
+  it('preserves a width that already fits the pane (manual resize / paste)', () => {
+    expect(clampTextBlockWidth(300, 520)).toBe(300);
+    expect(clampTextBlockWidth(472, 520)).toBe(472);
+  });
+
+  it('scales with zoom-adjusted pane flow units and keeps a 1px floor on tiny panes', () => {
+    // Zoom 200% → pane in flow units halves.
+    expect(clampTextBlockWidth(800, 320)).toBe(320 - 48);
+    expect(clampTextBlockWidth(900, 20)).toBe(1);
+  });
+
+  it('returns the stored width / undefined when pane geometry is unknown', () => {
+    expect(clampTextBlockWidth(600, null)).toBe(600);
+    expect(clampTextBlockWidth(600, undefined)).toBe(600);
+    expect(clampTextBlockWidth(600, 0)).toBe(600);
+    expect(clampTextBlockWidth(undefined, 520)).toBeUndefined();
+    expect(clampTextBlockWidth(Number.NaN, 520)).toBeUndefined();
+    expect(maxTextBlockFlowWidth(null)).toBeNull();
+    expect(maxTextBlockFlowWidth(0)).toBeNull();
   });
 });

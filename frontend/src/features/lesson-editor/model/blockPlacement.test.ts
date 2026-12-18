@@ -9,6 +9,7 @@ import {
   blockFootprints,
   blockToRect,
   computeAppendedBlockPlacement,
+  computeCenteredBlockPlacement,
   computeNewBlockPlacement,
   conservativeRects,
   defaultBlockSizeForType,
@@ -20,6 +21,7 @@ import {
   footprintForNewBlock,
   measuredToFlowSize,
   placeBelowRect,
+  placementFootprintForType,
   rectsOverlap,
   viewportTopLeftCorner,
   visiblePaneRect,
@@ -72,6 +74,126 @@ describe('blockPlacement — rectsOverlap (geometric primitive)', () => {
   it('detects containment and disjoint rectangles', () => {
     expect(rectsOverlap({ x: 0, y: 0, width: 500, height: 500 }, { x: 10, y: 10, width: 20, height: 20 })).toBe(true);
     expect(rectsOverlap({ x: 0, y: 0, width: 100, height: 100 }, { x: 400, y: 300, width: 100, height: 100 })).toBe(false);
+  });
+});
+
+describe('blockPlacement — placementFootprintForType (real IMAGE footprint)', () => {
+  it('returns the real 760x580 IMAGE footprint and keeps other types on their floor', () => {
+    expect(placementFootprintForType('IMAGE', null)).toEqual({ width: 760, height: 580 });
+    expect(placementFootprintForType('PDF', null)).toEqual(defaultBlockSizeForType('PDF'));
+    expect(placementFootprintForType('TEXT', null)).toEqual(defaultBlockSizeForType('TEXT'));
+  });
+
+  it('keeps the IMAGE footprint inside a pane with padding when the pane is large enough', () => {
+    expect(placementFootprintForType('IMAGE', { x: 0, y: 0, width: 1000, height: 800 })).toEqual({
+      width: 760,
+      height: 580,
+    });
+  });
+
+  it('clamps the IMAGE footprint per axis to a smaller visible pane', () => {
+    expect(placementFootprintForType('IMAGE', { x: 10, y: 20, width: 700, height: 500 })).toEqual({
+      width: 668,
+      height: 468,
+    });
+  });
+
+  it('centres the real IMAGE footprint wholly inside a 1000x800 pane', () => {
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    const size = placementFootprintForType('IMAGE', visible);
+    const position = computeCenteredBlockPlacement(
+      'IMAGE',
+      { x: visible.width / 2, y: visible.height / 2 },
+      [],
+      size,
+      visible,
+    );
+    expect(position).toEqual({ x: 120, y: 110 });
+    expect(position.x + size.width).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(position.y + size.height).toBeLessThanOrEqual(visible.y + visible.height);
+  });
+});
+
+describe('blockPlacement — computeCenteredBlockPlacement (visible pane centre)', () => {
+  it('centres the block on BOTH axes inside the visible pane', () => {
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    const size = defaultBlockSizeForType('IMAGE');
+    const position = computeCenteredBlockPlacement(
+      'IMAGE',
+      { x: 500, y: 400 },
+      [],
+      size,
+      visible,
+    );
+    expect(position).toEqual({
+      x: (visible.width - size.width) / 2,
+      y: (visible.height - size.height) / 2,
+    });
+  });
+
+  it('computes Y from the centring formula, not from the visible top edge', () => {
+    const visible = { x: -120, y: 40, width: 900, height: 640 };
+    const size = { width: 320, height: 240 };
+    const center = { x: visible.x + 700, y: visible.y + 700 };
+    const clamp = (value: number, min: number, max: number): number =>
+      Math.min(Math.max(value, min), max);
+    const expectedX = clamp(center.x - size.width / 2, visible.x, visible.x + visible.width - size.width);
+    const expectedY = clamp(center.y - size.height / 2, visible.y, visible.y + visible.height - size.height);
+
+    const position = computeCenteredBlockPlacement('IMAGE', center, [], size, visible);
+    expect(position).toEqual({ x: expectedX, y: expectedY });
+    expect(position.y).toBe(visible.y + visible.height - size.height);
+    expect(position.y).not.toBe(visible.y);
+  });
+
+  it('clamps the whole footprint inside a panned/zoomed visible pane', () => {
+    const visible = { x: -400, y: -250, width: 1000, height: 800 };
+    const size = defaultBlockSizeForType('IMAGE');
+    const position = computeCenteredBlockPlacement(
+      'IMAGE',
+      { x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 },
+      [],
+      size,
+      visible,
+    );
+    expect(position.x).toBeGreaterThanOrEqual(visible.x);
+    expect(position.y).toBeGreaterThanOrEqual(visible.y);
+    expect(position.x + size.width).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(position.y + size.height).toBeLessThanOrEqual(visible.y + visible.height);
+    expect(position).toEqual({ x: -60, y: 30 });
+  });
+
+  it('clamps a footprint larger than the pane to the visible origin (header stays reachable)', () => {
+    const visible = { x: 50, y: 70, width: 200, height: 150 };
+    const size = defaultBlockSizeForType('IMAGE');
+    const position = computeCenteredBlockPlacement('IMAGE', { x: 150, y: 145 }, [], size, visible);
+    expect(position).toEqual({ x: visible.x, y: visible.y });
+  });
+
+  it('escapes an occupied centred slot without overlapping and keeps the block in the pane', () => {
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    const size = defaultBlockSizeForType('IMAGE');
+    const occupied: BlockRect = { x: 300, y: 240, width: 480, height: 300 };
+    const position = computeCenteredBlockPlacement(
+      'IMAGE',
+      { x: 500, y: 400 },
+      [occupied],
+      size,
+      visible,
+    );
+    const rect: BlockRect = { ...position, ...size };
+    expect(rectsOverlap(rect, occupied)).toBe(false);
+    expect(position.x).toBeGreaterThanOrEqual(visible.x);
+    expect(position.y).toBeGreaterThanOrEqual(visible.y);
+    expect(position.x + size.width).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(position.y + size.height).toBeLessThanOrEqual(visible.y + visible.height);
+  });
+
+  it('falls back to the legacy base/cascade when the visible pane is unavailable', () => {
+    const size = defaultBlockSizeForType('IMAGE');
+    const expected = computeNewBlockPlacement('IMAGE', { x: 500, y: 300 }, [], size, null);
+    expect(computeCenteredBlockPlacement('IMAGE', { x: 500, y: 300 }, [], size, null)).toEqual(expected);
+    expect(computeCenteredBlockPlacement('IMAGE', { x: 500, y: 300 }, [], size, undefined)).toEqual(expected);
   });
 });
 
@@ -294,7 +416,7 @@ describe('blockPlacement — overlay gaps and legacy documents', () => {
     expect(blockToRect({ x: 5, y: 5 }, 'PDF', { width: NaN, height: -10 })).toEqual({
       x: 5, y: 5, width: 480, height: 200,
     });
-    expect(blockToRect({ x: 5, y: 5 }, 'TEXT', null)).toEqual({ x: 5, y: 5, width: 320, height: 120 });
+    expect(blockToRect({ x: 5, y: 5 }, 'TEXT', null)).toEqual({ x: 5, y: 5, width: 600, height: 120 });
   });
 
   it('stored overlay sizes win over the floor (manual resize is exact)', () => {
@@ -650,6 +772,17 @@ describe('initial placement — the new block must fit the VISIBLE pane', () => 
       expect(existing).toEqual(snapshot);
     });
 
+    it('appends below contentBounds.bottom + STACK_GAP even when that row is outside the viewport', () => {
+      const visible = { x: 0, y: 0, width: 1200, height: 700 };
+      const existing: BlockRect[] = [{ x: 0, y: 0, width: 1200, height: 1500 }];
+      const placed = computeAppendedBlockPlacement(existing, QR_SIZE, visible, 'down');
+      // The row is below the last existing block and outside the visible pane;
+      // the canvas is unbounded and panning can bring it into view.
+      expect(placed.y).toBe(1500 + STACK_GAP);
+      expect(placed.y).toBeGreaterThan(visible.y + visible.height);
+      expect(rectsOverlap({ ...placed, ...QR_SIZE }, existing[0])).toBe(false);
+    });
+
     it('keeps the left edge (header/controls) accessible when the pane is narrower than the card', () => {
       // zoom 2 → the 1200×700 px pane covers only 600×350 flow units, i.e. the
       // 640-wide card cannot fit. The card's left edge stays at the pane edge
@@ -713,6 +846,71 @@ describe('initial placement — the new block must fit the VISIBLE pane', () => 
       expect(computeNewBlockPlacement('QUESTION_REFERENCE', base, occupied, QR_SIZE)).toEqual(
         findFreeAudioRectPlacement(occupied, base, QR_SIZE),
       );
+    });
+
+    it('places a generic block below contentBounds.bottom + STACK_GAP when the pane is full', () => {
+      const visible = { x: 0, y: 0, width: 1200, height: 700 };
+      const size = defaultBlockSizeForType('TEXT');
+      const existing: BlockRect[] = [{ x: 0, y: 0, width: 1200, height: 900 }];
+      const placed = computeNewBlockPlacement(
+        'TEXT',
+        { x: visible.width / 2, y: visible.height / 2 },
+        existing,
+        size,
+        visible,
+      );
+
+      expect(placed.y).toBe(900 + STACK_GAP);
+      expect(placed.y).toBeGreaterThan(visible.y + visible.height);
+      expect(rectsOverlap({ ...placed, ...size }, existing[0])).toBe(false);
+    });
+
+    it('uses the full STACK_GAP when the cascade lands just below content inside the pane', () => {
+      const visible = { x: 0, y: 0, width: 1200, height: 700 };
+      const size = defaultBlockSizeForType('TEXT');
+      const existing: BlockRect[] = [{ x: 0, y: 0, width: 1200, height: 650 }];
+      const placed = computeNewBlockPlacement(
+        'TEXT',
+        { x: visible.width / 2, y: visible.height / 2 },
+        existing,
+        size,
+        visible,
+      );
+
+      expect(placed.y).toBe(650 + STACK_GAP);
+      expect(rectsOverlap({ ...placed, ...size }, existing[0])).toBe(false);
+    });
+
+    it('centred placement also falls below content + STACK_GAP when the pane is full', () => {
+      const visible = { x: 0, y: 0, width: 1200, height: 700 };
+      const size = placementFootprintForType('IMAGE', visible);
+      const existing: BlockRect[] = [{ x: 0, y: 0, width: 1200, height: 900 }];
+      const placed = computeCenteredBlockPlacement(
+        'IMAGE',
+        { x: visible.width / 2, y: visible.height / 2 },
+        existing,
+        size,
+        visible,
+      );
+
+      expect(placed.y).toBe(900 + STACK_GAP);
+      expect(placed.y).toBeGreaterThan(visible.y + visible.height);
+      expect(rectsOverlap({ ...placed, ...size }, existing[0])).toBe(false);
+    });
+
+    it('with visible = null and base = centre - size/2 keeps the block centred on BOTH axes', () => {
+      const size = defaultBlockSizeForType('IMAGE');
+      const center = { x: 700, y: 450 };
+      const base = {
+        x: center.x - size.width / 2,
+        y: center.y - size.height / 2,
+      };
+
+      const placed = computeNewBlockPlacement('IMAGE', base, [], size, null);
+
+      expect(placed).toEqual(base);
+      expect(placed.x + size.width / 2).toBe(center.x);
+      expect(placed.y + size.height / 2).toBe(center.y);
     });
   });
 });

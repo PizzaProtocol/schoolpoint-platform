@@ -11,6 +11,19 @@ import type { MediaAssetDto } from '../api/lessonDocumentDto';
  */
 
 const blobUrlCache = new Map<string, string>();
+/**
+ * In-flight object-URL downloads, keyed by asset UUID. A canvas may mount the
+ * same IMAGE in several components at once (node, editor, renderer, StrictMode
+ * replay). Without single-flight dedup each mount issued its own download and
+ * created a separate object URL for the same bytes; later mounts overwrote the
+ * cache while earlier components kept the orphaned URL. One download per UUID
+ * also makes a passive re-render / remount reuse the exact cached URL.
+ */
+const blobUrlInflight = new Map<string, Promise<string>>();
+/** Number of mounted consumers currently reading a cached object URL. */
+const blobUrlRefCount = new Map<string, number>();
+/** Explicit release requested while consumers were still using the URL. */
+const blobUrlPendingRelease = new Set<string>();
 
 /**
  * Shared asset-bytes cache (lesson PDF pipeline).
@@ -59,6 +72,81 @@ function revokeEntry(assetUuid: string): void {
   }
 }
 
+function retainBlobUrl(assetUuid: string): void {
+  blobUrlRefCount.set(assetUuid, (blobUrlRefCount.get(assetUuid) ?? 0) + 1);
+  // A fresh consumer supersedes a deferred release: the URL is in use again.
+  blobUrlPendingRelease.delete(assetUuid);
+}
+
+function releaseBlobUrlUse(assetUuid: string): void {
+  const remaining = (blobUrlRefCount.get(assetUuid) ?? 1) - 1;
+  if (remaining > 0) {
+    blobUrlRefCount.set(assetUuid, remaining);
+    return;
+  }
+  blobUrlRefCount.delete(assetUuid);
+  // Do NOT revoke on unmount by default: the cache is shared and the same
+  // asset may be mounted again immediately (React Flow remeasure, StrictMode,
+  // SPA re-entry). Revoke only when an explicit release was requested while
+  // the URL was still in use.
+  if (blobUrlPendingRelease.delete(assetUuid)) {
+    revokeEntry(assetUuid);
+  }
+}
+
+/**
+ * Resolve the object URL for an asset, coalescing concurrent callers onto one
+ * authenticated download. The cache is checked again after the download
+ * resolves so a URL primed from local upload bytes always wins.
+ */
+function loadAssetObjectUrl(assetUuid: string): Promise<string> {
+  const cached = blobUrlCache.get(assetUuid);
+  if (cached) return Promise.resolve(cached);
+  const inflight = blobUrlInflight.get(assetUuid);
+  if (inflight) return inflight;
+
+  const promise = lessonDocumentApi
+    .downloadAsset(assetUuid)
+    .then((blob) => {
+      // `primeAssetObjectUrl` may have populated the cache while the download
+      // was in flight (e.g. the user re-picked the same file). Reuse it rather
+      // than minting a second object URL.
+      const primed = blobUrlCache.get(assetUuid);
+      if (primed) return primed;
+      const objectUrl = URL.createObjectURL(blob);
+      blobUrlCache.set(assetUuid, objectUrl);
+      return objectUrl;
+    })
+    .finally(() => {
+      blobUrlInflight.delete(assetUuid);
+    });
+
+  blobUrlInflight.set(assetUuid, promise);
+  return promise;
+}
+
+/**
+ * Cache an object URL produced from bytes the client already holds (an
+ * uploaded File). This lets the editor display the selected picture
+ * immediately, without waiting for (or depending on) the authenticated
+ * download round-trip. The UUID is content-addressed server-side, so a cached
+ * preview for the same assetUuid is always the same bytes.
+ */
+export function primeAssetObjectUrl(assetUuid: string, blob: Blob): string | null {
+  if (!assetUuid || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return null;
+  }
+  const existing = blobUrlCache.get(assetUuid);
+  if (existing) {
+    blobUrlPendingRelease.delete(assetUuid);
+    return existing;
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  blobUrlCache.set(assetUuid, objectUrl);
+  blobUrlPendingRelease.delete(assetUuid);
+  return objectUrl;
+}
+
 /** Upload a file to the lesson (POST /lessons/{lessonId}/assets). */
 export function useLessonAssetUpload(lessonId: number) {
   return useMutation<MediaAssetDto, ApiError, File>({
@@ -72,34 +160,70 @@ export function useLessonAssetUpload(lessonId: number) {
  * object URL. Cache lives in module scope, shared between editor + renderer.
  */
 export function useAssetObjectUrl(assetUuid: string | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const normalized = assetUuid == null || assetUuid === '' ? null : assetUuid;
+  // Read the shared cache synchronously on first render (and when the asset
+  // changes): a primed URL or a URL downloaded by another mount must be
+  // visible without an empty first frame. The stored key prevents showing a
+  // previous asset's URL while the next one is resolving.
+  const [state, setState] = useState<{ assetUuid: string | null; url: string | null }>(() => ({
+    assetUuid: normalized,
+    url: normalized != null ? blobUrlCache.get(normalized) ?? null : null,
+  }));
+
+  const url =
+    state.assetUuid === normalized
+      ? state.url
+      : normalized != null
+        ? blobUrlCache.get(normalized) ?? null
+        : null;
 
   useEffect(() => {
-    if (assetUuid == null) {
-      setUrl(null);
+    if (normalized == null) {
+      setState((prev) => (prev.assetUuid === null && prev.url === null ? prev : { assetUuid: null, url: null }));
       return;
     }
-    const cached = blobUrlCache.get(assetUuid);
-    if (cached) {
-      setUrl(cached);
-      return;
-    }
+
+    // Mark this consumer as an active reader before the async work starts so
+    // an explicit release cannot revoke an object URL that is on screen.
+    retainBlobUrl(normalized);
     let cancelled = false;
-    lessonDocumentApi
-      .downloadAsset(assetUuid)
-      .then((blob) => {
-        if (cancelled) return;
-        const objectUrl = URL.createObjectURL(blob);
-        blobUrlCache.set(assetUuid, objectUrl);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setUrl(null);
-      });
+
+    const cached = blobUrlCache.get(normalized);
+    if (cached) {
+      setState((prev) =>
+        prev.assetUuid === normalized && prev.url === cached
+          ? prev
+          : { assetUuid: normalized, url: cached },
+      );
+    } else {
+      setState((prev) =>
+        prev.assetUuid === normalized && prev.url === null
+          ? prev
+          : { assetUuid: normalized, url: null },
+      );
+      void loadAssetObjectUrl(normalized)
+        .then((objectUrl) => {
+          if (cancelled) return;
+          setState({ assetUuid: normalized, url: objectUrl });
+        })
+        .catch(() => {
+          // Keep a previously resolved URL for the same asset (transient
+          // retry failure must not blank the picture). For a fresh reload
+          // this leaves null so the node renders a spinner/placeholder.
+          if (cancelled) return;
+          setState((prev) =>
+            prev.assetUuid === normalized && prev.url != null
+              ? prev
+              : { assetUuid: normalized, url: null },
+          );
+        });
+    }
+
     return () => {
       cancelled = true;
+      releaseBlobUrlUse(normalized);
     };
-  }, [assetUuid]);
+  }, [normalized]);
 
   return url;
 }
@@ -122,7 +246,17 @@ export async function downloadAssetUsingAuth(assetUuid: string, filename?: strin
   URL.revokeObjectURL(objectUrl);
 }
 
-/** Dispose of a cached object URL (call when the block is deleted). */
+/**
+ * Dispose of a cached object URL (call when the block is deleted).
+ *
+ * The cache is shared between the canvas node, the editor card and the
+ * renderer, so a URL still referenced by a mounted component is never revoked
+ * eagerly: the release is deferred until the last reader unmounts.
+ */
 export function releaseAssetObjectUrl(assetUuid: string): void {
+  if ((blobUrlRefCount.get(assetUuid) ?? 0) > 0) {
+    blobUrlPendingRelease.add(assetUuid);
+    return;
+  }
   revokeEntry(assetUuid);
 }

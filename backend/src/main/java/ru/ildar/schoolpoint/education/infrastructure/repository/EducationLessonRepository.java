@@ -89,7 +89,7 @@ public interface EducationLessonRepository extends JpaRepository<Lesson, Long> {
     void deleteByTopicIdIn(@Param("topicIds") List<Long> topicIds);
 
     @EntityGraph(attributePaths = {"topic"})
-    @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND l.status = 'DRAFT' AND l.createdBy = :userId ORDER BY l.updatedAt DESC")
+    @Query("SELECT l FROM Lesson l WHERE l.isDeleted = false AND l.status = 'DRAFT' AND l.createdBy = :userId ORDER BY l.updatedAt DESC, l.id DESC")
     Page<Lesson> findDraftLessonsByUserId(@Param("userId") Long userId, Pageable pageable);
 
     /**

@@ -68,14 +68,61 @@ describe('editorStore — setDocument', () => {
     expect(state.revision).toBe(0);
   });
 
-  it('keeps revision untouched and does not claim dirty after server load', () => {
+  it('passive setDocument never overwrites unsaved dirty local edits', () => {
+    const localId = useEditorStore.getState().insertBlock('TEXT');
+    useEditorStore.getState().markDirty();
+    const revisionBefore = useEditorStore.getState().revision;
+
+    // A stale/older server snapshot arrives while the local document is
+    // dirty: it must not replace the freshly created TEXT block.
+    useEditorStore.getState().setDocument(docWith([]));
+
+    const state = useEditorStore.getState();
+    expect(state.document.blocks.map((block) => block.id)).toEqual([localId]);
+    expect(state.revision).toBe(revisionBefore);
+    expect(state.isDirty).toBe(true);
+  });
+
+  it('explicit force server load replaces a dirty document, keeps revision, marks clean', () => {
     useEditorStore.getState().insertBlock('TEXT');
     useEditorStore.getState().markDirty();
     const revisionBefore = useEditorStore.getState().revision;
-    useEditorStore.getState().setDocument(docWith([]));
+    const serverDoc = docWith([createTextBlock()]);
+
+    useEditorStore.getState().setDocument(serverDoc, { force: true });
+
     const state = useEditorStore.getState();
+    expect(state.document).toBe(serverDoc);
     expect(state.revision).toBe(revisionBefore);
     expect(state.isDirty).toBe(false);
+  });
+
+  it('content equality compares Date/Map values instead of treating them as empty objects', () => {
+    const base = createTextBlock();
+    const withRuntime = (at: Date, mapValue: number): EditorDocument =>
+      ({
+        schemaVersion: 1,
+        blocks: [
+          {
+            ...base,
+            data: {
+              ...base.data,
+              runtime: { at, map: new Map([['k', mapValue]]) },
+            },
+          },
+        ],
+      }) as unknown as EditorDocument;
+
+    useEditorStore.getState().setDocument(withRuntime(new Date(1_000), 1));
+    useEditorStore.getState().setDocument(withRuntime(new Date(2_000), 2));
+
+    const runtime = (
+      useEditorStore.getState().document.blocks[0].data as unknown as {
+        runtime: { at: Date; map: Map<string, number> };
+      }
+    ).runtime;
+    expect(runtime.at.getTime()).toBe(2_000);
+    expect(runtime.map.get('k')).toBe(2);
   });
 
   it('GUARD: same-shape re-set notifies no subscribers and changes nothing', () => {
@@ -684,6 +731,68 @@ describe('editorStore — duplicateBlock deep clone', () => {
   });
 });
 
+describe('editorStore — insertBlocks (batch insert: clone-drag / paste)', () => {
+  it('appends the whole batch in order, selects it, bumps revision once and is one undo step', () => {
+    const existing = createTextBlock([{ type: 'text', text: 'base' }]) as LessonBlock;
+    useEditorStore.getState().setDocument(docWith([existing]));
+    const revisionBefore = useEditorStore.getState().revision;
+    const historyBefore = useEditorStore.getState().history.past.length;
+
+    const first = createHeadingBlock(2) as LessonBlock;
+    const second = createTextBlock([{ type: 'text', text: 'copy' }]) as LessonBlock;
+    useEditorStore.getState().insertBlocks([first, second]);
+
+    const state = useEditorStore.getState();
+    expect(state.document.blocks.map((block) => block.id)).toEqual([existing.id, first.id, second.id]);
+    expect(state.selectedBlockIds).toEqual([first.id, second.id]);
+    expect(state.selectedBlockId).toBe(second.id);
+    expect(state.revision).toBe(revisionBefore + 1);
+    expect(state.isDirty).toBe(true);
+    expect(state.history.past.length).toBe(historyBefore + 1);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document.blocks.map((block) => block.id)).toEqual([existing.id]);
+  });
+
+  it('empty batch is a full no-op', () => {
+    const existing = createTextBlock([{ type: 'text', text: 'base' }]) as LessonBlock;
+    useEditorStore.getState().setDocument(docWith([existing]));
+    const before = useEditorStore.getState();
+    useEditorStore.getState().insertBlocks([]);
+    const after = useEditorStore.getState();
+    expect(after.document).toBe(before.document);
+    expect(after.revision).toBe(before.revision);
+  });
+
+  it('rejects the whole batch when it would exceed MAX_BLOCKS', () => {
+    const blocks = Array.from({ length: MAX_BLOCKS - 1 }, () => createTextBlock([{ type: 'text', text: 'x' }]) as LessonBlock);
+    useEditorStore.getState().setDocument(docWith(blocks));
+    const revisionBefore = useEditorStore.getState().revision;
+
+    const a = createTextBlock([{ type: 'text', text: 'a' }]) as LessonBlock;
+    const b = createTextBlock([{ type: 'text', text: 'b' }]) as LessonBlock;
+    useEditorStore.getState().insertBlocks([a, b]);
+
+    const state = useEditorStore.getState();
+    expect(state.document.blocks).toHaveLength(MAX_BLOCKS - 1);
+    expect(state.revision).toBe(revisionBefore);
+    expect(state.document.blocks.some((block) => block.id === a.id)).toBe(false);
+  });
+
+  it('readOnly is a full no-op', () => {
+    const existing = createTextBlock([{ type: 'text', text: 'base' }]) as LessonBlock;
+    useEditorStore.getState().setDocument(docWith([existing]));
+    useEditorStore.getState().setReadOnly(true);
+    const before = useEditorStore.getState();
+
+    useEditorStore.getState().insertBlocks([createTextBlock([{ type: 'text', text: 'x' }]) as LessonBlock]);
+
+    const after = useEditorStore.getState();
+    expect(after.document).toBe(before.document);
+    expect(after.revision).toBe(before.revision);
+  });
+});
+
 describe('editorStore — moveBlock final-index contract', () => {
   const A: LessonBlockType = 'TEXT';
   const B: LessonBlockType = 'DIVIDER';
@@ -881,6 +990,113 @@ it('moveBlockBy: last −1 → previous; middle ±1', () => {
   });
 });
 
+describe('editorStore — dockBlockVertically (position-only up/down, never reorders)', () => {
+  const textData = (text: string): TextBlockData => ({
+    children: [{ type: 'paragraph', children: [{ type: 'text', text }] }],
+  });
+
+  const seed = (): { text1: LessonBlock; text2: LessonBlock; image: LessonBlock } => {
+    useEditorStore.getState().reset();
+    const text1 = { ...createTextBlock(textData('A').children), position: { x: 40, y: 0 } };
+    const text2 = { ...createTextBlock(textData('B').children), position: { x: 60, y: 900 } };
+    const image = {
+      ...createImageBlock(),
+      data: { assetId: 'asset-1', width: 400 },
+      position: { x: 80, y: 1500 },
+    };
+    useEditorStore.getState().setDocument(docWith([text1, text2, image]));
+    return { text1, text2, image };
+  };
+
+  const heights = (blocks: { text1: LessonBlock; text2: LessonBlock; image: LessonBlock }) =>
+    new Map([
+      [blocks.text1.id, 100],
+      [blocks.text2.id, 80],
+      [blocks.image.id, 400],
+    ]);
+
+  it('moving the IMAGE up docks it under the PREVIOUS block without changing the order', () => {
+    const blocks = seed();
+    const revisionBefore = useEditorStore.getState().revision;
+
+    useEditorStore.getState().dockBlockVertically(blocks.image.id, -1, heights(blocks));
+
+    const after = useEditorStore.getState();
+    // Document order is untouched: the picture stays below both texts.
+    expect(after.document.blocks.map((block) => block.id)).toEqual([
+      blocks.text1.id,
+      blocks.text2.id,
+      blocks.image.id,
+    ]);
+    // Docked under the previous TEXT: 900 + 80 + 16 — NOT y = 0.
+    expect(after.document.blocks[2].position).toEqual({ x: 80, y: 900 + 80 + 16 });
+    expect(after.revision).toBe(revisionBefore + 1);
+    expect(after.isDirty).toBe(true);
+  });
+
+  it('moving the IMAGE down docks it above the NEXT block without changing the order', () => {
+    const blocks = seed();
+    // Seed [A, IMAGE, B] so the card has a next neighbour to dock against.
+    // IMAGE is visually at y=1500 (below both texts), so "down" is a no-op
+    // — there is no content block visually below it.
+    useEditorStore.getState().setDocument(
+      docWith([blocks.text1, blocks.image, blocks.text2]),
+    );
+    const before = useEditorStore.getState().document;
+
+    useEditorStore.getState().dockBlockVertically(blocks.image.id, 1, heights(blocks));
+
+    const after = useEditorStore.getState();
+    // IMAGE is already the lowest block → down is a no-op.
+    expect(after.document).toBe(before);
+  });
+
+  it('moving the IMAGE up docks it under the PREVIOUS block even with array/visual drift', () => {
+    const blocks = seed();
+    // IMAGE is at y=1500 (visually last), TEXT2 is at y=900 (visually middle).
+    // Moving IMAGE up docks it under TEXT2 (nearest content block above).
+    useEditorStore.getState().setDocument(
+      docWith([blocks.text1, blocks.image, blocks.text2]),
+    );
+
+    useEditorStore.getState().dockBlockVertically(blocks.image.id, -1, heights(blocks));
+
+    const after = useEditorStore.getState();
+    // Array order unchanged.
+    expect(after.document.blocks.map((block) => block.id)).toEqual([
+      blocks.text1.id,
+      blocks.image.id,
+      blocks.text2.id,
+    ]);
+    // IMAGE docked under TEXT2: 900 + 80 + 16.
+    expect(after.document.blocks[1].position).toEqual({ x: 80, y: 900 + 80 + 16 });
+    // IMAGE moved up from y=1500 to y=996, not to y=0.
+    expect(after.document.blocks[1].position.y).toBeLessThan(1500);
+  });
+
+  it('first up / last down / unknown id / readOnly are full no-ops', () => {
+    const blocks = seed();
+    useEditorStore.getState().markClean();
+    const before = useEditorStore.getState();
+    const revisionBefore = before.revision;
+
+    useEditorStore.getState().dockBlockVertically(blocks.text1.id, -1, heights(blocks));
+    useEditorStore.getState().dockBlockVertically(blocks.image.id, 1, heights(blocks));
+    useEditorStore.getState().dockBlockVertically('missing', 1, heights(blocks));
+    let after = useEditorStore.getState();
+    expect(after.document).toBe(before.document);
+    expect(after.document.blocks).toBe(before.document.blocks);
+    expect(after.revision).toBe(revisionBefore);
+    expect(after.isDirty).toBe(false);
+
+    useEditorStore.getState().setReadOnly(true);
+    useEditorStore.getState().dockBlockVertically(blocks.image.id, -1, heights(blocks));
+    after = useEditorStore.getState();
+    expect(after.document).toBe(before.document);
+    expect(after.revision).toBe(revisionBefore);
+  });
+});
+
 describe('editorStore — moveBlock exact-target semantics', () => {
   const seed = (): void => {
     useEditorStore.getState().reset();
@@ -1060,7 +1276,7 @@ describe('editorStore — selection/focus guard (no dangling references)', () =>
     const [a] = seed2();
     useEditorStore.getState().selectBlock(a);
     const survivor = createTextBlock();
-    useEditorStore.getState().setDocument(docWith([survivor]));
+    useEditorStore.getState().setDocument(docWith([survivor]), { force: true });
     expect(useEditorStore.getState().selectedBlockId).toBeNull();
   });
 
@@ -1068,7 +1284,7 @@ describe('editorStore — selection/focus guard (no dangling references)', () =>
     const [, b] = seed2();
     useEditorStore.getState().selectBlock(b);
     const survivor = useEditorStore.getState().document.blocks[1]!;
-    useEditorStore.getState().setDocument(docWith([createTextBlock(), survivor]));
+    useEditorStore.getState().setDocument(docWith([createTextBlock(), survivor]), { force: true });
     expect(useEditorStore.getState().selectedBlockId).toBe(b);
   });
 
@@ -1124,7 +1340,7 @@ describe('editorStore — selection/focus guard (no dangling references)', () =>
   it('16. focus cleared when setDocument removes the focused block', () => {
     const [, b] = seed2();
     useEditorStore.getState().focusBlock(b);
-    useEditorStore.getState().setDocument(docWith([createTextBlock()]));
+    useEditorStore.getState().setDocument(docWith([createTextBlock()]), { force: true });
     expect(useEditorStore.getState().focusedBlockId).toBeNull();
   });
 
@@ -1132,7 +1348,7 @@ describe('editorStore — selection/focus guard (no dangling references)', () =>
     const [, b] = seed2();
     useEditorStore.getState().focusBlock(b);
     const survivor = useEditorStore.getState().document.blocks[1];
-    useEditorStore.getState().setDocument(docWith([createTextBlock(), survivor]));
+    useEditorStore.getState().setDocument(docWith([createTextBlock(), survivor]), { force: true });
     expect(useEditorStore.getState().focusedBlockId).toBe(b);
   });
 

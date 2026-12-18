@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText } from '@mui/material';
+import { Box, Divider, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
+  Check as CheckIcon,
   FormatBold as BoldIcon,
   FormatItalic as ItalicIcon,
   FormatUnderlined as UnderlineIcon,
@@ -12,8 +13,14 @@ import {
   Link as LinkIcon,
   Input as InputIcon,
   Highlight as HighlightIcon,
+  FormatListNumbered as NumberedListIcon,
+  FormatListBulleted as BulletedListIcon,
+  UnfoldLess as CollapseIcon,
+  Visibility as ShowIcon,
+  VisibilityOff as HideIcon,
+  RecordVoiceOver as RetellIcon,
 } from '@mui/icons-material';
-import type { InlineMark } from '../model/types';
+import type { InlineMark, TextHideMode } from '../model/types';
 import type { SelectionMarkState, LegacySelectionState } from '../model/textSelection';
 import type { MathDetectionResult } from '../model/mathDetector';
 import { CALLOUT_VARIANTS, CALLOUT_DEFINITIONS, type CalloutVariant } from '../model/calloutRegistry';
@@ -21,6 +28,18 @@ import type { InlineIconDefinition } from '../model/inlineIconRegistry';
 import { TextColorPicker } from './TextColorPicker';
 import { FontSizePicker } from './FontSizePicker';
 import { InlineIconPicker } from './InlineIconPicker';
+import { TEXT_TOOLBAR_MENU_Z_INDEX } from './toolbarLayers';
+import {
+  useIsHiddenForRetell,
+  useRetellCanControl,
+  useRetellModeActive,
+  useRetellModeStore,
+} from '../model/retellModeStore';
+import { useEditorStore } from '../model/editorStore';
+import { useEditorReadOnly } from '../model/editorStore';
+import { useOptionalAuthState } from '@/app/providers/AuthProvider';
+import { canControlRetellByRoles } from '../model/retellMode';
+import type { LessonBlock } from '../model/types';
 
 export interface TextFormattingToolbarProps {
   /** Live selection mark state from model/textSelection (never owned here). */
@@ -34,7 +53,7 @@ export interface TextFormattingToolbarProps {
   /** Report whether any picker popover is open (parent keeps the toolbar mounted on blur). */
   onPickerOpenChange(open: boolean): void;
   /** Optional mousedown hook — the parent editor snapshots its live selection here. */
-  onMouseDown?(event: React.MouseEvent<HTMLDivElement>): void;
+  onMouseDown?(event: React.MouseEvent<HTMLElement>): void;
   /**
    * Convert the current selection into a MATH block. Present only on TEXT
    * blocks on the canvas — QUOTE/CALLOUT/HEADING and the document editor do
@@ -61,6 +80,25 @@ export interface TextFormattingToolbarProps {
    * Present in the Lesson Editor for TEXT/QUOTE/CALLOUT blocks.
    */
   onInsertIcon?(iconId: InlineIconDefinition['id']): void;
+  /**
+   * Toggle ordered list (1. 2. 3.) on the current selection/paragraph.
+   */
+  onToggleOrderedList?(): void;
+  /** Whether the current selection is inside an ordered list. */
+  isOrderedListActive?: boolean;
+  /**
+   * Toggle unordered list (•) on the current selection/paragraph.
+   */
+  onToggleUnorderedList?(): void;
+  /** Whether the current selection is inside an unordered list. */
+  isUnorderedListActive?: boolean;
+  /** TEXT block viewer hide settings (Lesson Editor only). */
+  hideMode?: TextHideMode;
+  hiddenByDefault?: boolean;
+  onHideModeChange?(mode: TextHideMode): void;
+  onHiddenByDefaultChange?(hidden: boolean): void;
+  /** Block ID for retell controls (canvas TEXT/HEADING blocks only). */
+  blockId?: string;
 }
 
 const MARK_COMMANDS: ReadonlyArray<{ mark: InlineMark; icon: ReactNode; title: string }> = [
@@ -127,7 +165,7 @@ function ToolbarDivider(): React.JSX.Element {
 /** Σ convert-to-math control — variant A: `preventDefault()` on the span's
  *  onMouseDown mirrors what the Toolbar Box does for every other button.
  *  Without it the browser's default mousedown action moves focus to the
- *  IconButton, the contentEditable blurs, the toolbar unmounts and the click
+ *  IconButton, the contenteditable blurs, the toolbar unmounts and the click
  *  is lost. `stopPropagation` prevents ReactFlow drag. `.nodrag/.nopan`
  *  additionally excludes from XYDrag filter. */
 function MathControl({
@@ -197,16 +235,122 @@ export function TextFormattingToolbar({
   onInsertInlineBlank,
   onInsertHighlight,
   onInsertIcon,
+  onToggleOrderedList,
+  isOrderedListActive,
+  onToggleUnorderedList,
+  isUnorderedListActive,
   mathDetection = { isMath: false, confidence: 0 },
+  hideMode,
+  hiddenByDefault = false,
+  onHideModeChange,
+  onHiddenByDefaultChange,
+  blockId,
 }: TextFormattingToolbarProps): React.JSX.Element {
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [fontSizePickerOpen, setFontSizePickerOpen] = useState(false);
   const [highlightMenuAnchor, setHighlightMenuAnchor] = useState<HTMLElement | null>(null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [hideMenuAnchor, setHideMenuAnchor] = useState<HTMLElement | null>(null);
+  const currentHideMode: TextHideMode = hideMode === 'blur' || hideMode === 'collapse' || hideMode === 'none'
+    ? hideMode
+    : 'none';
+  const showHideSettings = onHideModeChange != null || onHiddenByDefaultChange != null;
+
+  // Retell mode state
+  const readOnly = useEditorReadOnly();
+  const retellActive = useRetellModeActive();
+  const canControlRetell = useRetellCanControl();
+  const hiddenForRetell = useIsHiddenForRetell(blockId);
+  
+  // Use selectors to avoid re-renders on unrelated state changes
+  const enterRetell = useRetellModeStore((state) => state.enter);
+  const exitRetell = useRetellModeStore((state) => state.exit);
+  const hideBlock = useRetellModeStore((state) => state.hideBlock);
+  const showBlock = useRetellModeStore((state) => state.showBlock);
+  const hideAll = useRetellModeStore((state) => state.hideAll);
+  const showAll = useRetellModeStore((state) => state.showAll);
+  
+  // Get hideable block IDs for "hide all" action
+  const documentBlocks = useEditorStore((state) => state.document.blocks);
+  const hideableBlockIds = retellActive
+    ? documentBlocks
+        .filter((block): block is LessonBlock & { type: 'TEXT' | 'HEADING' } =>
+          block.type === 'TEXT' || block.type === 'HEADING'
+        )
+        .map((block) => block.id)
+    : [];
+
+  // Can the current user control retell mode? (teacher role)
+  const authState = useOptionalAuthState();
+  const userCanControlRetell = canControlRetellByRoles(authState?.user?.roles);
+
+  // Store original readOnly before entering retell mode
+  const originalReadOnlyRef = useRef(readOnly);
+  useEffect(() => {
+    if (!retellActive) {
+      // Only update when NOT in retell mode (i.e., normal editing state)
+      originalReadOnlyRef.current = readOnly;
+    }
+  }, [retellActive, readOnly]);
+
+  // Show retell toggle when user can control retell and has a blockId
+  // In retell mode, show it regardless of readOnly so user can exit
+  const showRetellToggle = userCanControlRetell && blockId != null && (!readOnly || retellActive);
+  // Show retell controls (hide/show block, hide all/show all) when in retell mode with control
+  const showRetellControls = retellActive && canControlRetell && blockId != null;
 
   useEffect(() => {
-    onPickerOpenChange(colorPickerOpen || fontSizePickerOpen || highlightMenuAnchor != null || iconPickerOpen);
-  }, [colorPickerOpen, fontSizePickerOpen, highlightMenuAnchor, iconPickerOpen, onPickerOpenChange]);
+    onPickerOpenChange(
+      colorPickerOpen || fontSizePickerOpen || highlightMenuAnchor != null || iconPickerOpen || hideMenuAnchor != null,
+    );
+  }, [colorPickerOpen, fontSizePickerOpen, highlightMenuAnchor, iconPickerOpen, hideMenuAnchor, onPickerOpenChange]);
+
+  const selectHideMode = (mode: TextHideMode): void => {
+    onHideModeChange?.(mode);
+    if (mode === 'none' && hiddenByDefault) onHiddenByDefaultChange?.(false);
+    setHideMenuAnchor(null);
+  };
+
+  const toggleHiddenByDefault = (): void => {
+    const next = !hiddenByDefault;
+    if (next && currentHideMode === 'none') onHideModeChange?.('blur');
+    onHiddenByDefaultChange?.(next);
+    setHideMenuAnchor(null);
+  };
+
+  const handleToggleRetellBlock = (): void => {
+    if (hiddenForRetell) {
+      showBlock(blockId!);
+    } else {
+      hideBlock(blockId!);
+    }
+  };
+
+  const handleHideAll = (): void => {
+    if (hideableBlockIds.length > 0) {
+      hideAll(hideableBlockIds);
+    }
+  };
+
+  const handleShowAll = (): void => {
+    showAll();
+  };
+
+  const handleToggleRetellMode = (): void => {
+    if (retellActive) {
+      exitRetell();
+      // Restore original read-only state from before entering retell mode
+      useEditorStore.getState().setReadOnly(originalReadOnlyRef.current);
+    } else {
+      // Save current readOnly state before entering retell mode
+      originalReadOnlyRef.current = readOnly;
+      // Enter presentation view immediately: read-only first so the target
+      // block (and any pre-configured hidden blocks) render blurred/collapsed
+      // on the very first frame.
+      useEditorStore.getState().setReadOnly(true);
+      enterRetell({ canControl: userCanControlRetell, targetId: blockId });
+    }
+  };
 
   return (
     <Box
@@ -315,6 +459,7 @@ export function TextFormattingToolbar({
             anchorEl={highlightMenuAnchor}
             open={highlightMenuAnchor != null}
             onClose={() => setHighlightMenuAnchor(null)}
+            sx={{ zIndex: TEXT_TOOLBAR_MENU_Z_INDEX }}
             slotProps={{ paper: { sx: { minWidth: 180 } } }}
           >
             {CALLOUT_VARIANTS.map((variant) => {
@@ -347,11 +492,215 @@ export function TextFormattingToolbar({
       {onInsertIcon != null && (
         <InlineIconPicker onSelect={onInsertIcon} onOpenChange={setIconPickerOpen} />
       )}
+      {onToggleOrderedList != null && (
+        <>
+          <ToolbarDivider />
+          <Tooltip title="Нумерованный список">
+            <IconButton
+              size="small"
+              aria-label="Нумерованный список"
+              aria-pressed={isOrderedListActive ? 'true' : 'false'}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onMouseDown?.(e);
+              }}
+              onClick={onToggleOrderedList}
+              sx={{
+                ...BUTTON_SX,
+                ...(isOrderedListActive && {
+                  bgcolor: 'primary.main',
+                  color: 'primary.contrastText',
+                  '&:hover': { bgcolor: 'primary.dark', color: 'primary.contrastText' },
+                }),
+              }}
+            >
+              <NumberedListIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
+      )}
+      {onToggleUnorderedList != null && (
+        <>
+          <ToolbarDivider />
+          <Tooltip title="Маркированный список">
+            <IconButton
+              size="small"
+              aria-label="Маркированный список"
+              aria-pressed={isUnorderedListActive ? 'true' : 'false'}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onMouseDown?.(e);
+              }}
+              onClick={onToggleUnorderedList}
+              sx={{
+                ...BUTTON_SX,
+                ...(isUnorderedListActive && {
+                  bgcolor: 'primary.main',
+                  color: 'primary.contrastText',
+                  '&:hover': { bgcolor: 'primary.dark', color: 'primary.contrastText' },
+                }),
+              }}
+            >
+              <BulletedListIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
+      )}
       <Tooltip title="Ссылка">
         <IconButton size="small" aria-label="Ссылка" onClick={onLinkClick} sx={BUTTON_SX}>
           <LinkIcon fontSize="small" />
         </IconButton>
       </Tooltip>
+      {showHideSettings && (
+        <>
+          <ToolbarDivider />
+          <Tooltip title="Настройки скрытия текста">
+            <IconButton
+              size="small"
+              aria-label="Скрытие текста"
+              aria-haspopup="menu"
+              aria-expanded={hideMenuAnchor != null}
+              data-testid="text-hide-settings-trigger"
+              onClick={(event) => setHideMenuAnchor(event.currentTarget)}
+              sx={{
+                ...BUTTON_SX,
+                ...(currentHideMode !== 'none' && {
+                  bgcolor: (theme) => alpha(theme.palette.primary.main, 0.14),
+                  color: 'primary.main',
+                  '&:hover': { bgcolor: (theme) => alpha(theme.palette.primary.main, 0.22) },
+                }),
+              }}
+            >
+              {currentHideMode === 'collapse' ? (
+                <CollapseIcon fontSize="small" />
+              ) : currentHideMode === 'blur' ? (
+                <HideIcon fontSize="small" />
+              ) : (
+                <ShowIcon fontSize="small" />
+              )}
+            </IconButton>
+          </Tooltip>
+          <Menu
+            anchorEl={hideMenuAnchor}
+            open={hideMenuAnchor != null}
+            onClose={() => setHideMenuAnchor(null)}
+            sx={{ zIndex: TEXT_TOOLBAR_MENU_Z_INDEX }}
+            slotProps={{ paper: { sx: { minWidth: 220 } } }}
+          >
+            <MenuItem
+              selected={currentHideMode === 'none'}
+              onClick={() => selectHideMode('none')}
+            >
+              <ListItemIcon sx={{ minWidth: 24 }}>
+                {currentHideMode === 'none' && <CheckIcon fontSize="small" />}
+              </ListItemIcon>
+              <ListItemText primary="Не скрывать" />
+            </MenuItem>
+            <MenuItem
+              selected={currentHideMode === 'blur'}
+              onClick={() => selectHideMode('blur')}
+            >
+              <ListItemIcon sx={{ minWidth: 24 }}>
+                {currentHideMode === 'blur' && <CheckIcon fontSize="small" />}
+              </ListItemIcon>
+              <ListItemText primary="Размытие (блюр)" />
+            </MenuItem>
+            <MenuItem
+              selected={currentHideMode === 'collapse'}
+              onClick={() => selectHideMode('collapse')}
+            >
+              <ListItemIcon sx={{ minWidth: 24 }}>
+                {currentHideMode === 'collapse' && <CheckIcon fontSize="small" />}
+              </ListItemIcon>
+              <ListItemText primary="Сворачивание" />
+            </MenuItem>
+            <Divider />
+            <MenuItem onClick={toggleHiddenByDefault}>
+              <ListItemIcon sx={{ minWidth: 24 }}>
+                {hiddenByDefault && <CheckIcon fontSize="small" />}
+              </ListItemIcon>
+              <ListItemText primary="Скрыт по умолчанию" />
+            </MenuItem>
+          </Menu>
+        </>
+      )}
+      {/* Retell mode toggle — available for teacher roles when not in retell mode */}
+      {showRetellToggle && (
+        <>
+          <ToolbarDivider />
+          <Tooltip title={retellActive ? 'Завершить режим скрытия' : 'Режим скрытия текста: скрывайте и показывайте тексты прямо на canvas'}>
+            <IconButton
+              size="small"
+              aria-label={retellActive ? 'Завершить режим скрытия' : 'Включить режим скрытия'}
+              aria-pressed={retellActive}
+              onClick={handleToggleRetellMode}
+              data-testid="retell-toggle-mode"
+              sx={{
+                ...BUTTON_SX,
+                ...(retellActive && {
+                  bgcolor: 'primary.main',
+                  color: 'primary.contrastText',
+                  '&:hover': { bgcolor: 'primary.dark', color: 'primary.contrastText' },
+                }),
+              }}
+            >
+              <RetellIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
+      )}
+      {/* Retell controls — only in retell mode for teacher role */}
+      {showRetellControls && (
+        <>
+          <ToolbarDivider />
+          <Tooltip title={hiddenForRetell ? 'Показать текст' : 'Скрыть текст'}>
+            <IconButton
+              size="small"
+              aria-label={hiddenForRetell ? 'Показать текст' : 'Скрыть текст'}
+              aria-pressed={hiddenForRetell}
+              onClick={handleToggleRetellBlock}
+              data-testid="retell-toggle-block"
+              sx={{
+                ...BUTTON_SX,
+                ...(hiddenForRetell && {
+                  bgcolor: 'primary.main',
+                  color: 'primary.contrastText',
+                  '&:hover': { bgcolor: 'primary.dark', color: 'primary.contrastText' },
+                }),
+              }}
+            >
+              {hiddenForRetell ? <ShowIcon fontSize="small" /> : <HideIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+          {hideableBlockIds.length > 0 && (
+            <>
+              <ToolbarDivider />
+              <Tooltip title="Скрыть все тексты">
+                <IconButton
+                  size="small"
+                  aria-label="Скрыть все тексты"
+                  onClick={handleHideAll}
+                  data-testid="retell-hide-all"
+                  sx={BUTTON_SX}
+                >
+                  <HideIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Показать все тексты">
+                <IconButton
+                  size="small"
+                  aria-label="Показать все тексты"
+                  onClick={handleShowAll}
+                  data-testid="retell-show-all"
+                  sx={BUTTON_SX}
+                >
+                  <ShowIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </>
+          )}
+        </>
+      )}
     </Box>
   );
 }

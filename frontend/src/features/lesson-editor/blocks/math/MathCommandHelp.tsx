@@ -107,7 +107,7 @@ export function MathCommandHelp({
               slotProps={{ htmlInput: { 'aria-label': 'Поиск команды' } }}
             />
           </Box>
-          <Box sx={{ overflowY: 'auto', px: 1.5, pb: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Box className="panel-scroll" sx={{ overflowY: 'auto', px: 1.5, pb: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
             {sections.length === 0 ? (
               <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
                 Ничего не найдено

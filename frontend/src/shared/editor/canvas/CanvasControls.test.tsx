@@ -53,4 +53,21 @@ describe('CanvasControls zoom indicator slot', () => {
     expect(screen.queryByTestId('zoom-slot')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Приблизить' })).toBeInTheDocument();
   });
+
+  it('anchors itself to the canvas container left/bottom edge', () => {
+    const { container } = render(
+      <ThemeProvider theme={createTheme()}>
+        <CanvasControls onZoomIn={vi.fn()} onZoomOut={vi.fn()} onFitView={vi.fn()} />
+      </ThemeProvider>,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    // Absolute inside the canvas wrapper (its positioned ancestor), NOT the
+    // window: no palette/sibling column can push the strip away from the
+    // canvas left edge.
+    expect(root).toHaveStyle({
+      position: 'absolute',
+      left: '24px',
+      bottom: '24px',
+    });
+  });
 });

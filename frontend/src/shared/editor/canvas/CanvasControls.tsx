@@ -57,7 +57,8 @@ const BUTTON_SX: SxProps<Theme> = {
  * All state and callbacks arrive via props.
  *
  * Renders a vertical glassmorphic strip at bottom-left by default.
- * Use the `sx` prop to reposition (e.g. shift up when EditorToolbar is docked left).
+ * Use the `sx` prop to reposition (e.g. anchor bottom-right in the lesson
+ * canvas with `{ left: 'auto', right: 24, bottom: 24 }`).
  *
  *   Expanded                   Collapsed
  *   ┌─────────┐               ┌─────────┐
@@ -87,6 +88,7 @@ export function CanvasControls({
   return (
     <Box
       className={className}
+      data-testid="canvas-controls"
       sx={{
         position: 'absolute',
         bottom: 24,

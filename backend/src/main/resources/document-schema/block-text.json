@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Text Block",
-  "description": "Deduplicated inline AST. children — paragraph|text|link.",
+  "description": "Deduplicated inline AST. children — paragraph|text|link|list|inline-answer.",
   "type": "object",
   "additionalProperties": false,
   "required": ["children"],
@@ -10,6 +10,22 @@
       "type": "array",
       "maxItems": 256,
       "items": { "$ref": "#/definitions/blockNode" }
+    },
+    "blanks": {
+      "type": "object",
+      "maxProperties": 256,
+      "propertyNames": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "additionalProperties": { "$ref": "#/definitions/inlineBlankAnswer" },
+      "description": "Cloze blank answers keyed by inline-answer id."
+    },
+    "hideMode": {
+      "type": "string",
+      "enum": ["none", "blur", "collapse"],
+      "description": "Preferred temporary hide style for the text block in viewer/preview. Optional; absent means 'none'."
+    },
+    "hiddenByDefault": {
+      "type": "boolean",
+      "description": "Start the text block hidden when opening the viewer/preview. Optional; absent means false."
     }
   },
   "definitions": {
@@ -17,7 +33,9 @@
       "oneOf": [
         { "$ref": "#/definitions/paragraph" },
         { "$ref": "#/definitions/textNode" },
-        { "$ref": "#/definitions/linkNode" }
+        { "$ref": "#/definitions/linkNode" },
+        { "$ref": "#/definitions/inlineAnswerNode" },
+        { "$ref": "#/definitions/listNode" }
       ]
     },
     "paragraph": {
@@ -32,10 +50,62 @@
           "items": {
             "oneOf": [
               { "$ref": "#/definitions/textNode" },
-              { "$ref": "#/definitions/linkNode" }
+              { "$ref": "#/definitions/linkNode" },
+              { "$ref": "#/definitions/inlineAnswerNode" }
             ]
           }
         }
+      }
+    },
+    "listNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "ordered", "items"],
+      "properties": {
+        "type": { "const": "list" },
+        "ordered": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/definitions/listItemNode" }
+        }
+      }
+    },
+    "listItemNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "children"],
+      "properties": {
+        "type": { "const": "list-item" },
+        "children": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/definitions/blockNode" }
+        }
+      }
+    },
+    "inlineAnswerNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "answerType"],
+      "properties": {
+        "type": { "const": "inline-answer" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "answerType": { "type": "string", "enum": ["TEXT", "NUMBER", "DECIMAL"] }
+      }
+    },
+    "inlineBlankAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "answers"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "answers": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "maxLength": 500 }
+        },
+        "caseSensitive": { "type": "boolean" }
       }
     },
     "textNode": {

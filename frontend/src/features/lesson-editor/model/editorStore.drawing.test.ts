@@ -255,10 +255,10 @@ describe('editorStore — reset', () => {
   });
 });
 
-describe('editorStore — setDocument replaces drawings (server snapshot wins)', () => {
+describe('editorStore — explicit force setDocument replaces drawings (server snapshot wins)', () => {
   it('drops local drawings absent from the incoming document', () => {
     commitStroke();
-    useEditorStore.getState().setDocument({ schemaVersion: 1, blocks: [createTextBlock()] });
+    useEditorStore.getState().setDocument({ schemaVersion: 1, blocks: [createTextBlock()] }, { force: true });
     const state = useEditorStore.getState();
     expect(drawingBlock()).toBeUndefined();
     expect(state.document.blocks).toHaveLength(1);

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Box, Typography, useTheme } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import {
   applyNodeChanges,
   Background,
@@ -10,10 +11,12 @@ import {
   useReactFlow,
   useStore,
   useStoreApi,
+  ViewportPortal,
 } from '@xyflow/react';
 import type {
   Node,
   NodeTypes,
+  OnMove,
   OnNodeDrag,
   OnNodesChange,
   OnSelectionChangeFunc,
@@ -23,6 +26,7 @@ import '@xyflow/react/dist/style.css';
 import { EditorToolbar } from '../../../shared/editor/toolbar';
 import type { AddBlockTool } from '../../../shared/editor/toolbar';
 import { CanvasControls, CanvasZoomInput, stepZoom } from '../../../shared/editor/canvas';
+import { CanvasVerticalScrollbar } from './CanvasVerticalScrollbar';
 import { addBlockToolToLessonType } from './addBlockToolAdapter';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
@@ -48,12 +52,12 @@ import { BlockMeasurementProvider } from './BlockMeasurementContext';
 import type { CanvasMeasurement } from './BlockMeasurementContext';
 import { CanvasVisiblePaneProvider } from './CanvasVisiblePaneContext';
 import type { CanvasVisiblePaneValue } from './CanvasVisiblePaneContext';
-import { useEditorBlocks, useEditorFocusedBlockId, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
-import { useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, useEraserSize, usePencilColor, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
+import { useEditorBlocks, useEditorFocusedBlockId, useEditorReadOnly, useEditorSelectionIds, useEditorStore } from '../model/editorStore';
+import { useCanvasViewportResetToken, useCanvasTool, useCanvasTemporaryPan, useCanvasToolStore, useEraserSize, usePencilColor, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
 import type { LessonBlock } from '../model/types';
 import { canvasSelectableBlockIds, documentBlocksToCanvasNodes, isPinnedAudioBlock } from '../model/canvasAdapter';
 import type { CanvasNodeData } from '../model/canvasAdapter';
-import { createQuestionReferenceBlock } from '../model/adapters';
+import { cloneBlock, createBlockId, createQuestionReferenceBlock } from '../model/adapters';
 import { createStickyNoteBlock } from '../model/adapters';
 import { STICKY_NOTE_COLORS, STICKY_NOTE_INITIAL_WIDTH, STICKY_NOTE_INITIAL_HEIGHT } from '../model/constants';
 import type { StickyNoteColor } from '../model/types';
@@ -67,24 +71,39 @@ import {
   INSERTION_PADDING,
   alignBlocksVertically,
   audioFlowWidth,
+  clampTextBlockWidth,
   computeAppendedBlockPlacement,
+  computeCenteredBlockPlacement,
   computeNewBlockPlacement,
   computeVerticalStackCorrections,
   createSettlePoll,
   defaultBlockSizeForType,
   documentBlocksToRects,
+  findAnchorBlock,
   footprintForNewBlock,
   loadBlockLayouts,
   paintedCardFlowSize,
+  placementFootprintForType,
   removeBlockLayout,
   resolveContentHeightShift,
+  resolveCopyColumnX,
+  restackBlocksBelowAnchor,
   saveBlockLayout,
   visiblePaneRect,
+  visiblePaneRectWithFallback,
 } from '../model/blockLayout';
 import { consumeTextSelectionConversion } from '../model/textSelectionSnapshot';import { clearMathInsertionAll, setMathDragging, setMathInsertionPreview, useMathInsertionStore } from '../model/mathInsertion';
 import { usePdfPanelStore } from '../model/pdfPanelStore';
-import { useViewportPersistence } from '../hooks/useViewportPersistence';
-import { MAX_ZOOM, MIN_ZOOM } from '../model/viewportPersistence';
+import {
+  CONTENT_VIEW_PADDING,
+  IDENTITY_VIEWPORT,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  clampViewport,
+  clampViewportToContent,
+  getContentBounds,
+} from '../model/viewportPersistence';
+import type { CanvasViewport, ContentRect } from '../model/viewportPersistence';
 import { PdfOverlayProvider } from './InteractivePdfOverlayContext';
 import { PdfCardStateProvider, usePdfCardStateLookup } from './PdfCardStateContext';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
@@ -124,6 +143,190 @@ const nodeTypes: NodeTypes = {
 
 const EMPTY_EDGES: never[] = [];
 const PRO_OPTIONS = { hideAttribution: true } as const;
+
+/** Flow-unit offset applied to each successive Cmd/Ctrl+V paste. */
+const PASTE_OFFSET = 24;
+
+/**
+ * Clipboard entry for canvas-level Cmd/Ctrl+C / Cmd/Ctrl+V: a deep-cloned
+ * block plus its manual-resize dimensions (width/height live in the layout
+ * overlay, not in the block itself — a pasted copy must keep them).
+ */
+interface BlockClipboardEntry {
+  block: LessonBlock;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * Starting snapshot of a clone-on-drag gesture (Cmd/Ctrl+drag): the dragged
+ * group ids with their canonical pre-drag positions. Captured at drag start,
+ * consumed at drag stop where the ORIGINALS snap back to these positions and
+ * the COPIES land at the drop position.
+ */
+interface CloneDragSnapshot {
+  startPositions: ReadonlyMap<string, { x: number; y: number }>;
+}
+
+/**
+ * Ghost rectangle of an ORIGINAL block left at its pre-drag position during
+ * a Cmd/Ctrl+drag clone gesture (flow coordinates). Captured at drag start so
+ * the shadow does not follow the dragged copy.
+ */
+interface CloneDragGhost {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Class applied to the dragged node wrapper while Cmd/Ctrl+drag clones it. */
+const CLONE_DRAG_COPY_NODE_CLASS = 'clone-drag-copy';
+/** Fallback ghost size when neither measurement nor layout is available (flow units). */
+const DEFAULT_CLONE_GHOST_WIDTH = 240;
+const DEFAULT_CLONE_GHOST_HEIGHT = 96;
+
+function isPositiveFinite(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * TEMPORARY diagnostics for Cmd/Ctrl+drag clone + Cmd/Ctrl+C/V.
+ * Off in production and in tests; enabled in the dev server automatically or
+ * explicitly with `localStorage.setItem('schoolpoint:lesson-editor:debug', '1')`
+ * (`'0'` forces it off, even in dev).
+ */
+const DRAG_CLONE_DEBUG_KEY = 'schoolpoint:lesson-editor:debug';
+
+function isDragCloneDebugEnabled(): boolean {
+  try {
+    const flag = localStorage.getItem(DRAG_CLONE_DEBUG_KEY);
+    if (flag === '1') return true;
+    if (flag === '0') return false;
+  } catch {
+    /* storage unavailable — fall back to the build mode */
+  }
+  return import.meta.env.DEV && import.meta.env.MODE !== 'test';
+}
+
+function dragCloneLog(event: string, payload?: Record<string, unknown>): void {
+  if (!isDragCloneDebugEnabled()) return;
+  console.info(`[lesson-editor:drag-clone] ${event}`, payload ?? {});
+}
+
+function describeElement(el: Element | null): string {
+  if (el == null) return 'null';
+  const tag = el.tagName.toLowerCase();
+  const editable = (el as HTMLElement).isContentEditable === true ? '[contenteditable]' : '';
+  return `${tag}${editable}`;
+}
+
+/** True when the drag/pointer event holds Cmd (Meta) or Ctrl. */
+function eventHoldsCloneModifier(event: MouseEvent | TouchEvent): boolean {
+  const modifiers = event as { metaKey?: boolean; ctrlKey?: boolean };
+  return modifiers.metaKey === true || modifiers.ctrlKey === true;
+}
+
+/**
+ * Flow-space visual overlay for a Cmd/Ctrl+drag clone gesture:
+ *  - a dashed, semi-transparent ghost OUTLINE at every dragged block's
+ *    pre-drag position (the original stays there);
+ *  - a dashed outline + «Копия» badge following the dragged block (the copy
+ *    being pulled out), positioned from the live node projection.
+ *
+ * Rendered through ViewportPortal so both rectangles live in flow
+ * coordinates and pan/zoom with the canvas. Pointer-transparent: the gesture
+ * stays owned by React Flow. Removed entirely on drag stop.
+ */
+function CloneDragVisualLayer({
+  ghosts,
+  liveNodes,
+}: {
+  ghosts: readonly CloneDragGhost[] | null;
+  liveNodes: readonly Node[];
+}): ReactNode {
+  const theme = useTheme();
+  if (ghosts == null || ghosts.length === 0) return null;
+  const liveById = new Map(liveNodes.map((node) => [node.id, node]));
+  const accent = theme.palette.primary.main;
+  return (
+    <ViewportPortal>
+      {ghosts.map((ghost) => {
+        const live = liveById.get(ghost.id);
+        const liveX = live?.position.x ?? ghost.x;
+        const liveY = live?.position.y ?? ghost.y;
+        return (
+          <Fragment key={ghost.id}>
+            {/* Original stays here: translucent dashed contour. */}
+            <div
+              data-testid={`clone-drag-ghost-${ghost.id}`}
+              data-clone-ghost="true"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                transform: `translate(${ghost.x}px, ${ghost.y}px)`,
+                width: ghost.width,
+                height: ghost.height,
+                boxSizing: 'border-box',
+                border: `2px dashed ${accent}`,
+                borderRadius: 6,
+                backgroundColor: alpha(accent, 0.08),
+                opacity: 0.55,
+                pointerEvents: 'none',
+                zIndex: 10040,
+              }}
+            />
+            {/* Dragged block is the copy: dashed outline + badge. */}
+            <div
+              data-testid={`clone-drag-copy-${ghost.id}`}
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                transform: `translate(${liveX}px, ${liveY}px)`,
+                width: ghost.width,
+                height: ghost.height,
+                pointerEvents: 'none',
+                zIndex: 10050,
+              }}
+            >
+              <div
+                aria-hidden
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  boxSizing: 'border-box',
+                  border: `2px dashed ${accent}`,
+                  borderRadius: 6,
+                  boxShadow: `0 0 0 4px ${alpha(accent, 0.12)}`,
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  top: -20,
+                  left: 0,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  backgroundColor: accent,
+                  color: theme.palette.primary.contrastText,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  lineHeight: '16px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Копия
+              </div>
+            </div>
+          </Fragment>
+        );
+      })}
+    </ViewportPortal>
+  );
+}
 
 /**
  * Shared snap pipeline for canvas drags (generic — no node-type branches).
@@ -260,6 +463,7 @@ export function deriveStableNodes(
   skipSelectionRebuild = false,
   audioFlowWidthValue: number | null = null,
   expandedBlockId: string | null = null,
+  textPaneWidth: number | null = null,
 ): Node[] {
   const prevById = new Map(prev.map((node) => [node.id, node]));
   const selected = new Set(selectedIds);
@@ -270,20 +474,23 @@ export function deriveStableNodes(
     onConversionComplete,
     undefined,
     audioFlowWidthValue,
+    textPaneWidth,
   );
   for (const node of projected) {
     // While a MATH node is being edited (LaTeX editor), node drag is disabled
     // so that text handling inside the editor never drags the node. A focused
-    // TEXT node stays draggable: editing and moving are independent gestures —
-    // presses inside the editing surface are stopped at the capture phase by
-    // TextNode (pointerdown + mousedown), while the node frame and the move
-    // grip keep reaching React Flow's node drag. Locking TEXT here would
-    // freeze every block right after the one-click-to-edit focus, making text
-    // blocks unmovable without an explicit Escape first. In HAND mode (or
-    // while Space is held) every node is non-draggable so a drag that starts
-    // on a node pans the viewport instead of moving the node.
+    // TEXT/HEADING node stays draggable: editing and moving are independent
+    // gestures — presses inside the editing surface are stopped at the capture
+    // phase by TextNode/HeadingNode (pointerdown + mousedown), while the node
+    // frame and the move grip keep reaching React Flow's node drag. Locking
+    // TEXT/HEADING here would freeze every block right after the one-click-to-edit
+    // focus, making text/heading blocks unmovable without an explicit Escape first.
+    // In HAND mode (or while Space is held) every node is non-draggable so a
+    // drag that starts on a node pans the viewport instead of moving the node.
     const nodeWithFocus =
-      node.data.kind === 'math' && focusedBlockId === node.id ? { ...node, draggable: false } : node;
+      node.data.kind === 'math' && focusedBlockId === node.id
+        ? { ...node, draggable: false }
+        : node;
     // While the OWNER TEXT is being edited, the inserted MATH is visually
     // pinned into the reservation band, but its React Flow node div still
     // covers the strip between the stored position and the pinned card.
@@ -398,6 +605,12 @@ function CanvasContent(): ReactNode {
   const reactFlow = useReactFlow();
   const storeApi = useStoreApi();
   const { fitView, getViewport, zoomTo } = reactFlow;
+  // Latest React Flow instance for effects that must NOT re-run when the
+  // instance identity changes (unrelated re-renders / mock closures).
+  const reactFlowRef = useRef(reactFlow);
+  useEffect(() => {
+    reactFlowRef.current = reactFlow;
+  }, [reactFlow]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [overlayEl, setOverlayEl] = useState<HTMLDivElement | null>(null);
   const overlayRef = useCallback((el: HTMLDivElement | null) => setOverlayEl(el), []);
@@ -425,7 +638,9 @@ function CanvasContent(): ReactNode {
       return next;
     });
   }, []);
-  const { lessonId } = useLessonEditorContext();
+  const { lessonId, readOnly: contextReadOnly } = useLessonEditorContext();
+  const storeReadOnly = useEditorReadOnly();
+  const readOnly = contextReadOnly || storeReadOnly;
   // Pin state per block id — a pinned card paints in the editor-level pinned
   // band, not in the canvas flow space (see `isCanvasBlock`).
   const getCardState = usePdfCardStateLookup();
@@ -444,10 +659,21 @@ function CanvasContent(): ReactNode {
   const lockBlockId = panelCollapsed ? null : expandedBlockId;
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
+  const viewportResetToken = useCanvasViewportResetToken();
   const pencilColor = usePencilColor();
   const eraserSize = useEraserSize();
-  const nonDraggable = tool === 'hand' || tool === 'pencil' || tool === 'eraser' || temporaryPan;
-  const canSelect = tool === 'select' && !temporaryPan;
+  const nonDraggable =
+    readOnly || tool === 'hand' || tool === 'pencil' || tool === 'eraser' || temporaryPan;
+  const canSelect = !readOnly && tool === 'select' && !temporaryPan;
+  // Pan is allowed ONLY for the explicit Hand tool, Space+left (temporaryPan)
+  // and the middle mouse button. In SELECT, left-button drags draw a
+  // selection box; empty-pane left clicks clear the selection but never move
+  // the viewport. Read-only mode disables panning completely.
+  const panOnDrag: boolean | number[] = readOnly
+    ? false
+    : tool === 'hand' || temporaryPan
+      ? [0, 1]
+      : [1];
   const [layouts, setLayouts] = useState<ReadonlyMap<string, BlockLayout>>(() => loadBlockLayouts(lessonId));
   const layoutsRef = useRef(layouts);
   useEffect(() => {
@@ -644,85 +870,45 @@ function CanvasContent(): ReactNode {
    * deleted — pruning still runs, so no deletion path leaves an orphan.
    */
   const sawDocument = useRef(false);
-  const initialFitDone = useRef(false);
-  // Armed on lessonId change; cleared when allBlocksMeasured drops to false
-  // (i.e. the previous lesson's nodes have left the store / been re-adopted
-  // unmeasured). Two reasons this gate exists:
-  //  1. The parent resets editorStore in an effect that runs AFTER this
-  //     component's effects, so in the switch commit the OLD lesson's nodes
-  //     are still measured inside React Flow — without the gate the one-shot
-  //     fit would fire on the PREVIOUS lesson's geometry.
-  //  2. The store may never render an empty block list (React Query can apply
-  //     a cached document in the same flush as the reset), so emptiness is
-  //     not a usable signal — but freshly adopted nodes ALWAYS start with
-  //     measured undefined (adoptUserNodes rebuilds internals from user
-  //     objects), so the measured-dip is guaranteed in every path.
-  const awaitingFreshMeasurement = useRef(false);
   const prevLessonIdRef = useRef(lessonId);
 
-  // Viewport persistence: restores the last saved viewport on mount and
-  // debounces writes on pan/zoom gestures.
-  const defaultCenteringFn = useCallback(() => {
-    // Frame everything EXCEPT audio: an AUDIO node always spans the pane by
-    // construction (derived full width), so including it in the fit bounds
-    // would only frame it with padding and push it off the edges — while
-    // contributing nothing. With no other content, keep the identity viewport
-    // so a lone recording stays edge-flush instead of being framed with an
-    // arbitrary offset. Without AUDIO this is byte-identical to fitting all.
-    const nonAudio = reactFlow
-      .getNodes()
-      .filter((node) => (node.data as CanvasNodeData | undefined)?.kind !== 'audio');
-    if (nonAudio.length === 0) {
-      reactFlow.setViewport({ x: 0, y: 0, zoom: 1 });
-      return;
-    }
-    void reactFlow.fitView({ padding: 0.15, maxZoom: 1.5, nodes: nonAudio });
+  /**
+   * Viewport control (TRANSIENT, never persisted):
+   *  - every page open / lesson switch starts at identity (0, 0, zoom 1);
+   *  - «Сбросить вид» in the header resets to the same identity viewport;
+   *  - pan offsets are clamped to the content bounding box (see
+   *    `enforceViewportBounds` below) even during an explicit hand / Space /
+   *    middle-button pan.
+   */
+  const resetView = useCallback(() => {
+    if (typeof reactFlow.setViewport !== 'function') return;
+    void reactFlow.setViewport({ ...IDENTITY_VIEWPORT }, { duration: 0 });
   }, [reactFlow]);
-  const { onMoveEnd, restoreSavedViewport } = useViewportPersistence(
-    lessonId,
-    reactFlow,
-    defaultCenteringFn,
-  );
+
+  useEffect(() => {
+    resetView();
+  }, [lessonId, resetView]);
+
+  useEffect(() => {
+    if (viewportResetToken === 0) return;
+    resetView();
+  }, [viewportResetToken, resetView]);
+
+  // Read-only mode never allows a leftover temporary Space-pan.
+  useEffect(() => {
+    if (readOnly) setCanvasTemporaryPan(false);
+  }, [readOnly]);
 
   useEffect(() => {
     if (blocks.length > 0) sawDocument.current = true;
   }, [blocks]);
 
-  const [containerReady, setContainerReady] = useState(false);
-  // ResizeObserver on the container — detects when the flex layout gives it
-  // non-zero dimensions (happens after mount when flex parents settle).
-  useEffect(() => {
-    const el = containerRef.current;
-    if (el == null) return;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        if (width > 0 && height > 0) {
-          setContainerReady(true);
-        }
-      }
-    });
-    ro.observe(el);
-    // Also check immediately in case it's already sized.
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) setContainerReady(true);
-    return () => ro.disconnect();
-  }, []);
-
-  // Reset per-lesson lifecycle refs when lessonId changes so that:
-  //  - fitView runs for the new lesson (initialFitDone)
-  //  - orphan pruning guard protects the new lesson's layouts (sawDocument)
+  // Reset per-lesson lifecycle refs when lessonId changes: orphan pruning
+  // guard protects the new lesson's layouts (sawDocument).
   useEffect(() => {
     if (prevLessonIdRef.current !== lessonId) {
       prevLessonIdRef.current = lessonId;
       sawDocument.current = false;
-      initialFitDone.current = false;
-      awaitingFreshMeasurement.current = true;
-      const el = containerRef.current;
-      if (el != null) {
-        const r = el.getBoundingClientRect();
-        setContainerReady(r.width > 0 && r.height > 0);
-      }
     }
   }, [lessonId]);
   useEffect(() => {
@@ -768,6 +954,39 @@ function CanvasContent(): ReactNode {
   );
 
   /**
+   * Placement lookup with a client-size fallback for the pre-measurement
+   * frame (`width`/`height` still 0 in the React Flow store). The direct
+   * `visiblePane()` contract stays unchanged for existing consumers; new
+   * block placement uses this resolver so a click before React Flow reports
+   * its pane size still centres inside the visible area instead of falling
+   * back to the document chain.
+   */
+  const placementVisiblePane = useCallback(() => {
+    const direct = visiblePane();
+    if (direct != null) return direct;
+    const rect = containerRef.current?.getBoundingClientRect();
+    const fallbackWidth =
+      rect != null && Number.isFinite(rect.width) && rect.width > 0
+        ? rect.width
+        : typeof window !== 'undefined' && Number.isFinite(window.innerWidth)
+          ? window.innerWidth
+          : 0;
+    const fallbackHeight =
+      rect != null && Number.isFinite(rect.height) && rect.height > 0
+        ? rect.height
+        : typeof window !== 'undefined' && Number.isFinite(window.innerHeight)
+          ? window.innerHeight
+          : 0;
+    return visiblePaneRectWithFallback(
+      reactFlow.getViewport(),
+      paneWidthPx,
+      paneHeightPx,
+      fallbackWidth,
+      fallbackHeight,
+    );
+  }, [visiblePane, reactFlow, paneWidthPx, paneHeightPx]);
+
+  /**
    * The working-area width in FLOW units (pane CSS px ÷ live zoom).
    *
    * REACTIVE (it changes with the zoom and with a window resize) so a card
@@ -777,11 +996,25 @@ function CanvasContent(): ReactNode {
    */
   const paneWidth =
     paneWidthPx > 0 && paneZoom > 0 ? paneWidthPx / paneZoom : null;
+  const paneHeight =
+    paneHeightPx > 0 && paneZoom > 0 ? paneHeightPx / paneZoom : null;
+
+  const canvasViewportCenter = useCallback((): BlockLayout | null => {
+    const visible = placementVisiblePane();
+    if (visible == null) return null;
+    return { x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 };
+  }, [placementVisiblePane]);
 
   /** Stable context value — a new object would re-render every card. */
   const canvasVisiblePane = useMemo<CanvasVisiblePaneValue>(
-    () => ({ lookup: visiblePane, paneWidth }),
-    [visiblePane, paneWidth],
+    () => ({
+      lookup: visiblePane,
+      paneWidth,
+      paneHeight,
+      zoom: paneZoom,
+      viewportCenter: canvasViewportCenter,
+    }),
+    [visiblePane, paneWidth, paneHeight, paneZoom, canvasViewportCenter],
   );
 
   /**
@@ -858,6 +1091,34 @@ function CanvasContent(): ReactNode {
         return painted;
       }
 
+      // Live DOM truth first: the React Flow node wrapper is the painted box
+      // (offsetWidth/offsetHeight are already in flow units — ancestor zoom
+      // never changes layout sizes). Reading it directly keeps geometry fresh
+      // after typing, wrapping, font loads and window resizes even before the
+      // internal `measured` entry round-trips through onNodesChange.
+      const renderedNodes = containerRef.current?.querySelectorAll<HTMLElement>(
+        '.react-flow__node[data-id]',
+      );
+      if (renderedNodes != null) {
+        for (const nodeEl of renderedNodes) {
+          if (nodeEl.getAttribute('data-id') !== blockId) continue;
+          const domWidth = nodeEl.offsetWidth;
+          const domHeight = nodeEl.offsetHeight;
+          if (
+            typeof domWidth === 'number' &&
+            Number.isFinite(domWidth) &&
+            domWidth > 0 &&
+            typeof domHeight === 'number' &&
+            Number.isFinite(domHeight) &&
+            domHeight > 0
+          ) {
+            const domSize: BlockSize = { width: domWidth, height: domHeight };
+            measuredSizesRef.current.set(blockId, domSize);
+            return domSize;
+          }
+        }
+      }
+
       const measured = reactFlow.getInternalNode(blockId)?.measured;
       const width = measured?.width;
       const height = measured?.height;
@@ -881,6 +1142,69 @@ function CanvasContent(): ReactNode {
     },
     [reactFlow, overlayEl],
   );
+
+  /**
+   * Force React Flow to re-measure every mounted node from the live DOM.
+   * ResizeObserver already covers content growth; this covers layout shifts
+   * that do not change the observer target itself — webfont swap
+   * (`document.fonts.ready`) and window/container resizes.
+   */
+  const remeasureAllNodes = useCallback((): void => {
+    const root = containerRef.current;
+    const rfState = storeApi.getState() as unknown as {
+      updateNodeInternals?: (
+        updates: Map<string, { id: string; nodeElement: Element; force: boolean }>,
+      ) => void;
+    };
+    if (root == null || typeof rfState.updateNodeInternals !== 'function') return;
+    const updates = new Map<string, { id: string; nodeElement: Element; force: boolean }>();
+    root.querySelectorAll<HTMLElement>('.react-flow__node[data-id]').forEach((nodeEl) => {
+      const id = nodeEl.getAttribute('data-id');
+      if (id != null && id.length > 0) {
+        updates.set(id, { id, nodeElement: nodeEl, force: true });
+      }
+    });
+    if (updates.size > 0) rfState.updateNodeInternals(updates);
+  }, [storeApi]);
+
+  /**
+   * Re-measure actual text/content heights after webfont loading and window
+   * resize, and once when the document's blocks start rendering. ResizeObserver
+   * inside React Flow handles continuous content edits itself.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    let rafId = 0;
+    const schedule = (): void => {
+      if (cancelled) return;
+      if (typeof requestAnimationFrame === 'function') {
+        if (rafId !== 0) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          if (!cancelled) remeasureAllNodes();
+        });
+      } else {
+        remeasureAllNodes();
+      }
+    };
+    window.addEventListener('resize', schedule);
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    let removeFontsDone: (() => void) | null = null;
+    if (fonts != null) {
+      const onFontsChanged = (): void => schedule();
+      if (fonts.status === 'loaded') schedule();
+      else Promise.resolve(fonts.ready).then(onFontsChanged).catch(() => {});
+      fonts.addEventListener?.('loadingdone', onFontsChanged);
+      removeFontsDone = () => fonts.removeEventListener?.('loadingdone', onFontsChanged);
+    }
+    schedule();
+    return () => {
+      cancelled = true;
+      if (rafId !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', schedule);
+      removeFontsDone?.();
+    };
+  }, [lessonId, blocks.length, remeasureAllNodes]);
 
   /**
    * FALSE when a block paints NO card in the canvas flow space.
@@ -922,75 +1246,74 @@ function CanvasContent(): ReactNode {
   };
 
   /**
-   * Initial viewport fit: when the lesson loads (or reloads), blocks may be
-   * positioned far from the default viewport origin (0,0). This effect calls
-   * fitView() exactly once per lesson, after React Flow has measured all
-   * nodes. After the first fit, the viewport is entirely user-controlled —
-   * no automatic adjustments happen.
-   *
-   * Readiness signal (@xyflow/react 12.11.2, controlled mode): measurement
-   * lives ONLY on React Flow's internal nodeLookup entries; the user-facing
-   * node objects returned by reactFlow.getNodes() never carry `measured`
-   * (setNodes stores our array verbatim), and useNodesInitialized() is only
-   * recomputed on nodes-prop identity changes, so neither can gate the fit.
-   * `useStore` subscribes to the internal store instead: updateNodeInternals
-   * writes measured into nodeLookup and ends with set({}), which re-runs this
-   * selector — an event-driven one-shot trigger, no polling.
+   * Document-space bounding box of all canvas blocks (positions + real
+   * width/height). Recomputed when blocks, positions, sizes or measurements
+   * change; used to clamp pan dynamically against the lesson content.
    */
-  const allBlocksMeasured = useStore(
-    useCallback(
-      (s: ReactFlowState) =>
-        s.nodes.length > 0 &&
-        Array.from(s.nodeLookup.values()).every(
-          (n) =>
-            n.hidden ||
-            ((n.measured?.width ?? 0) > 0 && (n.measured?.height ?? 0) > 0),
-        ),
-      [],
-    ),
-  );
-  // Disarms the per-lesson fit gate on the measured-dip: freshly adopted
-  // nodes for the new lesson always start unmeasured, so this transition
-  // proves the previous lesson's measurements are out of the store and the
-  // next all-measured edge belongs to the CURRENT lesson's nodes.
-  useEffect(() => {
-    if (awaitingFreshMeasurement.current && !allBlocksMeasured) {
-      awaitingFreshMeasurement.current = false;
+  const contentBounds = useMemo<ContentRect | null>(() => {
+    if (blocks.length === 0) return null;
+    const measuredSizes = new Map<string, BlockSize>();
+    for (const block of blocks) {
+      const size = measureBlock(block.id);
+      if (size != null) measuredSizes.set(block.id, size);
     }
-  }, [allBlocksMeasured]);
-  useEffect(() => {
-    if (
-      !containerReady ||
-      !allBlocksMeasured ||
-      awaitingFreshMeasurement.current ||
-      initialFitDone.current
-    ) {
-      return;
-    }
+    const rects = documentBlocksToRects(blocks, layouts, {
+      liveAudioWidth: derivedAudioWidth,
+      measuredSizes,
+    });
+    return getContentBounds(rects);
+  }, [blocks, layouts, derivedAudioWidth, measureBlock, nodeLookup]);
 
-    initialFitDone.current = true;
-
-    // A user-created AUDIO block must not trigger the loader's framing.
-    // `insertBlockAt` marks the document dirty synchronously, while a fresh
-    // server hydration is clean — so a dirty document containing AUDIO here
-    // proves the measured nodes include a user-created recording and the
-    // viewport already belongs to the user. Framing now would yank the
-    // deliberately top-left placed block to the view center at maxZoom.
-    // Other block types keep the previous behavior byte-identical, and a
-    // reloaded lesson (clean hydration, persisted AUDIO) still frames
-    // normally. One-shot like the fit itself: the viewport stays
-    // user-controlled afterwards.
-    {
-      const { isDirty, document: currentDocument } = useEditorStore.getState();
-      if (isDirty && currentDocument.blocks.some((block) => block.type === 'AUDIO')) {
+  const enforceViewportBounds = useCallback(
+    (viewport: CanvasViewport): void => {
+      if (readOnly) return;
+      const hasPane = paneWidthPx > 0 && paneHeightPx > 0;
+      const clamped =
+        hasPane && contentBounds != null
+          ? clampViewportToContent(
+              viewport,
+              { width: paneWidthPx, height: paneHeightPx },
+              contentBounds,
+              CONTENT_VIEW_PADDING,
+            )
+          : contentBounds == null
+            ? clampViewport(viewport)
+            : viewport;
+      if (
+        clamped.x === viewport.x &&
+        clamped.y === viewport.y &&
+        clamped.zoom === viewport.zoom
+      ) {
         return;
       }
-    }
+      if (typeof reactFlow.setViewport === 'function') {
+        void reactFlow.setViewport(clamped, { duration: 0 });
+      }
+    },
+    [readOnly, paneWidthPx, paneHeightPx, contentBounds, reactFlow],
+  );
 
-    // Restore the user's last saved viewport; fall back to fitView when
-    // there is no saved position (first visit, new lesson, or corrupted data).
-    restoreSavedViewport();
-  }, [containerReady, allBlocksMeasured, reactFlow, lessonId, restoreSavedViewport]);
+  const handleViewportMove = useCallback<OnMove>(
+    (_event, viewport) => {
+      enforceViewportBounds(viewport);
+    },
+    [enforceViewportBounds],
+  );
+
+  const handleViewportMoveEnd = useCallback<OnMove>(
+    (_event, viewport) => {
+      enforceViewportBounds(viewport);
+    },
+    [enforceViewportBounds],
+  );
+
+  // Re-clamp whenever content bounds, pane size or zoom change: blocks
+  // added/deleted/moved/resized, window resized, zoom changed — a pan that
+  // became outside the new bounds is pulled back automatically.
+  useEffect(() => {
+    if (readOnly) return;
+    enforceViewportBounds(reactFlow.getViewport());
+  }, [contentBounds, paneWidthPx, paneHeightPx, paneZoom, readOnly, enforceViewportBounds, reactFlow]);
 
   /**
    * AUDIO width is deliberately NEVER frozen into the layout overlay here.
@@ -1015,6 +1338,31 @@ function CanvasContent(): ReactNode {
    * the live path snapped frame-by-frame). Cleared at gesture end.
    */
   const draggedIdsRef = useRef<ReadonlySet<string>>(new Set());
+
+  // --- Cmd/Ctrl+drag clone + Cmd/Ctrl+C/V clipboard ------------------------
+  /**
+   * Cmd (Meta) / Ctrl held right now. Tracked on WINDOW in the CAPTURE phase
+   * (keydown/keyup) so the state is fresh even when focus sits inside a
+   * contenteditable or a portal where bubbled key events never reach the
+   * canvas. Reset on window blur (a modifier released while the window is
+   * unfocused never sends a keyup). The drag start ALSO checks the event's
+   * own metaKey/ctrlKey — the ref is a second, independent source of truth.
+   */
+  const cmdHeldRef = useRef(false);
+  /** Snapshot of the clone-on-drag gesture in flight (null for a normal drag). */
+  const cloneDragRef = useRef<CloneDragSnapshot | null>(null);
+  /**
+   * Visual state of the clone-on-drag gesture: ghosts of the originals at
+   * their pre-drag positions. Non-null ONLY while a Cmd/Ctrl+drag clone is in
+   * flight — drives the ghost/copy overlay, cursor and node marking; cleared
+   * on drag stop (and cancelled drags). Doubles as `isCloneDrag`.
+   */
+  const [cloneDragGhosts, setCloneDragGhosts] = useState<CloneDragGhost[] | null>(null);
+  const isCloneDrag = cloneDragGhosts != null;
+  /** Canvas-level clipboard for Cmd/Ctrl+C → Cmd/Ctrl+V. */
+  const blockClipboardRef = useRef<BlockClipboardEntry[] | null>(null);
+  /** Successive pastes cascade by PASTE_OFFSET each. Reset on copy. */
+  const pasteCountRef = useRef(0);
 
   // Alignment guide lines active during a drag gesture. Cleared on drag stop.
   const [activeGuides, setActiveGuides] = useState<{
@@ -1085,6 +1433,7 @@ function CanvasContent(): ReactNode {
       dragGestureActiveRef.current,
       derivedAudioWidth,
       lockBlockId,
+      paneWidth,
     );
 
     // RF-fresh selection merge (Maximum-update-depth fix, part 2): when
@@ -1163,6 +1512,7 @@ function CanvasContent(): ReactNode {
     lockBlockId,
     storeApi,
     derivedAudioWidth,
+    paneWidth,
   ]);
 
   /**
@@ -1219,20 +1569,29 @@ function CanvasContent(): ReactNode {
       for (const block of useEditorStore.getState().document.blocks) {
         if (isPinnedAudioBlock(block)) continue;
         const height =
-          reactFlow.getInternalNode(block.id)?.measured?.height ?? layoutsRef.current.get(block.id)?.height;
+          reactFlowRef.current.getInternalNode(block.id)?.measured?.height ??
+          layoutsRef.current.get(block.id)?.height;
         if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
           measured.set(block.id, height);
         }
       }
       return measured;
     };
+    // Revision this settle pass expects. Our own `setBlockPositions` advances
+    // it; ANY other document mutation between frames (manual dock move up/down,
+    // drag, resize, text edit) bumps the revision without updating this value —
+    // the pass must abort instead of overwriting the user's explicit geometry
+    // with `alignBlocksVertically` (the reported "IMAGE flies to y=0" bug).
+    let expectedRevision = useEditorStore.getState().revision;
     const settleOnce = (): boolean => {
       const live = useEditorStore.getState();
       if (live.readOnly || live.document.blocks.length === 0) return false;
+      if (live.revision !== expectedRevision) return false;
       const measured = readMeasured();
       const entries = computeVerticalStackCorrections(live.document.blocks, effectiveExpanded, measured);
       if (entries.length > 0) {
         live.setBlockPositions(entries);
+        expectedRevision = useEditorStore.getState().revision;
         return true;
       }
       // Settled only when every chain block is actually measured (manual
@@ -1245,12 +1604,13 @@ function CanvasContent(): ReactNode {
           layoutsRef.current.get(block.id)?.height == null,
       );
     };
-    settleOnce();
+    const unsettled = settleOnce();
+    if (!unsettled) return; // already stacked & measured: no frame scheduled
     const cancelSettle = createSettlePoll(settleOnce);
     return () => {
       cancelSettle();
     };
-  }, [lessonId, expandedBlockId, panelCollapsed, reactFlow]);
+  }, [lessonId, expandedBlockId, panelCollapsed]);
 
   /**
    * React Flow → editor bridge.
@@ -1358,9 +1718,36 @@ function CanvasContent(): ReactNode {
       setNodes((nds) => applyNodeChanges(changes, nds));
 
       // 3. Обработка dimensions (ресайз) как раньше — сохраняем в layout overlay:
+      const applyContentDrivenHeight = (id: string, nextHeight: number | undefined): void => {
+        if (
+          nextHeight == null ||
+          typeof nextHeight !== 'number' ||
+          !Number.isFinite(nextHeight) ||
+          nextHeight <= 0
+        ) {
+          return;
+        }
+        const store = useEditorStore.getState();
+        if (store.readOnly) return;
+        const block = store.document.blocks.find((candidate) => candidate.id === id);
+        if (
+          block == null ||
+          (block.type !== 'AUDIO' && block.type !== 'HEADING' && block.type !== 'TEXT')
+        ) {
+          return;
+        }
+        const { delta, baseline } = resolveContentHeightShift(
+          contentHeightRef.current.get(id),
+          nextHeight,
+        );
+        if (baseline !== undefined) contentHeightRef.current.set(id, baseline);
+        if (delta !== 0) store.applyBlockHeightDelta(id, delta);
+      };
+
       for (const change of changes) {
         if (change.type === 'dimensions' && change.dimensions) {
           if (change.resizing === false) {
+            applyContentDrivenHeight(change.id, change.dimensions.height);
             resizeAxesRef.current.delete(change.id);
             resizeHeightRef.current.delete(change.id);
             continue;
@@ -1398,7 +1785,7 @@ function CanvasContent(): ReactNode {
             // Push-Down / Pull-Up (universal, any block type): the height
             // axis actually moved — shift every block strictly below by the
             // exact per-frame delta (canonical document, one debounced
-            // revision → regular autosave). Width-only frames never shift.
+            // revision → regular autosave).
             // The first frame of a gesture on a block without a stored
             // height only establishes the baseline (no trustworthy delta).
             if (axes.height && layout.height !== undefined) {
@@ -1410,35 +1797,23 @@ function CanvasContent(): ReactNode {
                   useEditorStore.getState().applyBlockHeightDelta(change.id, deltaHeight);
                 }
               }
+              // Keep the content-height baseline in sync with the gesture so
+              // the subsequent measured round-trip does not shift twice.
+              contentHeightRef.current.set(change.id, layout.height);
+            } else if (change.dimensions.height != null) {
+              // Width-only resize: the text wraps and its height changes
+              // without the height axis being dragged — still reflow the
+              // blocks below by the real measured delta.
+              applyContentDrivenHeight(change.id, change.dimensions.height);
             }
-          }
-        }
-        // Content-driven height (audio density-toggle precedent): React Flow
-        // re-measures a content-grown node through its ResizeObserver and
-        // reports `dimensions` with `resizing` UNSET — neither a gesture
-        // frame (above) nor a gesture end (`resizing === false`, handled as
-        // cleanup). No overlay write here: a content node keeps its natural
-        // size (the gesture invariant). Scoped to AUDIO — the density toggle
-        // is one discrete user action with an exact per-frame delta through
-        // the universal `applyBlockHeightDelta` (blocks below shift, x
-        // unchanged, debounced history); continuous editors (TEXT typing)
-        // are deliberately untouched. Without this an expanded player keeps
-        // its old footprint and overlaps the blocks below.
-        if (change.type === 'dimensions' && change.dimensions != null && change.resizing == null) {
-          const nextHeight = change.dimensions.height;
-          if (Number.isFinite(nextHeight) && nextHeight > 0) {
-            const store = useEditorStore.getState();
-            if (!store.readOnly) {
-              const block = store.document.blocks.find((candidate) => candidate.id === change.id);
-              if (block?.type === 'AUDIO') {
-                const { delta, baseline } = resolveContentHeightShift(
-                  contentHeightRef.current.get(change.id),
-                  nextHeight,
-                );
-                if (baseline !== undefined) contentHeightRef.current.set(change.id, baseline);
-                if (delta !== 0) store.applyBlockHeightDelta(change.id, delta);
-              }
-            }
+          } else {
+            // Content-driven height (TEXT / AUDIO / HEADING): React Flow
+            // re-measures through its ResizeObserver and reports `dimensions`
+            // with `resizing` UNSET. No overlay write here — a content node
+            // keeps its natural size. Every real height change shifts the
+            // blocks below by the exact delta (Push-Down / Pull-Up), so the
+            // next block stays tightly docked below the visible text.
+            applyContentDrivenHeight(change.id, change.dimensions.height);
           }
         }
       }
@@ -1532,6 +1907,95 @@ function CanvasContent(): ReactNode {
     store.selectManyBlocks(valid);
   }, []);
 
+  // Cmd (Meta) / Ctrl held tracking for clone-on-drag. Window CAPTURE phase so
+  // the flag is updated even when the key event originates inside a
+  // contenteditable (where React handlers / bubbling may stop it). Matches by
+  // BOTH `event.key` and physical `event.code` (layout-independent).
+  useEffect(() => {
+    const isModifierKey = (event: KeyboardEvent): boolean =>
+      event.key === 'Meta' ||
+      event.key === 'Control' ||
+      event.code === 'MetaLeft' ||
+      event.code === 'MetaRight' ||
+      event.code === 'ControlLeft' ||
+      event.code === 'ControlRight';
+    const targetIsEditable = (event: KeyboardEvent): boolean =>
+      event.target instanceof HTMLElement && event.target.closest('[contenteditable="true"]') != null;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (isModifierKey(event)) {
+        cmdHeldRef.current = true;
+      }
+      if (isModifierKey(event) || event.metaKey || event.ctrlKey) {
+        dragCloneLog('keydown', {
+          key: event.key,
+          code: event.code,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          cmdHeld: cmdHeldRef.current,
+          target: describeElement(event.target instanceof Element ? event.target : null),
+          targetEditable: targetIsEditable(event),
+        });
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent): void => {
+      if (isModifierKey(event)) {
+        cmdHeldRef.current = false;
+      }
+      if (isModifierKey(event) || event.metaKey || event.ctrlKey) {
+        dragCloneLog('keyup', {
+          key: event.key,
+          code: event.code,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          cmdHeld: cmdHeldRef.current,
+          target: describeElement(event.target instanceof Element ? event.target : null),
+          targetEditable: targetIsEditable(event),
+        });
+      }
+    };
+    const handleWindowBlur = (): void => {
+      cmdHeldRef.current = false;
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp, true);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handleKeyUp, true);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, []);
+
+  /**
+   * Mark the dragged node wrappers as copies while a Cmd/Ctrl+drag clone is
+   * active. Done through the DOM on the React Flow wrappers instead of
+   * rebuilding node objects mid-gesture: projection rebuilds are forbidden
+   * during a drag (they reset React Flow's internal entry / measurements).
+   * The visual properties come from theme-aware CSS in the canvas Box `sx`;
+   * cursor `copy` is set inline so it beats React Flow's grab cursor. The
+   * effect cleanup removes the mark on drag stop or unmount.
+   */
+  useEffect(() => {
+    if (cloneDragGhosts == null) return;
+    const root = containerRef.current;
+    if (root == null) return;
+    const ids = new Set(cloneDragGhosts.map((ghost) => ghost.id));
+    const marked: HTMLElement[] = [];
+    root.querySelectorAll<HTMLElement>('.react-flow__node[data-id]').forEach((element) => {
+      const id = element.getAttribute('data-id');
+      if (id == null || !ids.has(id)) return;
+      marked.push(element);
+      element.classList.add(CLONE_DRAG_COPY_NODE_CLASS);
+      element.style.cursor = 'copy';
+    });
+    return () => {
+      for (const element of marked) {
+        element.classList.remove(CLONE_DRAG_COPY_NODE_CLASS);
+        element.style.cursor = '';
+      }
+    };
+  }, [cloneDragGhosts]);
+
   /**
    * Canvas keyboard model (Task 4.1, 4.3, 4.4, 5):
    *  - Enter on the selected block (outside editing) enters editing mode;
@@ -1603,12 +2067,109 @@ function CanvasContent(): ReactNode {
     const editableOrInteractive = inEditable || interactiveControl;
     if (editableOrInteractive) return; // hotkeys never fire inside editors/controls
 
+    const isCmdOrCtrl = event.metaKey || event.ctrlKey;
+    const canvasOwnsFocus =
+      active === document.body ||
+      (active instanceof Node && containerRef.current != null && containerRef.current.contains(active));
+
+    // Cmd/Ctrl+C / Cmd/Ctrl+V — canvas block clipboard. Inside a
+    // contenteditable / form control the guard above already returned, so the
+    // browser's native text copy/paste is untouched there.
+    if (isCmdOrCtrl && event.code === 'KeyC') {
+      dragCloneLog('copy', {
+        clipboardRef: blockClipboardRef.current?.map((entry) => ({
+          id: entry.block.id,
+          type: entry.block.type,
+        })) ?? null,
+        activeElement: describeElement(document.activeElement),
+        selectedBlockIds: [...store.selectedBlockIds],
+      });
+      if (!store.readOnly && store.selectedBlockIds.length > 0) {
+        const byId = new Map(store.document.blocks.map((block) => [block.id, block]));
+        const entries: BlockClipboardEntry[] = [];
+        for (const id of store.selectedBlockIds) {
+          const block = byId.get(id);
+          if (block == null) continue;
+          const layout = layoutsRef.current.get(id);
+          entries.push({
+            block: cloneBlock(block),
+            ...(layout?.width !== undefined && { width: layout.width }),
+            ...(layout?.height !== undefined && { height: layout.height }),
+          });
+        }
+        if (entries.length > 0) {
+          blockClipboardRef.current = entries;
+          pasteCountRef.current = 0;
+          event.preventDefault();
+        }
+      }
+      return;
+    }
+    if (isCmdOrCtrl && event.code === 'KeyV') {
+      dragCloneLog('paste', {
+        clipboardRef: blockClipboardRef.current?.map((entry) => ({
+          id: entry.block.id,
+          type: entry.block.type,
+        })) ?? null,
+        activeElement: describeElement(document.activeElement),
+        canvasOwnsFocus,
+      });
+      const entries = blockClipboardRef.current;
+      if (entries != null && entries.length > 0 && !store.readOnly && canvasOwnsFocus) {
+        pasteCountRef.current += 1;
+        const offset = PASTE_OFFSET * pasteCountRef.current;
+        const copies: LessonBlock[] = [];
+        const copyLayouts: Array<[string, BlockLayout]> = [];
+        for (const entry of entries) {
+          const targetY = entry.block.position.y + offset;
+          // Pasted TEXT/HEADING snaps to the chain column (previous visual
+          // block's x); y keeps the cascade offset. Other block types keep
+          // the diagonal cascade position.
+          const targetX =
+            entry.block.type === 'TEXT' || entry.block.type === 'HEADING'
+              ? resolveCopyColumnX([...store.document.blocks, ...copies], targetY)
+              : entry.block.position.x + offset;
+          const copy = {
+            ...cloneBlock(entry.block),
+            id: createBlockId(),
+            position: { x: targetX, y: targetY },
+          } as LessonBlock;
+          // A pasted TEXT block must fit the visible pane: its inherited
+          // width is clamped to `min(block.width, paneWidth - 48)` (other
+          // block types keep their copied dimensions untouched).
+          const copiedWidth =
+            entry.block.type === 'TEXT'
+              ? clampTextBlockWidth(entry.width, paneWidth)
+              : entry.width;
+          copies.push(copy);
+          copyLayouts.push([
+            copy.id,
+            {
+              x: copy.position.x,
+              y: copy.position.y,
+              ...(copiedWidth !== undefined && { width: copiedWidth }),
+              ...(entry.height !== undefined && { height: entry.height }),
+            },
+          ]);
+        }
+        store.insertBlocks(copies);
+        for (const [id, layout] of copyLayouts) saveBlockLayout(lessonId, id, layout);
+        setLayouts((prev) => {
+          const next = new Map(prev);
+          for (const [id, layout] of copyLayouts) next.set(id, layout);
+          return next;
+        });
+        event.preventDefault();
+      }
+      return;
+    }
+
     // Cmd/Ctrl+A — select every CANVAS block (text selection inside editors is
     // already handled above: the browser keeps it). Pinned audio has no canvas
     // node, so it is never included: a hidden block must not stay selected
     // and be removed by an invisible keyboard Delete (see
     // `canvasSelectableBlockIds`).
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+    if (isCmdOrCtrl && event.key.toLowerCase() === 'a') {
       if (!store.readOnly) {
         applySelection(canvasSelectableBlockIds(store.document.blocks));
       }
@@ -1620,7 +2181,6 @@ function CanvasContent(): ReactNode {
     // Cmd/Ctrl+Y redo. Inside editors/controls the browser handles undo
     // natively (guarded above by `editableOrInteractive`).
     // Use e.code (physical key) so shortcuts work on ANY keyboard layout.
-    const isCmdOrCtrl = event.metaKey || event.ctrlKey;
     const isShift = event.shiftKey;
     const isKeyZ = event.code === 'KeyZ';
     const isKeyY = event.code === 'KeyY';
@@ -1638,10 +2198,6 @@ function CanvasContent(): ReactNode {
       event.preventDefault();
       return;
     }
-
-    const canvasOwnsFocus =
-      active === document.body ||
-      (active instanceof Node && containerRef.current != null && containerRef.current.contains(active));
 
     // Tool hotkeys (Task 5 + Pencil): V → Select, H → Hand, A → Add-block
     // toolbar, P → Pencil.
@@ -1688,7 +2244,7 @@ function CanvasContent(): ReactNode {
       store.focusBlock(store.selectedBlockId);
       event.preventDefault();
     }
-  }, [applySelection, openAddBlockToolbar, pendingStickyColor]);
+  }, [applySelection, openAddBlockToolbar, pendingStickyColor, lessonId, paneWidth]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleCanvasKeyDown);
@@ -1697,10 +2253,24 @@ function CanvasContent(): ReactNode {
 
   // Space + drag — temporary Hand (Task 5): while Space is held the canvas
   // pans like HAND without changing the visible active tool. Never inside a
-  // contenteditable or a form control (there Space types a character).
+  // contenteditable or a form control (there Space types a character), and
+  // never in read-only mode (native scroll only).
   useEffect(() => {
+    if (readOnly) {
+      setCanvasTemporaryPan(false);
+      return;
+    }
     const handleSpaceKeyDown = (event: KeyboardEvent): void => {
       if (event.code !== 'Space' || event.repeat) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (
+        target != null &&
+        target.closest(
+          '[contenteditable="true"], input, textarea, select, button, [role="button"], [role="menuitem"]',
+        ) != null
+      ) {
+        return;
+      }
       const active = document.activeElement;
       const isEditable = active instanceof HTMLElement && active.isContentEditable;
       const isControl =
@@ -1718,13 +2288,16 @@ function CanvasContent(): ReactNode {
     const handleSpaceKeyUp = (event: KeyboardEvent): void => {
       if (event.code === 'Space') setCanvasTemporaryPan(false);
     };
+    const handleWindowBlur = (): void => setCanvasTemporaryPan(false);
     window.addEventListener('keydown', handleSpaceKeyDown);
     window.addEventListener('keyup', handleSpaceKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('keydown', handleSpaceKeyDown);
       window.removeEventListener('keyup', handleSpaceKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
     };
-  }, []);
+  }, [readOnly]);
 
   /**
    * Drag start (Task 4.2.1 + Task 5.2): React Flow's own drag logic decides
@@ -1738,12 +2311,73 @@ function CanvasContent(): ReactNode {
    *    `selectNodesOnDrag` is false), so only that block moves.
    */
   const handleNodeDragStart: OnNodeDrag = useCallback(
-    (_, node) => {
+    (event, node) => {
       dragGestureActiveRef.current = true;
       setDragGestureActive(true);
       useEditorStore.getState().beginHistoryTransaction();
       const store = useEditorStore.getState();
       const selected = store.selectedBlockIds;
+      // Drag group: React Flow's getDragItems moves every selected node plus
+      // the grabbed one (or only the grabbed one when it was not selected —
+      // selectNodesOnDrag=false unselects the rest). Mirrors that here so the
+      // clone snapshot covers exactly the nodes the gesture moves.
+      const groupIds = selected.includes(node.id) && selected.length > 1 ? selected : [node.id];
+      // Clone-on-drag (Cmd/Ctrl+drag): snapshot the pre-drag positions of the
+      // group BEFORE any position changes land. Decided here (gesture start)
+      // from BOTH the live modifier ref and the drag event's own flags.
+      // MATH is excluded: its drag carries paragraph-insertion semantics.
+      const modifierHeld =
+        cmdHeldRef.current || eventHoldsCloneModifier(event);
+      cloneDragRef.current = null;
+      setCloneDragGhosts(null);
+      if (!store.readOnly && node.type !== 'math' && modifierHeld) {
+        const startPositions = new Map<string, { x: number; y: number }>();
+        const ghosts: CloneDragGhost[] = [];
+        const lookup = storeApi.getState().nodeLookup;
+        for (const id of groupIds) {
+          const block = store.document.blocks.find((candidate) => candidate.id === id);
+          if (block == null || !Number.isFinite(block.position.x) || !Number.isFinite(block.position.y)) {
+            continue;
+          }
+          startPositions.set(id, { x: block.position.x, y: block.position.y });
+          // Ghost keeps the original's CURRENT visual size: measured frame
+          // first, then layout-overlay manual dimensions, then a safe fallback.
+          const internal = lookup.get(id) as
+            | { measured?: { width?: number; height?: number }; width?: number; height?: number }
+            | undefined;
+          const layout = layoutsRef.current.get(id);
+          const width = isPositiveFinite(internal?.measured?.width)
+            ? internal.measured.width
+            : isPositiveFinite(internal?.width)
+              ? internal.width
+              : isPositiveFinite(layout?.width)
+                ? layout.width
+                : DEFAULT_CLONE_GHOST_WIDTH;
+          const height = isPositiveFinite(internal?.measured?.height)
+            ? internal.measured.height
+            : isPositiveFinite(internal?.height)
+              ? internal.height
+              : isPositiveFinite(layout?.height)
+                ? layout.height
+                : DEFAULT_CLONE_GHOST_HEIGHT;
+          ghosts.push({ id, x: block.position.x, y: block.position.y, width, height });
+        }
+        if (startPositions.size > 0) {
+          cloneDragRef.current = { startPositions };
+          setCloneDragGhosts(ghosts);
+        }
+      }
+      dragCloneLog('dragStart', {
+        type: node.type,
+        id: node.id,
+        metaKey: 'metaKey' in event ? event.metaKey : undefined,
+        ctrlKey: 'ctrlKey' in event ? event.ctrlKey : undefined,
+        cmdHeld: cmdHeldRef.current,
+        modifierHeld,
+        cloneArmed: cloneDragRef.current != null,
+        groupIds,
+        readOnly: store.readOnly,
+      });
       // MATH drag state must initialize on EVERY math drag start, before the
       // selection early-returns below (a re-drag of an already-selected node
       // would otherwise skip the tracking).
@@ -1768,7 +2402,7 @@ function CanvasContent(): ReactNode {
       // the next projection merge.
       rfSelectDirtyRef.current = false;
     },
-    [],
+    [storeApi],
   );
 
   /**
@@ -1982,6 +2616,19 @@ function CanvasContent(): ReactNode {
       setDragGestureActive(false);
       dragGestureActiveRef.current = false;
       setActiveGuides({ vertical: null, horizontal: null });
+      // Consume the clone snapshot exactly once (never re-used by a later
+      // dragStop and never left behind if this stop takes another branch).
+      const cloneSnapshot = cloneDragRef.current;
+      cloneDragRef.current = null;
+      // Ghost / copy visuals disappear with the gesture, before any branch.
+      setCloneDragGhosts(null);
+      dragCloneLog('dragStop', {
+        cloneDrag: cloneSnapshot,
+        id: node.id,
+        type: node.type,
+        position: { x: node.position.x, y: node.position.y },
+        cmdHeld: cmdHeldRef.current,
+      });
       const preview = useMathInsertionStore.getState().preview;
 
       if (preview != null && preview.mathBlockId === node.id) {
@@ -2168,6 +2815,74 @@ function CanvasContent(): ReactNode {
         (fp) => Number.isFinite(fp.x) && Number.isFinite(fp.y),
       );
 
+      // Cmd/Ctrl+drag clone: the ORIGINALS stay at their pre-drag positions
+      // (the canonical store was never mutated mid-gesture — RF drag positions
+      // live only in the canvas projection, so skipping the position commit
+      // snaps the originals back on the post-gesture re-projection), while
+      // fresh COPIES with deep-cloned data land at the drop positions.
+      // ONE insertBlocks call → ONE revision / ONE history entry inside the
+      // drag transaction → a single autosave and a single undo step.
+      if (cloneSnapshot != null) {
+        const store = useEditorStore.getState();
+        const dropById = new Map(validPositions.map((fp) => [fp.id, fp]));
+        const copies: LessonBlock[] = [];
+        const copyLayouts: Array<[string, BlockLayout]> = [];
+        for (const [id, start] of cloneSnapshot.startPositions) {
+          const source = store.document.blocks.find((block) => block.id === id);
+          if (source == null) continue;
+          const drop = dropById.get(id) ?? start;
+          // TEXT/HEADING copies snap to the chain column (previous visual
+          // block's x) while keeping the drop y — no horizontal drift after
+          // Cmd/Ctrl+drag. Other block types keep their free drop position.
+          const copyX =
+            source.type === 'TEXT' || source.type === 'HEADING'
+              ? resolveCopyColumnX([...store.document.blocks, ...copies], drop.y)
+              : drop.x;
+          const copy = {
+            ...cloneBlock(source),
+            id: createBlockId(),
+            position: { x: copyX, y: drop.y },
+          } as LessonBlock;
+          copies.push(copy);
+          // Manual-resize dimensions live in the layout overlay (not in the
+          // block data) — the copy inherits them at its own drop position.
+          // A cloned TEXT block is clamped to the visible pane width so the
+          // duplicate never lands wider than the working area.
+          const sourceLayout = layoutsRef.current.get(id);
+          const copiedWidth =
+            source.type === 'TEXT'
+              ? clampTextBlockWidth(sourceLayout?.width, paneWidth)
+              : sourceLayout?.width;
+          copyLayouts.push([
+            copy.id,
+            {
+              x: copyX,
+              y: drop.y,
+              ...(copiedWidth !== undefined && { width: copiedWidth }),
+              ...(sourceLayout?.height !== undefined && { height: sourceLayout.height }),
+            },
+          ]);
+        }
+        if (copies.length > 0) {
+          store.insertBlocks(copies);
+          for (const [id, layout] of copyLayouts) saveBlockLayout(lessonId, id, layout);
+          setLayouts((prev) => {
+            const next = new Map(prev);
+            for (const [id, layout] of copyLayouts) next.set(id, layout);
+            return next;
+          });
+        }
+        dragCloneLog('dragStop:clone', {
+          originals: [...cloneSnapshot.startPositions.keys()],
+          copies: copies.map((copy) => ({ id: copy.id, position: copy.position })),
+        });
+        draggedIdsRef.current = new Set();
+        setActiveGuides({ vertical: null, horizontal: null });
+        clearMathInsertionAll();
+        useEditorStore.getState().commitHistoryTransaction();
+        return;
+      }
+
       // Persist to localStorage (only valid, finite coords).
       for (const fp of validPositions) {
         const existing = layoutsRef.current.get(fp.id);
@@ -2200,11 +2915,12 @@ function CanvasContent(): ReactNode {
       });
 
       // Clear ALL drag-related state.
+      draggedIdsRef.current = new Set();
       setActiveGuides({ vertical: null, horizontal: null });
       clearMathInsertionAll();
       useEditorStore.getState().commitHistoryTransaction();
     },
-    [lessonId, reactFlow, storeApi],
+    [lessonId, reactFlow, storeApi, paneWidth],
   );
 
   /**
@@ -2323,7 +3039,8 @@ function CanvasContent(): ReactNode {
 
       const store = useEditorStore.getState();
       const rect = containerRef.current?.getBoundingClientRect();
-      const viewportCenter = rect
+      const viewport = reactFlow.getViewport();
+      const viewportCenter = rect && viewport.zoom > 0
         ? reactFlow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
         : { x: DEFAULT_BLOCK_POSITION.x, y: DEFAULT_BLOCK_POSITION.y };
 
@@ -2426,36 +3143,64 @@ function CanvasContent(): ReactNode {
         // After the Add flow the canvas returns to SELECT (Task 5).
         setCanvasTool('select');
         if (type === 'TEXT') {
-          // Add → Текст: the block is born selected and IDLE — editing stays
-          // explicit (one click opens the editor). No focusBlock /
-          // focusBlockEditor here: auto-editing would unmount the idle frame,
-          // steal the selection and break keyboard (Delete/Backspace/Escape)
-          // handling on the selected node.
-          // Placement is the SSOT rule (`computeNewBlockPlacement`): the first
-          // candidate is the slot that fits the canonical initial size inside
-          // the VISIBLE pane (centre + clamp), so a new TEXT card is born
-          // wholly inside the working area instead of half-past its right edge;
-          // the next block cascades by PLACEMENT_STEP from that slot. A new
-          // TEXT block is a real block: the canonical initial size is stored in
-          // the layout overlay (like a user resize) and projected on the node,
-          // and the position is committed to the canonical document (the
-          // adapter renders resting nodes from block.position only).
+          // Add → Текст: create the block and immediately enter editing mode
+          // with the caret in the center of the visible screen.
+          // Placement is centered in the visible pane (centre + clamp) so the
+          // block is born wholly inside the working area.
           const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
             liveAudioWidth: derivedAudioWidth,
             measuredSizes: measuredSizesFor(prevBlocks),
           });
-          const spot = computeNewBlockPlacement(
-            'TEXT',
-            viewportCenter,
-            existingRects,
-            { width: TEXT_NODE_INITIAL_WIDTH, height: TEXT_NODE_INITIAL_HEIGHT },
-            visiblePane(),
-          );
+          
+          // Width is capped to the visible working area:
+          // min(TEXT_NODE_INITIAL_WIDTH, paneWidth - 48), so the new block
+          // never overflows to the right at any zoom.
+          const visible = visiblePane();
+          const clampedWidth =
+            visible != null && visible.width > 0
+              ? (clampTextBlockWidth(TEXT_NODE_INITIAL_WIDTH, visible.width) ?? TEXT_NODE_INITIAL_WIDTH)
+              : TEXT_NODE_INITIAL_WIDTH;
+          
+          // Calculate position centered in the visible pane
+          const textSize = { width: clampedWidth, height: TEXT_NODE_INITIAL_HEIGHT };
+          let spot: BlockLayout;
+          
+          if (visible != null) {
+            // Use computeNewBlockPlacement which centers the block in the visible pane
+            // horizontally and anchors at the top inset vertically. We then adjust
+            // the vertical position to center the block vertically too.
+            const fitted = computeNewBlockPlacement(
+              'TEXT',
+              viewportCenter,
+              existingRects,
+              textSize,
+              visible,
+            );
+            // computeNewBlockPlacement centers horizontally but puts the block at the
+            // top inset vertically. For true center, we need to adjust Y.
+            // Replicate paneInterior logic inline since it's not exported:
+            const width = textSize.width;
+            const height = textSize.height;
+            const pad = INSERTION_PADDING;
+            const minX = visible.x + pad;
+            const minY = visible.y + pad;
+            const maxX = Math.max(minX, visible.x + visible.width - width - pad);
+            const maxY = Math.max(minY, visible.y + visible.height - height - pad);
+            const centeredY = minY + (maxY - minY - height) / 2;
+            spot = { x: fitted.x, y: centeredY };
+          } else {
+            // No visible pane geometry - center on viewportCenter
+            spot = {
+              x: viewportCenter.x - clampedWidth / 2,
+              y: viewportCenter.y - TEXT_NODE_INITIAL_HEIGHT / 2,
+            };
+          }
+          
           const textEntry = {
             x: spot.x,
             y: spot.y,
-            width: TEXT_NODE_INITIAL_WIDTH,
-            height: TEXT_NODE_INITIAL_HEIGHT,
+            width: clampedWidth,
+            // height: NOT stored — content-driven with minHeight floor
           };
           useEditorStore.getState().setBlockPositions([{ id, x: textEntry.x, y: textEntry.y }]);
           saveBlockLayout(lessonId, id, textEntry);
@@ -2465,9 +3210,88 @@ function CanvasContent(): ReactNode {
             next.set(id, textEntry);
             return next;
           });
+          
+          // Immediately enter editing mode with focus
+          store.focusBlock(id);
+          focusBlockEditor(id);
+          
+          
           return;
         }
-        // New non-TEXT blocks open straight in editing mode.
+        if (type === 'HEADING') {
+          // Add → Заголовок: create the block and immediately enter editing mode
+          // with the caret in the center of the visible screen.
+          // Placement is centered in the visible pane (centre + clamp) so the
+          // block is born wholly inside the working area.
+          const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
+            liveAudioWidth: derivedAudioWidth,
+            measuredSizes: measuredSizesFor(prevBlocks),
+          });
+          
+          // Calculate width clamped to visible pane so the block never overflows
+          // the screen (e.g., at high zoom levels). Minimum is HEADING_NODE_MIN_WIDTH.
+          const visible = visiblePane();
+          const clampedWidth = visible != null && visible.width > 0
+            ? Math.max(160, Math.min(480, visible.width - 48))
+            : 480;
+          
+          // Calculate position centered in the visible pane
+          const headingSize = { width: clampedWidth, height: 64 };
+          let spot: BlockLayout;
+          
+          if (visible != null) {
+            // Use computeNewBlockPlacement which centers the block in the visible pane
+            // horizontally and anchors at the top inset vertically. We then adjust
+            // the vertical position to center the block vertically too.
+            const fitted = computeNewBlockPlacement(
+              'HEADING',
+              viewportCenter,
+              existingRects,
+              headingSize,
+              visible,
+            );
+            // computeNewBlockPlacement centers horizontally but puts the block at the
+            // top inset vertically. For true center, we need to adjust Y.
+            // Replicate paneInterior logic inline since it's not exported:
+            const width = headingSize.width;
+            const height = headingSize.height;
+            const pad = INSERTION_PADDING;
+            const minX = visible.x + pad;
+            const minY = visible.y + pad;
+            const maxX = Math.max(minX, visible.x + visible.width - width - pad);
+            const maxY = Math.max(minY, visible.y + visible.height - height - pad);
+            const centeredY = minY + (maxY - minY - height) / 2;
+            spot = { x: fitted.x, y: centeredY };
+          } else {
+            // No visible pane geometry - center on viewportCenter
+            spot = {
+              x: viewportCenter.x - clampedWidth / 2,
+              y: viewportCenter.y - 32,
+            };
+          }
+          
+          const headingEntry = {
+            x: spot.x,
+            y: spot.y,
+            width: clampedWidth,
+            // height: NOT stored — content-driven with minHeight floor
+          };
+          useEditorStore.getState().setBlockPositions([{ id, x: headingEntry.x, y: headingEntry.y }]);
+          saveBlockLayout(lessonId, id, headingEntry);
+          layoutsRef.current = new Map(layoutsRef.current).set(id, headingEntry);
+          setLayouts((prev) => {
+            const next = new Map(prev);
+            next.set(id, headingEntry);
+            return next;
+          });
+          
+          // Immediately enter editing mode with focus
+          store.focusBlock(id);
+          focusBlockEditor(id);
+          
+          return;
+        }
+        // New non-TEXT/HEADING blocks open straight in editing mode.
         store.focusBlock(id);
         // The new block's layout entry is computed from the LIVE document
         // geometry (canonical positions of the existing blocks — pinned
@@ -2484,31 +3308,114 @@ function CanvasContent(): ReactNode {
         // destroy the compact default. Existing entries are
         // never touched: only the new id is added, so every existing block
         // keeps its exact position.
-        // Chain-end slot STRICTLY through `alignBlocksVertically` (same
-        // contract as the palette): the fresh block is appended at the chain
-        // end, so it docks exactly under the previous block (`STACK_GAP`)
-        // with x = 0 — no escape search, no diagonal. Heights prefer the
-        // live measurement, then the overlay size; the rest resolves inside
+        // With a live viewport, place the new block in the CENTRE of the
+        // visible pane (clamped into it, avoiding existing rects) so IMAGE
+        // and every other non-TEXT/HEADING block cannot land at the edge /
+        // off-screen when the canvas is panned, zoomed or the chain is long.
+        // Without pane geometry (headless tests), keep the legacy chain-end
+        // slot STRICTLY through `alignBlocksVertically`: appended under the
+        // previous block (`STACK_GAP`) with x = 0. Heights prefer the live
+        // measurement, then the overlay size; the rest resolves inside
         // `align` (collapsed PDF → 48, expanded PDF → measured/700,
         // audio → measured/64, floors). Only the new block is committed:
         // blocks above keep their exact positions.
-        const measuredForPlacement = measuredSizesFor(prevBlocks);
-        const panelState = usePdfPanelStore.getState();
-        const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
-        const measured = new Map<string, number>();
-        for (const block of prevBlocks) {
-          const height =
-            measuredForPlacement.get(block.id)?.height ?? layoutsRef.current.get(block.id)?.height;
-          if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
-            measured.set(block.id, height);
-          }
-        }
-        const created = useEditorStore.getState().document.blocks.find((block) => block.id === id);
+        const visible = placementVisiblePane();
         let entry = { x: 0, y: 0 };
-        if (created != null) {
-          const aligned = alignBlocksVertically([...prevBlocks, created], effectiveExpanded, measured);
-          const slot = aligned[aligned.length - 1];
-          if (slot != null) entry = { x: slot.position.x, y: slot.position.y };
+        const anchorBlock = findAnchorBlock(prevBlocks, null);
+        if (anchorBlock != null) {
+          const size = placementFootprintForType(type, visible);
+          const panelState = usePdfPanelStore.getState();
+          const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
+          const beforeStack = useEditorStore.getState().document.blocks;
+          const measuredSizes = measuredSizesFor(prevBlocks);
+          const measuredHeights = new Map<string, number>();
+          for (const block of prevBlocks) {
+            const live = measuredSizes.get(block.id)?.height;
+            const stored = layoutsRef.current.get(block.id)?.height;
+            const height =
+              typeof live === 'number' && Number.isFinite(live) && live > 0
+                ? live
+                : typeof stored === 'number' && Number.isFinite(stored) && stored > 0
+                  ? stored
+                  : defaultBlockSizeForType(block.type).height;
+            measuredHeights.set(block.id, height);
+          }
+          measuredHeights.set(id, size.height);
+          const restacked = restackBlocksBelowAnchor(
+            beforeStack,
+            anchorBlock.id,
+            effectiveExpanded,
+            measuredHeights,
+            { newBlockId: id },
+          );
+          const previousPositions = new Map(
+            beforeStack.map((block) => [block.id, block.position] as const),
+          );
+          const entries = restacked
+            .map((block) => {
+              const prev = previousPositions.get(block.id);
+              if (
+                prev != null &&
+                prev.x === block.position.x &&
+                prev.y === block.position.y
+              ) {
+                return null;
+              }
+              return { id: block.id, x: block.position.x, y: block.position.y };
+            })
+            .filter((value): value is { id: string; x: number; y: number } => value != null);
+          useEditorStore.getState().setBlockPositions(entries);
+          const placed = restacked.find((block) => block.id === id);
+          if (placed != null) entry = { x: placed.position.x, y: placed.position.y };
+        } else if (visible != null) {
+          const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
+            liveAudioWidth: derivedAudioWidth,
+            measuredSizes: measuredSizesFor(prevBlocks),
+          });
+          const center = {
+            x: visible.x + visible.width / 2,
+            y: visible.y + visible.height / 2,
+          };
+          entry = computeCenteredBlockPlacement(
+            type,
+            center,
+            existingRects,
+            placementFootprintForType(type, visible),
+            visible,
+          );
+        } else if (rect != null && rect.width > 0 && rect.height > 0 && viewport.zoom > 0) {
+          // Last-resort viewport-centre fallback when even the client-size
+          // pane fallback is unavailable (e.g. detached/zero-size surface):
+          // still centre the new block on the live viewport centre instead of
+          // dropping it at the document chain edge.
+          const existingRects = documentBlocksToRects(prevBlocks, layoutsRef.current, {
+            liveAudioWidth: derivedAudioWidth,
+            measuredSizes: measuredSizesFor(prevBlocks),
+          });
+          const size = placementFootprintForType(type, null);
+          const base = {
+            x: viewportCenter.x - size.width / 2,
+            y: viewportCenter.y - size.height / 2,
+          };
+          entry = computeNewBlockPlacement(type, base, existingRects, size, null);
+        } else {
+          const measuredForPlacement = measuredSizesFor(prevBlocks);
+          const panelState = usePdfPanelStore.getState();
+          const effectiveExpanded = panelState.isCollapsed ? null : panelState.expandedBlockId;
+          const measured = new Map<string, number>();
+          for (const block of prevBlocks) {
+            const height =
+              measuredForPlacement.get(block.id)?.height ?? layoutsRef.current.get(block.id)?.height;
+            if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+              measured.set(block.id, height);
+            }
+          }
+          const created = useEditorStore.getState().document.blocks.find((block) => block.id === id);
+          if (created != null) {
+            const aligned = alignBlocksVertically([...prevBlocks, created], effectiveExpanded, measured);
+            const slot = aligned[aligned.length - 1];
+            if (slot != null) entry = { x: slot.position.x, y: slot.position.y };
+          }
         }
         // The canvas adapter renders resting nodes from the CANONICAL
         // block.position only (the layout overlay is applied exclusively
@@ -2532,7 +3439,7 @@ function CanvasContent(): ReactNode {
         focusBlockEditor(id);
       }
     },
-    [lessonId, reactFlow, derivedAudioWidth, visiblePane],
+    [lessonId, reactFlow, derivedAudioWidth, placementVisiblePane],
   );
 
   /**
@@ -2658,8 +3565,17 @@ function CanvasContent(): ReactNode {
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
-                cursor: pendingStickyColor != null ? 'copy' : 'default',
+                cursor: pendingStickyColor != null || isCloneDrag ? 'copy' : 'default',
+                // Dragged block during Cmd/Ctrl+drag: visually a copy being
+                // pulled out of the ghost left behind (see CloneDragVisualLayer).
+                [`& .react-flow__node.${CLONE_DRAG_COPY_NODE_CLASS}`]: {
+                  opacity: 0.65,
+                  outline: `2px dashed ${theme.palette.primary.main}`,
+                  outlineOffset: '4px',
+                  cursor: 'copy',
+                },
               }}
+              data-clone-drag={isCloneDrag ? 'true' : undefined}
             >
               <ReactFlow
                 nodes={nodes}
@@ -2673,8 +3589,20 @@ function CanvasContent(): ReactNode {
                 onNodeDragStop={handleNodeDragStop}
                 onPaneClick={handlePaneClick}
                 onSelectionChange={handleSelectionChange}
-                onMoveEnd={onMoveEnd}
-                panOnDrag={tool === 'hand' || temporaryPan}
+                onMove={handleViewportMove}
+                onMoveEnd={handleViewportMoveEnd}
+                panOnDrag={panOnDrag}
+                // Space+drag is handled by the canvas' own temporaryPan flag so
+                // it is ignored while typing in a contenteditable/input.
+                panActivationKeyCode={null}
+                panOnScroll={false}
+                // Wheel / trackpad scroll stays native (vertical page/container
+                // scroll). Ctrl+wheel (and touch pinch) zoom when editing.
+                zoomOnScroll={false}
+                zoomOnPinch={!readOnly}
+                zoomActivationKeyCode={null}
+                zoomOnDoubleClick={false}
+                nodesDraggable={!readOnly}
                 // Edge auto-pan during node drag: the viewport follows the cursor
                 // when a dragged block approaches the canvas edge, so a block
                 // taken above the visible area stays under the pointer and can be
@@ -2682,14 +3610,13 @@ function CanvasContent(): ReactNode {
                 // (matches the React Flow default) so the retrieval contract does
                 // not depend on an inherited implicit default. No coordinate,
                 // persistence or viewport-model changes: negative Y stays allowed.
-                autoPanOnNodeDrag
+                autoPanOnNodeDrag={!readOnly}
                 selectionOnDrag={canSelect}
                 selectionKeyCode="Shift"
                 multiSelectionKeyCode="Shift"
                 elementsSelectable={canSelect}
                 selectNodesOnDrag={false}
                 deleteKeyCode={null}
-                zoomOnDoubleClick={false}
                 minZoom={MIN_ZOOM}
                 maxZoom={MAX_ZOOM}
                 proOptions={PRO_OPTIONS}
@@ -2707,6 +3634,7 @@ function CanvasContent(): ReactNode {
                   verticalGuide={activeGuides.vertical}
                   horizontalGuide={activeGuides.horizontal}
                 />
+                <CloneDragVisualLayer ghosts={cloneDragGhosts} liveNodes={nodes} />
               </ReactFlow>
 
               {/* STICKY_NOTE placement mini-icon — follows the cursor while a color is pending */}
@@ -2762,14 +3690,33 @@ function CanvasContent(): ReactNode {
                 <InteractivePdfOverlayLayer pinnedAreaEl={pinnedAreaEl} overlayEl={overlayEl} />
               </Box>
 
-              <CanvasControls
-                onZoomIn={() => void zoomTo(stepZoom(getViewport().zoom, 1, MIN_ZOOM, MAX_ZOOM))}
-                onZoomOut={() => void zoomTo(stepZoom(getViewport().zoom, -1, MIN_ZOOM, MAX_ZOOM))}
-                onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
-                isCollapsed={isNavCollapsed}
-                onToggleCollapse={handleToggleNavCollapse}
-                zoomIndicator={<CanvasZoomInput minZoom={MIN_ZOOM} maxZoom={MAX_ZOOM} />}
+              {/* Vertical scrollbar for canvas viewport — positioned on the right edge,
+                  between the header area and the bottom CanvasControls dock. */}
+              <CanvasVerticalScrollbar
+                contentBounds={contentBounds}
+                viewportSize={{ width: paneWidthPx, height: paneHeightPx }}
+                onViewportChange={(v) => void reactFlow.setViewport(v, { duration: 0 })}
+                topOffset={0}
+                bottomOffset={72} // Space for CanvasControls (bottom: 24 + height ~48)
+                disabled={readOnly}
               />
+
+              {/* Bottom-RIGHT of the canvas working area: absolute inside the
+                  `position: relative` canvas box and outside the ReactFlow
+                  transform, so pan/zoom and window resize never move or scale
+                  it. The shared default is bottom-left; the lesson canvas
+                  overrides only the anchor. */}
+              {!readOnly && (
+                <CanvasControls
+                  onZoomIn={() => void zoomTo(stepZoom(getViewport().zoom, 1, MIN_ZOOM, MAX_ZOOM))}
+                  onZoomOut={() => void zoomTo(stepZoom(getViewport().zoom, -1, MIN_ZOOM, MAX_ZOOM))}
+                  onFitView={() => void fitView({ padding: 0.2, duration: 300 })}
+                  isCollapsed={isNavCollapsed}
+                  onToggleCollapse={handleToggleNavCollapse}
+                  zoomIndicator={<CanvasZoomInput minZoom={MIN_ZOOM} maxZoom={MAX_ZOOM} />}
+                  sx={{ left: 'auto', right: 24, bottom: 24 }}
+                />
+              )}
 
               {blocks.length === 0 && (
                 <Box

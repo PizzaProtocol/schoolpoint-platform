@@ -426,3 +426,81 @@ describe('ACTIVITY_REFERENCE block', () => {
     expect(countMeaningfulBlocks(doc)).toBe(1);
   });
 });
+
+describe('TEXT inline-answer (Cloze) serialization', () => {
+  it('documentRoundTrip preserves inline-answer nodes and blanks map', () => {
+    const doc: EditorDocument = {
+      schemaVersion: 1,
+      blocks: [
+        {
+          id: UUID,
+          type: 'TEXT',
+          version: 1,
+          position: { x: 0, y: 0 },
+          data: {
+            children: [
+              {
+                type: 'paragraph',
+                children: [
+                  { type: 'text', text: 'My name is ' },
+                  { type: 'inline-answer', id: 'blank_1', answerType: 'TEXT' },
+                ],
+              },
+              {
+                type: 'list',
+                ordered: false,
+                items: [
+                  {
+                    type: 'list-item',
+                    children: [
+                      {
+                        type: 'paragraph',
+                        children: [{ type: 'inline-answer', id: 'answer_2', answerType: 'NUMBER' }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            blanks: {
+              blank_1: { id: 'blank_1', answers: ['Anna'], caseSensitive: false },
+              answer_2: { id: 'answer_2', answers: ['42'] },
+            },
+          },
+        },
+      ],
+    };
+
+    const roundTripped = documentRoundTrip(doc);
+    const block = roundTripped.blocks[0];
+    expect(block?.type).toBe('TEXT');
+    if (block?.type !== 'TEXT') return;
+    const paragraph = block.data.children[0];
+    expect(paragraph).toMatchObject({
+      type: 'paragraph',
+      children: [
+        { type: 'text', text: 'My name is ' },
+        { type: 'inline-answer', id: 'blank_1', answerType: 'TEXT' },
+      ],
+    });
+    const list = block.data.children[1];
+    expect(list).toMatchObject({
+      type: 'list',
+      items: [
+        {
+          type: 'list-item',
+          children: [
+            {
+              type: 'paragraph',
+              children: [{ type: 'inline-answer', id: 'answer_2', answerType: 'NUMBER' }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(block.data.blanks).toEqual({
+      blank_1: { id: 'blank_1', answers: ['Anna'], caseSensitive: false },
+      answer_2: { id: 'answer_2', answers: ['42'] },
+    });
+  });
+});

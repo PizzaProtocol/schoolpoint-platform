@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { Box } from '@mui/material';
-import type { BlockChildNode, InlineHighlightNode, InlineNode, InlineTextNode } from '../model/types';
+import type { BlockChildNode, InlineHighlightNode, InlineNode, InlineTextNode, ListNode, ListItemNode } from '../model/types';
 import { InlineAnswerNodeView } from '../../task-editor/components/InlineAnswerNodeView';
 import { InlineIconNodeView } from './InlineIconNodeView';
 import { InlineBlankPill } from './InlineBlankPill';
@@ -81,6 +81,41 @@ function InlineHighlightNodeView({ node }: { node: InlineHighlightNode }): React
   );
 }
 
+function ListItemNodeView({ item, blockId }: { item: ListItemNode; blockId?: string }): ReactNode {
+  return (
+    <li style={{ listStylePosition: 'outside', paddingLeft: '1em', marginBottom: '0.25em' }}>
+      <Box component="div" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+        {item.children.map((child, index) => (
+          <Fragment key={index}>
+            {child.type === 'paragraph' ? (
+              <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
+                {child.children.length === 0 ? <br /> : <InlineNodesView nodes={child.children} blockId={blockId} />}
+              </p>
+            ) : child.type === 'list' ? (
+              <ListNodeView list={child} blockId={blockId} />
+            ) : (
+              <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
+                <InlineNodesView nodes={[child]} blockId={blockId} />
+              </p>
+            )}
+          </Fragment>
+        ))}
+      </Box>
+    </li>
+  );
+}
+
+function ListNodeView({ list, blockId }: { list: ListNode; blockId?: string }): ReactNode {
+  const Tag = list.ordered ? 'ol' : 'ul';
+  return (
+    <Box component={Tag} sx={{ margin: 0, paddingLeft: '1.5em', listStylePosition: 'outside' }}>
+      {list.items.map((item, index) => (
+        <ListItemNodeView key={index} item={item} blockId={blockId} />
+      ))}
+    </Box>
+  );
+}
+
 export function InlineNodesView({ nodes, blockId }: { nodes: readonly InlineNode[]; blockId?: string }): ReactNode {
   if (!Array.isArray(nodes)) return null;
   return (
@@ -134,6 +169,7 @@ export function ParagraphNodesView({
   gapHeight,
   persistentGaps,
   blockId,
+  maxContentHeight,
 }: {
   children: readonly BlockChildNode[];
   /** Index BEFORE which to render the insertion gap (null = no gap). */
@@ -143,11 +179,29 @@ export function ParagraphNodesView({
   /** Persistent MATH insertions (layout-only): spacer boxes before `index`. */
   persistentGaps?: readonly { index: number; mathBlockId: string; height: number }[];
   blockId?: string;
+  /** Maximum content height in px (flow units for canvas blocks). When set, the content will be capped at this height with internal vertical scrolling. */
+  maxContentHeight?: number | null;
 }): ReactNode {
   const visiblePersistent = persistentGaps ?? [];
   if (!Array.isArray(children)) return null;
   return (
-    <>
+    <Box
+      sx={{
+        maxHeight: maxContentHeight != null ? maxContentHeight : undefined,
+        overflowY: maxContentHeight != null ? 'auto' : undefined,
+        overflowX: 'hidden',
+        // Thin scrollbar
+        '&::-webkit-scrollbar': { width: 6 },
+        '&::-webkit-scrollbar-track': { background: 'transparent' },
+        '&::-webkit-scrollbar-thumb': {
+          backgroundColor: 'divider',
+          borderRadius: 3,
+          '&:hover': { backgroundColor: 'text.secondary' },
+        },
+        scrollbarWidth: 'thin',
+        scrollbarColor: 'divider transparent',
+      }}
+    >
       {children.map((child, index) => {
         if (child == null || typeof child !== 'object') return null;
         return (
@@ -176,7 +230,8 @@ export function ParagraphNodesView({
                 data-math-block-id={gap.mathBlockId}
                 sx={{
                   height: gap.height,
-                  my: 0.5,
+                  // For index 0, don't add top margin to avoid empty space at block top
+                  ...(index === 0 ? { mt: 0, mb: 0.5 } : { my: 0.5 }),
                   transition: 'height 150ms ease',
                 }}
               />
@@ -185,6 +240,8 @@ export function ParagraphNodesView({
             <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
               {child.children.length === 0 ? <br /> : <InlineNodesView nodes={child.children} blockId={blockId} />}
             </p>
+          ) : child.type === 'list' ? (
+            <ListNodeView list={child} blockId={blockId} />
           ) : (
             <p style={{ margin: 0, display: 'inline', whiteSpace: 'pre-wrap' }}>
               <InlineNodesView nodes={[child]} blockId={blockId} />
@@ -217,11 +274,12 @@ export function ParagraphNodesView({
             data-math-block-id={gap.mathBlockId}
             sx={{
               height: gap.height,
-              my: 0.5,
+              // For index 0 (empty children), don't add top margin
+              ...(children.length === 0 ? { mt: 0, mb: 0.5 } : { my: 0.5 }),
               transition: 'height 150ms ease',
             }}
           />
         ))}
-    </>
+    </Box>
   );
 }

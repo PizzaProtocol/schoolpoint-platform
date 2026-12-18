@@ -50,21 +50,42 @@ export function requestPdfPick(blockId: string): void {
   input.setAttribute('aria-hidden', 'true');
   input.tabIndex = -1;
 
+  let settled = false;
+
   const outcome = new Promise<PdfPickOutcome>((resolve) => {
+    const cleanup = (): void => {
+      input.removeEventListener('change', onChange);
+      input.removeEventListener('cancel', onCancel as EventListener);
+      window.removeEventListener('focus', onFocus, { once: true } as AddEventListenerOptions);
+      if (input.isConnected) input.remove();
+    };
     const onChange = (): void => {
       const file = input.files?.[0];
       cleanup();
       // Some browsers fire `change` with an empty file list on dismiss —
       // treat it exactly like the `cancel` event.
+      if (settled) return;
+      settled = true;
       settle(input, file != null ? { status: 'file', file } : { status: 'cancelled' }, resolve);
     };
     const onCancel = (): void => {
+      if (settled) return;
+      settled = true;
       cleanup();
       settle(input, { status: 'cancelled' }, resolve);
     };
-    const cleanup = (): void => {
-      input.removeEventListener('change', onChange);
-      input.removeEventListener('cancel', onCancel as EventListener);
+    // Fallback for browsers that don't fire `cancel`: when the window
+    // regains focus after the picker opens, assume the dialog was dismissed
+    // without a selection. The delay allows `change` to fire first in
+    // browsers that do support it.
+    const onFocus = (): void => {
+      setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          settle(input, { status: 'cancelled' }, resolve);
+        }
+      }, 300);
     };
     input.addEventListener('change', onChange);
     // `cancel` fires when the native dialog is dismissed without a choice.
@@ -72,6 +93,7 @@ export function requestPdfPick(blockId: string): void {
     // simply stays as a clickable dropzone (retry or delete) — no crash, no
     // data loss.
     input.addEventListener('cancel', onCancel as EventListener);
+    window.addEventListener('focus', onFocus, { once: true } as AddEventListenerOptions);
   });
 
   // A re-request for the same block replaces the stale one (rapid double

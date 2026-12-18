@@ -18,7 +18,13 @@ export type ImageAcceptedExtension = (typeof IMAGE_ACCEPTED_EXTENSIONS)[number];
 const EXTENSION_SET: ReadonlySet<string> = new Set<string>(IMAGE_ACCEPTED_EXTENSIONS);
 
 /** MIME types accepted by the lesson IMAGE tool. */
-const MIME_SET: ReadonlySet<string> = new Set<string>(['image/png', 'image/jpeg', 'image/webp']);
+const MIME_SET: ReadonlySet<string> = new Set<string>([
+  'image/png',
+  'image/jpeg',
+  // Some file pickers/OS registries report the non-standard JPEG alias.
+  'image/jpg',
+  'image/webp',
+]);
 
 /** Value for the `<input type="file" accept>` attribute. */
 export const IMAGE_FILE_ACCEPT = '.png,.jpg,.jpeg,.webp';
@@ -79,6 +85,18 @@ export interface ImageDimensions {
  * Verifies that the bytes actually decode as an image and returns the
  * natural dimensions. Rejects for corrupt/renamed non-image content.
  */
+function decodeWithImageElement(blob: Blob): Promise<ImageDimensions> {
+  const url = URL.createObjectURL(blob);
+  return new Promise<ImageDimensions>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => reject(new Error('File content is not a decodable image'));
+    img.src = url;
+  }).finally(() => {
+    URL.revokeObjectURL(url);
+  });
+}
+
 export async function decodeImageDimensions(blob: Blob): Promise<ImageDimensions> {
   if (typeof createImageBitmap === 'function') {
     let bitmap: ImageBitmap | null = null;
@@ -86,20 +104,12 @@ export async function decodeImageDimensions(blob: Blob): Promise<ImageDimensions
       bitmap = await createImageBitmap(blob);
       return { width: bitmap.width, height: bitmap.height };
     } catch {
-      throw new Error('File content is not a decodable image');
+      // Some browsers expose createImageBitmap but cannot decode a format
+      // through it (while <img> can). Fall through to the HTMLImageElement
+      // path instead of rejecting a perfectly valid image before upload.
     } finally {
       bitmap?.close();
     }
   }
-  const url = URL.createObjectURL(blob);
-  try {
-    return await new Promise<ImageDimensions>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-      img.onerror = () => reject(new Error('File content is not a decodable image'));
-      img.src = url;
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  return decodeWithImageElement(blob);
 }

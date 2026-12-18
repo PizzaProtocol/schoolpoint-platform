@@ -35,9 +35,12 @@ import type {
   ExportBlockChild,
   ExportInlineNode,
   ExportInlineMark,
+  ExportListItem,
+  ExportListNode,
 } from '../types/ExportDocument';
 import { DOCUMENT_EXPORT_STYLES } from '../styles/documentExport.css';
 import { QUESTION_TYPE_LABELS } from '../../content-studio/activities/constants/activityLabels';
+import { readOptionalAppAccentPrimary } from '../../../shared/design-system/appAccent';
 import logoDataUri from 'virtual:schoolpoint-logo';
 import katex from 'katex';
 import { KATEX_CSS_INLINED } from './katexFontsInlined';
@@ -66,6 +69,8 @@ const MIN_FONT_SIZE = 1;
  * a restricted set of CSS named colors safe for document export.
  * Rejects: hsl(), hsla(), var(), url(), expressions, etc.
  */
+const CSS_VAR_COLOR_RE = /^var\(--[a-zA-Z0-9-]+(?:\s*,\s*(?:#[0-9a-f]{3,8}|rgba?\([^)]*\)|[a-zA-Z]+))?\)$/i;
+
 function isValidCssColor(color: string): boolean {
   if (typeof color !== 'string' || color.length > 50) return false;
 
@@ -93,6 +98,16 @@ function isValidCssColor(color: string): boolean {
   if (SAFE_NAMED_COLORS.has(color.toLowerCase())) return true;
 
   return false;
+}
+
+function resolveDividerAccentColor(accentColor: unknown): string | undefined {
+  if (typeof accentColor === 'string') {
+    const explicit = accentColor.trim();
+    if (explicit && (isValidCssColor(explicit) || CSS_VAR_COLOR_RE.test(explicit))) {
+      return explicit;
+    }
+  }
+  return readOptionalAppAccentPrimary();
 }
 
 /**
@@ -205,10 +220,24 @@ function renderInlineNodes(nodes: ExportInlineNode[]): string {
   return nodes.map(renderInlineNode).join('');
 }
 
+function renderListItem(item: ExportListItem): string {
+  const inner = renderBlockChildren(item.children);
+  return `<li>${inner}</li>`;
+}
+
+function renderListNode(list: ExportListNode): string {
+  const tag = list.ordered ? 'ol' : 'ul';
+  const itemsHtml = list.items.map(renderListItem).join('');
+  return `<${tag}>${itemsHtml}</${tag}>`;
+}
+
 function renderBlockChild(child: ExportBlockChild): string {
   if (child.type === 'paragraph') {
     const inner = renderInlineNodes(child.children);
     return `<p>${inner || '<br>'}</p>`;
+  }
+  if (child.type === 'list') {
+    return renderListNode(child);
   }
   return renderInlineNode(child);
 }
@@ -242,8 +271,13 @@ function renderLessonBlock(block: ExportLessonBlock): string {
           <div class="callout-body">${renderBlockChildren(block.children)}</div>
         </div>`;
 
-    case 'divider':
+    case 'divider': {
+      const accentColor = resolveDividerAccentColor(block.accentColor);
+      if (accentColor) {
+        return `<hr style="color:${escapeAttr(accentColor)};opacity:0.65" />`;
+      }
       return '<hr />';
+    }
 
     case 'math': {
       const rendered = katex.renderToString(block.latex, { throwOnError: false, displayMode: true });

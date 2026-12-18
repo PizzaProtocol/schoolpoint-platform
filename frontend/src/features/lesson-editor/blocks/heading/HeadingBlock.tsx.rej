@@ -1,0 +1,21 @@
+@@ -116,13 +116,19 @@
+       children: next as InlineNode[],
+     }));
+   };
+   const setLevel = (level: 1 | 2 | 3): void => {
+     useEditorStore.getState().updateBlock(block.id, () => ({
+       level,
+       children: block.data.children,
+     }));
+   };
+   const level = block.data.level;
+   return (
+     <Box
+-      sx={{ py: 0.25, flex: 'none', height: 'auto' }}
++      sx={{
++        position: 'relative',
++        display: 'flex',
++        flexDirection: 'column',
++        width: '100%',
++        height: 'auto',
++        py: 0.25,

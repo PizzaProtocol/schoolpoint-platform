@@ -682,7 +682,8 @@ describe('commitMoveToTop — content-origin fallback, not the anchor column', (
   });
 
   it('pulls an off-column card to the content origin (lesson 734 geometry)', () => {
-    const neighbour = { ...createTextBlock(), id: 'block-above', position: { x: 436, y: 0 } };
+    // Move neighbour far enough right so it doesn't block the x=0 column for a width-600 block.
+    const neighbour = { ...createTextBlock(), id: 'block-above', position: { x: 600, y: 0 } };
     const mover = {
       ...createTextBlock(),
       id: 'block-mover',
@@ -692,8 +693,8 @@ describe('commitMoveToTop — content-origin fallback, not the anchor column', (
 
     commitMoveToTop('block-mover', 734);
 
-    // The neighbour is in another column, so the canonical origin is free:
-    // the card goes to the left edge, not to x = 436.
+    // The neighbour is in another column (x >= mover width), so the canonical origin is free:
+    // the card goes to the left edge (x=0, y=0).
     expect(blockPosition('block-mover')).toEqual({ x: 0, y: 0 });
     expect(loadBlockLayouts(734).get('block-mover')).toMatchObject({
       x: 0,

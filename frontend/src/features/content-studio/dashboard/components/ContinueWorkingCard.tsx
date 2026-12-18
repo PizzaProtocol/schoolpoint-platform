@@ -1,124 +1,152 @@
-import React from 'react';
-import { Box, Paper, Typography, alpha, Chip, LinearProgress } from '@mui/material';
-import { Topic as TopicIcon } from '@mui/icons-material';
+import React, { useMemo, useState } from 'react';
+import { Box, Button, Chip, LinearProgress, Typography, alpha } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import { contentTopicRoute } from '../../../../app/router/routes';
-import { formatDateTime } from '../../../../shared/utils/date-utils';
-import { buildTopicContentViewModel } from '../../topics/lifecycle';
-import type { Topic } from '../../topics/types/Topic';
+import { contentLessonEditRoute } from '../../../../app/router/routes';
+import type { LessonDraftResponse } from '../../lessons/types/LessonDraftResponse';
+import {
+  hasSystemIssue,
+  isContinueWorkingLesson,
+  isStaleDraft,
+  lessonDisplayTitle,
+  lessonNextStep,
+  lessonProgressText,
+  lessonProgressView,
+  lessonReadinessBadges,
+} from '../readiness';
 
 interface ContinueWorkingCardProps {
-  items: Topic[];
+  items: LessonDraftResponse[];
 }
 
-const BADGE_COLOR: Record<string, string> = {
-  warning: '#ED6C02',
-  success: '#2E7D32',
-  default: '#757575',
-};
+const ACTUAL_LIMIT = 5;
 
-function plural(n: number, one: string, few: string, many: string): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
-}
-
-/**
- * «Продолжить работу»: темы в работе (только DRAFT), отсортированные
- * по updatedAt с backend. Прогресс — готовность темы к публикации из доменного
- * чеклиста жизненного цикла; счётчики уроков/активностей агрегирует backend.
- */
 export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items }) => {
   const navigate = useNavigate();
+  const [expanded, setExpanded] = useState(false);
 
-  if (items.length === 0) {
+  const { actual, stale } = useMemo(() => {
+    const working = items.filter(isContinueWorkingLesson);
+    const actualItems = working
+      .filter((l) => hasSystemIssue(l) || !isStaleDraft(l))
+      .sort((a, b) => {
+        const aIssue = hasSystemIssue(a) ? 0 : 1;
+        const bIssue = hasSystemIssue(b) ? 0 : 1;
+        if (aIssue !== bIssue) return aIssue - bIssue;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+    const staleItems = working.filter((l) => !hasSystemIssue(l) && isStaleDraft(l));
+    return { actual: actualItems, stale: staleItems };
+  }, [items]);
+
+  const visibleActual = actual.slice(0, ACTUAL_LIMIT);
+  const visibleStale = expanded ? stale : [];
+
+  const renderLesson = (lesson: LessonDraftResponse) => {
+    const progress = lessonProgressView(lesson.readinessSummary);
+    const text = lessonProgressText(lesson.readinessSummary);
+    const required = lesson.readinessSummary?.required ?? 0;
+    const nextStep = lessonNextStep(lesson.readinessSummary);
+    const badges = lessonReadinessBadges(lesson.readinessSummary);
+    const editRoute = contentLessonEditRoute(lesson.topicId, lesson.id);
+    const openLesson = () => navigate(editRoute);
+
     return (
-      <Paper variant="outlined" sx={{ p: 3, borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Продолжить работу</Typography>
-        <Typography variant="body2" color="text.secondary">Нет тем, требующих доработки.</Typography>
-      </Paper>
+      <Box
+        key={lesson.id}
+        onClick={openLesson}
+        sx={{
+          cursor: 'pointer',
+          p: 1.5,
+          mb: 1,
+          borderRadius: 1.5,
+          border: '1px solid',
+          borderColor: 'divider',
+          transition: 'border-color 150ms ease, background-color 150ms ease',
+          '&:hover': {
+            borderColor: 'primary.main',
+            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.04),
+          },
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography
+              variant="body2"
+              sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            >
+              {lessonDisplayTitle(lesson.title)}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              {lesson.topicTitle}
+            </Typography>
+          </Box>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={(event) => {
+              event.stopPropagation();
+              openLesson();
+            }}
+            sx={{ flexShrink: 0, minWidth: 'auto', px: 1.25, py: 0.25, fontSize: '0.75rem' }}
+          >
+            Продолжить
+          </Button>
+        </Box>
+
+        {badges.length > 0 && (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.75 }}>
+            {badges.map((badge) => (
+              <Chip
+                key={badge.id}
+                label={badge.label}
+                color={badge.color}
+                size="small"
+                variant="outlined"
+                sx={{ height: 20, fontSize: '0.65rem', fontWeight: 600 }}
+              />
+            ))}
+          </Box>
+        )}
+
+        {progress != null && text != null && (
+          <Box sx={{ mt: 0.75 }}>
+            <Typography variant="caption" color="text.secondary">{text}</Typography>
+            <LinearProgress
+              variant="determinate"
+              value={required === 0 ? 0 : progress.barValue}
+              sx={{ height: 4, borderRadius: 2 }}
+            />
+          </Box>
+        )}
+
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+          Следующий шаг: {nextStep}
+        </Typography>
+      </Box>
+    );
+  };
+
+  if (visibleActual.length === 0 && stale.length === 0) {
+    return (
+      <Box>
+        <Typography variant="h6">Продолжить работу</Typography>
+        <Typography color="text.secondary">Нет тем, требующих доработки.</Typography>
+      </Box>
     );
   }
 
   return (
-    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2 }}>Продолжить работу</Typography>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {items.map((topic) => {
-          const lifecycle = buildTopicContentViewModel(topic);
-          const badgeColor = BADGE_COLOR[lifecycle.badge.color];
-          const readiness = lifecycle.readiness;
-
-          return (
-            <Box
-              key={topic.id}
-              sx={{
-                display: 'flex', flexDirection: 'column', gap: 1,
-                p: 1.5, borderRadius: 1.5,
-                border: '1px solid', borderColor: 'divider',
-                transition: 'all 150ms ease',
-                cursor: 'pointer',
-                '&:hover': {
-                  borderColor: 'primary.main',
-                  bgcolor: (theme) => alpha(theme.palette.primary.main, 0.04),
-                },
-              }}
-              onClick={() => navigate(contentTopicRoute(topic.id))}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <Box sx={{ color: 'primary.main', display: 'flex' }}>
-                  <TopicIcon fontSize="small" />
-                </Box>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {topic.title}
-                  </Typography>
-                </Box>
-                <Chip
-                  label={lifecycle.badge.label}
-                  size="small"
-                  sx={{ height: 20, fontSize: '0.65rem', color: badgeColor, borderColor: badgeColor, bgcolor: alpha(badgeColor, 0.08), fontWeight: 600 }}
-                  variant="outlined"
-                />
-              </Box>
-
-              {readiness.total > 0 && (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: '0.65rem' }}>
-                    Готовность темы к публикации
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <LinearProgress
-                      variant="determinate"
-                      value={readiness.percent ?? 0}
-                      sx={{
-                        flex: 1, height: 4, borderRadius: 2,
-                        bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
-                        '& .MuiLinearProgress-bar': { borderRadius: 2 },
-                      }}
-                    />
-                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, minWidth: 32, textAlign: 'right' }}>
-                      {readiness.percent != null ? `${readiness.percent}%` : `${readiness.done} из ${readiness.total}`}
-                    </Typography>
-                  </Box>
-                </Box>
-              )}
-
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Typography variant="caption" color="text.secondary">
-                  {topic.lessonCount != null ? `${topic.lessonCount} ${plural(topic.lessonCount, 'урок', 'урока', 'уроков')} · ` : ''}
-                  {topic.activityCount != null ? `${topic.activityCount} ${plural(topic.activityCount, 'активность', 'активности', 'активностей')}` : ''}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {formatDateTime(topic.updatedAt)}
-                </Typography>
-              </Box>
-            </Box>
-          );
-        })}
-      </Box>
-    </Paper>
+    <Box>
+      <Typography variant="h6" sx={{ mb: 1 }}>Продолжить работу</Typography>
+      {visibleActual.map(renderLesson)}
+      {stale.length > 0 && (
+        <Box sx={{ mt: 1 }}>
+          <Button size="small" onClick={() => setExpanded((v) => !v)}>
+            {expanded ? 'Свернуть старые' : `Показать старые (${stale.length})`}
+          </Button>
+          {expanded && visibleStale.map(renderLesson)}
+        </Box>
+      )}
+    </Box>
   );
 };

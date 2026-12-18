@@ -5,7 +5,6 @@ import { MenuBook as TopicsIcon, School as LessonsIcon, FitnessCenter as Exercis
 import { KPIStrip } from '../components/KPIStrip';
 import { QuickActions } from '../components/QuickActions';
 import { ContinueWorkingCard } from '../components/ContinueWorkingCard';
-import { LessonAttentionCard } from '../components/LessonAttentionCard';
 import { EmptyState } from '../../../../shared/design-system/components/States';
 import { LoadErrorState } from '../../../../shared/design-system/components/LoadErrorState';
 import { AuditTimeline } from '../../../../shared/audit/AuditTimeline';
@@ -21,7 +20,6 @@ import {
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
 import { CONTENT_ROUTES, contentTopicCreateRoute, contentLessonCreateRoute } from '../../../../app/router/routes';
 import { useDashboardData } from '../hooks/useDashboardData';
-import { useLessonDrafts } from '../../lessons/hooks/useLessons';
 import type { TopicContext } from '../../topics/types/Topic';
 
 const CONTEXT_SECTION_CARDS = [
@@ -90,8 +88,7 @@ const ContentSectionsNav: React.FC = () => (
 );
 
 const DashboardStats: React.FC<{ context: TopicContext; readOnly: boolean }> = ({ context, readOnly }) => {
-  const { data, isLoading, isError, error, refetch } = useDashboardData(context);
-  const { data: lessonDrafts } = useLessonDrafts();
+  const { data, lessonDrafts, isLoading, isError, error, refetch } = useDashboardData(context);
   const { hasPermission } = usePermissions();
   const program = useAcademicProgram();
 
@@ -146,11 +143,8 @@ const DashboardStats: React.FC<{ context: TopicContext; readOnly: boolean }> = (
         />
       ) : (
         <Grid2 container spacing={2}>
-          <Grid2 size={{ xs: 12, lg: 7 }}>
-            <ContinueWorkingCard items={data.continueWorking} />
-          </Grid2>
-          <Grid2 size={{ xs: 12, lg: 5 }}>
-            <LessonAttentionCard items={lessonDrafts?.content ?? []} />
+          <Grid2 size={{ xs: 12 }}>
+            <ContinueWorkingCard items={lessonDrafts} />
           </Grid2>
         </Grid2>
       )}

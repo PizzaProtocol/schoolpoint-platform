@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  IMAGE_EDITOR_MAX_HEIGHT,
+  IMAGE_EDITOR_MIN_HEIGHT,
   MAX_IMAGE_DISPLAY_HEIGHT,
   MAX_IMAGE_DISPLAY_WIDTH,
   MIN_IMAGE_DISPLAY_WIDTH,
   clampDisplayWidth,
   computeInitialDisplayWidth,
+  imageEditorHeightDelta,
 } from './imageSizing';
 
 describe('computeInitialDisplayWidth', () => {
@@ -44,6 +47,15 @@ describe('computeInitialDisplayWidth', () => {
   it('uses the default height bound', () => {
     expect(MAX_IMAGE_DISPLAY_HEIGHT).toBe(520);
   });
+
+  it('respects a smaller supplied max height while preserving aspect ratio', () => {
+    // 1600x900 (16:9) in a zoomed pane with 375px available picture height:
+    // 375 * 16/9 = 666.66 -> floor 666, below the 760 width cap.
+    expect(computeInitialDisplayWidth(1600, 900, 760, 375)).toBe(666);
+    expect(computeInitialDisplayWidth(1600, 900, 760, 100)).toBe(177);
+    expect(computeInitialDisplayWidth(1600, 900, 760, 0)).toBe(760);
+    expect(computeInitialDisplayWidth(1600, 900, 760, Number.NaN)).toBe(760);
+  });
 });
 
 describe('clampDisplayWidth', () => {
@@ -65,5 +77,36 @@ describe('clampDisplayWidth', () => {
 
   it('falls back to the cap for non-finite input', () => {
     expect(clampDisplayWidth(Number.NaN, 760)).toBe(760);
+  });
+});
+
+describe('imageEditorHeightDelta (Push-Down / Pull-Up for the editing card)', () => {
+  const ASPECT_16_9 = 16 / 9;
+
+  it('grows the box by the picture-height delta when the width grows', () => {
+    // 320px wide at 16:9 paints 180px tall; 480px paints 270px.
+    expect(imageEditorHeightDelta(180, 480, ASPECT_16_9)).toBeCloseTo(90, 5);
+  });
+
+  it('shrinks the box (negative delta) when the width shrinks', () => {
+    expect(imageEditorHeightDelta(270, 320, ASPECT_16_9)).toBeCloseTo(-90, 5);
+  });
+
+  it('never pushes the chain below past the card height cap', () => {
+    // 760px wide at 16:9 paints 427.5px, but the card clips at 420.
+    expect(imageEditorHeightDelta(300, 760, ASPECT_16_9)).toBe(IMAGE_EDITOR_MAX_HEIGHT - 300);
+    // Already at the cap: growing the width further cannot grow the card.
+    expect(imageEditorHeightDelta(IMAGE_EDITOR_MAX_HEIGHT, 760, ASPECT_16_9)).toBe(0);
+  });
+
+  it('never reports a negative height below the card floor', () => {
+    expect(imageEditorHeightDelta(IMAGE_EDITOR_MIN_HEIGHT, 100, ASPECT_16_9)).toBe(0);
+  });
+
+  it('returns 0 for unusable measurements instead of shifting the chain', () => {
+    expect(imageEditorHeightDelta(0, 480, ASPECT_16_9)).toBe(0);
+    expect(imageEditorHeightDelta(Number.NaN, 480, ASPECT_16_9)).toBe(0);
+    expect(imageEditorHeightDelta(180, Number.NaN, ASPECT_16_9)).toBe(0);
+    expect(imageEditorHeightDelta(180, 480, 0)).toBe(0);
   });
 });

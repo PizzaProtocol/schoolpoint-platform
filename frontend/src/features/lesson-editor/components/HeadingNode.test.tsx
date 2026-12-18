@@ -1,6 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HeadingNode } from './HeadingNode';
+import { LessonEditorContext, type LessonEditorContextValue } from './LessonEditorContext';
 import { useEditorStore } from '../model/editorStore';
 import { useCanvasToolStore } from '../model/canvasTool';
 import { documentToPayload, payloadToDocument, createHeadingBlock } from '../model/adapters';
@@ -33,7 +35,7 @@ beforeEach(() => {
   useCanvasToolStore.getState().setTemporaryPan(false);
 });
 
-function renderHeadingNode(blockId: string): HTMLElement {
+function renderHeadingNode(blockId: string, dimensions?: { width?: number; height?: number }): HTMLElement {
   const { container } = render(
     <HeadingNode
       id={blockId}
@@ -48,6 +50,8 @@ function renderHeadingNode(blockId: string): HTMLElement {
       positionAbsoluteX={0}
       positionAbsoluteY={0}
       dragging={false}
+      width={dimensions?.width}
+      height={dimensions?.height}
     />,
   );
   return container;
@@ -85,7 +89,11 @@ function setChildren(id: string, text: string): void {
 /** Create a block, put it in the store, then (optionally) fill its children. */
 function docWith(block: HeadingBlock, text?: string): void {
   act(() => {
-    useEditorStore.getState().setDocument({ schemaVersion: DOCUMENT_SCHEMA_VERSION, blocks: [block] } satisfies EditorDocument);
+    // Test setup replaces the whole document unconditionally; explicit server
+    // loads use `force` so a previous iteration's dirty state cannot block it.
+    useEditorStore
+      .getState()
+      .setDocument({ schemaVersion: DOCUMENT_SCHEMA_VERSION, blocks: [block] } satisfies EditorDocument, { force: true });
   });
   if (text != null) setChildren(block.id, text);
 }
@@ -245,5 +253,264 @@ describe('HeadingNode (canvas HEADING block) — interaction with the existing d
     expect(inner).not.toBeUndefined();
     expect(getComputedStyle(inner as HTMLElement).wordBreak).toBe('break-word');
     expect(getComputedStyle(inner as HTMLElement).whiteSpace).toBe('pre-wrap');
+  });
+});
+
+describe('HeadingNode — text color in editing mode', () => {
+  function headingChildren(id: string): BlockChildNode[] {
+    const block = useEditorStore.getState().document.blocks.find((b) => b.id === id);
+    return (block?.data as { children: BlockChildNode[] }).children;
+  }
+
+  function selectHeadingText(container: HTMLElement, marker: string): void {
+    const root = editable(container);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Text | null = null;
+    while (walker.nextNode()) {
+      const candidate = walker.currentNode as Text;
+      if (candidate.data.includes(marker)) {
+        node = candidate;
+        break;
+      }
+    }
+    if (node == null) throw new Error(`text "${marker}" not found`);
+    const start = node.data.indexOf(marker);
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + marker.length);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  it('shows the color picker in editing mode (and still no full rich-text toolbar)', async () => {
+    const block = createHeadingBlock(2);
+    docWith(block, 'Цветной заголовок');
+    enterEditing(block.id);
+
+    expect(screen.getByRole('button', { name: 'Цвет текста' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Жирный' })).not.toBeInTheDocument();
+  });
+
+  it('applies the chosen color to the WHOLE heading when there is no selection', async () => {
+    const user = userEvent.setup();
+    const block = createHeadingBlock(2);
+    docWith(block, 'Сложение чисел');
+    enterEditing(block.id);
+
+    await user.click(screen.getByRole('button', { name: 'Цвет текста' }));
+    await user.click(screen.getByRole('button', { name: 'Цвет #FF0000' }));
+
+    expect(headingChildren(block.id)).toEqual([
+      { type: 'text', text: 'Сложение чисел', marks: [{ type: 'textColor', color: '#FF0000' }] },
+    ]);
+  });
+
+  it('applies the chosen color only to the selected part of the heading', async () => {
+    const user = userEvent.setup();
+    const block = createHeadingBlock(1);
+    docWith(block, 'Hello world');
+    const container = enterEditing(block.id);
+
+    selectHeadingText(container, 'world');
+    await user.click(screen.getByRole('button', { name: 'Цвет текста' }));
+    await user.click(screen.getByRole('button', { name: 'Цвет #0066FF' }));
+
+    expect(headingChildren(block.id)).toEqual([
+      { type: 'text', text: 'Hello ' },
+      { type: 'text', text: 'world', marks: [{ type: 'textColor', color: '#0066FF' }] },
+    ]);
+  });
+
+  it('clears the color of the whole heading when there is no selection', async () => {
+    const user = userEvent.setup();
+    const block = createHeadingBlock(2);
+    docWith(block, 'Заголовок');
+    const container = enterEditing(block.id);
+
+    await user.click(screen.getByRole('button', { name: 'Цвет текста' }));
+    await user.click(screen.getByRole('button', { name: 'Цвет #FF0000' }));
+    expect(headingChildren(block.id)[0]).toEqual({
+      type: 'text',
+      text: 'Заголовок',
+      marks: [{ type: 'textColor', color: '#FF0000' }],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Цвет текста' }));
+    await user.click(screen.getByRole('button', { name: 'Без цвета' }));
+    expect(headingChildren(block.id)).toEqual([{ type: 'text', text: 'Заголовок' }]);
+  });
+
+  it('keeps the editor font size in sync with the selected heading level', () => {
+    const block = createHeadingBlock(1);
+    docWith(block, 'Размер');
+    const container = enterEditing(block.id);
+    const surface = editable(container);
+    expect(getComputedStyle(surface).fontSize).toBe('28px');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Заголовок уровня 2' }));
+    expect(getComputedStyle(surface).fontSize).toBe('24px');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Заголовок уровня 3' }));
+    expect(getComputedStyle(surface).fontSize).toBe('20px');
+  });
+});
+
+describe('HeadingNode — heading text stays visible while editing', () => {
+  it('does not clip the editor text when measured/stored dimensions are present and the toolbar appears on focus', () => {
+    const block = createHeadingBlock(2);
+    docWith(block, 'Сложение чисел');
+    // React Flow passes measured dimensions; a stored height acts as a floor,
+    // never as an overflow-hidden cap.
+    const container = renderHeadingNode(block.id, { width: 420, height: 64 });
+
+    fireEvent.doubleClick(nodeBox(container));
+    const surface = editable(container);
+
+    // Entering editing paints the current heading value immediately.
+    expect(surface.textContent).toBe('Сложение чисел');
+    // The color picker (toolbar) is mounted only while focused.
+    expect(screen.getByRole('button', { name: 'Цвет текста' })).toBeInTheDocument();
+
+    const shell = surface.closest('[data-editor-shell]') as HTMLElement;
+    const contentWrapper = shell.parentElement?.parentElement as HTMLElement;
+    expect(getComputedStyle(contentWrapper).overflow).not.toBe('hidden');
+    expect(getComputedStyle(nodeBox(container)).height).toBe('auto');
+
+    fireEvent.focus(surface);
+    expect(surface.textContent).toBe('Сложение чисел');
+  });
+});
+
+describe('HeadingNode — canvas move to top', () => {
+  const LESSON_CONTEXT: LessonEditorContextValue = {
+    topicId: 1,
+    lessonId: 5,
+    lessonTitle: 'Test',
+    readOnly: false,
+    disabled: false,
+    canEdit: true,
+    canPublish: true,
+    canArchive: true,
+    canRestore: true,
+    canUnpublish: true,
+  };
+
+  function renderHeadingInLesson(blockId: string, dimensions?: { width?: number; height?: number }): HTMLElement {
+    const { container } = render(
+      <LessonEditorContext.Provider value={LESSON_CONTEXT}>
+        <HeadingNode
+          id={blockId}
+          data={{ kind: 'heading', blockId } as CanvasNodeData}
+          selected={false}
+          selectable
+          deletable
+          draggable
+          isConnectable={false}
+          type="heading"
+          zIndex={1}
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          dragging={false}
+          width={dimensions?.width}
+          height={dimensions?.height}
+        />
+      </LessonEditorContext.Provider>,
+    );
+    return container;
+  }
+
+  function moveTopButton(container: HTMLElement): HTMLButtonElement {
+    const button = container.querySelector('button[aria-label="Переместить наверх"]');
+    if (button == null) throw new Error('move to top button not rendered');
+    return button as HTMLButtonElement;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('idle node shows the move to top button with the «Переместить наверх» tooltip', async () => {
+    const user = userEvent.setup();
+    const block = createHeadingBlock(2);
+    docWith(block, 'Заголовок');
+    const container = renderHeadingInLesson(block.id);
+
+    const button = moveTopButton(container);
+    await user.hover(button);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Переместить наверх');
+  });
+
+  it('clicking the button moves the heading to the top-left target and keeps the block in the store', () => {
+    const block = createHeadingBlock(2);
+    block.position = { x: 500, y: 400 };
+    docWith(block, 'Заголовок');
+    const container = renderHeadingInLesson(block.id);
+    const before = useEditorStore.getState().document.blocks.find((b) => b.id === block.id)!.position;
+    expect(before).toEqual({ x: 500, y: 400 });
+
+    fireEvent.click(moveTopButton(container));
+
+    const after = useEditorStore.getState().document.blocks.find((b) => b.id === block.id)!.position;
+    expect(after.x).toBeLessThan(before.x);
+    expect(after.y).toBeLessThan(before.y);
+    expect(useEditorStore.getState().document.blocks).toHaveLength(1);
+    expect((useEditorStore.getState().document.blocks[0].data as { children: BlockChildNode[] }).children).toEqual([
+      { type: 'text', text: 'Заголовок' },
+    ]);
+  });
+
+  it('pointerdown on the move button never enters editing', () => {
+    const block = createHeadingBlock(2);
+    docWith(block, 'Заголовок');
+    const container = renderHeadingInLesson(block.id);
+    const button = moveTopButton(container);
+
+    act(() => {
+      fireEvent.pointerDown(button, { pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(button, { pointerId: 1, clientX: 90, clientY: 60 });
+      fireEvent.pointerUp(button, { pointerId: 1 });
+    });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('editing mode keeps the button, H1/H2/H3 selector and color picker working together', async () => {
+    const user = userEvent.setup();
+    const block = createHeadingBlock(1);
+    block.position = { x: 500, y: 400 };
+    docWith(block, 'Заголовок');
+    const container = renderHeadingInLesson(block.id);
+
+    fireEvent.doubleClick(nodeBox(container));
+    expect(useEditorStore.getState().focusedBlockId).toBe(block.id);
+    // Editing chrome: level selector + heading color picker + move-to-top.
+    expect(screen.getByRole('button', { name: 'Заголовок уровня 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Цвет текста' })).toBeInTheDocument();
+    const button = moveTopButton(container);
+
+    await user.click(button);
+    const moved = useEditorStore.getState().document.blocks.find((b) => b.id === block.id)!.position;
+    expect(moved.x).toBeLessThan(500);
+    expect(moved.y).toBeLessThan(400);
+    // The editing session and its controls survive the move gesture.
+    expect(useEditorStore.getState().focusedBlockId).toBe(block.id);
+    await user.click(screen.getByRole('button', { name: 'Заголовок уровня 2' }));
+    expect((useEditorStore.getState().document.blocks[0].data as { level: number }).level).toBe(2);
+    await user.click(screen.getByRole('button', { name: 'Цвет текста' }));
+    await user.click(screen.getByRole('button', { name: 'Цвет #FF0000' }));
+    expect(JSON.stringify(useEditorStore.getState().document.blocks[0].data)).toContain('#FF0000');
+  });
+
+  it('hides the move to top button in read-only mode', () => {
+    const block = createHeadingBlock(2);
+    docWith(block, 'Заголовок');
+    useEditorStore.getState().setReadOnly(true);
+    const container = renderHeadingInLesson(block.id);
+
+    expect(container.querySelector('button[aria-label="Переместить наверх"]')).toBeNull();
+    expect(container.querySelector('[data-canvas-block="heading"]')).not.toBeNull();
   });
 });

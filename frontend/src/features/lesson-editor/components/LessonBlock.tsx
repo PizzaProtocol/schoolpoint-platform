@@ -15,6 +15,13 @@ import type { LessonBlock as LessonBlockModel } from '../model/types';
 import { getEditorAny } from '../registry/blockRegistry';
 import { useEditorStore } from '../model/editorStore';
 import { useLessonEditorContext } from './LessonEditorContext';
+import { useBlockMeasurement } from './BlockMeasurementContext';
+import {
+  canMoveBlockDown,
+  canMoveBlockUp,
+  commitMoveBlockDown,
+  commitMoveBlockUp,
+} from '../model/stackMove';
 
 interface LessonBlockProps {
   blockId: string;
@@ -29,9 +36,10 @@ export function LessonBlock({ blockId }: LessonBlockProps): ReactNode {
   const block = useEditorStore((s) => s.document.blocks.find((b) => b.id === blockId));
   const isSelected = useEditorStore((s) => s.selectedBlockId === blockId);
   const storeReadOnly = useEditorStore((s) => s.readOnly);
-  const blockIndex = useEditorStore((s) => s.document.blocks.findIndex((b) => b.id === blockId));
-  const blocksCount = useEditorStore((s) => s.document.blocks.length);
-  const { readOnly: ctxReadOnly } = useLessonEditorContext();
+  const canMoveUp = useEditorStore((s) => canMoveBlockUp(s.document.blocks, blockId));
+  const canMoveDown = useEditorStore((s) => canMoveBlockDown(s.document.blocks, blockId));
+  const { lessonId, readOnly: ctxReadOnly } = useLessonEditorContext();
+  const measureBlock = useBlockMeasurement();
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 
@@ -43,9 +51,6 @@ export function LessonBlock({ blockId }: LessonBlockProps): ReactNode {
 
   if (!block) return null;
 
-  const isFirst = blockIndex <= 0;
-  const isLast = blockIndex >= blocksCount - 1;
-
   const closeMenu = (): void => setMenuAnchor(null);
   const handleDelete = (): void => {
     closeMenu();
@@ -56,7 +61,14 @@ export function LessonBlock({ blockId }: LessonBlockProps): ReactNode {
     useEditorStore.getState().duplicateBlock(blockId);
   };
   const handleMove = (delta: -1 | 1): void => {
-    useEditorStore.getState().moveBlockBy(blockId, delta);
+    // Single source of truth = document array order for EVERY block type:
+    // swap one slot with the neighbour and re-stack y from the new order.
+    // Live rendered heights (when the canvas measurement context is available)
+    // win over stored overlay sizes so the re-stack uses what is actually
+    // painted — e.g. a content-grown TEXT block, never an inflated floor.
+    const options = measureBlock != null ? { measure: measureBlock } : undefined;
+    if (delta < 0) commitMoveBlockUp(blockId, lessonId, options);
+    else commitMoveBlockDown(blockId, lessonId, options);
   };
   const handleSelect = (): void => {
     if (useEditorStore.getState().selectedBlockId !== blockId) {
@@ -108,12 +120,12 @@ export function LessonBlock({ blockId }: LessonBlockProps): ReactNode {
           }}
         >
           <Tooltip title="Переместить выше (Alt+↑)">
-            <IconButton size="small" aria-label="Переместить выше" onClick={() => handleMove(-1)} disabled={isFirst}>
+            <IconButton size="small" aria-label="Переместить выше" onClick={() => handleMove(-1)} disabled={!canMoveUp}>
               <UpIcon fontSize="small" />
             </IconButton>
           </Tooltip>
           <Tooltip title="Переместить ниже (Alt+↓)">
-            <IconButton size="small" aria-label="Переместить ниже" onClick={() => handleMove(1)} disabled={isLast}>
+            <IconButton size="small" aria-label="Переместить ниже" onClick={() => handleMove(1)} disabled={!canMoveDown}>
               <DownIcon fontSize="small" />
             </IconButton>
           </Tooltip>

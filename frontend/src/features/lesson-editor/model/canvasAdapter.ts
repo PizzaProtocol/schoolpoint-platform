@@ -1,7 +1,17 @@
 import type { Node } from '@xyflow/react';
 import type { DrawingBlock, LessonBlock } from './types';
 import type { BlockLayout } from './blockLayout';
+import { clampTextBlockWidth } from './blockLayout';
 import { drawingBounds, drawingHeight, drawingWidth } from './drawing';
+
+/**
+ * Stable wrapper style for TEXT nodes: React Flow applies `node.height` as an
+ * inline style, which clips content-driven text. A single module-level object
+ * keeps the reference identical across projections so `deriveStableNodes`
+ * (which compares `style` by reference) does not rebuild the node on every
+ * render and enter an update loop.
+ */
+const TEXT_NODE_WRAPPER_STYLE = { height: 'auto', overflow: 'visible' } as const;
 
 /**
  * Document → canvas adapter (explicit mapping).
@@ -132,6 +142,13 @@ export interface CanvasNodeData extends Record<string, unknown> {
    * so that adding new strokes never visually shifts existing ink.
    */
   origin?: { x: number; y: number };
+  /**
+   * Author-stored layout height (manual resize), distinct from the measured
+   * NodeProps `height`. Content-sized nodes (TEXT / HEADING) use this — never
+   * the measured height — as their optional min-height, so a transient tall
+   * measurement can never freeze an empty box under the text.
+   */
+  storedHeight?: number;
 }
 
 export interface PersistentInsertion {
@@ -152,9 +169,13 @@ export interface PersistentInsertion {
  */
 const insertionMemo = new Map<string, { key: string; value: readonly PersistentInsertion[] }>();
 
-function collectInsertions(blockId: string, layouts: ReadonlyMap<string, BlockLayout>): readonly PersistentInsertion[] | undefined {
+function collectInsertions(blockId: string, layouts: ReadonlyMap<string, BlockLayout>, blocks: readonly LessonBlock[]): readonly PersistentInsertion[] | undefined {
+  // Build a set of currently existing MATH block IDs for filtering out orphan layout entries
+  const mathBlockIds = new Set(blocks.filter((b) => b.type === 'MATH').map((b) => b.id));
   const found: PersistentInsertion[] = [];
   for (const [mathBlockId, layout] of layouts) {
+    // Skip if the MATH block no longer exists in the document (orphan layout entry)
+    if (!mathBlockIds.has(mathBlockId)) continue;
     if (layout.insertion != null && layout.insertion.textBlockId === blockId) {
       found.push({
         mathBlockId,
@@ -165,7 +186,8 @@ function collectInsertions(blockId: string, layouts: ReadonlyMap<string, BlockLa
   }
   if (found.length === 0) return undefined;
   found.sort((a, b) => a.paragraphIndex - b.paragraphIndex || a.mathBlockId.localeCompare(b.mathBlockId));
-  const key = JSON.stringify(found);
+  // Memoization key includes the set of valid MATH block IDs so the cache is invalidated when MATH blocks are added/removed
+  const key = JSON.stringify(found) + '|' + Array.from(mathBlockIds).sort().join(',');
   const cached = insertionMemo.get(blockId);
   if (cached != null && cached.key === key) return cached.value;
   const value = found;
@@ -192,6 +214,14 @@ export function documentBlocksToCanvasNodes(
   livePositions: ReadonlySet<string> = new Set(),
   /** Full-pane width in flow units for pinned PDF (audioFlowWidth contract). */
   pinnedPdfWidth: number | null = null,
+  /**
+   * Visible pane width in FLOW units (pane CSS px ÷ zoom) used to clamp TEXT
+   * block widths at render time: an oversized overlay width (legacy or after
+   * zooming in) is displayed at `min(layout.width, paneWidth - margin)` while
+   * the stored layout stays untouched. `null` (pane not measured yet) keeps
+   * the stored width unchanged.
+   */
+  textPaneWidth: number | null = null,
 ): Node<CanvasNodeData>[] {
   // Pinned AUDIO blocks live in the editor-level `PinnedAudioArea` (outside
   // the ReactFlow viewport transform) and are EXCLUDED from the canvas node
@@ -254,8 +284,9 @@ export function documentBlocksToCanvasNodes(
                 kind: canvasKind,
                 blockId: block.id,
                 onConversionComplete,
-                ...(collectInsertions(block.id, layouts) !== undefined && {
-                  insertions: collectInsertions(block.id, layouts),
+                ...(layout?.height !== undefined ? { storedHeight: layout.height } : {}),
+                ...(collectInsertions(block.id, layouts, blocks) !== undefined && {
+                  insertions: collectInsertions(block.id, layouts, blocks),
                 }),
               }
             : canvasKind === 'math'
@@ -269,7 +300,13 @@ export function documentBlocksToCanvasNodes(
                     },
                   }),
                 }
-              : { kind: canvasKind, blockId: block.id },
+              : {
+                  kind: canvasKind,
+                  blockId: block.id,
+                  ...(canvasKind === 'heading' && layout?.height !== undefined
+                    ? { storedHeight: layout.height }
+                    : {}),
+                },
       draggable: true,
       // Stability key includes className (deriveStableNodes): a pin toggle
       // that does not change x/y must still replace the node object so the
@@ -285,8 +322,23 @@ export function documentBlocksToCanvasNodes(
       node.width = block.data.width;
       node.height = block.data.height;
     } else if (canvasKind !== 'drawing') {
-      if (layout?.width !== undefined) node.width = layout.width;
+      if (layout?.width !== undefined) {
+        // TEXT widths are clamped to the visible working area at render time:
+        // old overlays / zoomed-in views with a width wider than the pane
+        // adapt without rewriting the stored manual-resize width.
+        node.width =
+          canvasKind === 'text'
+            ? (clampTextBlockWidth(layout.width, textPaneWidth) ?? layout.width)
+            : layout.width;
+      }
       if (layout?.height !== undefined) node.height = layout.height;
+    }
+    // TEXT nodes: React Flow applies node.height as inline style on the wrapper,
+    // which clips content. Override to height:auto; overflow:visible so the
+    // TextNode component controls its own content-driven sizing (an explicit
+    // stored height is passed as data.storedHeight and acts as minHeight only).
+    if (canvasKind === 'text') {
+      node.style = TEXT_NODE_WRAPPER_STYLE;
     }
     // Pinned PDF is FULL-PANE width from live ReactFlow metrics. This must
     // win over layout.width: saveBlockLayout only writes localStorage and

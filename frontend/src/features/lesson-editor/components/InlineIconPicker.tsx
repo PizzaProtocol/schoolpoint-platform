@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Box, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText } from '@mui/material';
 import { EmojiEmotions as IconPickerIcon } from '@mui/icons-material';
 import { INLINE_ICONS, type InlineIconDefinition } from '../model/inlineIconRegistry';
+import { TEXT_TOOLBAR_MENU_Z_INDEX } from './toolbarLayers';
 
 interface InlineIconPickerProps {
   onSelect(iconId: InlineIconDefinition['id']): void;
@@ -49,6 +50,7 @@ export function InlineIconPicker({ onSelect, onOpenChange }: InlineIconPickerPro
         anchorEl={anchorEl}
         open={anchorEl != null}
         onClose={closePicker}
+        sx={{ zIndex: TEXT_TOOLBAR_MENU_Z_INDEX }}
         slotProps={{ paper: { sx: { minWidth: 200, p: 1 } } }}
       >
         {INLINE_ICONS.map((icon) => (

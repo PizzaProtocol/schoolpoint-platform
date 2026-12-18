@@ -3,6 +3,7 @@ import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectI
 import { dashboardApi } from '../api/dashboard.api';
 import { dashboardKeys } from './dashboardKeys';
 import type { TopicContext } from '../../topics/types/Topic';
+import { useLessonDrafts } from '../../lessons/hooks/useLessons';
 import { buildDashboardViewModel, type DashboardViewModel } from '../viewModel';
 
 function requireResolvedSubjectId(subjectId: number | null | undefined): number {
@@ -19,6 +20,7 @@ function requireResolvedSubjectId(subjectId: number | null | undefined): number 
  */
 export function useDashboardData(ctx: TopicContext) {
   const { data: subjectId } = useProgramGradeSubjectId(ctx.programId, ctx.gradeId, ctx.subjectId);
+  const lessonDraftsQuery = useLessonDrafts({ size: 100, unfinishedOnly: true });
 
   const draftsQuery = useQuery({
     queryKey: dashboardKeys.byStatus(ctx, 'DRAFT'),
@@ -55,7 +57,10 @@ export function useDashboardData(ctx: TopicContext) {
     void draftsQuery.refetch();
     void publishedQuery.refetch();
     void archivedQuery.refetch();
+    void lessonDraftsQuery.refetch();
   };
 
-  return { data, isLoading, isError, error, refetch };
+  const lessonDrafts = lessonDraftsQuery.data?.content ?? [];
+
+  return { data, lessonDrafts, isLoading, isError, error, refetch };
 }

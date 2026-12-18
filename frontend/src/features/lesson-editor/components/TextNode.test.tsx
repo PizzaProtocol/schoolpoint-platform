@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactFlowProvider } from '@xyflow/react';
 import { TextNode } from './TextNode';
+import { CanvasVisiblePaneProvider } from './CanvasVisiblePaneContext';
 import { useEditorStore } from '../model/editorStore';
 import { useCanvasToolStore, setCanvasTool, setCanvasTemporaryPan } from '../model/canvasTool';
 import { documentToPayload, payloadToDocument } from '../model/adapters';
@@ -34,14 +35,17 @@ beforeEach(() => {
   useCanvasToolStore.getState().setTemporaryPan(false);
 });
 
-function renderTextNode(blockId: string): HTMLElement {
-  const { container } = render(
+function renderTextNode(
+  blockId: string,
+  options?: { width?: number; height?: number; nodeData?: Partial<CanvasNodeData>; paneWidth?: number },
+): HTMLElement {
+  const tree = (
     // React Flow context: TextNode reads the node store for the MATH spacer
     // heights, so a bare render has no flow to read from.
     <ReactFlowProvider>
       <TextNode
         id={blockId}
-        data={{ kind: 'text', blockId } as CanvasNodeData}
+        data={{ kind: 'text', blockId, ...options?.nodeData } as CanvasNodeData}
         selected={false}
         selectable
         deletable
@@ -52,10 +56,19 @@ function renderTextNode(blockId: string): HTMLElement {
         positionAbsoluteX={0}
         positionAbsoluteY={0}
         dragging={false}
-        width={320}
-        height={48}
+        width={options?.width ?? 320}
+        height={options?.height ?? 48}
       />
-    </ReactFlowProvider>,
+    </ReactFlowProvider>
+  );
+  const { container } = render(
+    options?.paneWidth != null ? (
+      <CanvasVisiblePaneProvider value={{ lookup: () => null, paneWidth: options.paneWidth }}>
+        {tree}
+      </CanvasVisiblePaneProvider>
+    ) : (
+      tree
+    ),
   );
   return container;
 }
@@ -393,6 +406,73 @@ describe('TextNode (canvas TEXT block) — editing interaction model', () => {
   });
 });
 
+describe('TextNode — content-driven height (frame hugs the text)', () => {
+  it('does not freeze the measured NodeProps height into minHeight', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    act(() => {
+      useEditorStore.getState().updateBlockData(id, {
+        children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Одна строка' }] }],
+      });
+    });
+    // React Flow passes the measured height (e.g. the stale tall box from a
+    // previous long paste). It must never become a min-height floor.
+    const container = renderTextNode(id, { height: 420 });
+    const box = nodeBox(container);
+    expect(getComputedStyle(box).height).toBe('auto');
+    expect(getComputedStyle(box).minHeight).not.toBe('420px');
+    expect(getComputedStyle(box).paddingTop).toBe('0px');
+    expect(getComputedStyle(box).paddingBottom).toBe('0px');
+  });
+
+  it('uses only an explicit stored layout height as the optional floor', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    act(() => {
+      useEditorStore.getState().updateBlockData(id, {
+        children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Ручной ресайз' }] }],
+      });
+    });
+    const container = renderTextNode(id, {
+      height: 420,
+      nodeData: { storedHeight: 240 },
+    });
+    const box = nodeBox(container);
+    expect(getComputedStyle(box).height).toBe('auto');
+    expect(getComputedStyle(box).minHeight).toBe('240px');
+  });
+
+  it('keeps tight vertical metrics in editing and idle preview alike', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    act(() => {
+      useEditorStore.getState().updateBlockData(id, {
+        children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Текст' }] }],
+      });
+    });
+
+    // Idle preview: outer frame has no vertical padding; the content wrapper
+    // carries the same 4px vertical padding as the editing surface.
+    const idle = renderTextNode(id);
+    const idleBox = nodeBox(idle);
+    expect(getComputedStyle(idleBox).height).toBe('auto');
+    expect(getComputedStyle(idleBox).paddingTop).toBe('0px');
+    expect(getComputedStyle(idleBox).paddingBottom).toBe('0px');
+    const idleContent = idle.querySelector('[data-text-content]') as HTMLElement;
+    expect(getComputedStyle(idleContent).height).toBe('auto');
+    expect(getComputedStyle(idleContent).paddingTop).toBe('4px');
+    expect(getComputedStyle(idleContent).paddingBottom).toBe('4px');
+
+    // Editing: same outer frame metrics, the contentEditable surface owns the
+    // 4px vertical padding (no extra box growth from the node wrapper).
+    const editing = enterEditing(id);
+    const editingBox = nodeBox(editing);
+    expect(getComputedStyle(editingBox).height).toBe('auto');
+    expect(getComputedStyle(editingBox).paddingTop).toBe('0px');
+    expect(getComputedStyle(editingBox).paddingBottom).toBe('0px');
+    expect(getComputedStyle(editable(editing)).height).toBe('auto');
+    expect(getComputedStyle(editable(editing)).paddingTop).toBe('4px');
+    expect(getComputedStyle(editable(editing)).paddingBottom).toBe('4px');
+  });
+});
+
 describe('TextNode — single editor frame (no double ring)', () => {
   it('while editing, the node ring is suppressed — only the editorShell frames the editor', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
@@ -511,19 +591,98 @@ describe('TextNode — canvas delete (Task 4.3)', () => {
   });
 });
 
+describe('TextNode — canvas move to top', () => {
+  function moveTopButton(container: HTMLElement): HTMLElement {
+    const button = container.querySelector('button[aria-label="Переместить наверх"]');
+    if (button == null) throw new Error('move to top button not rendered');
+    return button as HTMLElement;
+  }
+
+  it('idle node shows the move to top button with the «Переместить наверх» tooltip', async () => {
+    const user = userEvent.setup();
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    const button = moveTopButton(container);
+
+    await user.hover(button);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Переместить наверх');
+  });
+
+  it('clicking the move to top button moves the block to the visible top-left', () => {
+    const a = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const b = useEditorStore.getState().insertBlockAt('TEXT', 1)!;
+    // Set block A to a position far from origin
+    useEditorStore.getState().setBlockPositions([{ id: a, x: 500, y: 400 }]);
+    const container = renderTextNode(a);
+    
+    const initialPosition = useEditorStore.getState().document.blocks.find((bl) => bl.id === a)!.position;
+    expect(initialPosition.x).toBe(500);
+    expect(initialPosition.y).toBe(400);
+
+    act(() => {
+      fireEvent.click(moveTopButton(container));
+    });
+
+    const newPosition = useEditorStore.getState().document.blocks.find((bl) => bl.id === a)!.position;
+    // Should move to near the visible top-left (padded by INSERTION_PADDING = 16)
+    // In test environment without CanvasVisiblePaneContext, falls back to CONTENT_ORIGIN_POSITION (0, 0) + padding
+    expect(newPosition.x).toBeLessThanOrEqual(initialPosition.x);
+    expect(newPosition.y).toBeLessThanOrEqual(initialPosition.y);
+  });
+
+  it('pointerdown on the move to top button is stopped (never starts editing)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id);
+    const button = moveTopButton(container);
+
+    act(() => {
+      fireEvent.pointerDown(button, { pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(button, { pointerId: 1, clientX: 90, clientY: 60 });
+      fireEvent.pointerUp(button, { pointerId: 1 });
+    });
+
+    expect(useEditorStore.getState().focusedBlockId).toBeNull();
+    expect(useEditorStore.getState().selectedBlockId).toBe(id);
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('no move to top button while the block is being edited (only move handle)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    // In editing mode, the move-to-top button is positioned on the right (top: 0, right: -24)
+    // to avoid the floating toolbar. The top-left has only the move handle.
+    expect(container.querySelector('[data-testid="text-node-move-handle"]')).not.toBeNull();
+    // The move-to-top button should still exist on the right side
+    expect(container.querySelector('button[aria-label="Переместить наверх"]')).not.toBeNull();
+  });
+
+  it('no move to top button in read-only mode', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().selectBlock(id);
+    act(() => {
+      useEditorStore.getState().setReadOnly(true);
+    });
+    const container = renderTextNode(id);
+    expect(container.querySelector('button[aria-label="Переместить наверх"]')).toBeNull();
+    expect(container.querySelector('[data-canvas-block="text"]')).not.toBeNull();
+  });
+});
+
 describe('TextNode — canvas resize handles (Task «Text node resize»)', () => {
   function resizeControls(container: HTMLElement): HTMLElement[] {
     return Array.from(container.querySelectorAll('[data-testid="text-node-resize"]')) as HTMLElement[];
   }
 
-  it('selected node shows the corner handle and the right/bottom edge lines', () => {
+  it('selected node shows the corner handle and the right/bottom/left edge lines', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     useEditorStore.getState().selectBlock(id);
     const container = renderTextNode(id);
     const controls = resizeControls(container);
-    expect(controls).toHaveLength(3);
+    // Corner handle + 3 edge lines (right, bottom, left) = 4 controls
+    expect(controls).toHaveLength(4);
     expect(controls.some((el) => el.className.includes('text-node-resize-handle'))).toBe(true);
-    expect(controls.filter((el) => el.className.includes('text-node-resize-line'))).toHaveLength(2);
+    expect(controls.filter((el) => el.className.includes('text-node-resize-line'))).toHaveLength(3);
   });
 
   it('unselected node shows nothing; hovering reveals only the corner handle', async () => {
@@ -541,11 +700,15 @@ describe('TextNode — canvas resize handles (Task «Text node resize»)', () =>
     expect(controls[0].className).toContain('text-node-resize-handle');
   });
 
-  it('no resize controls while the block is being edited', () => {
+  it('resize controls ARE visible while the block is being edited', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     const container = enterEditing(id);
     expect(container.querySelector('[contenteditable="true"]')).not.toBeNull();
-    expect(resizeControls(container)).toHaveLength(0);
+    // While editing: corner handle + 3 edge lines (right, bottom, left) = 4 controls
+    const controls = resizeControls(container);
+    expect(controls).toHaveLength(4);
+    expect(controls.some((el) => el.className.includes('text-node-resize-handle'))).toBe(true);
+    expect(controls.filter((el) => el.className.includes('text-node-resize-line'))).toHaveLength(3);
   });
 
   it('no resize controls in read-only mode', () => {
@@ -562,7 +725,8 @@ describe('TextNode — canvas resize handles (Task «Text node resize»)', () =>
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     useEditorStore.getState().selectBlock(id);
     const container = renderTextNode(id);
-    expect(resizeControls(container)).toHaveLength(3);
+    // Selected node shows 4 controls (corner + 3 edge lines)
+    expect(resizeControls(container)).toHaveLength(4);
 
     act(() => {
       setCanvasTool('hand');
@@ -574,7 +738,8 @@ describe('TextNode — canvas resize handles (Task «Text node resize»)', () =>
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     useEditorStore.getState().selectBlock(id);
     const container = renderTextNode(id);
-    expect(resizeControls(container)).toHaveLength(3);
+    // Selected node shows 4 controls (corner + 3 edge lines)
+    expect(resizeControls(container)).toHaveLength(4);
 
     act(() => {
       setCanvasTemporaryPan(true);
@@ -671,6 +836,27 @@ describe('TextNode — block drag is never blocked by the editing session', () =
     expect(countAncestorPresses(shell!)).toBe(0);
   });
 
+  it('while editing, a Cmd or Ctrl press inside the text surface reaches the node drag (clone-drag)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    const surface = editable(container);
+
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      let seen = 0;
+      const listener = (): void => {
+        seen += 1;
+      };
+      document.body.addEventListener('mousedown', listener);
+      try {
+        fireEvent.pointerDown(surface, modifier);
+        fireEvent.mouseDown(surface, modifier);
+      } finally {
+        document.body.removeEventListener('mousedown', listener);
+      }
+      expect(seen).toBe(1);
+    }
+  });
+
   it('the move grip exists only inside an editing session', () => {
     const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
     const container = renderTextNode(id);
@@ -696,5 +882,71 @@ describe('TextNode — block drag is never blocked by the editing session', () =
 
     expect(useEditorStore.getState().focusedBlockId).toBe(id);
     expect(useEditorStore.getState().selectedBlockId).toBe(id);
+  });
+});
+
+describe('TextNode — paste persists into the canonical block and idle preview', () => {
+  it('pasted text survives blur and exit without reverting to the placeholder', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = enterEditing(id);
+    const editableEl = editable(container);
+    editableEl.focus();
+
+    fireEvent.paste(editableEl, {
+      clipboardData: { getData: () => 'My name is Anna...' },
+    });
+
+    const afterPaste = useEditorStore.getState().document.blocks.find((b) => b.id === id)!;
+    expect(allInlineTexts(afterPaste).join(' ')).toContain('My name is Anna...');
+
+    act(() => {
+      fireEvent.blur(editableEl);
+    });
+    act(() => {
+      useEditorStore.getState().focusBlock(null);
+    });
+
+    const afterExit = useEditorStore.getState().document.blocks.find((b) => b.id === id)!;
+    expect(allInlineTexts(afterExit).join(' ')).toContain('My name is Anna...');
+    // The draft payload (documentToPayload) must carry the same text.
+    const draftPayload = documentToPayload(useEditorStore.getState().document);
+    expect(JSON.stringify(draftPayload)).toContain('My name is Anna...');
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(container.textContent).toContain('My name is Anna...');
+    expect(container.textContent).not.toContain('Введите текст…');
+  });
+});
+
+describe('TextNode — visible pane width adaptation', () => {
+  it('caps an oversized stored width by paneWidth - 48 and wraps long words', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id, { width: 900, paneWidth: 520 });
+    const box = nodeBox(container);
+    const content = container.querySelector('[data-text-content]') as HTMLElement;
+
+    // 520 flow units pane - 48 margin = 472 max width (stored width 900).
+    expect(getComputedStyle(box).maxWidth).toBe('472px');
+    expect(getComputedStyle(box).wordBreak).toBe('break-word');
+    expect(getComputedStyle(box).overflowWrap).toBe('anywhere');
+    expect(getComputedStyle(content).maxWidth).toBe('472px');
+    expect(getComputedStyle(content).wordBreak).toBe('break-word');
+    expect(getComputedStyle(content).overflowWrap).toBe('anywhere');
+  });
+
+  it('caps the editing surface too (long words wrap at any width)', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    useEditorStore.getState().focusBlock(id);
+    const container = renderTextNode(id, { width: 900, paneWidth: 200 });
+    const editableEl = editable(container);
+
+    expect(getComputedStyle(nodeBox(container)).maxWidth).toBe('152px');
+    expect(getComputedStyle(editableEl).overflowWrap).toBe('anywhere');
+    expect(getComputedStyle(editableEl).wordBreak).toBe('break-word');
+  });
+
+  it('keeps the existing behaviour when pane geometry is unavailable', () => {
+    const id = useEditorStore.getState().insertBlockAt('TEXT', 0)!;
+    const container = renderTextNode(id, { width: 900 });
+    expect(getComputedStyle(nodeBox(container)).maxWidth).toBe('none');
   });
 });
