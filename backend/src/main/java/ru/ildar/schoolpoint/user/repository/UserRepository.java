@@ -62,6 +62,10 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     @Query("UPDATE UserEntity u SET u.tokenVersion = COALESCE(u.tokenVersion, 0) + 1 WHERE u.id = :id")
     int incrementTokenVersion(@Param("id") Long id);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE UserEntity u SET u.defaultLessonsPerTopic = :value WHERE u.id = :userId AND u.deletedAt IS NULL")
+    int updateDefaultLessonsPerTopic(@Param("userId") Long userId, @Param("value") Integer value);
+
     @Query("SELECT u.role.code FROM UserEntity u WHERE u.id = :id")
     Set<RoleCode> findRoleCodesByUserId(@Param("id") Long id);
 
