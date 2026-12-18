@@ -8,7 +8,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -16,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
+import ru.ildar.schoolpoint.common.exception.ErrorResponse;
 import ru.ildar.schoolpoint.user.dto.UpdatePreferencesRequest;
 import ru.ildar.schoolpoint.user.dto.UpdateUserSettingsRequest;
 import ru.ildar.schoolpoint.user.dto.UserPreferencesResponse;
@@ -66,7 +70,17 @@ public class UserSettingsController {
         return ResponseEntity.ok(UserPreferencesResponse.of(defaultLessonsPerTopic));
     }
 
-
+    /**
+     * Handles Jackson deserialization failures (e.g. {@code "abc"}, {@code 7.5})
+     * for {@code PATCH /me/preferences} and returns a uniform 400 message.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleMessageNotReadable(HttpMessageNotReadableException ex) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ErrorResponse("defaultLessonsPerTopic must be an integer between 1 and 50",
+                        "VALIDATION_ERROR"));
+    }
 
     @Operation(
             summary = "Update current user's lesson preferences",
