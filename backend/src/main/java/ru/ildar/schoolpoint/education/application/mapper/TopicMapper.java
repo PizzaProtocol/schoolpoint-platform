@@ -10,5 +10,6 @@ public interface TopicMapper {
 
     @Mapping(source = "programGradeSubject.id", target = "programGradeSubjectId")
     @Mapping(source = "programGradeSubject.subject.name", target = "subjectName")
+    @Mapping(source = "targetLessonsCount", target = "targetLessonsCount")
     TopicResponse toResponse(Topic topic);
 }

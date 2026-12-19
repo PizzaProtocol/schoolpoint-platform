@@ -44,6 +44,9 @@ public class Topic extends ContentBaseEntity {
     @Column(name = "estimated_hours")
     private Integer estimatedHours;
 
+    @Column(name = "target_lessons_count")
+    private Integer targetLessonsCount;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private TopicStatus status = TopicStatus.DRAFT;

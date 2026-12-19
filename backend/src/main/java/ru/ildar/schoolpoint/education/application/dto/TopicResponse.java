@@ -47,4 +47,6 @@ public class TopicResponse {
 
     private Integer lessonCount;
     private Integer activityCount;
+
+    private Integer targetLessonsCount;
 }
