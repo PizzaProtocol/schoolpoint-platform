@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 import ru.ildar.schoolpoint.common.exception.ResourceHasActiveChildrenException;
+import ru.ildar.schoolpoint.education.application.dto.TopicPatchRequest;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
@@ -36,6 +37,45 @@ public class TopicValidationService {
             if (topicRepository.existsByProgramGradeSubjectIdAndSortOrderAndIdNotAndIsDeletedFalse(subjectId, sortOrder, excludeTopicId)) {
                 throw new BusinessException("Topic with sort order already exists in this subject: " + sortOrder);
             }
+        }
+    }
+
+    /**
+     * Валидация частичного обновления темы (PATCH, presence-семантика).
+     * <p>
+     * Проверяются только присутствующие в теле поля; отсутствующие не трогаются.
+     * {@code null} допустим только для nullable-полей ({@code description},
+     * {@code estimatedHours}, {@code targetLessonsCount}) и означает очистку.
+     * Вызывается после проверки прав и существования темы.
+     */
+    public void validatePatch(TopicPatchRequest request) {
+        if (request.isTitlePresent()) {
+            String title = request.getTitle();
+            if (title == null || title.isBlank()) {
+                throw new BusinessException("Title must not be blank");
+            }
+            if (title.length() > 255) {
+                throw new BusinessException("Title must not exceed 255 characters");
+            }
+        }
+        if (request.isSortOrderPresent()) {
+            Integer sortOrder = request.getSortOrder();
+            if (sortOrder == null) {
+                throw new BusinessException("Sort order must not be null");
+            }
+            if (sortOrder < 0) {
+                throw new BusinessException("Sort order must be zero or positive");
+            }
+        }
+        if (request.isEstimatedHoursPresent()
+                && request.getEstimatedHours() != null
+                && request.getEstimatedHours() < 0) {
+            throw new BusinessException("Estimated hours must be zero or positive");
+        }
+        if (request.isTargetLessonsCountPresent()
+                && request.getTargetLessonsCount() != null
+                && (request.getTargetLessonsCount() < 1 || request.getTargetLessonsCount() > 50)) {
+            throw new BusinessException("Target lessons count must be between 1 and 50");
         }
     }
 

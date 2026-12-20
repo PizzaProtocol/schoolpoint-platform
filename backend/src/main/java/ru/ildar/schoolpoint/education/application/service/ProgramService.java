@@ -58,6 +58,7 @@ public class ProgramService {
     private final ProgramDraftFactory programDraftFactory;
     private final Audit audit;
     private final ProgramValidationService programValidationService;
+    private final TopicQueryService topicQueryService;
 
     public Page<ProgramResponse> search(String search, Pageable pageable) {
         Page<Program> programs;
@@ -408,27 +409,7 @@ public class ProgramService {
     public List<TopicResponse> getTopicsByProgramAndSubject(Long programId, Long subjectId) {
         getActiveProgram(programId);
         List<Topic> topics = topicRepository.findByProgramIdAndSubjectId(programId, subjectId);
-        return topics.stream()
-                .map(t -> {
-                    TopicResponse response = new TopicResponse();
-                    response.setId(t.getId());
-                    response.setProgramGradeSubjectId(t.getProgramGradeSubject().getId());
-                    response.setSubjectName(t.getProgramGradeSubject().getSubject().getName());
-                    response.setCode(t.getCode());
-                    response.setTitle(t.getTitle());
-                    response.setDescription(t.getDescription());
-                    response.setSortOrder(t.getSortOrder());
-                    response.setEstimatedHours(t.getEstimatedHours());
-                    response.setStatus(t.getStatus());
-                    response.setVisibilityScope(t.getVisibilityScope());
-                    response.setCurrentVersion(t.getCurrentVersion());
-                    response.setPublishedVersion(t.getPublishedVersion());
-                    response.setSnapshotId(t.getSnapshotId());
-                    response.setCreatedAt(t.getCreatedAt());
-                    response.setUpdatedAt(t.getUpdatedAt());
-                    return response;
-                })
-                .toList();
+        return topicQueryService.enrichTopics(topics);
     }
 
     private ProgramResponse toResponseWithCounts(Program program) {

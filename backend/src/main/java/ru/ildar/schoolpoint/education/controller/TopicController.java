@@ -76,7 +76,7 @@ public class TopicController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update topic", description = "Update an existing topic within subject context")
+    @Operation(summary = "Update topic (full replacement)", description = "Full replacement update of an existing topic within subject context. Required fields (title, sortOrder) must be present. An omitted field is treated as null (reset). For targetLessonsCount: an integer 1..50 sets the override; an omitted field is treated as null (omitted ≡ null, full replacement) and resets it to NULL, just like an explicit null.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).TOPIC_EDIT)")
     public TopicResponse update(
             @PathVariable Long subjectId,
@@ -85,6 +85,22 @@ public class TopicController {
             CurrentUser currentUser
     ) {
         return topicService.update(subjectId, id, request, currentUser.userId());
+    }
+
+    @PatchMapping("/{id}")
+    @Operation(summary = "Partially update topic metadata (PATCH)",
+            description = "Presence-based partial update of an existing topic within subject context. "
+                    + "Present fields are validated and applied (explicit null clears), absent fields are untouched. "
+                    + "Unknown fields are rejected with 400. "
+                    + "Order of checks: TOPIC_EDIT permission (403) → topic existence (404) → request body validation (400).")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).TOPIC_EDIT)")
+    public TopicResponse patch(
+            @PathVariable Long subjectId,
+            @PathVariable Long id,
+            @RequestBody TopicPatchRequest request,
+            CurrentUser currentUser
+    ) {
+        return topicService.patch(subjectId, id, request, currentUser.userId());
     }
 
     @PostMapping("/{id}/duplicate")

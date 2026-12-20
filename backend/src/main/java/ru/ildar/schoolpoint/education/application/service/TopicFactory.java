@@ -32,6 +32,7 @@ public class TopicFactory {
                 request.getDescription(),
                 request.getSortOrder(),
                 request.getEstimatedHours(),
+                request.getTargetLessonsCount(),
                 VisibilityScope.PRIVATE,
                 userId
         );
