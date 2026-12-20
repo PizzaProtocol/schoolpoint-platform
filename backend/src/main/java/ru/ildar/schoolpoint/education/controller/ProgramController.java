@@ -47,9 +47,10 @@ public class ProgramController {
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
     public Page<ProgramResponse> search(
             @Parameter(description = "Search query") @RequestParam(required = false) String search,
-            @ParameterObject Pageable pageable
+            @ParameterObject Pageable pageable,
+            CurrentUser currentUser
     ) {
-        return programService.search(search, pageable);
+        return programService.search(search, pageable, currentUser.userId());
     }
 
     @GetMapping("/by-education-system/{educationSystemId}")
@@ -57,18 +58,20 @@ public class ProgramController {
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
     public Page<ProgramResponse> findByEducationSystem(
             @Parameter(description = "Education system identifier") @PathVariable Long educationSystemId,
-            @ParameterObject Pageable pageable
+            @ParameterObject Pageable pageable,
+            CurrentUser currentUser
     ) {
-        return programService.findByEducationSystem(educationSystemId, pageable);
+        return programService.findByEducationSystem(educationSystemId, pageable, currentUser.userId());
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get program by ID", description = "Returns a non-deleted program by its identifier")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
     public ProgramResponse findById(
-            @Parameter(description = "Program identifier") @PathVariable Long id
+            @Parameter(description = "Program identifier") @PathVariable Long id,
+            CurrentUser currentUser
     ) {
-        return programService.findById(id);
+        return programService.findById(id, currentUser.userId());
     }
 
     @PostMapping

@@ -29,11 +29,16 @@ import ru.ildar.schoolpoint.education.infrastructure.repository.*;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
+import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
+import ru.ildar.schoolpoint.user.entity.UserEntity;
+import ru.ildar.schoolpoint.user.repository.UserRepository;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -49,10 +54,12 @@ public class ProgramService {
     private final ProgramGradeRepository programGradeRepository;
     private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final EducationTopicRepository topicRepository;
+    private final EducationLessonRepository lessonRepository;
     private final EducationSystemRepository educationSystemRepository;
     private final GradeLevelRepository gradeLevelRepository;
     private final GradeLevelMapper gradeLevelMapper;
     private final SubjectRepository subjectRepository;
+    private final UserRepository userRepository;
     private final ProgramMapper programMapper;
     private final ProgramStructureService programStructureService;
     private final ProgramDraftFactory programDraftFactory;
@@ -60,23 +67,27 @@ public class ProgramService {
     private final ProgramValidationService programValidationService;
     private final TopicQueryService topicQueryService;
 
-    public Page<ProgramResponse> search(String search, Pageable pageable) {
+    public Page<ProgramResponse> search(String search, Pageable pageable, Long userId) {
+        UserEntity user = resolveUser(userId);
         Page<Program> programs;
         if (search == null || search.isBlank()) {
             programs = programRepository.findByIsDeletedFalse(pageable);
         } else {
             programs = programRepository.search(search, pageable);
         }
-        return programs.map(this::toResponseWithCounts);
+        return toResponsePageWithCounts(programs, user);
     }
 
-    public Page<ProgramResponse> findByEducationSystem(Long educationSystemId, Pageable pageable) {
-        return programRepository.findByEducationSystemIdAndIsDeletedFalse(educationSystemId, pageable)
-                .map(this::toResponseWithCounts);
+    public Page<ProgramResponse> findByEducationSystem(Long educationSystemId, Pageable pageable, Long userId) {
+        UserEntity user = resolveUser(userId);
+        Page<Program> programs =
+                programRepository.findByEducationSystemIdAndIsDeletedFalse(educationSystemId, pageable);
+        return toResponsePageWithCounts(programs, user);
     }
 
-    public ProgramResponse findById(Long id) {
-        return toResponseWithCounts(getActiveProgram(id));
+    public ProgramResponse findById(Long id, Long userId) {
+        UserEntity user = resolveUser(userId);
+        return toResponseWithCounts(getActiveProgram(id), user);
     }
 
     @Transactional
@@ -108,7 +119,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return toResponseWithCounts(saved);
+        return toResponseWithCounts(saved, resolveUser(userId));
     }
 
     @Transactional
@@ -146,7 +157,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return toResponseWithCounts(saved);
+        return toResponseWithCounts(saved, resolveUser(userId));
     }
 
     @Transactional
@@ -183,7 +194,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return toResponseWithCounts(saved);
+        return toResponseWithCounts(saved, resolveUser(userId));
     }
 
     /**
@@ -222,7 +233,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return toResponseWithCounts(draft);
+        return toResponseWithCounts(draft, resolveUser(userId));
     }
 
     @Transactional
@@ -233,7 +244,7 @@ public class ProgramService {
             throw new BusinessException("Program " + id + " is already deleted");
         }
         if (program.isArchived()) {
-            return toResponseWithCounts(program);
+            return toResponseWithCounts(program, resolveUser(userId));
         }
 
         if (programGradeSubjectRepository.existsByProgramIdAndIsDeletedFalse(id)) {
@@ -252,7 +263,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return toResponseWithCounts(saved);
+        return toResponseWithCounts(saved, resolveUser(userId));
     }
 
     @Transactional
@@ -260,7 +271,7 @@ public class ProgramService {
         Program program = findProgramIncludingDeleted(id);
 
         if (!program.isDeleted() && !program.isArchived()) {
-            return toResponseWithCounts(program);
+            return toResponseWithCounts(program, resolveUser(userId));
         }
 
         program.restore(userId);
@@ -273,7 +284,7 @@ public class ProgramService {
             .by(userId, null, null, null)
             .commit();
 
-        return toResponseWithCounts(saved);
+        return toResponseWithCounts(saved, resolveUser(userId));
     }
 
     public List<ProgramGradeResponse> getGrades(Long programId) {
@@ -412,11 +423,113 @@ public class ProgramService {
         return topicQueryService.enrichTopics(topics);
     }
 
-    private ProgramResponse toResponseWithCounts(Program program) {
+    private ProgramResponse toResponseWithCounts(Program program, UserEntity user) {
         ProgramResponse response = programMapper.toResponse(program);
         response.setGradeCount(programGradeRepository.countByProgramIdAndIsDeletedFalse(program.getId()));
         response.setSubjectCount(programGradeSubjectRepository.countByProgramId(program.getId()));
+
+        List<Topic> topics = topicRepository.findByProgramId(program.getId());
+        List<Long> topicIds = topics.stream().map(Topic::getId).toList();
+        Map<Long, Long> lessonCounts = topicIds.isEmpty() ? Map.of() : toLessonCountMap(topicIds);
+        applyLessonAggregates(response, topics, lessonCounts, user);
+
         return response;
+    }
+
+    private void applyLessonAggregates(ProgramResponse response, List<Topic> topics,
+                                       Map<Long, Long> lessonCounts, UserEntity user) {
+        int actual = 0;
+        int planned = 0;
+        for (Topic topic : topics) {
+            actual += lessonCounts.getOrDefault(topic.getId(), 0L).intValue();
+            planned += TopicTargetResolver.effectiveTarget(topic, user);
+        }
+        response.setLessonsActualTotal(actual);
+        response.setLessonsPlannedTotal(planned);
+    }
+
+    private Map<Long, Integer> countGradesByProgramIds(List<Long> programIds) {
+        return programGradeRepository.countByProgramIdInAndIsDeletedFalse(programIds).stream()
+                .collect(Collectors.toMap(
+                        row -> ((Number) row[0]).longValue(),
+                        row -> ((Number) row[1]).intValue()
+                ));
+    }
+
+    private Map<Long, Integer> countSubjectsByProgramIds(List<Long> programIds) {
+        return programGradeSubjectRepository.countByProgramIdIn(programIds).stream()
+                .collect(Collectors.toMap(
+                        row -> ((Number) row[0]).longValue(),
+                        row -> ((Number) row[1]).intValue()
+                ));
+    }
+
+    private Map<Long, Long> toLessonCountMap(List<Long> topicIds) {
+        return lessonRepository.countByTopicIdsGrouped(topicIds).stream()
+                .collect(Collectors.toMap(
+                        row -> ((Number) row[0]).longValue(),
+                        row -> ((Number) row[1]).longValue(),
+                        Long::sum
+                ));
+    }
+
+    private Page<ProgramResponse> toResponsePageWithCounts(Page<Program> programs, UserEntity user) {
+        List<Long> programIds = programs.getContent().stream()
+                .map(Program::getId)
+                .toList();
+
+        Map<Long, Integer> gradeCounts = programIds.isEmpty()
+                ? Map.of()
+                : countGradesByProgramIds(programIds);
+        Map<Long, Integer> subjectCounts = programIds.isEmpty()
+                ? Map.of()
+                : countSubjectsByProgramIds(programIds);
+
+        Map<Long, List<Topic>> topicsByProgram = programIds.isEmpty()
+                ? Map.of()
+                : topicRepository.findByProgramIdIn(programIds).stream()
+                        .collect(Collectors.groupingBy(
+                                t -> t.getProgramGradeSubject().getProgramGrade().getProgram().getId(),
+                                LinkedHashMap::new,
+                                Collectors.toList()
+                        ));
+
+        List<Long> allTopicIds = topicsByProgram.values().stream()
+                .flatMap(List::stream)
+                .map(Topic::getId)
+                .toList();
+
+        Map<Long, Long> lessonCounts = allTopicIds.isEmpty()
+                ? Map.of()
+                : toLessonCountMap(allTopicIds);
+
+        return programs.map(program -> {
+            ProgramResponse response = programMapper.toResponse(program);
+            response.setGradeCount(gradeCounts.getOrDefault(program.getId(), 0));
+            response.setSubjectCount(subjectCounts.getOrDefault(program.getId(), 0));
+
+            List<Topic> topics = topicsByProgram.getOrDefault(program.getId(), List.of());
+            applyLessonAggregates(response, topics, lessonCounts, user);
+            return response;
+        });
+    }
+
+    /**
+     * Резолвит пользователя из контекста запроса.
+     * <p>
+     * Если пользователь не найден (например, удалён или рассинхрон контекста),
+     * возвращает fallback-сущность с {@code defaultLessonsPerTopic = DEFAULT_TARGET_LESSONS}
+     * и пишет warn в лог. Исключение не бросается, чтобы не ломать чтение программы.
+     */
+    private UserEntity resolveUser(Long userId) {
+        return userRepository.findById(userId)
+                .orElseGet(() -> {
+                    log.warn("User {} not found, falling back to defaultLessonsPerTopic={}",
+                            userId, TopicTargetResolver.DEFAULT_TARGET_LESSONS);
+                    UserEntity fallback = new UserEntity();
+                    fallback.setDefaultLessonsPerTopic(TopicTargetResolver.DEFAULT_TARGET_LESSONS);
+                    return fallback;
+                });
     }
 
     private Program findProgramIncludingDeleted(Long id) {

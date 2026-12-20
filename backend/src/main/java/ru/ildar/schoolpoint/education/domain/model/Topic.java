@@ -242,4 +242,21 @@ public class Topic extends ContentBaseEntity {
     public boolean isArchived() {
         return this.status == TopicStatus.ARCHIVED;
     }
+
+    /**
+     * Устанавливает целевое количество уроков по теме.
+     * <p>
+     * Поле {@code targetLessonsCount} nullable — {@code null} означает отсутствие
+     * явного override на уровне темы (используется fallback на пользователя/константу).
+     * Положительные значения задают явное ограничение. Значения {@code <= 0} запрещены.
+     *
+     * @param targetLessonsCount целевое количество уроков (может быть {@code null}, иначе {@code > 0})
+     * @throws BusinessException если {@code targetLessonsCount} не {@code null} и {@code <= 0}
+     */
+    public void setTargetLessonsCount(Integer targetLessonsCount) {
+        if (targetLessonsCount != null && targetLessonsCount <= 0) {
+            throw new BusinessException("targetLessonsCount must be positive");
+        }
+        this.targetLessonsCount = targetLessonsCount;
+    }
 }

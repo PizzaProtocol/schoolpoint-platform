@@ -22,6 +22,8 @@ import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
+import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
+import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubjectRepository;
@@ -46,6 +48,10 @@ class ProgramServiceGradesTest {
     private ProgramGradeSubjectRepository programGradeSubjectRepository;
     @Mock
     private EducationTopicRepository topicRepository;
+    @Mock
+    private EducationLessonRepository lessonRepository;
+    @Mock
+    private UserRepository userRepository;
     @Mock
     private EducationSystemRepository educationSystemRepository;
     @Mock
@@ -79,9 +85,9 @@ class ProgramServiceGradesTest {
     void setUp() {
         service = new ProgramService(
                 programRepository, programGradeRepository, programGradeSubjectRepository,
-                topicRepository,
+                topicRepository, lessonRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
-                subjectRepository, programMapper, programStructureService,
+                subjectRepository, userRepository, programMapper, programStructureService,
                 mock(ProgramDraftFactory.class), audit, mock(ProgramValidationService.class),
                 mock(TopicQueryService.class)
         );

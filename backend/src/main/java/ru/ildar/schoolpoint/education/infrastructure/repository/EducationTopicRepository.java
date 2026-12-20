@@ -14,6 +14,7 @@ import ru.ildar.schoolpoint.education.domain.model.TopicStatus;
 import ru.ildar.schoolpoint.school.entity.SchoolClassEntity;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -162,4 +163,17 @@ public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
             "AND pg.program.id = :programId " +
             "ORDER BY t.sortOrder ASC")
     List<Topic> findByProgramId(@Param("programId") Long programId);
+
+    @EntityGraph(attributePaths = {
+            "programGradeSubject",
+            "programGradeSubject.programGrade",
+            "programGradeSubject.programGrade.program"
+    })
+    @Query("SELECT t FROM Topic t " +
+            "JOIN t.programGradeSubject pgs " +
+            "JOIN pgs.programGrade pg " +
+            "WHERE t.isDeleted = false AND pgs.isDeleted = false AND pg.isDeleted = false " +
+            "AND pg.program.id IN :programIds " +
+            "ORDER BY pg.program.id, t.sortOrder ASC")
+    List<Topic> findByProgramIdIn(@Param("programIds") Collection<Long> programIds);
 }
