@@ -499,3 +499,103 @@ data imports, and seed scripts.
 
 **Chosen instead:** Keep `code` as an immutable business identifier,
 unique within Curriculum, enforced by a partial unique index.
+
+### Effective target resolution rule for `targetLessonsCount` (BE-6.4)
+
+The effective number of lessons for a topic is resolved by the following
+formula:
+
+```text
+effectiveTarget(topic, user) =
+    topic.targetLessonsCount ?? user.defaultLessonsPerTopic ?? 5
+```
+
+#### Resolution order
+
+1. **Topic override** — `topic.targetLessonsCount` is checked first. If it is
+   not `null`, it is used as the effective target for the topic.
+2. **User default** — if `topic.targetLessonsCount` is `null` (absent), the
+   value of `user.defaultLessonsPerTopic` is used, provided it is not `null`.
+3. **Constant fallback** — if both values are `null` (absent), the constant
+   `5` is used (`TopicTargetResolver.DEFAULT_TARGET_LESSONS`).
+
+`targetLessonsCount` is a nullable integer with allowed values `1..50`. A
+`null` value means "no override"; an explicit number sets the topic override.
+A non-null `topic.targetLessonsCount` always wins, regardless of the user's
+default value.
+
+#### Where the rule applies
+
+- **Backend — source of truth.**
+  - `TopicTargetResolver.effectiveTarget(Topic, UserEntity)`
+    (`backend/src/main/java/ru/ildar/schoolpoint/education/domain/service/TopicTargetResolver.java`)
+    implements the formula and both null checks.
+  - `ProgramService.applyLessonAggregates(...)`
+    (`backend/src/main/java/ru/ildar/schoolpoint/education/application/service/ProgramService.java`)
+    calls `effectiveTarget` for every topic and sums the results into
+    `ProgramResponse.lessonsPlannedTotal` (`Σ effectiveTarget(topic, user)`).
+  - The aggregate is returned by every endpoint that returns a
+    `ProgramResponse`: `GET /api/v1/programs`,
+    `GET /api/v1/programs/by-education-system/{educationSystemId}`,
+    `GET /api/v1/programs/{id}`, and the program mutation endpoints
+    (`POST /api/v1/programs`, `PUT /api/v1/programs/{id}`,
+    `POST /api/v1/programs/{id}/publish`, `/archive`, `/restore`, `/draft`).
+  - The user default is read and updated by `UserSettingsService`
+    (`getDefaultLessonsPerTopic` / `updateDefaultLessonsPerTopic`) through
+    `GET /api/v1/users/me/preferences` and
+    `PATCH /api/v1/users/me/preferences`. Admin equivalents:
+    `GET /api/v1/admin/users/{userId}/preferences` and
+    `PATCH /api/v1/admin/users/{userId}/preferences`.
+- **Frontend.** The frontend does not compute the effective target
+  independently: there is no module or component in `frontend/src` that
+  implements this formula or its fallback. The frontend consumes API responses
+  (for example, program and topic payloads) without applying its own fallback.
+  **The backend is the single source of truth** for the resolved value.
+
+#### Semantics of `null` and absent fields
+
+- `targetLessonsCount: null` means "reset the override": the topic uses
+  `user.defaultLessonsPerTopic`, or the fallback `5` if the user default is
+  also absent.
+- An explicit integer `1..50` sets the topic override.
+- For the presence-based
+  `PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id}` (BE-3.4):
+  an absent `targetLessonsCount` field leaves the existing override
+  unchanged; a present `null` resets it.
+- For the full-replacement
+  `PUT /api/v1/program-grade-subjects/{subjectId}/topics/{id}`: an omitted
+  `targetLessonsCount` is treated as `null` and resets the override, just like
+  an explicit `null`.
+
+#### Legacy users and fallback to 5
+
+- `users.default_lessons_per_topic` is added by migration `V228` as
+  `INT NOT NULL DEFAULT 5`; existing rows receive `5`, and `UserEntity`
+  initializes the field to `5`.
+- For legacy accounts whose `defaultLessonsPerTopic` is not set (stored value
+  is `null`, e.g. data not covered by migration), the effective value is `5`:
+  `UserSettingsService.getDefaultLessonsPerTopic` returns `5` for a stored
+  `null`, and `TopicTargetResolver.effectiveTarget` falls back to the constant
+  `5` when `user.defaultLessonsPerTopic` is `null`.
+- This fallback behavior remains in effect until `defaultLessonsPerTopic` is
+  explicitly set through `PATCH /api/v1/users/me/preferences` (or
+  `PATCH /api/v1/admin/users/{userId}/preferences` by an administrator). The
+  allowed range is `1..50`. After it is set, topics without an override use
+  the stored user default.
+- If `ProgramService.resolveUser` cannot load the user record, it logs a
+  warning and uses a fallback user with `defaultLessonsPerTopic = 5`, so
+  reading program aggregates does not fail.
+
+#### Override is not affected by changing the user default
+
+- Changing `user.defaultLessonsPerTopic` does **not** affect topics whose
+  `topic.targetLessonsCount` is set (not `null`). The topic override has
+  priority and remains unchanged.
+- Example:
+  - the user default is `10` and the topic has `targetLessonsCount = 7`; the
+    effective target is `7`;
+  - the user changes `defaultLessonsPerTopic` from `10` to `3` via
+    `PATCH /api/v1/users/me/preferences`; the topic with
+    `targetLessonsCount = 7` continues to resolve to `7`;
+  - only after the topic override is reset to `null` does that topic resolve
+    to the user default `3` (or `5` if the user default is also absent).
