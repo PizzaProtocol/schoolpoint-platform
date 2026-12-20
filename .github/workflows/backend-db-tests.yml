@@ -75,3 +75,70 @@ jobs:
         with:
           name: topic-patch-security-reports
           path: backend/target/surefire-reports/
+
+  topic-target-tests:
+    name: Topic targetLessonsCount and contracts (BE-10.4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run targetLessonsCount, resolution rule and contract tests
+        run: >-
+          ./mvnw -B test
+          -Dtest=TopicTargetResolverTest,TopicMapperTest,TopicControllerTargetLessonsCountTest,TopicControllerCardTargetLessonsCountTest,TopicContractTest,UserPreferencesContractTest,ProgramControllerTopicsTargetLessonsCountTest,TopicQueryServiceEnrichTargetLessonsTest,ProgramServiceAggregateTest,ProgramServiceArchiveRestoreTest,ProgramServiceGradesTest
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: topic-target-tests-reports
+          path: backend/target/surefire-reports/
+
+  openapi-validation:
+    name: OpenAPI validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install OpenAPI validator
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "openapi-spec-validator==0.7.1" "PyYAML==6.0.2"
+
+      - name: Validate OpenAPI specifications
+        run: |
+          python - <<'PY'
+          import glob
+          import sys
+          import yaml
+          from openapi_spec_validator import validate_spec
+
+          specs = sorted(glob.glob('backend/docs/api/*.yaml'))
+          if not specs:
+              print('No OpenAPI specifications found under backend/docs/api')
+              sys.exit(1)
+          for path in specs:
+              with open(path, encoding='utf-8') as stream:
+                  validate_spec(yaml.safe_load(stream))
+              print(f'OK: {path}')
+          PY
