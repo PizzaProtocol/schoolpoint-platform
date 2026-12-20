@@ -6,6 +6,7 @@ import ru.ildar.schoolpoint.audit.dsl.Audit;
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.model.AuditDetails;
 import ru.ildar.schoolpoint.audit.model.ContentDetails;
+import ru.ildar.schoolpoint.audit.model.ContentDetails.FieldChange;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 
@@ -34,10 +35,13 @@ public class TopicAuditService {
             .commit();
     }
 
-    public void recordUpdated(Topic topic, Long userId) {
+    public void recordUpdated(Topic topic, Long userId, Integer oldTargetLessonsCount, Integer newTargetLessonsCount) {
+        List<FieldChange> changes = List.of(
+                new FieldChange("targetLessonsCount", oldTargetLessonsCount, newTargetLessonsCount)
+        );
         audit.record()
             .custom(AuditEventType.TOPIC_UPDATED, RESOURCE_TYPE, String.valueOf(topic.getId()), topic.getTitle(),
-                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(topic.getId()), topic.getTitle()))
+                    ContentDetails.updated(RESOURCE_TYPE, String.valueOf(topic.getId()), topic.getTitle(), changes))
             .by(userId, null, null, null)
             .commit();
     }

@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.user.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import org.junit.jupiter.api.AfterEach;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import ru.ildar.schoolpoint.authorization.security.entity.RoleEntity;
 import ru.ildar.schoolpoint.authorization.security.model.RoleCode;
 import ru.ildar.schoolpoint.authorization.security.repository.RoleRepository;
@@ -29,6 +31,8 @@ import ru.ildar.schoolpoint.user.repository.UserRepository;
 import ru.ildar.schoolpoint.user.repository.UserSettingsRepository;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -304,6 +308,31 @@ class UserSettingsControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.errors").isEmpty())
                 .andExpect(jsonPath("$.message").value(not(containsString("defaultLessonsPerTopic"))))
                 .andExpect(content().string(not(containsString("defaultLessonsPerTopic"))));
+    }
+
+    @Test
+    void errorResponse_serializesAllSevenFieldsIncludingNulls() throws Exception {
+        MvcResult result = mockMvc.perform(put("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"language\": }"))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        List<String> fieldNames = new ArrayList<>();
+        json.fieldNames().forEachRemaining(fieldNames::add);
+
+        assertThat(fieldNames).containsExactly(
+                "message", "code", "resource", "childResource",
+                "errors", "existingDraftId", "details");
+        assertThat(json.get("message").asText()).isEqualTo("Validation failed");
+        assertThat(json.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(json.get("resource").isNull()).isTrue();
+        assertThat(json.get("childResource").isNull()).isTrue();
+        assertThat(json.get("errors").isArray()).isTrue();
+        assertThat(json.get("existingDraftId").isNull()).isTrue();
+        assertThat(json.get("details").isNull()).isTrue();
     }
 
     @Test

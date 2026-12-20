@@ -5,8 +5,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -22,6 +24,7 @@ import org.springframework.web.filter.ForwardedHeaderFilter;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
 import ru.ildar.schoolpoint.auth.filter.JwtAuthenticationFilter;
 import ru.ildar.schoolpoint.auth.security.MustChangeAuthorizationManager;
+import ru.ildar.schoolpoint.authorization.security.model.PermissionCode;
 
 import java.security.SecureRandom;
 import java.util.List;
@@ -74,6 +77,17 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> {
                 publicEndpointMatcher.applyPermitAll(m -> auth.requestMatchers(m).permitAll());
+
+                // PATCH /program-grade-subjects/{subjectId}/topics/{id}: права проверяются
+                // на уровне фильтра до чтения/валидации тела запроса, поэтому пользователь
+                // без TOPIC_EDIT получает 403 даже при невалидном теле (включая
+                // targetLessonsCount). @PreAuthorize на контроллере остаётся как defense-in-depth.
+                auth.requestMatchers(HttpMethod.PATCH, "/api/v1/program-grade-subjects/*/topics/*")
+                   .access(AuthorizationManagers.allOf(
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        mustChangeAuthorizationManager,
+                        AuthorityAuthorizationManager.hasAuthority(PermissionCode.TOPIC_EDIT)
+                   ));
 
                 auth.requestMatchers("/api/v1/identity/**", "/api/v1/auth/**", "/api/v1/courses/**")
                    .access(AuthorizationManagers.allOf(

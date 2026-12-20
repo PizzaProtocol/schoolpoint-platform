@@ -90,7 +90,8 @@ class ProgramServiceArchiveRestoreTest {
                 topicRepository, lessonRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
                 subjectRepository, userRepository, programMapper, programStructureService,
-                mock(ProgramDraftFactory.class), audit, programValidationService
+                mock(ProgramDraftFactory.class), audit, programValidationService,
+                mock(TopicQueryService.class)
         );
 
         auditDsl = mock(AuditDsl.class);

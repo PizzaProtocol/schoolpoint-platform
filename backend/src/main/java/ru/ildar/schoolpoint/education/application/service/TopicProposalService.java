@@ -113,6 +113,7 @@ public class TopicProposalService {
                 proposal.getTitle(),
                 proposal.getDescription(),
                 nextSortOrder,
+                null,
                 null
         );
 

@@ -137,7 +137,7 @@ class ActivityCreateE2EIntegrationTest {
                     new ProgramGradeSubject(pg, subject, 1, contentUserId));
 
             Topic topic = topicRepository.save(
-                    new Topic(pgs, "TOP-" + suffix, "Topic E2E", "Desc", 1, null,
+                    new Topic(pgs, "TOP-" + suffix, "Topic E2E", "Desc", 1, null, null,
                             ru.ildar.schoolpoint.cmf.domain.enums.VisibilityScope.PRIVATE, contentUserId));
 
             Lesson lesson = lessonRepository.save(

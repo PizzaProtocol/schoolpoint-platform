@@ -35,6 +35,7 @@ public class TopicDuplicateService {
                 source.getDescription(),
                 nextSortOrder,
                 source.getEstimatedHours(),
+                source.getTargetLessonsCount(),
                 source.getVisibilityScope(),
                 userId
         );

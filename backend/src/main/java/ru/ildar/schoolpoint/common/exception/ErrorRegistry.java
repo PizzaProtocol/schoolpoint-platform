@@ -71,26 +71,28 @@ public class ErrorRegistry {
             ExceptionClassifier.DATABASE);
 
         // ======================== VALIDATION ========================
+        // GlobalExceptionHandler returns HTTP 400 for Bean Validation and body
+        // deserialization errors (project contract, BE-3.2). Keep this registry in sync.
         register(ConstraintViolationException.class,
-            HttpStatus.UNPROCESSABLE_ENTITY, "validation",
+            HttpStatus.BAD_REQUEST, "validation",
             AuditEventType.OPERATION_FAILED, LogEvent.VALIDATION_ERROR,
             "error.constraintViolation", "Required fields are not filled in correctly",
             ExceptionClassifier.VALIDATION);
 
         register(MethodArgumentNotValidException.class,
-            HttpStatus.UNPROCESSABLE_ENTITY, "validation",
+            HttpStatus.BAD_REQUEST, "validation",
             AuditEventType.OPERATION_FAILED, LogEvent.VALIDATION_ERROR,
             "error.validation", "Validation failed",
             ExceptionClassifier.VALIDATION);
 
         register(BindException.class,
-            HttpStatus.UNPROCESSABLE_ENTITY, "validation",
+            HttpStatus.BAD_REQUEST, "validation",
             AuditEventType.OPERATION_FAILED, LogEvent.VALIDATION_ERROR,
             "error.validation", "Validation failed",
             ExceptionClassifier.VALIDATION);
 
         register(HandlerMethodValidationException.class,
-            HttpStatus.UNPROCESSABLE_ENTITY, "validation",
+            HttpStatus.BAD_REQUEST, "validation",
             AuditEventType.OPERATION_FAILED, LogEvent.VALIDATION_ERROR,
             "error.validation", "Validation failed",
             ExceptionClassifier.VALIDATION);

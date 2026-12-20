@@ -122,58 +122,14 @@ class TopicTargetResolverTest {
     }
 
     // ========================================================================
-    // Тесты валидации setTargetLessonsCount
-    // ========================================================================
-
-    @Test
-    @DisplayName("setTargetLessonsCount(null) допустим (нет override)")
-    void setTargetLessonsCount_nullAllowed() {
-        Topic topic = topicWithTarget(4);
-        topic.setTargetLessonsCount(null);
-
-        assertThat(topic.getTargetLessonsCount()).isNull();
-    }
-
-    @Test
-    @DisplayName("setTargetLessonsCount(1) допустим (минимальное положительное)")
-    void setTargetLessonsCount_positiveAllowed() {
-        Topic topic = topicWithTarget(null);
-        topic.setTargetLessonsCount(1);
-
-        assertThat(topic.getTargetLessonsCount()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("setTargetLessonsCount(0) -> BusinessException")
-    void setTargetLessonsCount_zeroThrows() {
-        Topic topic = topicWithTarget(null);
-
-        assertThatThrownBy(() -> topic.setTargetLessonsCount(0))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("targetLessonsCount");
-    }
-
-    @Test
-    @DisplayName("setTargetLessonsCount(-1) -> BusinessException")
-    void setTargetLessonsCount_negativeThrows() {
-        Topic topic = topicWithTarget(null);
-
-        assertThatThrownBy(() -> topic.setTargetLessonsCount(-1))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("targetLessonsCount");
-    }
-
-    // ========================================================================
     // Вспомогательные фабрики
     // ========================================================================
 
     private static Topic topicWithTarget(Integer targetLessonsCount) {
         ProgramGradeSubject pgs = Mockito.mock(ProgramGradeSubject.class);
-        Topic topic = new Topic(
+        return new Topic(
                 pgs, "TOP-001", "Тема", "Описание", 1, null,
-                VisibilityScope.PRIVATE, USER_ID);
-        topic.setTargetLessonsCount(targetLessonsCount);
-        return topic;
+                targetLessonsCount, VisibilityScope.PRIVATE, USER_ID);
     }
 
     private static UserEntity userWithDefault(Integer defaultLessonsPerTopic) {

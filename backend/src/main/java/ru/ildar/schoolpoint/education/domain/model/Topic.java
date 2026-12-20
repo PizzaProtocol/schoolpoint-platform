@@ -66,6 +66,7 @@ public class Topic extends ContentBaseEntity {
 
     public Topic(ProgramGradeSubject programGradeSubject, String code, String title, String description,
                  Integer sortOrder, Integer estimatedHours,
+                 Integer targetLessonsCount,
                  VisibilityScope visibilityScope, Long createdBy) {
         this.programGradeSubject = Objects.requireNonNull(programGradeSubject, "programGradeSubject must not be null");
         this.code = code;
@@ -79,14 +80,26 @@ public class Topic extends ContentBaseEntity {
         if (estimatedHours != null && estimatedHours < 0) {
             throw new BusinessException("estimatedHours must be non-negative");
         }
+        if (targetLessonsCount != null && (targetLessonsCount < 1 || targetLessonsCount > 50)) {
+            throw new BusinessException("targetLessonsCount must be between 1 and 50");
+        }
+        this.targetLessonsCount = targetLessonsCount;
         this.visibilityScope = Objects.requireNonNull(visibilityScope, "visibilityScope must not be null");
         this.currentVersion = 1;
         this.createdBy = Objects.requireNonNull(createdBy, "createdBy must not be null");
         this.updatedBy = createdBy;
     }
 
+    /**
+     * Полное обновление полей темы (PUT, full replacement).
+     * <p>
+     * {@code targetLessonsCount}: число 1..50 задаёт override, {@code null}
+     * сбрасывает его (в колонку {@code target_lessons_count} пишется {@code NULL}).
+     * Для PUT отсутствие поля в запросе также приходит сюда как {@code null}
+     * и сбрасывает override.
+     */
     public void update(String title, String description, Integer sortOrder,
-                       Integer estimatedHours, Long updatedBy) {
+                       Integer estimatedHours, Integer targetLessonsCount, Long updatedBy) {
         if (this.status == TopicStatus.ARCHIVED) {
             throw new BusinessException("Cannot edit archived topic");
         }
@@ -99,6 +112,56 @@ public class Topic extends ContentBaseEntity {
         this.estimatedHours = estimatedHours;
         if (estimatedHours != null && estimatedHours < 0) {
             throw new BusinessException("estimatedHours must be non-negative");
+        }
+        if (targetLessonsCount != null && (targetLessonsCount < 1 || targetLessonsCount > 50)) {
+            throw new BusinessException("targetLessonsCount must be between 1 and 50");
+        }
+        this.targetLessonsCount = targetLessonsCount;
+        this.updatedBy = Objects.requireNonNull(updatedBy, "updatedBy must not be null");
+        this.currentVersion++;
+    }
+
+    /**
+     * Частичное обновление темы (PATCH, presence-семантика, ADR-002).
+     * <p>
+     * Применяются только присутствующие поля; отсутствующие сохраняют текущие
+     * значения. Явный {@code null} очищает nullable-поля. Для
+     * {@code targetLessonsCount}: {@code null} сбрасывает override, число 1..50
+     * задаёт его. Валидация присутствующих полей выполняется до вызова метода
+     * ({@code TopicValidationService#validatePatch}).
+     */
+    public void patch(String title, boolean titlePresent,
+                      String description, boolean descriptionPresent,
+                      Integer sortOrder, boolean sortOrderPresent,
+                      Integer estimatedHours, boolean estimatedHoursPresent,
+                      Integer targetLessonsCount, boolean targetLessonsCountPresent,
+                      Long updatedBy) {
+        if (this.status == TopicStatus.ARCHIVED) {
+            throw new BusinessException("Cannot edit archived topic");
+        }
+        if (titlePresent) {
+            this.title = Objects.requireNonNull(title, "title must not be null");
+        }
+        if (descriptionPresent) {
+            this.description = description;
+        }
+        if (sortOrderPresent) {
+            this.sortOrder = Objects.requireNonNull(sortOrder, "sortOrder must not be null");
+            if (sortOrder < 0) {
+                throw new BusinessException("sortOrder must be non-negative");
+            }
+        }
+        if (estimatedHoursPresent) {
+            this.estimatedHours = estimatedHours;
+            if (estimatedHours != null && estimatedHours < 0) {
+                throw new BusinessException("estimatedHours must be non-negative");
+            }
+        }
+        if (targetLessonsCountPresent) {
+            if (targetLessonsCount != null && (targetLessonsCount < 1 || targetLessonsCount > 50)) {
+                throw new BusinessException("targetLessonsCount must be between 1 and 50");
+            }
+            this.targetLessonsCount = targetLessonsCount;
         }
         this.updatedBy = Objects.requireNonNull(updatedBy, "updatedBy must not be null");
         this.currentVersion++;

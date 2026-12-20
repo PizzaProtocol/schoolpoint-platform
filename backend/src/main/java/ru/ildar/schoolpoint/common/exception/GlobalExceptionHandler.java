@@ -1,5 +1,7 @@
 package ru.ildar.schoolpoint.common.exception;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -135,7 +137,49 @@ public class GlobalExceptionHandler {
         log.error("Request body is not readable: {}", ex.getMessage());
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.validation(List.of()));
+                .body(ErrorResponse.validation(extractDeserializationErrors(ex)));
+    }
+
+    /**
+     * Извлекает ошибку конкретного поля из Jackson-исключения (например, строгий
+     * десериализатор отверг строку/дробное/булево для integer-поля).
+     * Для синтаксически некорректного JSON без привязки к полю возвращает пустой список.
+     */
+    private List<ErrorResponse.FieldError> extractDeserializationErrors(HttpMessageNotReadableException ex) {
+        Throwable cause = ex.getCause();
+        while (cause != null && !(cause instanceof JsonMappingException)) {
+            cause = cause.getCause();
+        }
+        if (!(cause instanceof JsonMappingException mappingException)) {
+            return List.of();
+        }
+
+        String field = mappingException.getPath().stream()
+                .map(ref -> ref.getFieldName() != null ? ref.getFieldName() : "[" + ref.getIndex() + "]")
+                .reduce((left, right) -> left + "." + right)
+                .orElse("");
+        if (field.isEmpty()) {
+            return List.of();
+        }
+
+        return List.of(new ErrorResponse.FieldError(
+                field, null, humanReadableDeserializationMessage(field, mappingException)));
+    }
+
+    /**
+     * Формирует человекочитаемое сообщение об ошибке типа поля. Внутренние коды
+     * Jackson (например, {@code VALUE_NUMBER_FLOAT}, {@code VALUE_STRING}) и имена
+     * служебных классов в публичный ответ не попадают.
+     */
+    private String humanReadableDeserializationMessage(String field, JsonMappingException mappingException) {
+        if (mappingException instanceof MismatchedInputException mismatched) {
+            Class<?> targetType = mismatched.getTargetType();
+            if (targetType == Integer.class || targetType == int.class
+                    || targetType == Long.class || targetType == long.class) {
+                return field + " must be an integer";
+            }
+        }
+        return "Invalid value for field '" + field + "'";
     }
 
     @ExceptionHandler(OptimisticLockingConflictException.class)

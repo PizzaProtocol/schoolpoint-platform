@@ -25,6 +25,11 @@ public class ErrorCodeHttpStatusResolver {
         map.put("PROGRAM_EDUCATION_SYSTEM_REQUIRED", HttpStatus.CONFLICT);
         map.put("PROGRAM_MUST_HAVE_GRADES", HttpStatus.CONFLICT);
         map.put("GRADE_MUST_HAVE_SUBJECTS", HttpStatus.CONFLICT);
+        // Legacy Curriculum codes: 409 contract retained for backward compatibility and future throw-sites
+        // (covered by GlobalExceptionHandlerTest until used; see EDUCATION_DOMAIN_ARCHITECTURE.md, #18).
+        map.put("CURRICULUM_PUBLISHED_DELETE_FORBIDDEN", HttpStatus.CONFLICT);
+        map.put("CURRICULUM_MUST_HAVE_TOPICS", HttpStatus.CONFLICT);
+        map.put("CURRICULUM_RESTORE_CONFLICT", HttpStatus.CONFLICT);
         map.put("PROGRAM_GRADE_SUBJECT_INACTIVE", HttpStatus.CONFLICT);
         map.put("PROGRAM_GRADE_SUBJECT_DUPLICATE", HttpStatus.CONFLICT);
         map.put("PROGRAM_GRADE_SUBJECT_SORT_ORDER_CONFLICT", HttpStatus.CONFLICT);

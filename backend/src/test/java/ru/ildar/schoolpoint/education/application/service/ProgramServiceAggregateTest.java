@@ -7,8 +7,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -201,22 +203,31 @@ class ProgramServiceAggregateTest {
     // ========= resolveUser fallback =========
 
     @Nested
-    @ExtendWith(OutputCaptureExtension.class)
     class ResolveUserFallback {
 
         @Test
-        void userNotFound_logsWarnAndFallsBack(CapturedOutput output) {
+        void userNotFound_logsWarnAndFallsBack() {
             Topic topic = mockTopic(1L, null);
             when(topicRepository.findByProgramId(PROGRAM_ID)).thenReturn(List.of(topic));
             when(lessonRepository.countByTopicIdsGrouped(List.of(1L))).thenReturn(List.of());
             when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
-            ProgramResponse response = service.findById(PROGRAM_ID, USER_ID);
+            Logger logger = (Logger) LoggerFactory.getLogger(ProgramService.class);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                ProgramResponse response = service.findById(PROGRAM_ID, USER_ID);
 
-            assertThat(output).contains("User 1 not found");
-            assertThat(response.getLessonsPlannedTotal())
-                    .isEqualTo(ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver.DEFAULT_TARGET_LESSONS);
-            assertThat(response.getLessonsActualTotal()).isZero();
+                assertThat(appender.list)
+                        .extracting(ILoggingEvent::getFormattedMessage)
+                        .anySatisfy(msg -> assertThat(msg).contains("User 1 not found"));
+                assertThat(response.getLessonsPlannedTotal())
+                        .isEqualTo(ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver.DEFAULT_TARGET_LESSONS);
+                assertThat(response.getLessonsActualTotal()).isZero();
+            } finally {
+                logger.detachAppender(appender);
+            }
         }
     }
 
