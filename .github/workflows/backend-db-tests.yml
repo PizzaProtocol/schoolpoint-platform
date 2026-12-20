@@ -107,6 +107,40 @@ jobs:
           name: topic-target-tests-reports
           path: backend/target/surefire-reports/
 
+  backend-build-test:
+    name: Backend build and tests (BE-10.1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Build backend (skip tests)
+        run: ./mvnw -B -DskipTests package
+
+      - name: Run BE-10.1 related backend tests
+        run: >-
+          ./mvnw -B test
+          -Dtest=UserSettingsServiceDefaultLessonsTest,TopicCommandServiceTest,UserSettingsControllerIntegrationTest,AdminUserPreferencesControllerIntegrationTest
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-build-test-reports
+          path: backend/target/surefire-reports/
+
   openapi-validation:
     name: OpenAPI validation
     runs-on: ubuntu-latest
