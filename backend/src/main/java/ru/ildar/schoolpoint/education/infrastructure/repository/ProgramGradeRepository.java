@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.infrastructure.projection.GradeProjection;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +35,11 @@ public interface ProgramGradeRepository extends JpaRepository<ProgramGrade, Long
 
     @Query("SELECT COUNT(pg) FROM ProgramGrade pg WHERE pg.program.id = :programId AND pg.isDeleted = false")
     int countByProgramIdAndIsDeletedFalse(@Param("programId") Long programId);
+
+    @Query("SELECT pg.program.id, COUNT(pg) FROM ProgramGrade pg " +
+           "WHERE pg.isDeleted = false AND pg.program.id IN :programIds " +
+           "GROUP BY pg.program.id")
+    List<Object[]> countByProgramIdInAndIsDeletedFalse(@Param("programIds") Collection<Long> programIds);
 
     @Query("SELECT COALESCE(MAX(pg.sortOrder), 0) FROM ProgramGrade pg WHERE pg.program.id = :programId AND pg.isDeleted = false")
     int maxSortOrderByProgramId(@Param("programId") Long programId);

@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.education.application.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -31,4 +32,9 @@ public class ProgramResponse {
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;
+    @Schema(description = "Суммарное фактическое количество уроков по всем темам программы")
+    private int lessonsActualTotal;
+
+    @Schema(description = "Суммарное плановое количество уроков: Σ effectiveTarget(topic, user)")
+    private int lessonsPlannedTotal;
 }

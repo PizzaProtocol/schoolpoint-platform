@@ -12,6 +12,7 @@ import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.infrastructure.projection.GradeProjection;
 import ru.ildar.schoolpoint.education.infrastructure.projection.SubjectProjection;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -85,6 +86,12 @@ public interface ProgramGradeSubjectRepository extends JpaRepository<ProgramGrad
            "JOIN pgs.programGrade pg " +
            "WHERE pg.program.id = :programId AND pgs.isDeleted = false AND pg.isDeleted = false")
     int countByProgramId(@Param("programId") Long programId);
+
+    @Query("SELECT pgs.programGrade.program.id, COUNT(pgs) FROM ProgramGradeSubject pgs " +
+           "WHERE pgs.programGrade.program.id IN :programIds " +
+           "AND pgs.isDeleted = false AND pgs.programGrade.isDeleted = false " +
+           "GROUP BY pgs.programGrade.program.id")
+    List<Object[]> countByProgramIdIn(@Param("programIds") Collection<Long> programIds);
 
     boolean existsByProgramGradeIdAndSubjectIdAndIsDeletedFalse(Long programGradeId, Long subjectId);
 

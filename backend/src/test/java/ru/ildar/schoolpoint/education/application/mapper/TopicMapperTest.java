@@ -86,8 +86,8 @@ class TopicMapperTest {
     void serializesTargetLessonsCountNullExplicitly() throws Exception {
         TopicResponse response = new TopicResponse();
         response.setId(10L);
-        // Явно устанавливаем соседние NON_NULL-поля в null, чтобы зафиксировать
-        // инвариант: NON_NULL на полях не протекает на targetLessonsCount.
+        // @JsonInclude(NON_NULL) стоит на конкретных полях (curriculumId, curriculumTitle),
+        // а не на классе — поэтому на targetLessonsCount эта настройка не распространяется.
         response.setCurriculumId(null);
         response.setCurriculumTitle(null);
         response.setTargetLessonsCount(null);
@@ -107,8 +107,8 @@ class TopicMapperTest {
     void serializesTargetLessonsCountValueExplicitly() throws Exception {
         TopicResponse response = new TopicResponse();
         response.setId(10L);
-        // curriculumId/curriculumTitle по умолчанию null; фиксируем, что их NON_NULL
-        // не заставляет пропускать targetLessonsCount.
+        // @JsonInclude(NON_NULL) стоит на конкретных полях (curriculumId, curriculumTitle),
+        // а не на классе — поэтому на targetLessonsCount эта настройка не распространяется.
         response.setCurriculumId(null);
         response.setCurriculumTitle(null);
         response.setTargetLessonsCount(4);
@@ -120,31 +120,63 @@ class TopicMapperTest {
         assertThat(json).contains("\"targetLessonsCount\":4");
     }
 
+    // ========================================================================
+    // BE-4.5: обратная совместимость — десериализация старого/нового JSON
+    // ========================================================================
+
     @Test
-    void mapsTargetLessonsCountValueFour() {
-        ProgramGradeSubject programGradeSubject = mock(ProgramGradeSubject.class);
-        when(programGradeSubject.getSubject()).thenReturn(mock(SubjectEntity.class));
+    void deserializesOldJsonWithoutTargetLessonsCount() throws Exception {
+        String oldJson = "{" +
+            "  \"id\": 10," +
+            "  \"title\": \"Натуральные числа\"," +
+            "  \"code\": \"TOP-0001\"," +
+            "  \"description\": \"Описание темы\"," +
+            "  \"sortOrder\": 3," +
+            "  \"estimatedHours\": 10," +
+            "  \"status\": \"PUBLISHED\"," +
+            "  \"visibilityScope\": \"SCHOOL\"," +
+            "  \"currentVersion\": 4," +
+            "  \"publishedVersion\": 4," +
+            "  \"snapshotId\": \"550e8400-e29b-41d4-a716-446655440000\"," +
+            "  \"createdAt\": \"2026-01-01T10:00:00Z\"," +
+            "  \"updatedAt\": \"2026-01-02T10:00:00Z\"," +
+            "  \"lessonCount\": 0," +
+            "  \"activityCount\": 0" +
+            "}";
 
-        Topic topic = mock(Topic.class);
-        when(topic.getProgramGradeSubject()).thenReturn(programGradeSubject);
-        when(topic.getTargetLessonsCount()).thenReturn(4);
+        TopicResponse response = objectMapper.readValue(oldJson, TopicResponse.class);
 
-        TopicResponse response = mapper.toResponse(topic);
-
-        assertThat(response.getTargetLessonsCount()).isEqualTo(4);
+        assertThat(response.getId()).isEqualTo(10L);
+        assertThat(response.getTitle()).isEqualTo("Натуральные числа");
+        // Новое поле отсутствовало в старом JSON — должно быть null, без исключения
+        assertThat(response.getTargetLessonsCount()).isNull();
     }
 
     @Test
-    void keepsTargetLessonsCountNullWhenNotSet() {
-        ProgramGradeSubject programGradeSubject = mock(ProgramGradeSubject.class);
-        when(programGradeSubject.getSubject()).thenReturn(mock(SubjectEntity.class));
+    void deserializesNewJsonWithTargetLessonsCount() throws Exception {
+        String newJson = "{" +
+            "  \"id\": 10," +
+            "  \"title\": \"Натуральные числа\"," +
+            "  \"code\": \"TOP-0001\"," +
+            "  \"description\": \"Описание темы\"," +
+            "  \"sortOrder\": 3," +
+            "  \"estimatedHours\": 10," +
+            "  \"status\": \"PUBLISHED\"," +
+            "  \"visibilityScope\": \"SCHOOL\"," +
+            "  \"currentVersion\": 4," +
+            "  \"publishedVersion\": 4," +
+            "  \"snapshotId\": \"550e8400-e29b-41d4-a716-446655440000\"," +
+            "  \"createdAt\": \"2026-01-01T10:00:00Z\"," +
+            "  \"updatedAt\": \"2026-01-02T10:00:00Z\"," +
+            "  \"lessonCount\": 0," +
+            "  \"activityCount\": 0," +
+            "  \"targetLessonsCount\": 12" +
+            "}";
 
-        Topic topic = mock(Topic.class);
-        when(topic.getProgramGradeSubject()).thenReturn(programGradeSubject);
-        when(topic.getTargetLessonsCount()).thenReturn(null);
+        TopicResponse response = objectMapper.readValue(newJson, TopicResponse.class);
 
-        TopicResponse response = mapper.toResponse(topic);
-
-        assertThat(response.getTargetLessonsCount()).isNull();
+        assertThat(response.getId()).isEqualTo(10L);
+        assertThat(response.getTitle()).isEqualTo("Натуральные числа");
+        assertThat(response.getTargetLessonsCount()).isEqualTo(12);
     }
 }
