@@ -572,11 +572,13 @@ default value.
 - `users.default_lessons_per_topic` is added by migration `V228` as
   `INT NOT NULL DEFAULT 5`; existing rows receive `5`, and `UserEntity`
   initializes the field to `5`.
-- For legacy accounts whose `defaultLessonsPerTopic` is not set (stored value
-  is `null`, e.g. data not covered by migration), the effective value is `5`:
-  `UserSettingsService.getDefaultLessonsPerTopic` returns `5` for a stored
-  `null`, and `TopicTargetResolver.effectiveTarget` falls back to the constant
-  `5` when `user.defaultLessonsPerTopic` is `null`.
+- For legacy accounts whose `defaultLessonsPerTopic` is not set, the effective
+  value is `5`. `V228` makes the column `NOT NULL DEFAULT 5`, so a stored
+  `null` is not possible in the current schema; however, the application layer
+  keeps defensive handling for a hypothetical legacy schema without the
+  `NOT NULL` constraint: `UserSettingsService.getDefaultLessonsPerTopic`
+  returns `5` for a stored `null`, and `TopicTargetResolver.effectiveTarget`
+  falls back to the constant `5` when `user.defaultLessonsPerTopic` is `null`.
 - This fallback behavior remains in effect until `defaultLessonsPerTopic` is
   explicitly set through `PATCH /api/v1/users/me/preferences` (or
   `PATCH /api/v1/admin/users/{userId}/preferences` by an administrator). The
@@ -599,3 +601,28 @@ default value.
     `targetLessonsCount = 7` continues to resolve to `7`;
   - only after the topic override is reset to `null` does that topic resolve
     to the user default `3` (or `5` if the user default is also absent).
+
+#### Implementation status
+
+This section documents the target contract for `targetLessonsCount` and the
+effective target rule. At the time of writing, some referenced pieces are not
+yet merged into `main`:
+
+- The backend aggregates — `TopicTargetResolver` (`effectiveTarget`),
+  `ProgramService.applyLessonAggregates` and
+  `ProgramResponse.lessonsPlannedTotal` — are introduced by BE-5.3 and appear
+  in `main` after the corresponding branch/PR is merged
+  (`feature/be-4.1-topic-target-lessons-count`, tracked in #25).
+- The presence-based
+  `PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id}` (an absent
+  field leaves the existing value unchanged, a present `null` resets it) is
+  introduced by BE-3.4
+  ([PR #20](https://github.com/PizzaProtocol/schoolpoint-platform/pull/20)).
+  Until that PR is merged, `main` only exposes
+  `PUT /api/v1/program-grade-subjects/{subjectId}/topics/{id}` with
+  full-replacement semantics.
+- The `targetLessonsCount` field in `TopicResponse` and `TopicUpdateRequest`
+  appears together with BE-4.x/BE-6.3 (tracked in #25).
+
+Coordination of this note is tracked in #24. This note does not change the
+resolution order or the semantics of the rule described above.
