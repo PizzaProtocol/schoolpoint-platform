@@ -1,0 +1,240 @@
+openapi: 3.0.3
+info:
+  title: SchoolPoint API — Topics
+  version: 1.0.0
+  description: |
+    Specification for topic management endpoints, including
+    `PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id}`.
+servers:
+  - url: /api/v1
+    description: Base URL (versioned)
+paths:
+  /program-grade-subjects/{subjectId}/topics/{id}:
+    patch:
+      summary: Partial update of topic (PATCH, presence semantics)
+      description: |
+        Partially updates an existing topic within a subject context (ADR-002).
+        Presence semantics: only fields present in the request body are validated and applied;
+        absent fields keep their current values. Unknown fields are rejected with `400`.
+        All fields (`title`, `sortOrder`, `estimatedHours`, `targetLessonsCount`) are optional.
+
+        Order of checks: `TOPIC_EDIT` permission (403) → topic existence (404) → body validation (400).
+
+        The `targetLessonsCount` field controls the lesson-count override for the topic:
+        - an integer 1–50 sets the override value;
+        - explicit `null` resets the override, falling back to the user's default;
+        - an absent field leaves the current override unchanged.
+      operationId: updateTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopicPatchRequest'
+            examples:
+              targetLessonsCountWithNumber:
+                summary: Установить override количества уроков
+                value:
+                  title: Новое название темы
+                  description: Новое описание темы
+                  sortOrder: 3
+                  estimatedHours: 5
+                  targetLessonsCount: 10
+              targetLessonsCountNull:
+                summary: Сбросить override количества уроков
+                value:
+                  title: Новое название темы
+                  description: Новое описание темы
+                  sortOrder: 3
+                  estimatedHours: 5
+                  targetLessonsCount: null
+      responses:
+        '200':
+          description: Topic updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '400':
+          description: |
+            Invalid request body (unknown field, invalid type, blank title, null/negative sortOrder,
+            or `targetLessonsCount` outside the allowed range [1, 50]).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: title and sortOrder are required; targetLessonsCount must be an integer between 1 and 50
+        '403':
+          description: |
+            No permission to modify the topic.
+            Returned when the authenticated user lacks TOPIC_EDIT authority
+            for the subject.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Forbidden
+        '404':
+          description: |
+            Topic not found.
+            Returned when no topic with the given `id` exists in the subject.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Topic not found
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT access token obtained from `/api/v1/auth/login`.
+        Pass it in the `Authorization` header: `Bearer <token>`.
+  schemas:
+    TopicPatchRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        Presence-based partial update request for a topic (ADR-002). Only fields present
+        in the body are validated and applied; absent fields keep their current values.
+        Unknown fields are rejected with 400. All fields are optional for PATCH.
+      properties:
+        title:
+          type: string
+          description: Title of the topic
+          maxLength: 255
+          example: Новое название темы
+        description:
+          type: string
+          description: Description of the topic
+          example: Новое описание темы
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Sort order of the topic within the subject
+          example: 3
+        estimatedHours:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Estimated hours for the topic
+          example: 5
+        targetLessonsCount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50
+          description: "Override количества уроков в теме. Присутствующее число 1..50 задаёт override, явный null сбрасывает override; отсутствие поля оставляет текущее значение без изменений."
+          example: 10
+    TopicResponse:
+      type: object
+      description: Topic response with aggregated lesson and activity counters
+      required:
+        - id
+        - title
+        - sortOrder
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        programGradeSubjectId:
+          type: integer
+          format: int64
+          example: 100
+        subjectName:
+          type: string
+          example: Математика
+        code:
+          type: string
+          example: TOP-000001
+        title:
+          type: string
+          example: Натуральные числа
+        description:
+          type: string
+          example: Описание темы
+        sortOrder:
+          type: integer
+          format: int32
+          example: 1
+        estimatedHours:
+          type: integer
+          format: int32
+          example: 2
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, ARCHIVED]
+          example: PUBLISHED
+        visibilityScope:
+          type: string
+          example: PRIVATE
+        currentVersion:
+          type: integer
+          format: int32
+          example: 1
+        publishedVersion:
+          type: integer
+          format: int32
+          example: 1
+        snapshotId:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lessonCount:
+          type: integer
+          format: int32
+          example: 10
+        activityCount:
+          type: integer
+          format: int32
+          example: 5
+        targetLessonsCount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50
+          description: "Override количества уроков в теме. null — сбросить override, использовать дефолт пользователя."
+          example: 10
+    ErrorResponse:
+      type: object
+      description: Standard error response
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable error message
+          example: Topic not found

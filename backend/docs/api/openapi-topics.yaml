@@ -1,0 +1,1110 @@
+openapi: 3.0.3
+info:
+  title: SchoolPoint API — Topics
+  version: 1.0.0
+  description: |
+    Specification for topic management endpoints within a program grade subject context.
+    Covers listing (with search and status filter), topic card, create, full update,
+    patch update, duplicate, publish, archive, restore, visibility change, reorder,
+    and nested lesson/activity lists.
+servers:
+  - url: /api/v1
+    description: Base URL (versioned)
+
+paths:
+  # ── List topics (GET) with search and status filter ──────────────────────
+  /program-grade-subjects/{subjectId}/topics:
+    get:
+      summary: List topics by program grade subject
+      description: |
+        Returns a paginated list of topics for the given subject.
+        Supports optional `search` (by title or code) and `status` filter.
+        Every item in the response includes `targetLessonsCount`.
+      operationId: listTopics
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: query
+          name: search
+          required: false
+          schema:
+            type: string
+          description: Search by topic title or code
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum: [DRAFT, PUBLISHED, ARCHIVED]
+          description: Filter by topic status
+        - in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Page number (0-based)
+        - in: query
+          name: size
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Page size
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+          description: Sort field and direction, e.g. sortOrder,asc
+      responses:
+        '200':
+          description: Paginated list of topics
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - content
+                  - totalElements
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TopicResponse'
+                  totalElements:
+                    type: integer
+                    format: int64
+                    example: 42
+                  totalPages:
+                    type: integer
+                    format: int32
+                    example: 3
+                  number:
+                    type: integer
+                    format: int32
+                    example: 0
+                  size:
+                    type: integer
+                    format: int32
+                    example: 20
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Unauthorized
+        '403':
+          description: No permission to view topics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Forbidden
+        '404':
+          description: Subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: ProgramGradeSubject not found
+
+    # ── Create topic (POST) ────────────────────────────────────────────────
+    post:
+      summary: Create topic
+      description: |
+        Creates a new topic within a program grade subject.
+        Code and visibilityScope (always PRIVATE) are set by the server.
+        The `targetLessonsCount` field is not part of the create contract
+        ("create = нет") and defaults to null; it can be set later via
+        PATCH/PUT /topics/{id}. See ADR-001 "targetLessonsCount — Create Path
+        Assumption" (backend/docs/adr/001-topic-architecture.md).
+      operationId: createTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopicCreateRequest'
+            example:
+              title: Натуральные числа
+              description: Описание темы
+              sortOrder: 1
+              estimatedHours: 2
+      responses:
+        '201':
+          description: Topic created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '400':
+          description: Invalid request (missing mandatory fields, violated constraints)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Unauthorized
+        '403':
+          description: No permission to create topics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Forbidden
+        '404':
+          description: Subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: ProgramGradeSubject not found
+
+  # ── Topic card (GET by ID) ──────────────────────────────────────────────
+  /program-grade-subjects/{subjectId}/topics/{id}:
+    get:
+      summary: Get topic by ID
+      description: |
+        Returns the details of a single topic within a subject context.
+        The response includes `targetLessonsCount` and aggregated counters
+        (`lessonCount`, `activityCount`).
+      operationId: getTopicById
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic
+      responses:
+        '200':
+          description: Topic details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Unauthorized
+        '403':
+          description: No permission to view the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Forbidden
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Topic not found
+
+    # ── Full update (PUT) ────────────────────────────────────────────────
+    put:
+      summary: Update topic (full update)
+      description: |
+        Performs a full update of an existing topic within a subject context.
+        All mandatory fields (`title`, `sortOrder`) must be present.
+        `targetLessonsCount` is optional; if absent, it is treated as `null`
+        (reset override to user default). `null` value resets the override.
+      operationId: updateTopicFull
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopicUpdateRequest'
+            example:
+              title: Новое название темы
+              description: Новое описание темы
+              sortOrder: 3
+              estimatedHours: 5
+              targetLessonsCount: 10
+      responses:
+        '200':
+          description: Topic updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '400':
+          description: Invalid request (missing mandatory fields, violated constraints)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: title and sortOrder are required; targetLessonsCount must be an integer between 1 and 50
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Unauthorized
+        '403':
+          description: No permission to modify the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Forbidden
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Topic not found
+
+    # ── Patch update (PATCH) ─────────────────────────────────────────────
+    patch:
+      summary: Partial update of topic (PATCH, presence semantics)
+      description: |
+        Partially updates an existing topic within a subject context (ADR-002).
+        Presence semantics: only fields present in the request body are validated and applied;
+        absent fields keep their current values. Unknown fields are rejected with `400`.
+        All fields (`title`, `sortOrder`, `estimatedHours`, `targetLessonsCount`) are optional.
+
+        Order of checks: `TOPIC_EDIT` permission (403) → topic existence (404) → body validation (400).
+
+        The `targetLessonsCount` field controls the lesson-count override for the topic:
+        - an integer 1–50 sets the override value;
+        - explicit `null` resets the override, falling back to the user's default;
+        - an absent field leaves the current override unchanged.
+      operationId: updateTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopicPatchRequest'
+            examples:
+              targetLessonsCountWithNumber:
+                summary: Установить override количества уроков
+                value:
+                  targetLessonsCount: 10
+              targetLessonsCountNull:
+                summary: Сбросить override количества уроков
+                value:
+                  targetLessonsCount: null
+              targetLessonsCountAbsent:
+                summary: Не менять override (поле отсутствует)
+                value:
+                  title: Новое название темы
+      responses:
+        '200':
+          description: Topic updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '400':
+          description: |
+            Invalid request body (unknown field, invalid type, blank title, null/negative sortOrder,
+            or `targetLessonsCount` outside the allowed range [1, 50]).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: title and sortOrder are required; targetLessonsCount must be an integer between 1 and 50
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Unauthorized
+        '403':
+          description: |
+            No permission to modify the topic.
+            Returned when the authenticated user lacks TOPIC_EDIT authority
+            for the subject.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Forbidden
+        '404':
+          description: |
+            Topic not found.
+            Returned when no topic with the given `id` exists in the subject.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: Topic not found
+
+    # ── Delete topic (DELETE) ─────────────────────────────────────────────
+    delete:
+      summary: Delete topic
+      description: Soft deletes a topic.
+      operationId: deleteTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to delete
+      responses:
+        '204':
+          description: Topic deleted
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to delete the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ── Reorder topics (POST) ──────────────────────────────────────────────
+  /program-grade-subjects/{subjectId}/topics/reorder:
+    post:
+      summary: Reorder topics
+      description: |
+        Reorders topics within a subject. The client sends the full list of
+        topic IDs with their new sortOrder values.
+      operationId: reorderTopics
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+            example:
+              items:
+                - id: 1
+                  sortOrder: 1
+                - id: 2
+                  sortOrder: 2
+      responses:
+        '204':
+          description: Topics reordered successfully
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to reorder topics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ── Topic actions (POST) ───────────────────────────────────────────────
+  /program-grade-subjects/{subjectId}/topics/{id}/duplicate:
+    post:
+      summary: Duplicate topic
+      description: |
+        Creates a copy of a topic within the same subject. Code is generated
+        by the server; the copy is created as DRAFT with the next sort order.
+      operationId: duplicateTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to duplicate
+      responses:
+        '201':
+          description: Topic duplicated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to duplicate the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-grade-subjects/{subjectId}/topics/{id}/publish:
+    post:
+      summary: Publish topic
+      description: Publishes a DRAFT or previously published topic.
+      operationId: publishTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to publish
+      responses:
+        '200':
+          description: Topic published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to publish the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict (e.g. no changes to publish, parent inactive)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-grade-subjects/{subjectId}/topics/{id}/archive:
+    post:
+      summary: Archive topic
+      description: Archives a published topic.
+      operationId: archiveTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to archive
+      responses:
+        '200':
+          description: Topic archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to archive the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-grade-subjects/{subjectId}/topics/{id}/restore:
+    post:
+      summary: Restore topic
+      description: Restores an archived topic back to DRAFT.
+      operationId: restoreTopic
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic to restore
+      responses:
+        '200':
+          description: Topic restored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to restore the topic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-grade-subjects/{subjectId}/topics/{id}/visibility:
+    post:
+      summary: Change topic visibility
+      description: Changes the visibility scope of a topic.
+      operationId: changeTopicVisibility
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the topic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopicVisibilityChangeRequest'
+            example:
+              visibilityScope: PRIVATE
+      responses:
+        '200':
+          description: Visibility changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicResponse'
+        '400':
+          description: Invalid visibility scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to change visibility
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ── Topics by program and subject (GET) ────────────────────────────────
+  /programs/{programId}/subjects/{subjectId}/topics:
+    get:
+      summary: Get topics by program and subject
+      description: |
+        Returns topics belonging to the specified program context and subject.
+        This is a non-paginated list used for program-level topic views.
+      operationId: getTopicsByProgramAndSubject
+      tags:
+        - Topics
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: programId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program
+        - in: path
+          name: subjectId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Identifier of the program grade subject
+      responses:
+        '200':
+          description: List of topics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TopicResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to view topics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Program or subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT access token obtained from `/api/v1/auth/login`.
+        Pass it in the `Authorization` header: `Bearer <token>`.
+
+  schemas:
+    TopicUpdateRequest:
+      type: object
+      description: |
+        Full update request for a topic. All mandatory fields (`title`, `sortOrder`)
+        must be present. `targetLessonsCount` is optional; if absent, it is treated
+        as `null` (reset override to user default). `null` value resets the override.
+      required:
+        - title
+        - sortOrder
+      properties:
+        title:
+          type: string
+          description: Title of the topic
+          maxLength: 255
+          example: Новое название темы
+        description:
+          type: string
+          description: Description of the topic
+          example: Новое описание темы
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Sort order of the topic within the subject
+          example: 3
+        estimatedHours:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Estimated hours for the topic
+          example: 5
+        targetLessonsCount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50
+          description: "Override количества уроков в теме. null — сбросить override, использовать дефолт пользователя. Отсутствие поля — трактуется как null (полный update)."
+          example: 10
+
+    TopicPatchRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        Presence-based partial update request for a topic (ADR-002). Only fields present
+        in the body are validated and applied; absent fields keep their current values.
+        Unknown fields are rejected with 400. All fields are optional for PATCH.
+      properties:
+        title:
+          type: string
+          description: Title of the topic
+          maxLength: 255
+          example: Новое название темы
+        description:
+          type: string
+          description: Description of the topic
+          example: Новое описание темы
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Sort order of the topic within the subject
+          example: 3
+        estimatedHours:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Estimated hours for the topic
+          example: 5
+        targetLessonsCount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50
+          description: "Override количества уроков в теме. Присутствующее число 1..50 задаёт override, явный null сбрасывает override; отсутствие поля оставляет текущее значение без изменений."
+          example: 10
+
+    TopicCreateRequest:
+      type: object
+      description: |
+        Create request for a new topic. `title` and `sortOrder` are mandatory.
+      required:
+        - title
+        - sortOrder
+      properties:
+        title:
+          type: string
+          description: Title of the topic
+          maxLength: 255
+          example: Натуральные числа
+        description:
+          type: string
+          description: Description of the topic
+          example: Описание темы
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Sort order of the topic within the subject
+          example: 1
+        estimatedHours:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Estimated hours for the topic
+          example: 2
+    TopicResponse:
+      type: object
+      description: Topic response with aggregated lesson and activity counters
+      required:
+        - id
+        - title
+        - sortOrder
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        programGradeSubjectId:
+          type: integer
+          format: int64
+          example: 100
+        subjectName:
+          type: string
+          example: Математика
+        code:
+          type: string
+          example: TOP-000001
+        title:
+          type: string
+          example: Натуральные числа
+        description:
+          type: string
+          example: Описание темы
+        sortOrder:
+          type: integer
+          format: int32
+          example: 1
+        estimatedHours:
+          type: integer
+          format: int32
+          example: 2
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, ARCHIVED]
+          example: PUBLISHED
+        visibilityScope:
+          type: string
+          example: PRIVATE
+        currentVersion:
+          type: integer
+          format: int32
+          example: 1
+        publishedVersion:
+          type: integer
+          format: int32
+          example: 1
+        snapshotId:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lessonCount:
+          type: integer
+          format: int32
+          example: 10
+        activityCount:
+          type: integer
+          format: int32
+          example: 5
+        targetLessonsCount:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50
+          description: "Override количества уроков в теме. null — сбросить override, использовать дефолт пользователя."
+          example: 10
+
+    TopicVisibilityChangeRequest:
+      type: object
+      description: Request to change the visibility scope of a topic
+      required:
+        - visibilityScope
+      properties:
+        visibilityScope:
+          type: string
+          enum: [PRIVATE, CLASS, SCHOOL, PUBLIC, RESTRICTED]
+          description: New visibility scope for the topic
+          example: PRIVATE
+
+    ReorderRequest:
+      type: object
+      description: Request to reorder topics within a subject
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: List of topic IDs with their new sort order
+          items:
+            type: object
+            required:
+              - id
+              - sortOrder
+            properties:
+              id:
+                type: integer
+                format: int64
+                description: Identifier of the topic
+                example: 1
+              sortOrder:
+                type: integer
+                format: int32
+                description: New sort order value
+                example: 1
+
+    ErrorResponse:
+      type: object
+      description: Standard error response
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Human-readable error message
+          example: Topic not found
