@@ -604,25 +604,28 @@ default value.
 
 #### Implementation status
 
-This section documents the target contract for `targetLessonsCount` and the
-effective target rule. At the time of writing, some referenced pieces are not
-yet merged into `main`:
+As of 2026-12-21, all referenced pieces are implemented and merged into
+`main`:
 
 - The backend aggregates — `TopicTargetResolver` (`effectiveTarget`),
   `ProgramService.applyLessonAggregates` and
-  `ProgramResponse.lessonsPlannedTotal` — are introduced by BE-5.3 and appear
-  in `main` after the corresponding branch/PR is merged
-  (`feature/be-4.1-topic-target-lessons-count`, tracked in #25).
+  `ProgramResponse.lessonsPlannedTotal` — are present in `main` (merged via
+  PR #33, `1f1cdeca`; closes #25).
 - The presence-based
   `PATCH /api/v1/program-grade-subjects/{subjectId}/topics/{id}` (an absent
   field leaves the existing value unchanged, a present `null` resets it) is
-  introduced by BE-3.4
-  ([PR #20](https://github.com/PizzaProtocol/schoolpoint-platform/pull/20)).
-  Until that PR is merged, `main` only exposes
-  `PUT /api/v1/program-grade-subjects/{subjectId}/topics/{id}` with
+  present in `main` (merged via PR #20, `7e454310`).
+  `PUT /api/v1/program-grade-subjects/{subjectId}/topics/{id}` retains
   full-replacement semantics.
-- The `targetLessonsCount` field in `TopicResponse` and `TopicUpdateRequest`
-  appears together with BE-4.x/BE-6.3 (tracked in #25).
+- The `targetLessonsCount` field is present in `TopicResponse` and
+  `TopicUpdateRequest`, and is returned by all topic list/card responses,
+  including the nested topic list
+  (`GET /api/v1/programs/{programId}/subjects/{subjectId}/topics`; issue #23
+  fixed via PR #33).
+- The user default `defaultLessonsPerTopic` is exposed via
+  `GET /api/v1/users/me/preferences` and updated via
+  `PATCH /api/v1/users/me/preferences` (migration V228).
 
-Coordination of this note is tracked in #24. This note does not change the
-resolution order or the semantics of the rule described above.
+This status note was reconciled with `main` after PR #20 and PR #33 were
+merged (coordination tracked in #24). It does not change the resolution order
+or the semantics of the rule described above.
