@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -232,7 +231,7 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * Сеет стандартную фикстуру для проверки агрегатов уроков:
+     * Сеет стандартную фикстуру для проверки агрегатов уроков (3 темы, 3 урока):
      * <ul>
      *   <li>topicDefault (target=null) → planned = user default (7), 2 actual урока</li>
      *   <li>topicOverride (target=10) → planned = 10, 1 actual урок</li>
@@ -241,23 +240,49 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
      * </ul>
      * Ожидаемый результат: lessonsActualTotal = 3, lessonsPlannedTotal = 17.
      */
-    private Long seedThreeTopicsWithLessons(Long pgsId, Long userId) {
+    private void seedThreeTopicsWithLessons(Long pgsId, Long userId) {
         setDefaultLessonsPerTopic(userId, 7);
 
-        Long topicDefault = insertTopic(pgsId, userId, false, null);       // planned = user default 7
-        Long topicOverride = insertTopic(pgsId, userId, false, 10);        // planned = override 10
-        Long deletedTopic = insertTopic(pgsId, userId, true, 20);          // excluded (isDeleted=true)
+        Long topicDefault = insertTopic(pgsId, userId, false, null);   // planned = user default 7
+        Long topicOverride = insertTopic(pgsId, userId, false, 10);    // planned = override 10
+        Long deletedTopic = insertTopic(pgsId, userId, true, 20);      // excluded (isDeleted=true)
 
+        // topicDefault: 2 неудалённых урока + 1 удалённый (исключён из actual)
         insertLesson(topicDefault, userId, false, 1);
         insertLesson(topicDefault, userId, false, 2);
-        insertLesson(topicDefault, userId, true, 3);                       // deleted lesson excluded
+        insertLesson(topicDefault, userId, true, 3);
+        // topicOverride: 1 неудалённый урок
         insertLesson(topicOverride, userId, false, 1);
-        insertLesson(deletedTopic, userId, false, 1);                      // deleted topic excluded
+        // deletedTopic: урок исключён, так как тема удалена
+        insertLesson(deletedTopic, userId, false, 1);
 
         em.flush();
         em.clear();
+    }
 
-        return pgsId;
+    /**
+     * Сеет 2 темы (target=null + target=override) и уроки для одного предмета,
+     * так что: actual = 3, planned = defaultLessonsPerTopic + overrideTarget.
+     *
+     * @param pgsId         идентификатор ProgramGradeSubject
+     * @param userId        идентификатор пользователя
+     * @param overrideTarget targetLessonsCount для второй темы (первая тема использует
+     *                       defaultLessonsPerUsuario пользователя, target=null)
+     */
+    private void seedSubjectWithTwoTopics(Long pgsId, Long userId, Integer overrideTarget) {
+        Long topic1 = insertTopic(pgsId, userId, false, null);   // topic 1: planned = defaultLessonsPerTopic
+        Long topic2 = insertTopic(pgsId, userId, false, overrideTarget); // topic 2: planned = overrideTarget
+
+        // topic 1: 2 actual урока; topic 2: 1 actual урок → actual = 3
+        // planned topic 1 = defaultLessonsPerTopic пользователя
+        // planned topic 2 = overrideTarget
+        // planned total = defaultLessonsPerTopic + overrideTarget
+        insertLesson(topic1, userId, false, 1);
+        insertLesson(topic1, userId, false, 2);
+        insertLesson(topic2, userId, false, 1);
+
+        em.flush();
+        em.clear();
     }
 
     private Long createSubjectViaApi(Long subjectId, Integer sortOrder, Boolean active) throws Exception {
@@ -446,7 +471,6 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
         Long pgsId = createSubjectViaApi(subjectId, 3, true);
 
         seedThreeTopicsWithLessons(pgsId, userId);
-
         // Expected: actual = 2 (topicDefault) + 1 (topicOverride) = 3
         //           planned = 7 (topicDefault, user default) + 10 (topicOverride override) = 17
         mockMvc.perform(get("/api/v1/program-grade-subjects/{id}", pgsId)
@@ -457,21 +481,37 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$.lessonsPlannedTotal").value(17));
     }
 
+    /**
+     * Проверяет отсутствие N+1 при обогащении агрегатами уроков.
+     * <p>
+     * SQL-бюджет prepared statements (фиксированный набор, не зависящий от числа предметов):
+     * <ol>
+     *   <li>count-запрос пагинации ({@code SELECT count(...)})</li>
+     *   <li>select страницы предметов ({@code SELECT ... FROM program_grade_subject ... LIMIT ? OFFSET ?})</li>
+     *   <li>резолв пользователя ({@code SELECT ... FROM users WHERE id = ?})</li>
+     *   <li>1 запрос тем ({@code findByProgramGradeSubjectIdInAndIsDeletedFalse})</li>
+     *   <li>1 запрос счётчиков уроков ({@code countByTopicIdsGrouped})</li>
+     * </ol>
+     * Итого: 5 prepared statements на любой размер выборки (все страницы < 20, count-запрос
+     * выполняется один раз на сценарий).
+     * <p>
+     * Ожидаемый прирост между сценариями = 0 (пакетная загрузка тем и счётчиков
+     * выполняется один раз независимо от числа предметов). N+1 (+1 запрос на предмет)
+     * гарантированно провалит этот ассерт: при 10 предметах линейный рост даст
+     * прирост как минимум на 5 prepared statements.
+     * <p>
+     * Фактические значения statementsOne/statementsFive/statementsTen выводятся в
+     * лог теста для CI-наблюдения.
+     */
     @Test
     void search_enrichesAggregatesWithoutNPlusOne() throws Exception {
         Long userId = insertUser();
         setDefaultLessonsPerTopic(userId, 6);
 
-        // Scenario 1 (1 предмет): 1 предмет с 2 темами и уроками.
-        Long subject1 = insertSubject();
-        Long pgs1 = createSubjectViaApi(subject1, 1, true);
-        Long topic1Default = insertTopic(pgs1, userId, false, null);
-        Long topic1Override = insertTopic(pgs1, userId, false, 4);
-        insertLesson(topic1Default, userId, false, 1);
-        insertLesson(topic1Default, userId, false, 2);
-        insertLesson(topic1Override, userId, false, 1);
-        em.flush();
-        em.clear();
+        // Scenario 1 (1 предмет): target null → planned = default(6); target 4 → planned = 4; planned total = 10.
+        // 2 урока в теме 1 + 1 урок в теме 2 = actual 3.
+        Long pgs1 = createSubjectViaApi(insertSubject(), 1, true);
+        seedSubjectWithTwoTopics(pgs1, userId, 4);
 
         Statistics statistics = em.getEntityManagerFactory()
                 .unwrap(SessionFactory.class)
@@ -486,20 +526,13 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
         assertEquals(3, pageOne.getContent().get(0).getLessonsActualTotal());
         assertEquals(10, pageOne.getContent().get(0).getLessonsPlannedTotal());
 
-        // Scenario 2 (5 предметов): добавляем ещё 4 предмета (итого 5), каждый с теми же
-        // темами и уроками. Число prepared statements не должно расти пропорционально
-        // числу предметов — пакетная загрузка тем и счётчиков уроков выполняется один раз.
+        // Scenario 2 (5 предметов): каждый с теми же target-значениями (null и 4) и тем же набором уроков
+        // (actual = 3, planned = 10). Добавляем ещё 4 предмета.
         for (int i = 2; i <= 5; i++) {
             Long subjectId = insertSubject();
             Long pgsId = createSubjectViaApi(subjectId, i, true);
-            Long topicDefault = insertTopic(pgsId, userId, false, null);
-            Long topicOverride = insertTopic(pgsId, userId, false, 4);
-            insertLesson(topicDefault, userId, false, 1);
-            insertLesson(topicDefault, userId, false, 2);
-            insertLesson(topicOverride, userId, false, 1);
+            seedSubjectWithTwoTopics(pgsId, userId, 4);
         }
-        em.flush();
-        em.clear();
 
         statistics.clear();
         Page<ProgramGradeSubjectResponse> pageFive = programGradeSubjectService.search(
@@ -512,12 +545,36 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             assertEquals(10, response.getLessonsPlannedTotal());
         }
 
-        // Бюджет запросов не должен расти с числом предметов.
-        // Ожидается фиксированный набор: count пагинации + select страницы +
-        // резолв пользователя + 1 запрос тем + 1 запрос счётчиков уроков.
-        assertThat(statementsFive)
-                .as("search must batch-load aggregates: statement count for 5 subjects must not exceed that for 1 subject")
-                .isLessThanOrEqualTo(statementsOne);
+        // Scenario 3 (10 предметов): добавляем ещё 5 предметов (итого 10).
+        for (int i = 6; i <= 10; i++) {
+            Long subjectId = insertSubject();
+            Long pgsId = createSubjectViaApi(subjectId, i, true);
+            seedSubjectWithTwoTopics(pgsId, userId, 4);
+        }
+
+        statistics.clear();
+        Page<ProgramGradeSubjectResponse> pageTen = programGradeSubjectService.search(
+                programId, programGradeId, null, null, null, PageRequest.of(0, 20), userId);
+        long statementsTen = statistics.getPrepareStatementCount();
+
+        assertEquals(10, pageTen.getContent().size());
+        for (ProgramGradeSubjectResponse response : pageTen.getContent()) {
+            assertEquals(3, response.getLessonsActualTotal());
+            assertEquals(10, response.getLessonsPlannedTotal());
+        }
+
+        System.out.println("[N+1] statementsOne=" + statementsOne
+                + ", statementsFive=" + statementsFive
+                + ", statementsTen=" + statementsTen);
+
+        // Ожидаемый прирост = 0: пакетная загрузка не даёт линейного роста запросов с числом предметов.
+        // N+1 (+1 запрос на предмет) даст прирост как минимум на 5 statements при 10 предметах — ассерт провалится.
+        assertEquals(statementsOne, statementsFive,
+                "statements must not grow with subject count (1→5): one=" + statementsOne
+                        + ", five=" + statementsFive);
+        assertEquals(statementsFive, statementsTen,
+                "statements must not grow with subject count (5→10): five=" + statementsFive
+                        + ", ten=" + statementsTen);
     }
 
     @Test

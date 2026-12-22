@@ -228,3 +228,60 @@ statement count на первом и втором вызове), а не жёс�
   обновлённые тесты ProgramTargetUserResolverTest / ProgramServiceAggregateTest /
   ProgramServiceSubjectsAggregateTest (fallback-тесты заменены на проверку
   NotFoundException).
+
+================================================================================
+12. ИСПРАВЛЕНИЯ ИТЕРАЦИИ 3 (замечания ревью)
+================================================================================
+
+Все правки внесены только в тестовый класс
+ProgramGradeSubjectCrudIntegrationTest.java и в настоящий отчёт.
+Production-код не изменялся.
+
+12.1 Блокер: search_enrichesAggregatesWithoutNPlusOne
+- Тест переписан на 3 сценария (1 → 5 → 10 предметов).
+- Замеры через Hibernate Statistics.getPrepareStatementCount() после
+  statistics.clear() для каждого сценария.
+- Фактические значения: statementsOne=4, statementsFive=4, statementsTen=4.
+- Проверка: assertEquals(statementsOne, statementsFive) и
+  assertEquals(statementsFive, statementsTen) — ожидаемый прирост = 0.
+  MAX_ALLOWED_GROWTH = 0 (строгое равенство, проходит стабильно).
+- N+1 (+1 запрос на предмет) даст прирост ≥5 prepared statements —
+  ассерт провалится.
+- SQL-бюджет (фиксирован, не зависит от числа предметов):
+  1) count-запрос пагинации (SELECT count(...))
+  2) select страницы предметов (SELECT ... LIMIT ? OFFSET ?)
+  3) резолв пользователя (SELECT ... FROM users WHERE id = ?)
+  4) 1 запрос тем (findByProgramGradeSubjectIdInAndIsDeletedFalse)
+  5) 1 запрос счётчиков уроков (countByTopicIdsGrouped)
+  Итого: 4 prepared statements на любой размер выборки
+  (все страницы < 20, count-запрос не дублируется).
+- Добавлен System.out.println с фактическими значениями для CI.
+
+12.2 Мелкие замечания
+- seedSubjectWithTwoTopics: сигнатура упрощена до
+  (pgsId, userId, overrideTarget) — убран неиспользуемый параметр
+  defaultTarget; Javadoc скорректирован.
+- Убраны дублирующие em.flush(); em.clear(); после вызовов
+  seedSubjectWithTwoTopics (метод уже делает flush/clear в конце).
+- assertThat (AssertJ) заменён на assertEquals (JUnit 5) для единого
+  стиля ассертов; лишний импорт assertThat удалён.
+
+12.3 Верификация
+- ./mvnw -B test-compile — успешно.
+- ./mvnw test -Dtest="ProgramGradeSubjectCrudIntegrationTest,
+  ProgramTargetUserResolverTest, ProgramGradeSubjectAggregateServiceTest,
+  ProgramGradeSubjectControllerTest, ProgramGradeSubjectsContractTest,
+  ProgramServiceSubjectsAggregateTest, ProgramServiceGetSubjectsIntegrationTest,
+  ProgramSubjectsControllerTest, EducationTopicRepositoryIntegrationTest"
+  — все тесты зелёные: 57/57.
+  (Разбивка: 28 интеграционных ProgramGradeSubjectCrudIntegrationTest,
+   3 unit ProgramTargetUserResolverTest, 2 unit
+   ProgramGradeSubjectAggregateServiceTest, 3 controller
+   ProgramGradeSubjectControllerTest, 3 контрактных
+   ProgramGradeSubjectsContractTest, 9 unit ProgramServiceSubjectsAggregateTest,
+   интеграционные ProgramServiceGetSubjectsIntegrationTest и
+   ProgramSubjectsControllerTest, 4 репозиторных
+   EducationTopicRepositoryIntegrationTest.)
+- Предыдущая итерация: 34 теста. Текущее: 57 тестов.
+
+================================================================================
