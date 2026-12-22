@@ -4,7 +4,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ch.qos.logback.classic.Logger;
@@ -85,7 +84,6 @@ class ProgramServiceAggregateTest {
     @Mock
     private ProgramValidationService programValidationService;
 
-    @InjectMocks
     private ProgramService service;
 
     private static final Long PROGRAM_ID = 100L;
@@ -95,6 +93,16 @@ class ProgramServiceAggregateTest {
 
     @BeforeEach
     void setUp() {
+        service = new ProgramService(
+                programRepository, programGradeRepository, programGradeSubjectRepository,
+                topicRepository, lessonRepository,
+                educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
+                subjectRepository, new ProgramTargetUserResolver(userRepository),
+                programMapper, programStructureService, programDraftFactory,
+                audit, programValidationService, mock(TopicQueryService.class),
+                mock(ProgramGradeSubjectAggregateService.class)
+        );
+
         program = mock(Program.class);
         lenient().when(program.getId()).thenReturn(PROGRAM_ID);
         lenient().when(programRepository.findByIdAndIsDeletedFalse(PROGRAM_ID))
@@ -212,7 +220,7 @@ class ProgramServiceAggregateTest {
             when(lessonRepository.countByTopicIdsGrouped(List.of(1L))).thenReturn(List.of());
             when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
-            Logger logger = (Logger) LoggerFactory.getLogger(ProgramService.class);
+            Logger logger = (Logger) LoggerFactory.getLogger(ProgramTargetUserResolver.class);
             ListAppender<ILoggingEvent> appender = new ListAppender<>();
             appender.start();
             logger.addAppender(appender);

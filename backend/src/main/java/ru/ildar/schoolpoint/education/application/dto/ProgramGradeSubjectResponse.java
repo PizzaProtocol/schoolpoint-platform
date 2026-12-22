@@ -20,4 +20,6 @@ public class ProgramGradeSubjectResponse {
     private String subjectName;
     private Integer sortOrder;
     private Boolean active;
+    private int lessonsActualTotal;
+    private int lessonsPlannedTotal;
 }

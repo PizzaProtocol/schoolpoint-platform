@@ -3,9 +3,17 @@ package ru.ildar.schoolpoint.education.integration;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
+import ru.ildar.schoolpoint.education.application.dto.ProgramGradeSubjectResponse;
+import ru.ildar.schoolpoint.education.application.service.ProgramGradeSubjectService;
 import ru.ildar.schoolpoint.support.BaseIntegrationTest;
 
 import java.util.ArrayList;
@@ -19,9 +27,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@TestPropertySource(properties = {
+        "spring.main.allow-bean-definition-overriding=true",
+        "spring.jpa.properties.hibernate.generate_statistics=true",
+        "media.deletion.worker.poll-interval-ms=3600000",
+        "outbox.load-control.base-poll-interval-ms=3600000"
+})
 class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
 
     private static final String ADMIN_EMAIL = "pgs-admin@test.com";
@@ -41,6 +56,9 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
 
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired
+    private ProgramGradeSubjectService programGradeSubjectService;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -164,6 +182,54 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             .getSingleResult()).longValue();
     }
 
+    private Long insertTopic(Long pgsId, Long userId, boolean isDeleted, Integer targetLessonsCount) {
+        String code = "t-" + uniqueCode();
+        em.createNativeQuery("""
+            INSERT INTO topic (program_grade_subject_id, code, title, sort_order, status, visibility_scope,
+                               current_version, is_deleted, version, created_by, updated_by, created_at, updated_at,
+                               target_lessons_count)
+            VALUES (:pgsId, :code, :title, 1, 'DRAFT', 'PRIVATE',
+                    1, :isDeleted, 0, :userId, :userId, NOW(), NOW(),
+                    :targetLessonsCount)
+            """)
+            .setParameter("pgsId", pgsId)
+            .setParameter("code", code)
+            .setParameter("title", "Topic " + code)
+            .setParameter("isDeleted", isDeleted)
+            .setParameter("userId", userId)
+            .setParameter("targetLessonsCount", targetLessonsCount)
+            .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM topic WHERE code = :code")
+            .setParameter("code", code)
+            .getSingleResult()).longValue();
+    }
+
+    private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder) {
+        String code = "l-" + uniqueCode();
+        em.createNativeQuery("""
+            INSERT INTO lesson (topic_id, code, title, sort_order, status, current_version, is_deleted,
+                                version, created_by, updated_by, created_at, updated_at)
+            VALUES (:topicId, :code, 'Lesson', :sortOrder, 'DRAFT', 1, :isDeleted,
+                    0, :userId, :userId, NOW(), NOW())
+            """)
+            .setParameter("topicId", topicId)
+            .setParameter("code", code)
+            .setParameter("sortOrder", sortOrder)
+            .setParameter("isDeleted", isDeleted)
+            .setParameter("userId", userId)
+            .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM lesson WHERE code = :code")
+            .setParameter("code", code)
+            .getSingleResult()).longValue();
+    }
+
+    private void setDefaultLessonsPerTopic(Long userId, int value) {
+        em.createNativeQuery("UPDATE users SET default_lessons_per_topic = :value WHERE id = :id")
+            .setParameter("value", value)
+            .setParameter("id", userId)
+            .executeUpdate();
+    }
+
     private Long createSubjectViaApi(Long subjectId, Integer sortOrder, Boolean active) throws Exception {
         String json = """
                 {
@@ -223,6 +289,8 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$.sortOrder").value(1))
             .andExpect(jsonPath("$.programId").value(programId))
             .andExpect(jsonPath("$.gradeLevelId").value(gradeLevelId))
+            .andExpect(jsonPath("$.lessonsActualTotal").value(0))
+            .andExpect(jsonPath("$.lessonsPlannedTotal").value(0))
             .andReturn().getResponse().getContentAsString();
 
         assertNotNull(objectMapper.readTree(response).get("id").asLong());
@@ -304,7 +372,125 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$.id").value(pgsId))
             .andExpect(jsonPath("$.subjectId").value(subjectId))
             .andExpect(jsonPath("$.programGradeId").value(programGradeId))
-            .andExpect(jsonPath("$.sortOrder").value(3));
+            .andExpect(jsonPath("$.sortOrder").value(3))
+            .andExpect(jsonPath("$.lessonsActualTotal").value(0))
+            .andExpect(jsonPath("$.lessonsPlannedTotal").value(0));
+    }
+
+    @Test
+    void getSubjects_unauthenticatedRequest_returns401() throws Exception {
+        mockMvc.perform(get("/api/v1/programs/{programId}/subjects", programId))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getSubjects_activeProgramWithoutSubjects_returnsOkAndEmptyArray() throws Exception {
+        mockMvc.perform(get("/api/v1/programs/{programId}/subjects", programId)
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(content().string("[]"));
+    }
+
+    @Test
+    void getSubjects_returnsRealLessonAggregatesForCurrentUser() throws Exception {
+        Long userId = insertUser();
+        setDefaultLessonsPerTopic(userId, 7);
+        Long subjectId = insertSubject();
+        Long pgsId = createSubjectViaApi(subjectId, 3, true);
+
+        Long topicDefault = insertTopic(pgsId, userId, false, null);       // planned = user default 7
+        Long topicOverride = insertTopic(pgsId, userId, false, 10);        // planned = override 10
+        Long deletedTopic = insertTopic(pgsId, userId, true, 20);          // excluded
+
+        insertLesson(topicDefault, userId, false, 1);
+        insertLesson(topicDefault, userId, false, 2);
+        insertLesson(topicDefault, userId, true, 3);                       // deleted lesson excluded
+        insertLesson(topicOverride, userId, false, 1);
+        insertLesson(deletedTopic, userId, false, 1);                      // deleted topic excluded
+
+        em.flush();
+        em.clear();
+
+        mockMvc.perform(get("/api/v1/programs/{programId}/subjects", programId)
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value(pgsId))
+            .andExpect(jsonPath("$[0].programId").value(programId))
+            .andExpect(jsonPath("$[0].lessonsActualTotal").value(3))
+            .andExpect(jsonPath("$[0].lessonsPlannedTotal").value(17));
+    }
+
+    @Test
+    void getById_returnsRealLessonAggregatesForCurrentUser() throws Exception {
+        Long userId = insertUser();
+        setDefaultLessonsPerTopic(userId, 7);
+        Long subjectId = insertSubject();
+        Long pgsId = createSubjectViaApi(subjectId, 3, true);
+
+        Long topicDefault = insertTopic(pgsId, userId, false, null);       // planned = user default 7
+        Long topicOverride = insertTopic(pgsId, userId, false, 10);        // planned = override 10
+        Long deletedTopic = insertTopic(pgsId, userId, true, 20);          // excluded (isDeleted=true)
+
+        // 2 неудалённых урока + 1 удалённый (исключён из actual)
+        insertLesson(topicDefault, userId, false, 1);
+        insertLesson(topicDefault, userId, false, 2);
+        insertLesson(topicDefault, userId, true, 3);                       // deleted lesson excluded
+        // 1 неудалённый урок
+        insertLesson(topicOverride, userId, false, 1);
+        // урок в удалённой теме — исключён (topic isDeleted=true)
+        insertLesson(deletedTopic, userId, false, 1);                      // deleted topic excluded
+
+        em.flush();
+        em.clear();
+
+        // Expected: actual = 2 (topicDefault) + 1 (topicOverride) = 3
+        //           planned = 7 (topicDefault, user default) + 10 (topicOverride override) = 17
+        mockMvc.perform(get("/api/v1/program-grade-subjects/{id}", pgsId)
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(pgsId))
+            .andExpect(jsonPath("$.lessonsActualTotal").value(3))
+            .andExpect(jsonPath("$.lessonsPlannedTotal").value(17));
+    }
+
+    @Test
+    void search_enrichesAggregatesWithoutNPlusOne() throws Exception {
+        Long userId = insertUser();
+        setDefaultLessonsPerTopic(userId, 6);
+
+        for (int i = 1; i <= 5; i++) {
+            Long subjectId = insertSubject();
+            Long pgsId = createSubjectViaApi(subjectId, i, true);
+            Long topicDefault = insertTopic(pgsId, userId, false, null);   // planned = 6
+            Long topicOverride = insertTopic(pgsId, userId, false, 4);     // planned = 4
+            Long deletedTopic = insertTopic(pgsId, userId, true, 50);
+            insertLesson(topicDefault, userId, false, 1);
+            insertLesson(topicDefault, userId, false, 2);
+            insertLesson(topicDefault, userId, true, 3);
+            insertLesson(topicOverride, userId, false, 1);
+            insertLesson(deletedTopic, userId, false, 1);
+        }
+
+        em.flush();
+        em.clear();
+
+        Statistics statistics = em.getEntityManagerFactory()
+                .unwrap(SessionFactory.class)
+                .getStatistics();
+        statistics.clear();
+
+        Page<ProgramGradeSubjectResponse> page = programGradeSubjectService.search(
+                programId, programGradeId, null, null, null, PageRequest.of(0, 20), userId);
+        long statements = statistics.getPrepareStatementCount();
+
+        assertEquals(5, page.getContent().size());
+        for (ProgramGradeSubjectResponse response : page.getContent()) {
+            assertEquals(3, response.getLessonsActualTotal());
+            assertEquals(10, response.getLessonsPlannedTotal());
+        }
+        assertTrue(statements <= 5L,
+                "search must batch-load aggregates without N+1, actual statements=" + statements);
     }
 
     @Test
@@ -393,6 +579,42 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void update_returnsRealLessonAggregatesForCurrentUser() throws Exception {
+        Long userId = insertUser();
+        setDefaultLessonsPerTopic(userId, 6);
+        Long subjectId = insertSubject();
+        Long pgsId = createSubjectViaApi(subjectId, 1, true);
+
+        Long topicDefault = insertTopic(pgsId, userId, false, null);       // planned = user default 6
+        Long topicOverride = insertTopic(pgsId, userId, false, 9);         // planned = override 9
+        Long deletedTopic = insertTopic(pgsId, userId, true, 30);          // excluded
+
+        insertLesson(topicDefault, userId, false, 1);
+        insertLesson(topicDefault, userId, false, 2);
+        insertLesson(topicDefault, userId, true, 3);                       // deleted lesson excluded
+        insertLesson(topicOverride, userId, false, 1);
+        insertLesson(deletedTopic, userId, false, 1);                      // deleted topic excluded
+
+        em.flush();
+        em.clear();
+
+        mockMvc.perform(put("/api/v1/program-grade-subjects/{id}", pgsId)
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {
+                            "sortOrder": 4,
+                            "active": true
+                        }
+                        """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(pgsId))
+            .andExpect(jsonPath("$.sortOrder").value(4))
+            .andExpect(jsonPath("$.lessonsActualTotal").value(3))
+            .andExpect(jsonPath("$.lessonsPlannedTotal").value(15));
+    }
+
+    @Test
     void update_missing_returns404() throws Exception {
         mockMvc.perform(put("/api/v1/program-grade-subjects/{id}", 999999)
                 .header("Authorization", bearer(adminToken))
@@ -473,6 +695,25 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/api/v1/program-grade-subjects")
+                .header("Authorization", bearer(teacherToken)))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getById_unauthenticated_returns401() throws Exception {
+        Long subjectId = insertSubject();
+        Long pgsId = createSubjectViaApi(subjectId, 1, true);
+
+        mockMvc.perform(get("/api/v1/program-grade-subjects/{id}", pgsId))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getById_teacherWithoutPermission_returns403() throws Exception {
+        Long subjectId = insertSubject();
+        Long pgsId = createSubjectViaApi(subjectId, 1, true);
+
+        mockMvc.perform(get("/api/v1/program-grade-subjects/{id}", pgsId)
                 .header("Authorization", bearer(teacherToken)))
             .andExpect(status().isForbidden());
     }

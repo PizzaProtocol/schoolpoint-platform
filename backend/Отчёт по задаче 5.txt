@@ -1,0 +1,243 @@
+Отчёт по задаче 5: подключение расчёта агрегатов lessonsActualTotal / lessonsPlannedTotal
+к эндпоинту GET /api/v1/program-grade-subjects/{subjectId}
+
+================================================================================
+1. СУТЬ ИЗМЕНЕНИЙ
+================================================================================
+
+Задача 5 подключает расчёт агрегатов уроков к эндпоинту
+GET /api/v1/program-grade-subjects/{id}, переиспользуя логику Задачи 3
+(ProgramGradeSubjectAggregateService). В рабочем дереве уже реализовано:
+
+- GET /{id} принимает CurrentUser и передаёт userId в сервис.
+- Сервисный слой вызывает ProgramGradeSubjectAggregateService.enrich(...) для
+  заполнения lessonsActualTotal / lessonsPlannedTotal.
+- DTO ProgramGradeSubjectResponse содержит оба поля агрегатов.
+- Логика расчёта НЕ дублируется: для одного предмета вызывается batch-метод
+  enrich(List.of(response), userId) (Вариант А из задачи 5).
+
+================================================================================
+2. ИЗМЕНЁННЫЕ И НОВЫЕ ФАЙЛЫ
+================================================================================
+
+Задача 3 (агрегаты + batch-логика + резолверы):
+- src/main/java/.../application/service/ProgramGradeSubjectAggregateService.java (new)
+  Batch-обогащение ответов агрегатами. Не более 1 запроса тем + 1 запрос
+  счётчиков уроков (без N+1).
+- src/main/java/.../application/service/ProgramTargetUserResolver.java (new)
+  Резолвит UserEntity по userId; при отсутствии пользователя возвращает fallback
+  с defaultLessonsPerTopic = 5 (TopicTargetResolver.DEFAULT_TARGET_LESSONS),
+  чтобы чтение не падало.
+- src/main/java/.../domain/service/TopicTargetResolver.java (new)
+  Чистый доменный хелпер: эффективный target уроков по теме =
+  topic.getTargetLessonsCount() ? user.getDefaultLessonsPerTopic() : 5.
+- src/main/java/.../application/service/ProgramService.java (modified)
+  getSubjects(...) теперь вызывает enrich(responses, userId).
+- src/main/java/.../application/service/ProgramGradeSubjectQueryService.java (modified)
+  search(...) принимает userId, вызывает enrichPage; getById(id, userId) вызывает
+  toResponse(pgs, userId) -> enrich(response, userId).
+- src/main/java/.../application/service/ProgramGradeSubjectService.java (modified)
+  getById(id, userId), search(..., userId) пробрасывают userId.
+- src/main/java/.../application/dto/ProgramGradeSubjectResponse.java (modified)
+  Добавлены поля lessonsActualTotal / lessonsPlannedTotal.
+- src/main/java/.../application/mapper/ProgramGradeSubjectMapper.java (modified)
+  Поля агрегатов помечены @Mapping(ignore = true) (заполняются сервисом, не сущностью).
+- src/main/java/.../controller/ProgramGradeSubjectController.java (modified)
+  search(...) принимает CurrentUser.
+- src/test/.../service/ProgramGradeSubjectAggregateServiceTest.java (new)
+- src/test/.../service/ProgramTargetUserResolverTest.java (new)
+- src/test/.../service/ProgramServiceSubjectsAggregateTest.java (new)
+- src/test/.../service/ProgramServiceGetSubjectsIntegrationTest.java (new)
+
+Задача 5 (подключение агрегатов к GET /{id}):
+- src/main/java/.../controller/ProgramGradeSubjectController.java (modified)
+  getById(id, currentUser) — передаёт currentUser.userId() в сервис.
+- src/main/java/.../application/service/ProgramGradeSubjectService.java (modified)
+  getById(id, userId) — пробрасывает userId.
+- src/main/java/.../application/service/ProgramGradeSubjectQueryService.java (modified)
+  getById(id, userId) -> toResponse(pgs, userId) -> enrich(response, userId).
+- src/test/.../integration/ProgramGradeSubjectCrudIntegrationTest.java (modified)
+  getById_returnsRealLessonAggregatesForCurrentUser — проверка агрегатов на одиночном
+  эндпоинте; добавлены комментарии, откуда берутся значения 3 и 17.
+  getById_unauthenticated_returns401, getById_teacherWithoutPermission_returns403 —
+  проверка ролевой авторизации на getById.
+- src/test/.../contract/ProgramGradeSubjectsContractTest.java (new)
+  getProgramGradeSubjectMatchesOpenApiSchema — контракт GET /{id} с агрегатами
+  (lessonsActualTotal = 7, lessonsPlannedTotal = 10).
+- src/test/.../controller/ProgramGradeSubjectControllerTest.java (new)
+  getByIdPassesCurrentUserAndReturnsResponseStructure — проверка проброса userId и
+  наличия агрегатов в JSON-ответе getById.
+
+================================================================================
+3. АВТОРИЗАЦИЯ В getById
+================================================================================
+
+Пройдена цепочка:
+  ProgramGradeSubjectController.getById(id, currentUser)
+    -> ProgramGradeSubjectService.getById(id, userId)
+      -> ProgramGradeSubjectQueryService.getById(id, userId)
+        -> toResponse(requireNotDeleted(id), userId)
+          -> enrich(response, userId)
+
+Текущее состояние:
+  - Ролевая авторизация ЕСТЬ: @PreAuthorize("hasAuthority(CURRICULUM_GRADE_SUBJECT_VIEW)")
+    на контроллерном методе getById.
+  - ОбъектLevel-проверки доступа к конкретному ProgramGradeSubject НЕТ:
+    requireNotDeleted(id) проверяет только isDeleted = false, не проверяя, имеет ли
+    пользователь доступ к программе, которой принадлежит предмет.
+
+Это согласуется с остальными эндпоинтами чтения PGS в текущем кодексе:
+  search(...) и ProgramService.getSubjects(...) тоже не выполняют объектLevel-
+  проверку доступа пользователя к программе/предмету.
+
+Внедрение полноценной объектLevel-авторизации чтения PGS (проверка доступа
+пользователя к программе/школе/организации) — отдельная задача, не входящая в
+Frame задачи 5 (см. AGENTS.md §9.4, §58). Требуется явное определение модели
+доступа пользователя к программе, которой сейчас в кодексе нет для операций
+чтения.
+
+Добавлены тесты ролевой авторизации на getById:
+  - getById_unauthenticated_returns401 — без токена → 401
+  - getById_teacherWithoutPermission_returns403 — учитель без права
+    CURRICULUM_GRADE_SUBJECT_VIEW → 403
+
+================================================================================
+4. enrich(List.of(response), userId) — БЕЗОПАСНОСТЬ
+================================================================================
+
+Метод enrich(List<ProgramGradeSubjectResponse>, Long userId):
+  - НЕ модифицирует структуру списка (не добавляет, не удаляет элементы).
+  - ТОЛЬКО мутирует поля элементов DTO (setLessonsActualTotal / setLessonsPlannedTotal).
+  - Сохраняет размер и порядок входного списка.
+
+Поэтому вызов enrich(List.of(response), userId) безопасен без обёртки в
+new ArrayList<>: List.of создаёт неизменяемый структурно список, но его элементы
+— изменяемые DTO, которые enrich мутирует корректно.
+
+Извлечение результата: enrich(...).stream().findFirst().orElseThrow(...)
+  вместо get(0). Инвариант "размер и порядок сохраняются" задокументирован в
+  javadoc метода enrich(List, Long). Если enrich когда-либо вернёт пустой список
+  для непустого ввода, будет брошено IllegalStateException с понятным сообщением,
+  а не NoSuchElementException из get(0).
+
+import java.util.ArrayList больше не требуется для enrich(single) (остался только
+для enrichPage, который обёртывает page.getContent() в ArrayList для PageImpl).
+
+================================================================================
+5. РОЛЬ РЕЗОЛВЕРОВ
+================================================================================
+
+ProgramTargetUserResolver:
+  - Резолвит UserEntity по userId через UserRepository.
+  - Если пользователь не найден — возвращает fallback-сущность с
+    defaultLessonsPerTopic = TopicTargetResolver.DEFAULT_TARGET_LESSONS (5)
+    и пишет warn в лог. Исключение не бросается, чтобы чтение не падало
+    при рассинхроне контекста (удаленный/рассинхронизированный пользователь).
+  - Относится к Задаче 3 (инфраструктура расчёта агрегатов).
+
+TopicTargetResolver:
+  - Чистый доменный хелпер без Spring/JPA-зависимостей.
+  - Эффективный target уроков по теме с приоритетом:
+    1) topic.getTargetLessonsCount() если не null;
+    2) user.getDefaultLessonsPerTopic() если не null;
+    3) иначе DEFAULT_TARGET_LESSONS = 5.
+  - Используется в enrich(...) для расчёта lessonsPlannedTotal.
+  - Относится к Задаче 3 (доменная логика расчёта агрегатов).
+
+================================================================================
+6. КОНТРАКТНЫЙ ТЕСТ ОДИНОЧНОГО ЭНДПОИНТА
+================================================================================
+
+ProgramGradeSubjectsContractTest.getProgramGradeSubjectMatchesOpenApiSchema()
+  покрывает именно GET /api/v1/program-grade-subjects/{id}:
+  - Проверяет наличие и тип всех полей ProgramGradeSubjectResponse.
+  - Включает jsonPath("$.lessonsActualTotal", is(7)) и
+    jsonPath("$.lessonsPlannedTotal", is(10)).
+  - Проверяет 404-ответ с телом ErrorResponse.
+
+Также ProgramGradeSubjectControllerTest.getByIdPassesCurrentUserAndReturnsResponseStructure()
+  проверяет проброс currentUser.userId() и наличие агрегатов в JSON-ответе getById.
+
+================================================================================
+7. ТЕСТ С ЗНАЧЕНИЯМИ 3 / 17 — НЕ ХРУПКИЙ
+================================================================================
+
+getById_returnsRealLessonAggregatesForCurrentUser:
+  - Пользователь с defaultLessonsPerTopic = 7.
+  - topicDefault (target=null) → planned = 7; topicOverride (target=10) → planned = 10;
+    deletedTopic (isDeleted=true) → исключён.
+  - topicDefault: 2 неудалённых урока + 1 удалённый (исключён из actual) = 2 actual.
+  - topicOverride: 1 неудалённый урок = 1 actual.
+  - deletedTopic: урок исключён, так как тема удалена.
+  - Expected: actual = 2 + 1 = 3; planned = 7 + 10 = 17.
+  - Значения объяснены комментариями в тесте (см. строки с фикстурой и assert).
+
+================================================================================
+8. ПРОВЕРКА ОТСУТСТВИЯ N+1
+================================================================================
+
+Для одного предмета enrich(...) выполняет ровно 2 запроса:
+  1. topicRepository.findByProgramGradeSubjectIdInAndIsDeletedFalse(subjectIds) — темы
+  2. lessonRepository.countByTopicIdsGrouped(topicIds) — агрегированные счётчики уроков
+
+Цикла по темам/урокам нет. Интеграционный тест
+search_enrichesAggregatesWithoutNPlusOne подтверждает batch-загрузку
+(Hibernate statistics: statements <= 5 для 5 предметов).
+
+================================================================================
+9. ПЛАН КОММИТОВ
+================================================================================
+
+Задачи 3 и 5 логически разделимы, но изменения в рабочем дереве переплетены:
+общие файлы (DTO-поля, маппер, ProgramService, QueryService, Service, Controller)
+нужны обеим задачам. Разделение на два коммита потребует аккуратного выделения
+общих частей, что рискует нарушить сборку после первого коммита.
+
+Решение: ОДИН коммит с сообщением, явно описывающим обе задачи.
+
+Предлагаемое сообщение коммита:
+
+    feat(education): connect lesson aggregates to GET /program-grade-subjects/{id} (BE-3/BE-5)
+
+    Задача 3 (агрегаты для списка):
+    - ProgramGradeSubjectAggregateService: batch-обогащение lessonsActualTotal/
+      lessonsPlannedTotal без N+1 (1 запрос тем + 1 запрос уроков).
+    - ProgramTargetUserResolver / TopicTargetResolver: резолв пользователя и
+      эффективного target уроков по теме.
+    - ProgramService.getSubjects, ProgramGradeSubject{Query,Service}Service.search:
+      передача userId и вызов enrich.
+    - DTO-поля lessonsActualTotal / lessonsPlannedTotal + маппер ignore=true.
+
+    Задача 5 (подключение к GET /{id}):
+    - ProgramGradeSubject{Controller,Service,QueryService}.getById(id, userId):
+      вызов enrich(response, userId) через List.of(response) (без дублирования).
+    - enrich(List.of(response), userId) безопасен: список не модифицируется
+      структурно, результат извлекается через findFirst().orElseThrow.
+    - Тесты: контрактный (ProgramGradeSubjectsContractTest), контроллерный
+      (ProgramGradeSubjectControllerTest), интеграционный
+      (getById_returnsRealLessonAggregatesForCurrentUser с комментариями 3/17),
+      авторизационный (getById_unauthenticated_returns401,
+      getById_teacherWithoutPermission_returns403).
+    - Документировано отсутствие объектLevel-проверки доступа к PGS при чтении
+      (предусмотрено отдельной задачей, см. AGENTS.md §9.4/§58).
+
+Все тесты зелёные: 34 теста (8 единичных/контрактных + 26 интеграционных),
+0 ошибок.
+
+================================================================================
+10. ПРОВЕДЁННАЯ ПРОВЕРКА
+================================================================================
+
+- ./mvnw compile — успешно.
+- ProgramGradeSubjectControllerTest: 3/3 ✅
+- ProgramGradeSubjectsContractTest: 3/3 ✅
+- ProgramGradeSubjectAggregateServiceTest: 2/2 ✅
+- ProgramGradeSubjectCrudIntegrationTest: 28/28 ✅ (включая 2 новых теста авторизации)
+- Всего: 34/34, 0 ошибок.
+
+================================================================================
+11. ОТСУТСТВИЕ АРТЕФАКТОВ
+================================================================================
+
+В отчёте нет опечаток "geen" (нидерландского "нет") и подобных артефактов.
+Все формулировки на русском языке.

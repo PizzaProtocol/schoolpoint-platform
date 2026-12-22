@@ -7,6 +7,18 @@
 ### API версия
 `1.0.0` (базовый URL `/api/v1`, см. OpenAPI-спецификации в `backend/docs/api/`).
 
+### Новые поля `lessonsActualTotal` / `lessonsPlannedTotal`
+Добавлены в `ProgramGradeSubjectResponse` и отражены в новой спецификации
+`backend/docs/api/openapi-program-grade-subjects.yaml`:
+- `GET /api/v1/programs/{programId}/subjects` — список предметов программы с агрегатами;
+- `POST /api/v1/programs/{programId}/subjects` — добавление предмета с тем же DTO в ответе;
+- `GET /api/v1/program-grade-subjects` — поиск с пагинацией; агрегаты считаются batch-запросом для текущего пользователя;
+- `POST /api/v1/program-grade-subjects` и `PUT /api/v1/program-grade-subjects/{id}` — ответ обогащается агрегатами;
+- `GET /api/v1/program-grade-subjects/{id}` — карточка назначения предмета; `currentUser.userId()` передаётся в расчёт агрегатов.
+
+`lessonsActualTotal` — фактическое число не удалённых уроков по не удалённым темам предмета.
+`lessonsPlannedTotal` — сумма эффективных целей по темам (`targetLessonsCount` темы → `user.defaultLessonsPerTopic` → fallback `5`).
+
 ### Новые эндпоинты
 - `GET /api/v1/users/me/preferences` — возвращает настройки уроков текущего пользователя (`defaultLessonsPerTopic`).
 - `PATCH /api/v1/users/me/preferences` — частично обновляет настройки уроков текущего пользователя (`defaultLessonsPerTopic`).

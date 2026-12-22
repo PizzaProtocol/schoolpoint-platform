@@ -95,10 +95,10 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
-      - name: Run targetLessonsCount, resolution rule and contract tests
+      - name: Run targetLessonsCount, program subject aggregates, resolution rule and contract tests
         run: >-
           ./mvnw -B test
-          -Dtest=TopicTargetResolverTest,TopicMapperTest,TopicControllerTargetLessonsCountTest,TopicControllerCardTargetLessonsCountTest,TopicContractTest,UserPreferencesContractTest,ProgramControllerTopicsTargetLessonsCountTest,TopicQueryServiceEnrichTargetLessonsTest,ProgramServiceAggregateTest,ProgramServiceArchiveRestoreTest,ProgramServiceGradesTest
+          -Dtest=TopicTargetResolverTest,TopicMapperTest,TopicControllerTargetLessonsCountTest,TopicControllerCardTargetLessonsCountTest,TopicContractTest,UserPreferencesContractTest,ProgramControllerTopicsTargetLessonsCountTest,TopicQueryServiceEnrichTargetLessonsTest,ProgramServiceAggregateTest,ProgramServiceArchiveRestoreTest,ProgramServiceGradesTest,ProgramServiceSubjectsAggregateTest,ProgramServiceGetSubjectsIntegrationTest,EducationTopicRepositoryIntegrationTest,ProgramSubjectsControllerTest,ProgramGradeSubjectControllerTest,ProgramGradeSubjectAggregateServiceTest,ProgramGradeSubjectsContractTest,ProgramGradeSubjectCrudIntegrationTest,ProgramTargetUserResolverTest
 
       - name: Upload test reports
         if: always()

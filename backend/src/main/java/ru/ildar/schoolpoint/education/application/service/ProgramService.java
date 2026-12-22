@@ -31,7 +31,6 @@ import ru.ildar.schoolpoint.subject_dictionary.entity.SubjectEntity;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
 import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
-import ru.ildar.schoolpoint.user.repository.UserRepository;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -59,13 +58,14 @@ public class ProgramService {
     private final GradeLevelRepository gradeLevelRepository;
     private final GradeLevelMapper gradeLevelMapper;
     private final SubjectRepository subjectRepository;
-    private final UserRepository userRepository;
+    private final ProgramTargetUserResolver programTargetUserResolver;
     private final ProgramMapper programMapper;
     private final ProgramStructureService programStructureService;
     private final ProgramDraftFactory programDraftFactory;
     private final Audit audit;
     private final ProgramValidationService programValidationService;
     private final TopicQueryService topicQueryService;
+    private final ProgramGradeSubjectAggregateService programGradeSubjectAggregateService;
 
     public Page<ProgramResponse> search(String search, Pageable pageable, Long userId) {
         UserEntity user = resolveUser(userId);
@@ -352,10 +352,11 @@ public class ProgramService {
         return getGrades(programId);
     }
 
-    public List<ProgramGradeSubjectResponse> getSubjects(Long programId) {
+    public List<ProgramGradeSubjectResponse> getSubjects(Long programId, Long userId) {
         getActiveProgram(programId);
         List<ProgramGradeSubject> subjects = programGradeSubjectRepository.findByProgramIdOrdered(programId);
-        return subjects.stream()
+
+        List<ProgramGradeSubjectResponse> responses = subjects.stream()
                 .map(pgs -> new ProgramGradeSubjectResponse(
                         pgs.getId(),
                         pgs.getProgramGrade().getId(),
@@ -366,24 +367,13 @@ public class ProgramService {
                         pgs.getSubject().getId(),
                         pgs.getSubject().getName(),
                         pgs.getSortOrder(),
-                        pgs.getIsActive()))
+                        pgs.getIsActive(),
+                        0,
+                        0
+                ))
                 .toList();
-    }
 
-    public ProgramGradeSubjectResponse getSubject(Long subjectId) {
-        ProgramGradeSubject pgs = programGradeSubjectRepository.findByIdAndIsDeletedFalse(subjectId)
-                .orElseThrow(() -> new NotFoundException("ProgramGradeSubject not found: " + subjectId));
-        return new ProgramGradeSubjectResponse(
-                pgs.getId(),
-                pgs.getProgramGrade().getId(),
-                pgs.getProgramGrade().getProgram().getId(),
-                pgs.getProgramGrade().getGradeLevel().getId(),
-                pgs.getProgramGrade().getGradeLevel().getName(),
-                pgs.getProgramGrade().getGradeLevel().getSortOrder(),
-                pgs.getSubject().getId(),
-                pgs.getSubject().getName(),
-                pgs.getSortOrder(),
-                pgs.getIsActive());
+        return programGradeSubjectAggregateService.enrich(responses, userId);
     }
 
     @Transactional
@@ -398,7 +388,7 @@ public class ProgramService {
             }
         }
 
-        return getSubjects(programId);
+        return getSubjects(programId, userId);
     }
 
     @Transactional
@@ -522,14 +512,7 @@ public class ProgramService {
      * и пишет warn в лог. Исключение не бросается, чтобы не ломать чтение программы.
      */
     private UserEntity resolveUser(Long userId) {
-        return userRepository.findById(userId)
-                .orElseGet(() -> {
-                    log.warn("User {} not found, falling back to defaultLessonsPerTopic={}",
-                            userId, TopicTargetResolver.DEFAULT_TARGET_LESSONS);
-                    UserEntity fallback = new UserEntity();
-                    fallback.setDefaultLessonsPerTopic(TopicTargetResolver.DEFAULT_TARGET_LESSONS);
-                    return fallback;
-                });
+        return programTargetUserResolver.resolve(userId);
     }
 
     private Program findProgramIncludingDeleted(Long id) {
