@@ -473,6 +473,37 @@ but the controller is mapped under the topic context — `LessonDocumentControll
 **Where to look:** `frontend/src/features/lesson-editor/blocks/file/FileBlock.tsx` (`FileCard`, `onFileChange`, `upload.reset()`), `frontend/src/features/lesson-editor/model/adapters.ts` (`blockForPayload` FILE case, `isLocalOnlyBlock`), `frontend/src/features/lesson-editor/model/editorStore.ts` (shell-preservation comment), `docs/ai/lesson-editor.md` → «FILE block».
 
 
+## ISSUE-029 — `GET /api/v1/programs/{id}/structure`: `ProgramGradeSubjectResponse` Contains Hardcoded Zero Lesson Aggregates (Open — follow-up)
+
+**Status:** Open — follow-up, not fixed in the OpenAPI schema task (`openapi-program-grade-subjects.yaml`); Java business logic and DTOs intentionally unchanged.
+
+**Area:** Backend / education → program structure (`ProgramStructureService`, `ProgramStructureController`, `ProgramGradeSubjectsController`); API contract of `ProgramGradeSubjectResponse`.
+
+**Issue:** `ProgramStructureService.toSubjectResponse()` builds `ProgramGradeSubjectResponse` with hardcoded `lessonsActualTotal = 0` and `lessonsPlannedTotal = 0`, bypassing `ProgramGradeSubjectAggregateService.enrich(...)`. This contradicts the documented `ProgramGradeSubjectResponse` OpenAPI schema semantics (`required` fields, `minimum: 0`, descriptions «actual non-deleted lessons…» / «sum of effectiveTarget…», and `404` semantics when the current user does not exist). Clients reading the program structure receive unreliable aggregates and cannot distinguish “no lessons” from “aggregation not implemented”.
+
+**Established facts from the code:**
+- `ProgramStructureController#getStructure` (`GET /api/v1/programs/{id}/structure`, `@PreAuthorize` `PROGRAM_VIEW`) already accepts `CurrentUser` and passes `currentUser.userId()` to `ProgramStructureService.getStructure(id, userId)`.
+- `getStructure` resolves the effective program and calls `buildStructure(effective)` **without** `userId`.
+- `buildStructure` performs 2 queries (grades + ordered subjects), groups `ProgramGradeSubject` by `ProgramGrade`, and maps every subject through `toSubjectResponse(...)` with hardcoded `0` / `0`.
+- The same `buildStructure` result is returned by `addGrade`, `deleteGrade`, `addSubjectToGrade`, `removeSubjectFromGrade`, `reorderGrades`, and by `ProgramGradeSubjectsController#addSubjectToGrade`.
+- `ProgramGradeStructureResponse.subjects` is `List<ProgramGradeSubjectResponse>` (line 14).
+- `/programs/{id}/structure` is not described in the current `backend/docs/api/*.yaml` specifications.
+
+**Options:**
+- **A — enrich with batch aggregates.** Pass `userId` into `buildStructure(...)` and connect one batch call to `ProgramGradeSubjectAggregateService.enrich(flatListOfSubjects, userId)` for all structure `toResponse` paths. Cover all `buildStructure` callers, including the mutational methods. Ensure there is no N+1 (one topics query and one grouped lesson-count query for the whole response).
+- **B — separate nested DTO/schema.** Introduce a separate nested DTO/OpenAPI schema for subjects inside the program structure without `lessonsActualTotal` / `lessonsPlannedTotal`. **This is a breaking change** for `ProgramGradeStructureResponse.subjects` (the field type changes) and for any consumers of `GET /api/v1/programs/{id}/structure`; it requires checking existing clients and a decision on contract versioning.
+
+**Acceptance criteria:**
+- [ ] `GET /api/v1/programs/{id}/structure` returns either real current-user batch aggregates (option A) or a separate DTO without aggregate fields (option B), and the result matches the documented OpenAPI contract.
+- [ ] Option A: behavior on a missing user is explicitly defined for **mutational methods** (`addGrade`, `deleteGrade`, `addSubjectToGrade`, `removeSubjectFromGrade`, `reorderGrades`) as well as for `GET /structure`: either guarantee `CurrentUser` validation before the operation starts (as in the controller), or document that `404` is returned **before** any mutation, not after it.
+- [ ] Option A: with an existing user, `lessonsActualTotal` / `lessonsPlannedTotal` match real topic/lesson data; with a missing user, `404` matches the `ProgramGradeSubjectResponse` aggregate semantics.
+- [ ] Option B: document the breaking-change decision for `ProgramGradeStructureResponse.subjects` / `GET /programs/{id}/structure` and, if needed, contract versioning.
+- [ ] No N+1 regression: SQL-count on a structure with several grades/subjects does not grow linearly with the number of subjects (cover with an integration test using Hibernate statistics, following existing SQL-count tests).
+- [ ] Test with multiple principals/users and a structure with an empty subject list.
+- [ ] Java code is changed in a separate task with the relevant `education` module tests run.
+
+**Where to look:** `backend/src/main/java/.../education/application/service/ProgramStructureService.java` (`getStructure`, `buildStructure`, `toSubjectResponse`), `controller/ProgramStructureController.java`, `controller/ProgramGradeSubjectsController.java`, `application/service/ProgramGradeSubjectAggregateService.java`, `application/dto/ProgramGradeStructureResponse.java`.
+
 ## Historical Issues (from agent.md)
 
 - Draft lessons data leak (agent.md 9.1) — Needs verification if fully resolved
