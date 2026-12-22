@@ -479,7 +479,7 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: "Planned total lessons: sum of effectiveTarget(topic, user) over the subject's topics (topic override, user default, fallback 5)"
+          description: "Planned total lessons: sum of effectiveTarget(topic, user) over the subject's topics (topic override, user default, fallback 5). Requires an existing current user (404 if not found; see info.description for user-resolution semantics)."
           example: 10
 
     ProgramGradeSubjectCreateRequest:
