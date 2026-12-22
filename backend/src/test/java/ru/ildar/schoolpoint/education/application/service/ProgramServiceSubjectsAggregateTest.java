@@ -25,6 +25,7 @@ import ru.ildar.schoolpoint.education.application.mapper.ProgramMapper;
 import ru.ildar.schoolpoint.education.application.service.ProgramDraftFactory;
 import ru.ildar.schoolpoint.education.application.service.ProgramValidationService;
 import ru.ildar.schoolpoint.audit.dsl.Audit;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.service.ProgramStructureService;
 import ru.ildar.schoolpoint.dictionary.educationsystem.repository.EducationSystemRepository;
 import ru.ildar.schoolpoint.dictionary.gradelevel.mapper.GradeLevelMapper;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -263,32 +265,14 @@ class ProgramServiceSubjectsAggregateTest {
     class FallbackUser {
 
         @Test
-        void missingUserUsesFallbackWithDefaultLessonsPerTopicFive() {
-            ProgramGradeSubject subject1 = mockSubject(1L);
-            // No override -> fallback user default (5); explicit override -> override wins.
-            Topic topicDefault = mockTopic(101L, null, 1L);
-            Topic topicOverride = mockTopic(102L, 3, 1L);
-
-            when(programGradeSubjectRepository.findByProgramIdOrdered(PROGRAM_ID))
-                    .thenReturn(List.of(subject1));
-            when(topicRepository.findByProgramGradeSubjectIdInAndIsDeletedFalse(List.of(1L)))
-                    .thenReturn(List.of(topicDefault, topicOverride));
-            when(lessonRepository.countByTopicIdsGrouped(List.of(101L, 102L)))
-                    .thenReturn(List.of(
-                            new Object[]{101L, 2L},
-                            new Object[]{102L, 1L}
-                    ));
+        void missingUser_throwsNotFoundException() {
             when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
-            // Must not throw NPE in TopicTargetResolver.effectiveTarget(...)
-            List<ProgramGradeSubjectResponse> responses = service.getSubjects(PROGRAM_ID, USER_ID);
+            assertThatThrownBy(() -> service.getSubjects(PROGRAM_ID, USER_ID))
+                    .isInstanceOf(NotFoundException.class)
+                    .hasMessageContaining("User not found: " + USER_ID);
 
-            assertThat(responses).hasSize(1);
-            assertThat(responses.get(0).getLessonsActualTotal()).isEqualTo(3);
-            // 5 (fallback user defaultLessonsPerTopic) + 3 (topic override)
-            assertThat(responses.get(0).getLessonsPlannedTotal()).isEqualTo(8);
-
-            verify(userRepository, times(1)).findById(USER_ID);
+            verify(userRepository).findById(USER_ID);
         }
     }
 

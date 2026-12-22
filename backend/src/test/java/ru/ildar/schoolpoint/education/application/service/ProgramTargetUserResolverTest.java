@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
 
@@ -46,15 +46,13 @@ class ProgramTargetUserResolverTest {
     }
 
     @Test
-    void resolve_missingUser_returnsFallbackWithDefaultFive() {
+    void resolve_missingUser_throwsNotFoundException() {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
-        UserEntity result = resolver.resolve(USER_ID);
+        assertThatThrownBy(() -> resolver.resolve(USER_ID))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining("User not found: " + USER_ID);
 
-        assertThat(result.getId()).isNull();
-        assertThat(result.getDefaultLessonsPerTopic())
-                .isEqualTo(TopicTargetResolver.DEFAULT_TARGET_LESSONS)
-                .isEqualTo(5);
         verify(userRepository).findById(USER_ID);
     }
 

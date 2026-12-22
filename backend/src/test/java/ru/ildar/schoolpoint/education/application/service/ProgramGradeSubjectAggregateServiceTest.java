@@ -10,6 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ProgramGradeSubjectResponse;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
@@ -22,8 +23,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -52,25 +55,21 @@ class ProgramGradeSubjectAggregateServiceTest {
     }
 
     @Test
-    @DisplayName("Missing user falls back to defaultLessonsPerTopic = 5")
-    void enrich_missingUser_usesFallbackDefaultFive() {
+    @DisplayName("Missing user throws NotFoundException (no silent fallback)")
+    void enrich_missingUser_throwsNotFoundException() {
         ProgramGradeSubjectResponse response = response(1L);
         Topic topicDefault = topic(101L, null, 1L);
         Topic topicOverride = topic(102L, 3, 1L);
 
         when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
-        when(topicRepository.findByProgramGradeSubjectIdInAndIsDeletedFalse(List.of(1L)))
-                .thenReturn(List.of(topicDefault, topicOverride));
-        when(lessonRepository.countByTopicIdsGrouped(List.of(101L, 102L)))
-                .thenReturn(List.of(
-                        new Object[]{101L, 2L},
-                        new Object[]{102L, 1L}
-                ));
 
-        ProgramGradeSubjectResponse enriched = service.enrich(response, USER_ID);
+        assertThatThrownBy(() -> service.enrich(response, USER_ID))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining("User not found: " + USER_ID);
 
-        assertThat(enriched.getLessonsActualTotal()).isEqualTo(3);
-        assertThat(enriched.getLessonsPlannedTotal()).isEqualTo(8); // 5 fallback + 3 override
+        verify(userRepository).findById(USER_ID);
+        verify(topicRepository, never()).findByProgramGradeSubjectIdInAndIsDeletedFalse(List.of(1L));
+        verify(lessonRepository, never()).countByTopicIdsGrouped(List.of(101L, 102L));
     }
 
     @Test

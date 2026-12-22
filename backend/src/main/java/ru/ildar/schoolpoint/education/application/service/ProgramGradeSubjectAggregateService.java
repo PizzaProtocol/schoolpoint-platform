@@ -75,6 +75,8 @@ public class ProgramGradeSubjectAggregateService {
      * Список не модифицируется структурно (не добавляются и не удаляются элементы),
      * только мутирует поля переданных DTO-объектов.
      * <p>
+     * null-элементы в {@code responses} не допускаются.
+     * <p>
      * Выполняет не более одного запроса тем и одного запроса счётчиков уроков
      * (без N+1).
      */
@@ -89,6 +91,8 @@ public class ProgramGradeSubjectAggregateService {
         if (responses.isEmpty()) {
             return responses;
         }
+        // null-элементы не допускаются: response.getId() привел бы к NPE.
+        responses.forEach(Objects::requireNonNull);
 
         List<Long> subjectIds = responses.stream()
                 .map(ProgramGradeSubjectResponse::getId)
@@ -124,6 +128,8 @@ public class ProgramGradeSubjectAggregateService {
     }
 
     private Map<Long, Long> toLessonCountMap(List<Long> topicIds) {
+        // countByTopicIdsGrouped возвращает строки Object[2]:
+        // row[0] — topicId (Long), row[1] — количество уроков в теме (Long).
         return lessonRepository.countByTopicIdsGrouped(topicIds).stream()
                 .collect(Collectors.toMap(
                         row -> ((Number) row[0]).longValue(),

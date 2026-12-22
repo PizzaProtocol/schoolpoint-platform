@@ -1,8 +1,8 @@
 package ru.ildar.schoolpoint.education.application.service;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
 import ru.ildar.schoolpoint.user.repository.UserRepository;
@@ -10,11 +10,13 @@ import ru.ildar.schoolpoint.user.repository.UserRepository;
 /**
  * Единый резолвер пользователя для расчёта целевого количества уроков.
  * <p>
- * Если пользователь не найден, возвращается fallback-сущность с
- * {@code defaultLessonsPerTopic = TopicTargetResolver.DEFAULT_TARGET_LESSONS (5)}
- * и пишется предупреждение в лог. Исключение не бросается, чтобы не ломать чтение.
+ * Пользователь обязан существовать: для аутентифицированного запроса {@code userId}
+ * берётся из {@code CurrentUser}, и рассинхрон (удалённый пользователь с активным
+ * токеном) означает ошибку конфигурации, а не ситуацию для тихого fallback.
+ * Возврат расчёта по дефолту {@code defaultLessonsPerTopic = 5} при отсутствии
+ * пользователя привела бы к тихой порче данных — клиент не отличил бы
+ * некорректный {@code lessonsPlannedTotal} от верного.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ProgramTargetUserResolver {
@@ -25,20 +27,16 @@ public class ProgramTargetUserResolver {
      * Резолвит пользователя по идентификатору.
      *
      * @param userId идентификатор текущего пользователя (не {@code null})
-     * @return найденный пользователь либо fallback с {@code defaultLessonsPerTopic = 5}
+     * @return найденный пользователь
      * @throws IllegalArgumentException если {@code userId} равен {@code null}
+     * @throws NotFoundException        если пользователь с таким {@code userId} не найден
      */
     public UserEntity resolve(Long userId) {
         if (userId == null) {
             throw new IllegalArgumentException("userId must not be null");
         }
         return userRepository.findById(userId)
-                .orElseGet(() -> {
-                    log.warn("User {} not found, falling back to defaultLessonsPerTopic={}",
-                            userId, TopicTargetResolver.DEFAULT_TARGET_LESSONS);
-                    UserEntity fallback = new UserEntity();
-                    fallback.setDefaultLessonsPerTopic(TopicTargetResolver.DEFAULT_TARGET_LESSONS);
-                    return fallback;
-                });
+                .orElseThrow(() -> new NotFoundException(
+                        "User not found: " + userId + " (required for lesson aggregates calculation)"));
     }
 }
