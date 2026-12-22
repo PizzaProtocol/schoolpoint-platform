@@ -7,7 +7,8 @@ info:
     `lessonsActualTotal` (actual non-deleted lessons across all non-deleted topics of
     the subject) and `lessonsPlannedTotal` (sum of effective target lessons per topic:
     topic `targetLessonsCount` override, otherwise user `defaultLessonsPerTopic`,
-    otherwise fallback `5`).
+    otherwise fallback `5`). The current user is required for the calculation; if the
+    user is not found the endpoint returns `404 NotFoundException` (no silent fallback).
 servers:
   - url: /api/v1
     description: Base URL (versioned)
@@ -43,33 +44,9 @@ paths:
                   $ref: '#/components/schemas/ProgramGradeSubjectResponse'
               examples:
                 default:
-                  value:
-                    - id: 100
-                      programGradeId: 20
-                      programId: 10
-                      gradeLevelId: 1
-                      gradeLevelName: "5 класс"
-                      gradeLevel: 5
-                      subjectId: 3
-                      subjectName: Математика
-                      sortOrder: 1
-                      active: true
-                      lessonsActualTotal: 2
-                      lessonsPlannedTotal: 10
+                  $ref: '#/components/examples/ProgramGradeSubjectListDefault'
                 override:
-                  value:
-                    - id: 101
-                      programGradeId: 21
-                      programId: 10
-                      gradeLevelId: 1
-                      gradeLevelName: "5 класс"
-                      gradeLevel: 5
-                      subjectId: 4
-                      subjectName: Русский язык
-                      sortOrder: 2
-                      active: true
-                      lessonsActualTotal: 3
-                      lessonsPlannedTotal: 15
+                  $ref: '#/components/examples/ProgramGradeSubjectListOverride'
         '401':
           description: Not authenticated
           content:
@@ -124,33 +101,9 @@ paths:
                   $ref: '#/components/schemas/ProgramGradeSubjectResponse'
               examples:
                 default:
-                  value:
-                    - id: 100
-                      programGradeId: 20
-                      programId: 10
-                      gradeLevelId: 1
-                      gradeLevelName: "5 класс"
-                      gradeLevel: 5
-                      subjectId: 3
-                      subjectName: Математика
-                      sortOrder: 1
-                      active: true
-                      lessonsActualTotal: 2
-                      lessonsPlannedTotal: 10
+                  $ref: '#/components/examples/ProgramGradeSubjectListDefault'
                 override:
-                  value:
-                    - id: 101
-                      programGradeId: 21
-                      programId: 10
-                      gradeLevelId: 1
-                      gradeLevelName: "5 класс"
-                      gradeLevel: 5
-                      subjectId: 4
-                      subjectName: Русский язык
-                      sortOrder: 2
-                      active: true
-                      lessonsActualTotal: 3
-                      lessonsPlannedTotal: 15
+                  $ref: '#/components/examples/ProgramGradeSubjectListOverride'
         '400':
           description: Invalid request
           content:
@@ -267,43 +220,9 @@ paths:
                     format: int32
               examples:
                 default:
-                  value:
-                    content:
-                      - id: 100
-                        programGradeId: 20
-                        programId: 10
-                        gradeLevelId: 1
-                        gradeLevelName: "5 класс"
-                        gradeLevel: 5
-                        subjectId: 3
-                        subjectName: Математика
-                        sortOrder: 1
-                        active: true
-                        lessonsActualTotal: 2
-                        lessonsPlannedTotal: 10
-                    totalElements: 1
-                    totalPages: 1
-                    number: 0
-                    size: 20
+                  $ref: '#/components/examples/ProgramGradeSubjectPageDefault'
                 override:
-                  value:
-                    content:
-                      - id: 101
-                        programGradeId: 21
-                        programId: 10
-                        gradeLevelId: 1
-                        gradeLevelName: "5 класс"
-                        gradeLevel: 5
-                        subjectId: 4
-                        subjectName: Русский язык
-                        sortOrder: 2
-                        active: true
-                        lessonsActualTotal: 3
-                        lessonsPlannedTotal: 15
-                    totalElements: 1
-                    totalPages: 1
-                    number: 0
-                    size: 20
+                  $ref: '#/components/examples/ProgramGradeSubjectPageOverride'
         '401':
           description: Not authenticated
           content:
@@ -554,13 +473,13 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Фактическое количество уроков по темам предмета
+          description: Actual non-deleted lessons across non-deleted topics of the subject
           example: 2
         lessonsPlannedTotal:
           type: integer
           format: int32
           minimum: 0
-          description: "Плановое количество уроков: Σ effectiveTarget(topic, user) по темам предмета"
+          description: "Planned total lessons: sum of effectiveTarget(topic, user) over the subject's topics (topic override, user default, fallback 5)"
           example: 10
 
     ProgramGradeSubjectCreateRequest:
@@ -654,7 +573,7 @@ components:
 
   examples:
     ProgramGradeSubjectDefault:
-      summary: Предмет с 2 темами, цель по умолчанию 5
+      summary: Subject with 2 topics, default target 5
       value:
         id: 100
         programGradeId: 20
@@ -663,13 +582,13 @@ components:
         gradeLevelName: "5 класс"
         gradeLevel: 5
         subjectId: 3
-        subjectName: Математика
+        subjectName: Mathematics
         sortOrder: 1
         active: true
         lessonsActualTotal: 2
         lessonsPlannedTotal: 10
     ProgramGradeSubjectOverride:
-      summary: Предмет с 2 темами и overrides, план 15
+      summary: Subject with 2 topics and overrides, plan 15
       value:
         id: 101
         programGradeId: 21
@@ -678,8 +597,78 @@ components:
         gradeLevelName: "5 класс"
         gradeLevel: 5
         subjectId: 4
-        subjectName: Русский язык
+        subjectName: Russian language
         sortOrder: 2
         active: true
         lessonsActualTotal: 3
         lessonsPlannedTotal: 15
+    ProgramGradeSubjectListDefault:
+      summary: List of subjects, default target 5
+      value:
+        - id: 100
+          programGradeId: 20
+          programId: 10
+          gradeLevelId: 1
+          gradeLevelName: "5 класс"
+          gradeLevel: 5
+          subjectId: 3
+          subjectName: Mathematics
+          sortOrder: 1
+          active: true
+          lessonsActualTotal: 2
+          lessonsPlannedTotal: 10
+    ProgramGradeSubjectListOverride:
+      summary: List of subjects with overrides, plan 15
+      value:
+        - id: 101
+          programGradeId: 21
+          programId: 10
+          gradeLevelId: 1
+          gradeLevelName: "5 класс"
+          gradeLevel: 5
+          subjectId: 4
+          subjectName: Russian language
+          sortOrder: 2
+          active: true
+          lessonsActualTotal: 3
+          lessonsPlannedTotal: 15
+    ProgramGradeSubjectPageDefault:
+      summary: Paged subjects, default target 5
+      value:
+        content:
+          - id: 100
+            programGradeId: 20
+            programId: 10
+            gradeLevelId: 1
+            gradeLevelName: "5 класс"
+            gradeLevel: 5
+            subjectId: 3
+            subjectName: Mathematics
+            sortOrder: 1
+            active: true
+            lessonsActualTotal: 2
+            lessonsPlannedTotal: 10
+        totalElements: 1
+        totalPages: 1
+        number: 0
+        size: 20
+    ProgramGradeSubjectPageOverride:
+      summary: Paged subjects with overrides, plan 15
+      value:
+        content:
+          - id: 101
+            programGradeId: 21
+            programId: 10
+            gradeLevelId: 1
+            gradeLevelName: "5 класс"
+            gradeLevel: 5
+            subjectId: 4
+            subjectName: Russian language
+            sortOrder: 2
+            active: true
+            lessonsActualTotal: 3
+            lessonsPlannedTotal: 15
+        totalElements: 1
+        totalPages: 1
+        number: 0
+        size: 20
