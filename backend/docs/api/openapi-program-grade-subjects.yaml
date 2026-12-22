@@ -41,6 +41,35 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  value:
+                    - id: 100
+                      programGradeId: 20
+                      programId: 10
+                      gradeLevelId: 1
+                      gradeLevelName: "5 класс"
+                      gradeLevel: 5
+                      subjectId: 3
+                      subjectName: Математика
+                      sortOrder: 1
+                      active: true
+                      lessonsActualTotal: 2
+                      lessonsPlannedTotal: 10
+                override:
+                  value:
+                    - id: 101
+                      programGradeId: 21
+                      programId: 10
+                      gradeLevelId: 1
+                      gradeLevelName: "5 класс"
+                      gradeLevel: 5
+                      subjectId: 4
+                      subjectName: Русский язык
+                      sortOrder: 2
+                      active: true
+                      lessonsActualTotal: 3
+                      lessonsPlannedTotal: 15
         '401':
           description: Not authenticated
           content:
@@ -93,6 +122,35 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  value:
+                    - id: 100
+                      programGradeId: 20
+                      programId: 10
+                      gradeLevelId: 1
+                      gradeLevelName: "5 класс"
+                      gradeLevel: 5
+                      subjectId: 3
+                      subjectName: Математика
+                      sortOrder: 1
+                      active: true
+                      lessonsActualTotal: 2
+                      lessonsPlannedTotal: 10
+                override:
+                  value:
+                    - id: 101
+                      programGradeId: 21
+                      programId: 10
+                      gradeLevelId: 1
+                      gradeLevelName: "5 класс"
+                      gradeLevel: 5
+                      subjectId: 4
+                      subjectName: Русский язык
+                      sortOrder: 2
+                      active: true
+                      lessonsActualTotal: 3
+                      lessonsPlannedTotal: 15
         '400':
           description: Invalid request
           content:
@@ -207,6 +265,45 @@ paths:
                   size:
                     type: integer
                     format: int32
+              examples:
+                default:
+                  value:
+                    content:
+                      - id: 100
+                        programGradeId: 20
+                        programId: 10
+                        gradeLevelId: 1
+                        gradeLevelName: "5 класс"
+                        gradeLevel: 5
+                        subjectId: 3
+                        subjectName: Математика
+                        sortOrder: 1
+                        active: true
+                        lessonsActualTotal: 2
+                        lessonsPlannedTotal: 10
+                    totalElements: 1
+                    totalPages: 1
+                    number: 0
+                    size: 20
+                override:
+                  value:
+                    content:
+                      - id: 101
+                        programGradeId: 21
+                        programId: 10
+                        gradeLevelId: 1
+                        gradeLevelName: "5 класс"
+                        gradeLevel: 5
+                        subjectId: 4
+                        subjectName: Русский язык
+                        sortOrder: 2
+                        active: true
+                        lessonsActualTotal: 3
+                        lessonsPlannedTotal: 15
+                    totalElements: 1
+                    totalPages: 1
+                    number: 0
+                    size: 20
         '401':
           description: Not authenticated
           content:
@@ -240,6 +337,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectOverride'
         '400':
           description: Invalid request
           content:
@@ -295,6 +397,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectOverride'
         '401':
           description: Not authenticated
           content:
@@ -345,6 +452,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectOverride'
         '400':
           description: Invalid request
           content:
@@ -442,13 +554,13 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Actual non-deleted lessons across non-deleted topics of the subject
-          example: 7
+          description: Фактическое количество уроков по темам предмета
+          example: 2
         lessonsPlannedTotal:
           type: integer
           format: int32
           minimum: 0
-          description: Sum of effective target lessons per topic (topic override, user default, fallback 5)
+          description: "Плановое количество уроков: Σ effectiveTarget(topic, user) по темам предмета"
           example: 10
 
     ProgramGradeSubjectCreateRequest:
@@ -539,3 +651,35 @@ components:
         details:
           type: object
           nullable: true
+
+  examples:
+    ProgramGradeSubjectDefault:
+      summary: Предмет с 2 темами, цель по умолчанию 5
+      value:
+        id: 100
+        programGradeId: 20
+        programId: 10
+        gradeLevelId: 1
+        gradeLevelName: "5 класс"
+        gradeLevel: 5
+        subjectId: 3
+        subjectName: Математика
+        sortOrder: 1
+        active: true
+        lessonsActualTotal: 2
+        lessonsPlannedTotal: 10
+    ProgramGradeSubjectOverride:
+      summary: Предмет с 2 темами и overrides, план 15
+      value:
+        id: 101
+        programGradeId: 21
+        programId: 10
+        gradeLevelId: 1
+        gradeLevelName: "5 класс"
+        gradeLevel: 5
+        subjectId: 4
+        subjectName: Русский язык
+        sortOrder: 2
+        active: true
+        lessonsActualTotal: 3
+        lessonsPlannedTotal: 15
