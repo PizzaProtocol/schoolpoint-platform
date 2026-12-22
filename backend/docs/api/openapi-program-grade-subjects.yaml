@@ -582,7 +582,7 @@ components:
         gradeLevelName: "5 класс"
         gradeLevel: 5
         subjectId: 3
-        subjectName: Mathematics
+        subjectName: Математика
         sortOrder: 1
         active: true
         lessonsActualTotal: 2
@@ -597,7 +597,7 @@ components:
         gradeLevelName: "5 класс"
         gradeLevel: 5
         subjectId: 4
-        subjectName: Russian language
+        subjectName: Русский язык
         sortOrder: 2
         active: true
         lessonsActualTotal: 3
@@ -612,7 +612,7 @@ components:
           gradeLevelName: "5 класс"
           gradeLevel: 5
           subjectId: 3
-          subjectName: Mathematics
+          subjectName: Математика
           sortOrder: 1
           active: true
           lessonsActualTotal: 2
@@ -627,7 +627,7 @@ components:
           gradeLevelName: "5 класс"
           gradeLevel: 5
           subjectId: 4
-          subjectName: Russian language
+          subjectName: Русский язык
           sortOrder: 2
           active: true
           lessonsActualTotal: 3
@@ -643,7 +643,7 @@ components:
             gradeLevelName: "5 класс"
             gradeLevel: 5
             subjectId: 3
-            subjectName: Mathematics
+            subjectName: Математика
             sortOrder: 1
             active: true
             lessonsActualTotal: 2
@@ -663,7 +663,7 @@ components:
             gradeLevelName: "5 класс"
             gradeLevel: 5
             subjectId: 4
-            subjectName: Russian language
+            subjectName: Русский язык
             sortOrder: 2
             active: true
             lessonsActualTotal: 3
