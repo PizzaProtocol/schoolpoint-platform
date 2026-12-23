@@ -216,6 +216,7 @@ components:
         lessonCount:
           type: integer
           format: int32
+          description: "Количество уроков темы для агрегатов: учитываются только не удалённые (isDeleted = false) уроки со статусами DRAFT и PUBLISHED; архивные уроки (ARCHIVED) и удалённые уроки не включаются."
           example: 10
         activityCount:
           type: integer

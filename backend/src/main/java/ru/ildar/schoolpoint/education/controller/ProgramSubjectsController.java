@@ -34,9 +34,10 @@ public class ProgramSubjectsController {
     @Operation(summary = "Get program subjects", description = "Returns all subjects grouped by grade for the program")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).PROGRAM_VIEW)")
     public List<ProgramGradeSubjectResponse> getSubjects(
-            @Parameter(description = "Program identifier") @PathVariable Long id
+            @Parameter(description = "Program identifier") @PathVariable Long id,
+            CurrentUser currentUser
     ) {
-        return programService.getSubjects(id);
+        return programService.getSubjects(id, currentUser.userId());
     }
 
     @PostMapping("/{id}/subjects")

@@ -454,7 +454,9 @@ public class ProgramStructureService {
                 pgs.getSubject().getId(),
                 pgs.getSubject().getName(),
                 pgs.getSortOrder(),
-                pgs.getIsActive());
+                pgs.getIsActive(),
+                0,
+                0);
     }
 
     private Program getActiveProgram(Long id) {

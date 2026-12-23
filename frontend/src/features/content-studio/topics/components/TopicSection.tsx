@@ -5,7 +5,6 @@ import {
 import { Add as AddIcon } from '@mui/icons-material';
 import { useTopics, useCreateTopic, useUpdateTopic, useDeleteTopic, usePublishTopic, useArchiveTopic } from '../hooks/useTopics';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
-import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { useContentEditorService } from '../../services/content-editor.service';
 import { ContentLifecycleStatus } from '../../lifecycle/ContentLifecycleStatus';
 import { ContentLifecycleActions } from '../../lifecycle/ContentLifecycleActions';
@@ -20,7 +19,15 @@ import { formatAcademicHours, formatExercisesCount, formatLessonsCount } from '.
 import { formatDate } from '../../../../shared/utils/date-utils';
 import { usePermissions } from '../../../../shared/rbac/hooks/usePermissions';
 import { PermissionCode } from '../../../../shared/rbac/constants/permission-codes';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
 import { ProposeTopicDialog } from '../../../suggestions/components/ProposeTopicDialog';
+import { useUserPreferences } from '../../settings/hooks/useUserPreferences';
+import { topicLessonsProgress } from '../utils/effectiveTarget';
+import {
+  mapTopicSaveError,
+  parseTargetLessonsCountInput,
+  TARGET_LESSONS_COUNT_VALIDATION_MESSAGE,
+} from '../utils/topicForm';
 import type { Topic, TopicContext } from '../types/Topic';
 
 interface TopicSectionProps {
@@ -49,6 +56,7 @@ interface TopicSectionProps {
 interface TopicRowProps {
   topic: Topic;
   readOnly?: boolean;
+  defaultLessonsPerTopic?: number | null;
   isPublishing: boolean;
   onEdit: (topic: Topic) => void;
   onPublish: (id: number) => void;
@@ -62,7 +70,7 @@ interface TopicRowProps {
  * бизнес-логики не содержит.
  */
 export const TopicRow: React.FC<TopicRowProps> = ({
-  topic, readOnly = false, isPublishing,
+  topic, readOnly = false, defaultLessonsPerTopic, isPublishing,
   onEdit, onPublish, onDelete, onArchive,
 }) => {
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -79,10 +87,18 @@ export const TopicRow: React.FC<TopicRowProps> = ({
   const model = buildTopicContentViewModel(topic, { readOnly });
   /** Оценка времени показывается только при реальном наполнении (уроки + активности). */
   const showHours = topicHasContent(topic);
+  const targetLabel = topic.targetLessonsCount != null
+    ? `Цель: ${formatLessonsCount(topic.targetLessonsCount)}`
+    : 'Цель: по умолчанию';
+  const progress = topic.lessonCount != null
+    ? topicLessonsProgress(topic, defaultLessonsPerTopic)
+    : null;
   /** Единая строка футера: только вторичная информация, без фона и иконок. */
   const metaParts = [
     topic.estimatedHours != null && showHours ? formatAcademicHours(topic.estimatedHours) : null,
     topic.lessonCount != null ? formatLessonsCount(topic.lessonCount) : null,
+    progress ? `Наполнение: ${progress.label}` : null,
+    targetLabel,
     topic.activityCount != null ? formatExercisesCount(topic.activityCount) : null,
     topic.updatedAt ? `обновлено ${formatDate(topic.updatedAt)}` : null,
   ].filter((part): part is string => part != null);
@@ -228,6 +244,7 @@ export const TopicRow: React.FC<TopicRowProps> = ({
 };
 
 export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, readOnly = false }) => {
+  const { t } = useTranslation();
   const { data: topics, isLoading } = useTopics(context);
   const createTopic = useCreateTopic(context);
   const updateTopic = useUpdateTopic(context);
@@ -236,6 +253,8 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
   const archiveTopic = useArchiveTopic(context);
   const editor = useContentEditorService();
   const { hasPermission } = usePermissions();
+  const { data: userPreferences } = useUserPreferences();
+  const defaultLessonsPerTopic = userPreferences?.defaultLessonsPerTopic;
 
   const canCreateTopicDirectly = hasPermission(PermissionCode.TOPIC_CREATE);
   const canProposeTopic = hasPermission(PermissionCode.TOPIC_PROPOSAL_CREATE);
@@ -249,14 +268,20 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
   const [description, setDescription] = useState('');
   const [sortOrder, setSortOrder] = useState('');
   const [estimatedHours, setEstimatedHours] = useState('');
+  const [targetLessonsCount, setTargetLessonsCount] = useState('');
   const [sortOrderError, setSortOrderError] = useState<string | null>(null);
+  const [targetLessonsCountError, setTargetLessonsCountError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const resetForm = () => {
     setFormTitle('');
     setDescription('');
     setSortOrder('');
     setEstimatedHours('');
+    setTargetLessonsCount('');
     setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
     setEditTarget(null);
   };
 
@@ -277,17 +302,32 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
     setDescription(topic.description || '');
     setSortOrder(String(topic.sortOrder));
     setEstimatedHours(topic.estimatedHours?.toString() || '');
+    setTargetLessonsCount(
+      topic.targetLessonsCount != null ? String(topic.targetLessonsCount) : '',
+    );
+    setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
     setDialogOpen(true);
   };
 
   const handleSave = async () => {
+    const parsedTarget = parseTargetLessonsCountInput(targetLessonsCount);
+    setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
+    if (parsedTarget.error) {
+      setTargetLessonsCountError(t(parsedTarget.error || TARGET_LESSONS_COUNT_VALIDATION_MESSAGE));
+      return;
+    }
+
     const data = {
       title: formTitle,
-      description: description || undefined,
+      description: description || null,
       sortOrder: sortOrder ? Number(sortOrder) : 0,
-      estimatedHours: estimatedHours ? Number(estimatedHours) : 0,
+      estimatedHours: estimatedHours ? Number(estimatedHours) : null,
+      targetLessonsCount: parsedTarget.value,
     };
-    setSortOrderError(null);
     try {
       if (editTarget) {
         await updateTopic.mutateAsync({ id: editTarget.id, data });
@@ -297,9 +337,10 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
       setDialogOpen(false);
       resetForm();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 400) {
-        setSortOrderError('Тема с таким порядком сортировки уже существует. Укажите другой номер.');
-      }
+      const mapped = mapTopicSaveError(err);
+      setSortOrderError(mapped.sortOrderError);
+      setTargetLessonsCountError(mapped.targetLessonsCountError ? t(mapped.targetLessonsCountError) : null);
+      setFormError(mapped.formError);
     }
   };
 
@@ -351,6 +392,7 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
           key={topic.id}
           topic={topic}
           readOnly={readOnly}
+          defaultLessonsPerTopic={defaultLessonsPerTopic}
           isPublishing={publishTopic.isPending}
           onEdit={(t) => void handleEdit(t)}
           onPublish={handlePublish}
@@ -366,12 +408,17 @@ export const TopicSection: React.FC<TopicSectionProps> = ({ context, title, read
         descriptionValue={description}
         sortOrderValue={sortOrder}
         estimatedHoursValue={estimatedHours}
+        targetLessonsCountValue={targetLessonsCount}
         isPending={createTopic.isPending || updateTopic.isPending}
         sortOrderError={sortOrderError}
+        targetLessonsCountError={targetLessonsCountError}
+        formError={formError}
         onTitleChange={setFormTitle}
         onDescriptionChange={setDescription}
         onSortOrderChange={(v) => { setSortOrderError(null); setSortOrder(v); }}
         onEstimatedHoursChange={setEstimatedHours}
+        onTargetLessonsCountChange={(v) => { setTargetLessonsCountError(null); setTargetLessonsCount(v); }}
+        onResetTargetLessonsCount={() => { setTargetLessonsCountError(null); setTargetLessonsCount(''); }}
         onSave={handleSave}
         onClose={() => { setDialogOpen(false); resetForm(); }}
       />

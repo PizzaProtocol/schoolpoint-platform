@@ -24,6 +24,7 @@ public class ProgramGradeSubjectQueryService {
 
     private final ProgramGradeSubjectRepository programGradeSubjectRepository;
     private final ProgramGradeSubjectMapper programGradeSubjectMapper;
+    private final ProgramGradeSubjectAggregateService programGradeSubjectAggregateService;
 
     public Page<ProgramGradeSubjectResponse> search(
             Long programId,
@@ -31,19 +32,22 @@ public class ProgramGradeSubjectQueryService {
             Long gradeLevelId,
             Long subjectId,
             Boolean isActive,
-            Pageable pageable
+            Pageable pageable,
+            Long userId
     ) {
-        return programGradeSubjectRepository
+        Page<ProgramGradeSubjectResponse> page = programGradeSubjectRepository
                 .search(programId, programGradeId, gradeLevelId, subjectId, isActive, pageable)
                 .map(programGradeSubjectMapper::toResponse);
+        return programGradeSubjectAggregateService.enrichPage(page, userId);
     }
 
-    public ProgramGradeSubjectResponse getById(Long id) {
-        return toResponse(requireNotDeleted(id));
+    public ProgramGradeSubjectResponse getById(Long id, Long userId) {
+        return toResponse(requireNotDeleted(id), userId);
     }
 
-    public ProgramGradeSubjectResponse toResponse(ProgramGradeSubject pgs) {
-        return programGradeSubjectMapper.toResponse(pgs);
+    public ProgramGradeSubjectResponse toResponse(ProgramGradeSubject pgs, Long userId) {
+        ProgramGradeSubjectResponse response = programGradeSubjectMapper.toResponse(pgs);
+        return programGradeSubjectAggregateService.enrich(response, userId);
     }
 
     private ProgramGradeSubject requireNotDeleted(Long id) {

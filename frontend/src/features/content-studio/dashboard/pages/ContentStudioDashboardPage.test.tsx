@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -25,9 +25,28 @@ const fixtures = vi.hoisted(() => {
 
   const topicsByStatus = vi.fn<(subjectId: number, status: string) => Promise<PageResponse<Topic>>>();
   const lessonDrafts = vi.fn<() => Promise<PageResponse<LessonDraftResponse>>>();
+  const programLessonProgress = vi.fn<(programId: number) => Promise<{
+    id: number;
+    title: string;
+    lessonsActualTotal: number;
+    lessonsPlannedTotal: number;
+  }>>();
+  const subjectLessonProgress = vi.fn<(programGradeSubjectId: number) => Promise<{
+    id: number;
+    subjectName: string;
+    lessonsActualTotal: number;
+    lessonsPlannedTotal: number;
+  }>>();
   const hasPermission = vi.fn(() => true);
 
-  return { mockContext, topicsByStatus, lessonDrafts, hasPermission };
+  return {
+    mockContext,
+    topicsByStatus,
+    lessonDrafts,
+    programLessonProgress,
+    subjectLessonProgress,
+    hasPermission,
+  };
 });
 
 vi.mock('@/shared/context/academic/useAcademicContext', () => ({
@@ -35,6 +54,7 @@ vi.mock('@/shared/context/academic/useAcademicContext', () => ({
   useHasAcademicContext: () => true,
   useAcademicContext: () => fixtures.mockContext,
   useAcademicProgram: () => ({ id: 1, name: 'Основная образовательная программа' }),
+  useAcademicSubject: () => ({ id: 1, name: 'Математика' }),
   useIsAcademicContextReadOnly: () => false,
 }));
 
@@ -65,7 +85,11 @@ vi.mock('@/shared/audit/AuditTimeline', () => ({
 }));
 
 vi.mock('@/features/content-studio/dashboard/api/dashboard.api', () => ({
-  dashboardApi: { topicsByStatus: fixtures.topicsByStatus },
+  dashboardApi: {
+    topicsByStatus: fixtures.topicsByStatus,
+    programLessonProgress: fixtures.programLessonProgress,
+    programGradeSubjectProgress: fixtures.subjectLessonProgress,
+  },
 }));
 
 vi.mock('@/features/content-studio/lessons/api/lessons.api', () => ({
@@ -164,6 +188,20 @@ beforeEach(() => {
   fixtures.topicsByStatus.mockReset();
   fixtures.lessonDrafts.mockReset();
   fixtures.lessonDrafts.mockResolvedValue(makePage(defaultLessonDrafts()));
+  fixtures.programLessonProgress.mockReset();
+  fixtures.programLessonProgress.mockResolvedValue({
+    id: 1,
+    title: 'Основная образовательная программа',
+    lessonsActualTotal: 12,
+    lessonsPlannedTotal: 25,
+  });
+  fixtures.subjectLessonProgress.mockReset();
+  fixtures.subjectLessonProgress.mockResolvedValue({
+    id: 42,
+    subjectName: 'Математика',
+    lessonsActualTotal: 4,
+    lessonsPlannedTotal: 10,
+  });
 });
 
 describe('ContentStudioDashboardPage', () => {
@@ -191,6 +229,15 @@ describe('ContentStudioDashboardPage', () => {
     expect(screen.queryByText('1 час назад')).not.toBeInTheDocument();
     expect(screen.queryByText('58')).not.toBeInTheDocument();
     expect(screen.queryByText('12')).not.toBeInTheDocument();
+  });
+
+  it('запрашивает агрегаты выбранного предмета для блока «Прогресс наполнения»', async () => {
+    fixtureData();
+    renderPage();
+
+    await screen.findByText('Свойства сложения');
+    await waitFor(() => expect(fixtures.subjectLessonProgress).toHaveBeenCalledWith(42));
+    expect(fixtures.programLessonProgress).not.toHaveBeenCalled();
   });
 
   it('запрашивает данные в контексте текущего ProgramGradeSubject', async () => {

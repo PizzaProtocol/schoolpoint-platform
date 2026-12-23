@@ -15,6 +15,8 @@ export interface Program {
   copiedFromProgramId: number | null;
   gradeCount: number;
   subjectCount: number;
+  lessonsActualTotal: number;
+  lessonsPlannedTotal: number;
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -55,6 +57,12 @@ export interface ProgramGradeSubject {
   subjectName: string;
   sortOrder?: number;
   active: boolean;
+  /**
+   * Агрегаты наполнения уроками (ProgramGradeSubjectResponse):
+   * присутствуют в GET /api/v1/programs/{id}/subjects.
+   */
+  lessonsActualTotal?: number;
+  lessonsPlannedTotal?: number;
 }
 
 export interface ProgramGradeStructure {

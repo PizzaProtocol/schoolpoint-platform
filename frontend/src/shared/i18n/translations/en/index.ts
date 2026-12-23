@@ -51,6 +51,7 @@ import { gradeLevels } from './gradeLevels';
 import { topic } from './topic';
 import { tags } from './tags';
 import { audioPlayer } from './audioPlayer';
+import { contentDashboard } from './contentDashboard';
 
 export const en = {
   navigation,
@@ -106,4 +107,5 @@ export const en = {
   topic,
   tags,
   audioPlayer,
+  contentDashboard,
 };

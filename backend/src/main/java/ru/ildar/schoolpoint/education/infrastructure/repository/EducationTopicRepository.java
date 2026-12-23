@@ -100,8 +100,27 @@ public interface EducationTopicRepository extends JpaRepository<Topic, Long> {
            "AND pg.program.id = :programId")
     boolean existsByProgramIdAndIsDeletedFalse(@Param("programId") Long programId);
 
-    @Query("SELECT t FROM Topic t WHERE t.programGradeSubject.id IN :programGradeSubjectIds")
-    List<Topic> findByProgramGradeSubjectIdIn(@Param("programGradeSubjectIds") List<Long> programGradeSubjectIds);
+    /**
+     * Загрузка тем по списку идентификаторов {@code ProgramGradeSubject} (batch-загрузка).
+     * Возвращает только неудаленные темы ({@code is_deleted = false}) — фильтрация
+     * выполняется на уровне SQL-запроса, дополнительная фильтрация в сервисе не требуется.
+     * <p>
+     * Статус родительского {@code ProgramGradeSubject} (например, его {@code isDeleted})
+     * намеренно не фильтруется: контракт метода — только {@code Topic.isDeleted}.
+     * Вызывающий код передаёт идентификаторы активных {@code ProgramGradeSubject}.
+     * <p>
+     * {@code @EntityGraph} подтягивает только {@code programGradeSubject} в том же
+     * SQL-запросе (JOIN FETCH). Вложенные связи ({@code programGradeSubject.subject},
+     * {@code programGrade}, {@code program}) намеренно не загружаются; если они
+     * понадобятся потребителю (например, {@code TopicMapper}), graph нужно расширить.
+     * <p>
+     * Параметр имеет тип {@link Collection}, чтобы принимать любую коллекцию
+     * идентификаторов (List, Set и т.п.), а не только {@link List}.
+     */
+    @EntityGraph(attributePaths = {"programGradeSubject"})
+    @Query("SELECT t FROM Topic t WHERE t.isDeleted = false AND t.programGradeSubject.id IN :programGradeSubjectIds")
+    List<Topic> findByProgramGradeSubjectIdInAndIsDeletedFalse(
+            @Param("programGradeSubjectIds") Collection<Long> programGradeSubjectIds);
 
     @Modifying
     @Query("DELETE FROM Topic t WHERE t.programGradeSubject.id IN :programGradeSubjectIds")

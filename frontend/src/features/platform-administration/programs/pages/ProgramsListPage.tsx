@@ -87,6 +87,9 @@ const ProgramStructureCell: React.FC<{ program: Program }> = ({ program }) => {
           {countLabel(program.subjectCount, 'subjects')}
         </Typography>
       )}
+      <Typography variant="caption" color="text.secondary">
+        Уроки: {program.lessonsActualTotal} / {program.lessonsPlannedTotal}
+      </Typography>
     </Stack>
   );
 };

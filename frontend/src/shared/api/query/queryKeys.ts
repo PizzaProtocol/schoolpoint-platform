@@ -16,6 +16,7 @@ export const queryKeys = {
   },
   users: {
     ...queryKeyFactory('users'),
+    preferences: ['users', 'me', 'preferences'] as const,
     byStatus: (status: string) => ['users', 'status', status] as const,
     deleted: () => ['users', 'deleted'] as const,
     statistics: () => ['users', 'statistics'] as const,

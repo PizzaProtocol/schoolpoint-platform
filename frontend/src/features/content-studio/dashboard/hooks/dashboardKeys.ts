@@ -17,4 +17,12 @@ export const dashboardKeys = {
       ctx.subjectId,
       status,
     ] as const,
+  programProgress: (programId: number) =>
+    ['content', 'dashboard', 'program-progress', programId] as const,
+  /**
+   * Агрегаты выбранного предмета. Префикс ['content', 'program-grade-subjects']
+   * используется для точечной инвалидации при изменениях тем/уроков и настроек.
+   */
+  subjectProgress: (programGradeSubjectId: number) =>
+    ['content', 'program-grade-subjects', 'progress', programGradeSubjectId] as const,
 };

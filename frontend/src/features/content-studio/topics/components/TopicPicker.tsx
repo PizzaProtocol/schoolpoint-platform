@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
 import { useTopics } from '../hooks/useTopics';
 import type { Topic, TopicContext } from '../types/Topic';
@@ -57,7 +57,25 @@ export const TopicPicker: React.FC<TopicPickerProps> = ({
     status: 'PUBLISHED',
   });
 
-  const options = query.data ?? [];
+  /**
+   * Гарантируем, что выбранная тема (value) присутствует в списке опций.
+   * Без этого MUI Autocomplete не сможет сопоставить value с опцией через
+   * isOptionEqualToValue, если тема не попала в первую страницу server-side
+   * результатов (например, она не PUBLISHED или её больше 20 тем).
+   * <p>
+   * value добавляется в начало списка, чтобы пользователь увидел выбранную
+   * тему при открытии выпадающего списка. При активном поиске (debouncedSearch)
+   * value не подмешивается вручную — сервер уже отфильтровал результаты, и
+   * value не должна «висеть» в списке, если она не соответствует запросу.
+   * inputValue всё равно показывает value.title.
+   */
+  const options = useMemo(() => {
+    const serverOptions = query.data ?? [];
+    if (value == null) return serverOptions;
+    if (debouncedSearch) return serverOptions;
+    const already = serverOptions.some((o) => o.id === value.id);
+    return already ? serverOptions : [value, ...serverOptions];
+  }, [query.data, value, debouncedSearch]);
 
   const handleChange = (_event: React.SyntheticEvent, next: Topic | null) => {
     // После выбора сбросить строку поиска: поле показывает название темы,

@@ -28,6 +28,7 @@ export interface Topic {
   updatedAt: string;
   lessonCount?: number;
   activityCount?: number;
+  targetLessonsCount?: number | null;
   iconKey?: TopicIconKey | null;
 }
 
@@ -42,6 +43,7 @@ export interface CreateTopicRequest {
   description?: string | null;
   sortOrder: number;
   estimatedHours?: number | null;
+  targetLessonsCount?: number | null;
   iconKey?: TopicIconKey | null;
 }
 
@@ -50,6 +52,7 @@ export interface UpdateTopicRequest {
   description?: string | null;
   sortOrder: number;
   estimatedHours?: number | null;
+  targetLessonsCount?: number | null;
   iconKey?: TopicIconKey | null;
 }
 

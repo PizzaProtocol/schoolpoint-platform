@@ -88,6 +88,9 @@ export const ProgramHeader: React.FC<ProgramHeaderProps> = ({
           {!versionDescription && (
             <span style={{ display: 'block' }}>{versionLabel}</span>
           )}
+          <span style={{ display: 'block' }}>
+            Уроки: {program.lessonsActualTotal} / {program.lessonsPlannedTotal}
+          </span>
         </>
       }
       actions={

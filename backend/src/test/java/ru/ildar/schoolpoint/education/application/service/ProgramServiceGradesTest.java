@@ -87,9 +87,10 @@ class ProgramServiceGradesTest {
                 programRepository, programGradeRepository, programGradeSubjectRepository,
                 topicRepository, lessonRepository,
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
-                subjectRepository, userRepository, programMapper, programStructureService,
+                subjectRepository, new ProgramTargetUserResolver(userRepository), programMapper, programStructureService,
                 mock(ProgramDraftFactory.class), audit, mock(ProgramValidationService.class),
-                mock(TopicQueryService.class)
+                mock(TopicQueryService.class), mock(ProgramGradeSubjectAggregateService.class),
+                mock(AggregateCalculationService.class)
         );
 
         AuditDsl auditDsl = mock(AuditDsl.class);

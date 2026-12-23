@@ -64,6 +64,16 @@ export function useTopicDetail(ctx: TopicContext, topicId: number, options?: { e
   });
 }
 
+function invalidateTopicQueries(queryClient: ReturnType<typeof useQueryClient>): void {
+  queryClient.invalidateQueries({ queryKey: topicKeys.all });
+  // Program aggregates (lessonsActualTotal / lessonsPlannedTotal) depend on topics.
+  queryClient.invalidateQueries({ queryKey: ['content', 'programs'] });
+  // Subject aggregates (ProgramGradeSubjectResponse) depend on topics.
+  queryClient.invalidateQueries({ queryKey: ['content', 'program-grade-subjects'] });
+  // Dashboard progress block also depends on topic target/counts.
+  queryClient.invalidateQueries({ queryKey: ['content', 'dashboard'] });
+}
+
 export function useReorderTopics(ctx: TopicContext) {
   const queryClient = useQueryClient();
   const subjectId = useResolvedSubjectId(ctx);
@@ -71,7 +81,7 @@ export function useReorderTopics(ctx: TopicContext) {
     mutationFn: (request: ReorderRequest) =>
       topicsApi.reorderBySubject(requireResolvedSubjectId(subjectId), request),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -83,7 +93,7 @@ export function useCreateTopic(ctx: TopicContext) {
     mutationFn: (data: CreateTopicRequest) =>
       topicsApi.createBySubject(requireResolvedSubjectId(subjectId), data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -95,7 +105,7 @@ export function useUpdateTopic(ctx: TopicContext) {
     mutationFn: ({ id, data }: { id: number; data: UpdateTopicRequest }) =>
       topicsApi.updateBySubject(requireResolvedSubjectId(subjectId), id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -107,7 +117,7 @@ export function useDeleteTopic(ctx: TopicContext) {
     mutationFn: (id: number) =>
       topicsApi.deleteBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -119,7 +129,7 @@ export function useDuplicateTopic(ctx: TopicContext) {
     mutationFn: (id: number) =>
       topicsApi.duplicateBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -131,7 +141,7 @@ export function useChangeTopicVisibility(ctx: TopicContext) {
     mutationFn: ({ id, data }: { id: number; data: TopicVisibilityChangeRequest }) =>
       topicsApi.changeVisibilityBySubject(requireResolvedSubjectId(subjectId), id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -143,7 +153,7 @@ export function usePublishTopic(ctx: TopicContext) {
     mutationFn: (id: number) =>
       topicsApi.publishBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -155,7 +165,7 @@ export function useArchiveTopic(ctx: TopicContext) {
     mutationFn: (id: number) =>
       topicsApi.archiveBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }
@@ -167,7 +177,7 @@ export function useRestoreTopic(ctx: TopicContext) {
     mutationFn: (id: number) =>
       topicsApi.restoreBySubject(requireResolvedSubjectId(subjectId), id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: topicKeys.all });
+      invalidateTopicQueries(queryClient);
     },
   });
 }

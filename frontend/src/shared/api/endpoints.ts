@@ -83,6 +83,8 @@ export const API_ENDPOINTS = {
       `/api/v1/programs/${programId}/grades/${programGradeId}/subjects/reorder`,
     programGradeSubjectsCopy: (programId: number) =>
       `/api/v1/programs/${programId}/grades/copy-subjects`,
+    programGradeSubjectById: (programGradeSubjectId: number) =>
+      `/api/v1/program-grade-subjects/${programGradeSubjectId}`,
     programGradeSubjectTopics: (programGradeSubjectId: number) =>
       `/api/v1/program-grade-subjects/${programGradeSubjectId}/topics`,
     programGradeSubjectTopic: (programGradeSubjectId: number, topicId: number) =>
@@ -173,6 +175,7 @@ export const API_ENDPOINTS = {
     list: '/api/v1/users',
     detail: '/api/v1/users',
     settings: '/api/v1/users/me/settings',
+    preferences: '/api/v1/users/me/preferences',
   },
 
   /** Account & profile */

@@ -1,17 +1,21 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
-import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
+import { ArrowBack as ArrowBackIcon, Edit as EditIcon } from '@mui/icons-material';
 import { CONTENT_ROUTES } from '../../../../app/router/routes';
 import { formatDate } from '../../../../shared/utils/date-utils';
+import { formatLessonsCount } from '../../../../shared/utils/formatters';
+import { topicLessonsProgress } from '../utils/effectiveTarget';
 import { TopicStatusActions } from './TopicStatusActions';
 import type { Topic } from '../types/Topic';
 
 interface TopicDetailHeaderProps {
   topic: Topic;
   readOnly?: boolean;
+  defaultLessonsPerTopic?: number | null;
   /** Контекстное место темы: короткий трейл «Математика · 6 класс». */
   context?: string;
+  onEdit?: () => void;
   onDelete: (topic: Topic) => void;
   onPublish: (id: number) => void;
   onArchive: (id: number) => void;
@@ -29,7 +33,9 @@ interface TopicDetailHeaderProps {
 export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
   topic,
   readOnly = false,
+  defaultLessonsPerTopic,
   context,
+  onEdit,
   onDelete,
   onPublish,
   onArchive,
@@ -46,6 +52,12 @@ export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
   }, [topic.description]);
 
   const updated = topic.updatedAt ? `Изменено ${formatDate(topic.updatedAt)}` : null;
+  const targetLabel = topic.targetLessonsCount != null
+    ? formatLessonsCount(topic.targetLessonsCount)
+    : 'по умолчанию';
+  const progress = topic.lessonCount != null
+    ? topicLessonsProgress(topic, defaultLessonsPerTopic)
+    : null;
 
   return (
     <Box
@@ -79,6 +91,17 @@ export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
+        {!readOnly && onEdit && (
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<EditIcon sx={{ fontSize: 17 }} />}
+            onClick={onEdit}
+            sx={{ textTransform: 'none' }}
+          >
+            Редактировать
+          </Button>
+        )}
         {!readOnly && (
           <TopicStatusActions
             status={topic.status}
@@ -107,6 +130,17 @@ export const TopicDetailHeader: React.FC<TopicDetailHeaderProps> = ({
             sx={{ whiteSpace: 'nowrap', fontWeight: 500 }}
           >
             {updated}
+          </Typography>
+        )}
+      </Box>
+
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mt: 0.5 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+          Целевое количество уроков: {targetLabel}
+        </Typography>
+        {progress && (
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
+            Наполнение: {progress.label}
           </Typography>
         )}
       </Box>

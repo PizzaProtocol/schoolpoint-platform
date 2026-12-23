@@ -45,18 +45,25 @@ public class ProgramGradeSubjectController {
             @RequestParam(required = false) Long gradeLevelId,
             @RequestParam(required = false) Long subjectId,
             @RequestParam(required = false) Boolean isActive,
-            @ParameterObject @PageableDefault(size = DEFAULT_PAGE_SIZE) Pageable pageable
+            @ParameterObject @PageableDefault(size = DEFAULT_PAGE_SIZE) Pageable pageable,
+            CurrentUser currentUser
     ) {
-        return programGradeSubjectService.search(programId, programGradeId, gradeLevelId, subjectId, isActive, pageable);
+        return programGradeSubjectService.search(
+                programId, programGradeId, gradeLevelId, subjectId, isActive,
+                pageable, currentUser.userId());
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get program grade subject by ID", description = "Returns a specific subject assignment in a program")
+    @Operation(summary = "Get program grade subject by ID",
+            description = "Returns a specific subject assignment in a program with lessonsActualTotal "
+                    + "(non-deleted DRAFT and PUBLISHED lessons of non-deleted topics; ARCHIVED excluded) "
+                    + "and lessonsPlannedTotal aggregates calculated for the current user")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).CURRICULUM_GRADE_SUBJECT_VIEW)")
     public ProgramGradeSubjectResponse getById(
-            @PathVariable Long id
+            @PathVariable Long id,
+            CurrentUser currentUser
     ) {
-        return programGradeSubjectService.getById(id);
+        return programGradeSubjectService.getById(id, currentUser.userId());
     }
 
     @PostMapping

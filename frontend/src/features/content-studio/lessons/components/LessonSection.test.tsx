@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -8,19 +9,23 @@ import type { Topic, TopicContext } from '../../topics/types/Topic';
 const fixture = vi.hoisted(() => {
   const navigate = vi.fn();
   const mutate = vi.fn();
+  const restoreMutate = vi.fn();
   const hasPermission = vi.fn(() => true);
   const setSearchParams = vi.fn();
   const state = {
     pending: false,
+    restorePending: false,
     lessons: [] as Lesson[],
     isLoading: false,
     topics: [] as Topic[],
     detailTopic: null as Topic | null,
+    detailTopicError: false,
     lastTopicId: null as number | null,
     createTopicId: null as number | null,
+    restoreTopicId: null as number | null,
   };
   const searchParams = new URLSearchParams();
-  return { navigate, mutate, hasPermission, setSearchParams, state, searchParams };
+  return { navigate, mutate, restoreMutate, hasPermission, setSearchParams, state, searchParams };
 });
 
 vi.mock('react-router-dom', async () => {
@@ -55,8 +60,13 @@ vi.mock('@/shared/design-system/components/ConfirmDialog', () => ({
 vi.mock('../../topics/hooks/useTopics', () => ({
   useTopics: () => ({ data: fixture.state.topics, isLoading: false, isError: false }),
   // Резолвит тему по id из URL (как реальный бэкенд); fallback — явно заданный detailTopic.
-  useTopicDetail: (_context: unknown, topicId: number) => ({
-    data: fixture.state.topics.find((t) => t.id === topicId) ?? fixture.state.detailTopic,
+  // Уважает опцию enabled: когда enabled === false, не возвращает данные.
+  useTopicDetail: (_context: unknown, topicId: number, options?: { enabled?: boolean }) => ({
+    data:
+      options?.enabled === false || fixture.state.detailTopicError
+        ? null
+        : fixture.state.topics.find((t) => t.id === topicId) ?? fixture.state.detailTopic,
+    isError: fixture.state.detailTopicError,
   }),
 }));
 
@@ -70,6 +80,10 @@ vi.mock('../../lessons/hooks/useLessons', () => ({
     return { mutate: fixture.mutate, isPending: fixture.state.pending };
   },
   useDeleteLesson: () => ({ mutate: vi.fn(), isPending: false }),
+  useRestoreLesson: (topicId: number) => {
+    fixture.state.restoreTopicId = topicId;
+    return { mutate: fixture.restoreMutate, isPending: fixture.state.restorePending };
+  },
 }));
 
 const makeLesson = (overrides: Partial<Lesson> = {}): Lesson => ({
@@ -120,12 +134,15 @@ function rerenderUnlocked(view: ReturnType<typeof render>) {
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.state.pending = false;
+  fixture.state.restorePending = false;
   fixture.state.lessons = [];
   fixture.state.isLoading = false;
   fixture.state.topics = [];
   fixture.state.detailTopic = null;
+  fixture.state.detailTopicError = false;
   fixture.state.lastTopicId = null;
   fixture.state.createTopicId = null;
+  fixture.state.restoreTopicId = null;
   fixture.searchParams = new URLSearchParams();
   fixture.hasPermission.mockReturnValue(true);
 });
@@ -222,6 +239,109 @@ describe('LessonSection — список Draft-уроков', () => {
 
     await user.click(screen.getByRole('button', { name: 'Удалить урок: Сложение чисел' }));
     expect(fixture.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('LessonSection — ARCHIVED lessons visibility, counter and restore', () => {
+  const activeDraft = makeLesson({ id: 1, title: 'Активный черновик', status: 'DRAFT' });
+  const activePublished = makeLesson({ id: 2, title: 'Опубликованный урок', status: 'PUBLISHED' });
+  const archivedLesson = makeLesson({ id: 3, title: 'Архивный урок', status: 'ARCHIVED' });
+
+  it('по умолчанию скрывает ARCHIVED и считает только активные в «Уроки (N)»', () => {
+    fixture.state.lessons = [activeDraft, activePublished, archivedLesson];
+    renderSection();
+
+    expect(screen.getByText('Уроки')).toBeInTheDocument();
+    expect(screen.getByText('(2)')).toBeInTheDocument();
+    expect(screen.getByText('Активный черновик')).toBeInTheDocument();
+    expect(screen.getByText('Опубликованный урок')).toBeInTheDocument();
+    expect(screen.queryByText('Архивный урок')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Архив (1)' })).toBeInTheDocument();
+  });
+
+  it('переключает на «Архив»: показывает только архивные уроки и счётчик архива', async () => {
+    const user = userEvent.setup();
+    fixture.state.lessons = [activeDraft, activePublished, archivedLesson];
+    renderSection();
+
+    await user.click(screen.getByRole('button', { name: 'Архив (1)' }));
+
+    expect(screen.getByRole('button', { name: 'Архив (1)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('(1)')).toBeInTheDocument();
+    expect(screen.getByText('Архивный урок')).toBeInTheDocument();
+    expect(screen.queryByText('Активный черновик')).not.toBeInTheDocument();
+    expect(screen.queryByText('Опубликованный урок')).not.toBeInTheDocument();
+  });
+
+  it('в архиве доступно восстановление урока: вызывает restore mutation с id урока', async () => {
+    const user = userEvent.setup();
+    fixture.state.lessons = [archivedLesson];
+    renderSection();
+
+    await user.click(screen.getByRole('button', { name: 'Архив (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Восстановить урок: Архивный урок' }));
+
+    expect(fixture.state.restoreTopicId).toBe(307);
+    expect(fixture.restoreMutate).toHaveBeenCalledTimes(1);
+    expect(fixture.restoreMutate.mock.calls[0][0]).toBe(3);
+    expect(fixture.navigate).not.toHaveBeenCalled();
+  });
+
+  it('кнопка восстановления скрыта без permission LESSON_RESTORE', async () => {
+    const user = userEvent.setup();
+    fixture.hasPermission.mockImplementation((permission: string) => permission !== 'LESSON_RESTORE');
+    fixture.state.lessons = [archivedLesson];
+    renderSection();
+
+    await user.click(screen.getByRole('button', { name: 'Архив (1)' }));
+
+    expect(screen.getByText('Архивный урок')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Восстановить урок: Архивный урок' })).not.toBeInTheDocument();
+  });
+
+  it('если есть только архивные уроки, основной список пуст, а архив доступен по переключателю', () => {
+    fixture.state.lessons = [archivedLesson];
+    renderSection();
+
+    expect(screen.getByText('Уроки')).toBeInTheDocument();
+    expect(screen.getByText('(0)')).toBeInTheDocument();
+    expect(screen.getByText('Нет активных уроков')).toBeInTheDocument();
+    expect(screen.queryByText('Архивный урок')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Архив (1)' })).toBeInTheDocument();
+  });
+
+  it('«Архив (0)» показывает понятное пустое состояние вместо пустой карточки', async () => {
+    const user = userEvent.setup();
+    fixture.state.lessons = [activeDraft, activePublished];
+    renderSection();
+
+    const archiveToggle = screen.getByRole('button', { name: 'Архив (0)' });
+    await user.click(archiveToggle);
+
+    expect(archiveToggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Архивных уроков нет')).toBeInTheDocument();
+    expect(screen.getByText('Восстановленные из архива уроки снова появятся в основном списке.')).toBeInTheDocument();
+    expect(screen.queryByText('Активный черновик')).not.toBeInTheDocument();
+    expect(screen.queryByText('Опубликованный урок')).not.toBeInTheDocument();
+  });
+
+  it('после восстановления последнего архивного урока в режиме «Архив» остаётся empty state', async () => {
+    const user = userEvent.setup();
+    fixture.state.lessons = [archivedLesson];
+    const view = renderSection();
+
+    await user.click(screen.getByRole('button', { name: 'Архив (1)' }));
+    expect(screen.getByText('Архивный урок')).toBeInTheDocument();
+
+    // Сервер вернул восстановленный урок как активный, а пользователь остался во вкладке «Архив».
+    act(() => {
+      fixture.state.lessons = [activeDraft];
+    });
+    view.rerender(<LessonSection context={context} defaultTopicId={307} locked />);
+
+    expect(screen.getByRole('button', { name: 'Архив (0)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Архивных уроков нет')).toBeInTheDocument();
+    expect(screen.queryByText('Активный черновик')).not.toBeInTheDocument();
   });
 });
 
@@ -334,5 +454,78 @@ describe('LessonSection — Topic selector (unlocked / страница «Уро
 
     expect(fixture.state.lastTopicId).toBe(307);
     expect(screen.queryByRole('button', { name: 'Создать урок' })).not.toBeInTheDocument();
+  });
+
+  describe('LessonSection — edge cases (topic not found / subject change)', () => {
+    it('topicId из URL не найден у бэкенда — сбрасывается из URL, селектор пустой', () => {
+      fixture.searchParams = new URLSearchParams('topicId=999');
+      fixture.state.detailTopicError = true;
+      const view = renderUnlocked();
+      // useEffect удаляет topicId из URL после первого рендеринга;
+      // rerender нужен, чтобы компонент прочитал обновлённые searchParams.
+      rerenderUnlocked(view);
+
+      expect(fixture.state.lastTopicId).toBeNull();
+      expect(fixture.searchParams.get('topicId')).toBeNull();
+      expect(screen.getByText('Выберите тему, чтобы увидеть её уроки')).toBeInTheDocument();
+    });
+
+    it('topicId из URL найден — отображается название темы, не плейсхолдер', () => {
+      fixture.searchParams = new URLSearchParams('topicId=308');
+      fixture.state.detailTopic = makeTopic({ id: 308, title: 'Числа от 1 до 10' });
+      renderUnlocked();
+
+      expect(fixture.state.lastTopicId).toBe(308);
+      expect(screen.getByDisplayValue('Числа от 1 до 10')).toBeInTheDocument();
+      expect(screen.queryByText('Выберите тему, чтобы увидеть её уроки')).not.toBeInTheDocument();
+    });
+
+    it('при смене предмета topicId сбрасывается из URL', () => {
+      fixture.searchParams = new URLSearchParams('topicId=308');
+      fixture.state.detailTopic = makeTopic({ id: 308, title: 'Числа от 1 до 10' });
+      const view = renderUnlocked();
+      expect(fixture.state.lastTopicId).toBe(308);
+
+      // Смена предмета: контекст получает новый subjectId.
+      const contextB = { ...context, subjectId: 999 } as TopicContext;
+      view.rerender(<LessonSection context={contextB} />);
+      // useEffect удаляет topicId после смены контекста;
+      // повторный рендер нужен, чтобы компонент прочитал обновлённые searchParams.
+      view.rerender(<LessonSection context={contextB} />);
+
+      expect(fixture.searchParams.get('topicId')).toBeNull();
+      expect(fixture.state.lastTopicId).toBeNull();
+    });
+
+    it('возврат на тот же предмет не сбрасывает topicId повторно', () => {
+      fixture.searchParams = new URLSearchParams('topicId=308');
+      fixture.state.detailTopic = makeTopic({ id: 308, title: 'Числа от 1 до 10' });
+      const view = renderUnlocked();
+      expect(fixture.state.lastTopicId).toBe(308);
+
+      // Повторный рендер с тем же контекстом — topicId остаётся.
+      view.rerender(<LessonSection context={context} />);
+
+      expect(fixture.searchParams.get('topicId')).toBe('308');
+      expect(fixture.state.lastTopicId).toBe(308);
+    });
+
+    it('инициализация topicId из URL в StrictMode (двойной mount)', () => {
+      fixture.searchParams = new URLSearchParams('topicId=308');
+      fixture.state.detailTopic = makeTopic({ id: 308, title: 'Числа от 1 до 10' });
+
+      // StrictMode: mount → unmount → mount. ref сохраняется между проходами,
+      // поэтому topicId не сбрасывается при повторном монтировании.
+      render(
+        React.createElement(
+          React.StrictMode,
+          null,
+          React.createElement(LessonSection, { context }),
+        ),
+      );
+
+      expect(fixture.state.lastTopicId).toBe(308);
+      expect(screen.getByDisplayValue('Числа от 1 до 10')).toBeInTheDocument();
+    });
   });
 });

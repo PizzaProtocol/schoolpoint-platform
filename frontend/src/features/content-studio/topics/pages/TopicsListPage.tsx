@@ -13,10 +13,16 @@ import { useContentEditorService } from '../../services/content-editor.service';
 import { TopicListRow } from '../components/TopicListRow';
 import { TopicDialog } from '../components/TopicDialog';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
-import { ApiError } from '../../../../shared/api/errors/ApiError';
 import { ConflictError } from '../../../../shared/api/errors/ConflictError';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 import { CONTENT_ROUTES } from '../../../../app/router/routes';
+import { useUserPreferences } from '../../settings/hooks/useUserPreferences';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import {
+  mapTopicSaveError,
+  parseTargetLessonsCountInput,
+  TARGET_LESSONS_COUNT_VALIDATION_MESSAGE,
+} from '../utils/topicForm';
 import type { Topic, TopicContext, TopicStatus } from '../types/Topic';
 
 type StatusFilter = 'all' | TopicStatus;
@@ -65,6 +71,7 @@ interface TopicsListViewProps {
  * поиск и выбор темы — никаких больших карточек, прогресса и lifecycle.
  */
 const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subjectName, createMode = false }) => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const setCrumb = useContentStudioCrumb();
   const { data: topics, isLoading } = useTopics(context);
@@ -73,6 +80,8 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   const deleteTopic = useDeleteTopic(context);
   const archiveTopic = useArchiveTopic(context);
   const editor = useContentEditorService();
+  const { data: userPreferences } = useUserPreferences();
+  const defaultLessonsPerTopic = userPreferences?.defaultLessonsPerTopic;
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -86,7 +95,10 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
   const [formDescription, setFormDescription] = useState('');
   const [formSortOrder, setFormSortOrder] = useState('');
   const [formEstimatedHours, setFormEstimatedHours] = useState('');
+  const [formTargetLessonsCount, setFormTargetLessonsCount] = useState('');
   const [sortOrderError, setSortOrderError] = useState<string | null>(null);
+  const [targetLessonsCountError, setTargetLessonsCountError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Breadcrumb «… › Темы › Новая тема» в режиме создания (Content StudioLayout).
   useEffect(() => {
@@ -100,7 +112,10 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     setFormDescription('');
     setFormSortOrder('');
     setFormEstimatedHours('');
+    setFormTargetLessonsCount('');
     setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
     setEditTarget(null);
   }, []);
 
@@ -132,17 +147,32 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
     setFormDescription(topic.description || '');
     setFormSortOrder(String(topic.sortOrder));
     setFormEstimatedHours(topic.estimatedHours?.toString() || '');
+    setFormTargetLessonsCount(
+      topic.targetLessonsCount != null ? String(topic.targetLessonsCount) : '',
+    );
+    setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
     setDialogOpen(true);
   };
 
   const handleSave = async () => {
+    const parsedTarget = parseTargetLessonsCountInput(formTargetLessonsCount);
+    setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
+    if (parsedTarget.error) {
+      setTargetLessonsCountError(t(parsedTarget.error || TARGET_LESSONS_COUNT_VALIDATION_MESSAGE));
+      return;
+    }
+
     const data = {
       title: formTitle,
-      description: formDescription || undefined,
+      description: formDescription || null,
       sortOrder: formSortOrder ? Number(formSortOrder) : 0,
-      estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : 0,
+      estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : null,
+      targetLessonsCount: parsedTarget.value,
     };
-    setSortOrderError(null);
     try {
       if (editTarget) {
         await updateTopic.mutateAsync({ id: editTarget.id, data });
@@ -153,9 +183,10 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
       resetForm();
       if (!editTarget && createMode) closeCreateMode();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 400) {
-        setSortOrderError('Тема с таким порядком сортировки уже существует. Укажите другой номер.');
-      }
+      const mapped = mapTopicSaveError(err);
+      setSortOrderError(mapped.sortOrderError);
+      setTargetLessonsCountError(mapped.targetLessonsCountError ? t(mapped.targetLessonsCountError) : null);
+      setFormError(mapped.formError);
     }
   };
 
@@ -274,6 +305,7 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
               key={topic.id}
               topic={topic}
               readOnly={readOnly}
+              defaultLessonsPerTopic={defaultLessonsPerTopic}
               onEdit={handleEdit}
               onDelete={(t) => { setDeleteError(null); setDeleteTarget(t); }}
               onArchive={(id) => archiveTopic.mutate(id)}
@@ -289,12 +321,17 @@ const TopicsListView: React.FC<TopicsListViewProps> = ({ context, readOnly, subj
         descriptionValue={formDescription}
         sortOrderValue={formSortOrder}
         estimatedHoursValue={formEstimatedHours}
+        targetLessonsCountValue={formTargetLessonsCount}
         isPending={createTopic.isPending || updateTopic.isPending}
         sortOrderError={sortOrderError}
+        targetLessonsCountError={targetLessonsCountError}
+        formError={formError}
         onTitleChange={setFormTitle}
         onDescriptionChange={setFormDescription}
         onSortOrderChange={(v) => { setSortOrderError(null); setFormSortOrder(v); }}
         onEstimatedHoursChange={setFormEstimatedHours}
+        onTargetLessonsCountChange={(v) => { setTargetLessonsCountError(null); setFormTargetLessonsCount(v); }}
+        onResetTargetLessonsCount={() => { setTargetLessonsCountError(null); setFormTargetLessonsCount(''); }}
         onSave={handleSave}
         onClose={handleDialogClose}
       />

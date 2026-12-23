@@ -34,4 +34,7 @@ export const common = {
     resetFilters: 'Сбросить фильтры',
     today: 'Сегодня',
     yesterday: 'Вчера',
+    errors: {
+      validation: 'Ошибка валидации',
+    },
 };

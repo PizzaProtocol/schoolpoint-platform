@@ -32,9 +32,13 @@ public class ProgramResponse {
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;
-    @Schema(description = "Суммарное фактическое количество уроков по всем темам программы")
+    @Schema(description = "Суммарное фактическое количество уроков по всем не удалённым темам программы: "
+            + "учитываются только не удалённые (isDeleted = false) уроки со статусами DRAFT и PUBLISHED; "
+            + "архивные (ARCHIVED) и удалённые уроки не включаются",
+            example = "12")
     private int lessonsActualTotal;
 
-    @Schema(description = "Суммарное плановое количество уроков: Σ effectiveTarget(topic, user)")
+    @Schema(description = "Суммарное плановое количество уроков: Σ effectiveTarget(topic, user)",
+            example = "20")
     private int lessonsPlannedTotal;
 }

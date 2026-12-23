@@ -41,28 +41,29 @@ public class ProgramGradeSubjectService {
             Long gradeLevelId,
             Long subjectId,
             Boolean isActive,
-            Pageable pageable
+            Pageable pageable,
+            Long userId
     ) {
         return programGradeSubjectQueryService.search(
-                programId, programGradeId, gradeLevelId, subjectId, isActive, pageable);
+                programId, programGradeId, gradeLevelId, subjectId, isActive, pageable, userId);
     }
 
-    public ProgramGradeSubjectResponse getById(Long id) {
-        return programGradeSubjectQueryService.getById(id);
+    public ProgramGradeSubjectResponse getById(Long id, Long userId) {
+        return programGradeSubjectQueryService.getById(id, userId);
     }
 
     @Transactional
     public ProgramGradeSubjectResponse create(ProgramGradeSubjectCreateRequest request, Long userId) {
         ProgramGradeSubject created = programGradeSubjectCommandService.create(request, userId);
         programGradeSubjectAuditService.recordCreated(created, userId);
-        return programGradeSubjectQueryService.toResponse(created);
+        return programGradeSubjectQueryService.toResponse(created, userId);
     }
 
     @Transactional
     public ProgramGradeSubjectResponse update(Long id, ProgramGradeSubjectUpdateRequest request, Long userId) {
         ProgramGradeSubject updated = programGradeSubjectCommandService.update(id, request, userId);
         programGradeSubjectAuditService.recordUpdated(updated, userId);
-        return programGradeSubjectQueryService.toResponse(updated);
+        return programGradeSubjectQueryService.toResponse(updated, userId);
     }
 
     @Transactional

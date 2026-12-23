@@ -204,7 +204,9 @@ paths:
       description: |
         Returns the details of a single topic within a subject context.
         The response includes `targetLessonsCount` and aggregated counters
-        (`lessonCount`, `activityCount`).
+        (`lessonCount`, `activityCount`). `lessonCount` counts only non-deleted
+        lessons (`isDeleted = false`) with status `DRAFT` or `PUBLISHED`;
+        archived lessons (`ARCHIVED`) and deleted lessons are not included.
       operationId: getTopicById
       tags:
         - Topics
@@ -1047,6 +1049,7 @@ components:
         lessonCount:
           type: integer
           format: int32
+          description: "Количество уроков темы для агрегатов: учитываются только не удалённые (isDeleted = false) уроки со статусами DRAFT и PUBLISHED; архивные уроки (ARCHIVED) и удалённые уроки не включаются."
           example: 10
         activityCount:
           type: integer

@@ -14,4 +14,7 @@ export const topic = {
     puzzle: 'Задачи',
     idea: 'Идеи / Правила',
   },
+  targetLessonsCount: {
+    invalid: 'Укажите целое число от 1 до 50',
+  },
 };

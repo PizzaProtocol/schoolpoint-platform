@@ -1,0 +1,676 @@
+openapi: 3.0.3
+info:
+  title: SchoolPoint API — Program Grade Subjects
+  version: 1.0.0
+  description: |
+    Specification for program grade subject responses that include lesson aggregates:
+    `lessonsActualTotal` (actual lessons across all non-deleted topics of the subject:
+    only non-deleted lessons with `isDeleted = false` and status `DRAFT` or `PUBLISHED`
+    are counted; archived lessons with status `ARCHIVED` and deleted lessons are
+    excluded) and `lessonsPlannedTotal` (sum of effective target lessons per topic:
+    topic `targetLessonsCount` override, otherwise user `defaultLessonsPerTopic`,
+    otherwise fallback `5`). The current user is required for the calculation; if the
+    user is not found the endpoint returns `404 NotFoundException` (no silent fallback).
+servers:
+  - url: /api/v1
+    description: Base URL (versioned)
+
+paths:
+  /programs/{programId}/subjects:
+    get:
+      summary: Get program subjects
+      description: |
+        Returns all non-deleted subjects of the program with aggregated
+        `lessonsActualTotal` and `lessonsPlannedTotal`.
+      operationId: getProgramSubjects
+      tags:
+        - Program Subjects
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: programId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Program identifier
+      responses:
+        '200':
+          description: List of program grade subjects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectListDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectListOverride'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to view programs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Program not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: "Program not found: 999"
+                code: NOT_FOUND
+    post:
+      summary: Add subject to program
+      description: Adds a subject to one or more grade levels in the program and returns aggregated subjects.
+      operationId: addProgramSubject
+      tags:
+        - Program Subjects
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: programId
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Program identifier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddSubjectRequest'
+      responses:
+        '201':
+          description: Updated list of program grade subjects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectListDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectListOverride'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to edit programs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Program or subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-grade-subjects:
+    get:
+      summary: Search program grade subjects
+      description: |
+        Returns a paged list of subject assignments filtered by program, program grade,
+        grade level, subject or active status. Every item is enriched with batch-calculated
+        `lessonsActualTotal` and `lessonsPlannedTotal` (no N+1).
+      operationId: searchProgramGradeSubjects
+      tags:
+        - Program Grade Subjects
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: programId
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: programGradeId
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: gradeLevelId
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: subjectId
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: isActive
+          required: false
+          schema:
+            type: boolean
+        - in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: size
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paged list of program grade subjects
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - content
+                  - totalElements
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+                  totalElements:
+                    type: integer
+                    format: int64
+                  totalPages:
+                    type: integer
+                    format: int32
+                  number:
+                    type: integer
+                    format: int32
+                  size:
+                    type: integer
+                    format: int32
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectPageDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectPageOverride'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to view program grade subjects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create program grade subject
+      description: Assigns a subject to a program grade and auto-creates the related curriculum.
+      operationId: createProgramGradeSubject
+      tags:
+        - Program Grade Subjects
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgramGradeSubjectCreateRequest'
+      responses:
+        '201':
+          description: Program grade subject created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectOverride'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to create program grade subjects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Program grade or subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Duplicate subject assignment or sort order conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-grade-subjects/{id}:
+    get:
+      summary: Get program grade subject by ID
+      description: Returns a specific subject assignment in a program with lessonsActualTotal (non-deleted DRAFT and PUBLISHED lessons across non-deleted topics; ARCHIVED and deleted lessons excluded) and lessonsPlannedTotal aggregates calculated for the current user.
+      operationId: getProgramGradeSubjectById
+      tags:
+        - Program Grade Subjects
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Program grade subject identifier
+      responses:
+        '200':
+          description: Program grade subject
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectOverride'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to view program grade subjects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Program grade subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: "ProgramGradeSubject not found: 999"
+                code: NOT_FOUND
+    put:
+      summary: Update program grade subject
+      description: Updates sort order and active status of a subject assignment.
+      operationId: updateProgramGradeSubject
+      tags:
+        - Program Grade Subjects
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+          description: Program grade subject identifier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgramGradeSubjectUpdateRequest'
+      responses:
+        '200':
+          description: Program grade subject updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgramGradeSubjectResponse'
+              examples:
+                default:
+                  $ref: '#/components/examples/ProgramGradeSubjectDefault'
+                override:
+                  $ref: '#/components/examples/ProgramGradeSubjectOverride'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: No permission to edit program grade subjects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Program grade subject not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Sort order conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ProgramGradeSubjectResponse:
+      type: object
+      required:
+        - id
+        - programGradeId
+        - programId
+        - gradeLevelId
+        - gradeLevelName
+        - gradeLevel
+        - subjectId
+        - subjectName
+        - sortOrder
+        - active
+        - lessonsActualTotal
+        - lessonsPlannedTotal
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 100
+        programGradeId:
+          type: integer
+          format: int64
+          example: 20
+        programId:
+          type: integer
+          format: int64
+          example: 10
+        gradeLevelId:
+          type: integer
+          format: int64
+          example: 1
+        gradeLevelName:
+          type: string
+          example: "5 класс"
+        gradeLevel:
+          type: integer
+          format: int32
+          description: Grade level sort order
+          example: 5
+        subjectId:
+          type: integer
+          format: int64
+          example: 3
+        subjectName:
+          type: string
+          example: Математика
+        sortOrder:
+          type: integer
+          format: int32
+          example: 1
+        active:
+          type: boolean
+          example: true
+        lessonsActualTotal:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Actual lessons across non-deleted topics of the subject. Counts only non-deleted lessons (isDeleted = false) with status DRAFT or PUBLISHED; archived lessons (ARCHIVED) and deleted lessons are excluded.
+          example: 2
+        lessonsPlannedTotal:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "Planned total lessons: sum of effectiveTarget(topic, user) over the subject's topics (topic override, user default, fallback 5). Requires an existing current user (404 if not found; see info.description for user-resolution semantics)."
+          example: 10
+
+    ProgramGradeSubjectCreateRequest:
+      type: object
+      required:
+        - programGradeId
+        - subjectId
+      properties:
+        programGradeId:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 20
+        subjectId:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 3
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 1
+        active:
+          type: boolean
+          example: true
+
+    ProgramGradeSubjectUpdateRequest:
+      type: object
+      properties:
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 1
+        active:
+          type: boolean
+          example: true
+
+    AddSubjectRequest:
+      type: object
+      required:
+        - subjectId
+      properties:
+        subjectId:
+          type: integer
+          format: int64
+          example: 3
+        gradeLevelIds:
+          type: array
+          description: Grade level identifiers to add the subject to
+          items:
+            type: integer
+            format: int64
+          example: [1, 2]
+
+    ErrorResponse:
+      type: object
+      description: Standard error response
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+        resource:
+          type: string
+          nullable: true
+        childResource:
+          type: string
+          nullable: true
+        errors:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              rejectedValue: {}
+              message:
+                type: string
+        existingDraftId:
+          type: integer
+          format: int64
+          nullable: true
+        details:
+          type: object
+          nullable: true
+
+  examples:
+    ProgramGradeSubjectDefault:
+      summary: Subject with 2 topics, default target 5
+      value:
+        id: 100
+        programGradeId: 20
+        programId: 10
+        gradeLevelId: 1
+        gradeLevelName: "5 класс"
+        gradeLevel: 5
+        subjectId: 3
+        subjectName: Математика
+        sortOrder: 1
+        active: true
+        lessonsActualTotal: 2
+        lessonsPlannedTotal: 10
+    ProgramGradeSubjectOverride:
+      summary: Subject with 2 topics and overrides, plan 15
+      value:
+        id: 101
+        programGradeId: 21
+        programId: 10
+        gradeLevelId: 1
+        gradeLevelName: "5 класс"
+        gradeLevel: 5
+        subjectId: 4
+        subjectName: Русский язык
+        sortOrder: 2
+        active: true
+        lessonsActualTotal: 3
+        lessonsPlannedTotal: 15
+    ProgramGradeSubjectListDefault:
+      summary: List of subjects, default target 5
+      value:
+        - id: 100
+          programGradeId: 20
+          programId: 10
+          gradeLevelId: 1
+          gradeLevelName: "5 класс"
+          gradeLevel: 5
+          subjectId: 3
+          subjectName: Математика
+          sortOrder: 1
+          active: true
+          lessonsActualTotal: 2
+          lessonsPlannedTotal: 10
+    ProgramGradeSubjectListOverride:
+      summary: List of subjects with overrides, plan 15
+      value:
+        - id: 101
+          programGradeId: 21
+          programId: 10
+          gradeLevelId: 1
+          gradeLevelName: "5 класс"
+          gradeLevel: 5
+          subjectId: 4
+          subjectName: Русский язык
+          sortOrder: 2
+          active: true
+          lessonsActualTotal: 3
+          lessonsPlannedTotal: 15
+    ProgramGradeSubjectPageDefault:
+      summary: Paged subjects, default target 5
+      value:
+        content:
+          - id: 100
+            programGradeId: 20
+            programId: 10
+            gradeLevelId: 1
+            gradeLevelName: "5 класс"
+            gradeLevel: 5
+            subjectId: 3
+            subjectName: Математика
+            sortOrder: 1
+            active: true
+            lessonsActualTotal: 2
+            lessonsPlannedTotal: 10
+        totalElements: 1
+        totalPages: 1
+        number: 0
+        size: 20
+    ProgramGradeSubjectPageOverride:
+      summary: Paged subjects with overrides, plan 15
+      value:
+        content:
+          - id: 101
+            programGradeId: 21
+            programId: 10
+            gradeLevelId: 1
+            gradeLevelName: "5 класс"
+            gradeLevel: 5
+            subjectId: 4
+            subjectName: Русский язык
+            sortOrder: 2
+            active: true
+            lessonsActualTotal: 3
+            lessonsPlannedTotal: 15
+        totalElements: 1
+        totalPages: 1
+        number: 0
+        size: 20

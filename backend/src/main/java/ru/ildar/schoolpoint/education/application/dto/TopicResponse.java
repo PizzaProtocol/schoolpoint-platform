@@ -71,7 +71,10 @@ public class TopicResponse {
     @Schema(description = "Updated at")
     private Instant updatedAt;
 
-    @Schema(description = "Lesson count", example = "5")
+    @Schema(description = "Lesson count inside the topic for aggregates: only non-deleted "
+            + "(isDeleted = false) lessons with status DRAFT or PUBLISHED are counted; "
+            + "archived lessons (ARCHIVED) and deleted lessons are not included",
+            example = "5")
     private Integer lessonCount;
 
     @Schema(description = "Activity count", example = "10")
