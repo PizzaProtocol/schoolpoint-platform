@@ -15,6 +15,13 @@ import { topicHasContent } from '../components/topicMeta';
 import { CONTENT_ROUTES, contentTopicRoute } from '../../../../app/router/routes';
 import { useContentStudioCrumb } from '../../layout/ContentStudioLayout';
 import { buildTopicContentViewModel } from '../lifecycle';
+import { useUserPreferences } from '../../settings/hooks/useUserPreferences';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import {
+  mapTopicSaveError,
+  parseTargetLessonsCountInput,
+  TARGET_LESSONS_COUNT_VALIDATION_MESSAGE,
+} from '../utils/topicForm';
 import type { TopicContext } from '../types/Topic';
 
 /**
@@ -75,6 +82,7 @@ interface TopicDetailContentProps {
 const isDev = import.meta.env.DEV;
 
 const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicId }) => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const setCrumb = useContentStudioCrumb();
 
@@ -139,6 +147,8 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   const publishTopic = usePublishTopic(context);
   const archiveTopic = useArchiveTopic(context);
   const restoreTopic = useRestoreTopic(context);
+  const { data: userPreferences } = useUserPreferences();
+  const defaultLessonsPerTopic = userPreferences?.defaultLessonsPerTopic;
 
   // Короткий трейл места темы («Математика · 6 класс»); полный путь — в шапке Layout.
   const contextTrail = [
@@ -153,34 +163,64 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
   const [formDescription, setFormDescription] = useState('');
   const [formSortOrder, setFormSortOrder] = useState('');
   const [formEstimatedHours, setFormEstimatedHours] = useState('');
+  const [formTargetLessonsCount, setFormTargetLessonsCount] = useState('');
   const [sortOrderError, setSortOrderError] = useState<string | null>(null);
+  const [targetLessonsCountError, setTargetLessonsCountError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const resetForm = () => {
     setFormTitle('');
     setFormDescription('');
     setFormSortOrder('');
     setFormEstimatedHours('');
+    setFormTargetLessonsCount('');
     setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
+  };
+
+  const openEdit = () => {
+    if (!topic) return;
+    setFormTitle(topic.title);
+    setFormDescription(topic.description || '');
+    setFormSortOrder(String(topic.sortOrder));
+    setFormEstimatedHours(topic.estimatedHours?.toString() || '');
+    setFormTargetLessonsCount(
+      topic.targetLessonsCount != null ? String(topic.targetLessonsCount) : '',
+    );
+    setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
+    setDialogOpen(true);
   };
 
   const handleSave = async () => {
     if (!topic) return;
+    const parsedTarget = parseTargetLessonsCountInput(formTargetLessonsCount);
     setSortOrderError(null);
+    setTargetLessonsCountError(null);
+    setFormError(null);
+    if (parsedTarget.error) {
+      setTargetLessonsCountError(t(parsedTarget.error || TARGET_LESSONS_COUNT_VALIDATION_MESSAGE));
+      return;
+    }
     try {
       await updateTopic.mutateAsync({
         id: topic.id, data: {
           title: formTitle,
-          description: formDescription || undefined,
+          description: formDescription || null,
           sortOrder: formSortOrder ? Number(formSortOrder) : 0,
-          estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : 0,
+          estimatedHours: formEstimatedHours ? Number(formEstimatedHours) : null,
+          targetLessonsCount: parsedTarget.value,
         },
       });
       setDialogOpen(false);
       resetForm();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 400) {
-        setSortOrderError('Тема с таким порядком сортировки уже существует. Укажите другой номер.');
-      }
+      const mapped = mapTopicSaveError(err);
+      setSortOrderError(mapped.sortOrderError);
+      setTargetLessonsCountError(mapped.targetLessonsCountError ? t(mapped.targetLessonsCountError) : null);
+      setFormError(mapped.formError);
     }
   };
 
@@ -244,7 +284,9 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
           <TopicDetailHeader
             topic={topic}
             readOnly={readOnly}
+            defaultLessonsPerTopic={defaultLessonsPerTopic}
             context={contextTrail || undefined}
+            onEdit={openEdit}
             onDelete={() => setDeleteOpen(true)}
             onPublish={handlePublish}
             onArchive={handleArchive}
@@ -306,12 +348,17 @@ const TopicDetailContent: React.FC<TopicDetailContentProps> = ({ context, topicI
         descriptionValue={formDescription}
         sortOrderValue={formSortOrder}
         estimatedHoursValue={formEstimatedHours}
+        targetLessonsCountValue={formTargetLessonsCount}
         isPending={updateTopic.isPending}
         sortOrderError={sortOrderError}
+        targetLessonsCountError={targetLessonsCountError}
+        formError={formError}
         onTitleChange={setFormTitle}
         onDescriptionChange={setFormDescription}
         onSortOrderChange={(v) => { setSortOrderError(null); setFormSortOrder(v); }}
         onEstimatedHoursChange={setFormEstimatedHours}
+        onTargetLessonsCountChange={(v) => { setTargetLessonsCountError(null); setFormTargetLessonsCount(v); }}
+        onResetTargetLessonsCount={() => { setTargetLessonsCountError(null); setFormTargetLessonsCount(''); }}
         onSave={handleSave}
         onClose={() => { setDialogOpen(false); resetForm(); }}
       />

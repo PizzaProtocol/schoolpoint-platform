@@ -18,6 +18,7 @@ const SECTION_LABELS: Record<string, string> = {
   drafts: 'Черновики',
   history: 'История',
   programs: 'Программы',
+  settings: 'Настройки обучения',
 };
 
 function getContentSection(pathname: string): string | null {

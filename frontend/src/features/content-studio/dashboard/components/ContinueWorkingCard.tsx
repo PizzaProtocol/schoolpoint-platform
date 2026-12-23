@@ -3,6 +3,10 @@ import { Box, Button, Chip, LinearProgress, Typography, alpha } from '@mui/mater
 import { useNavigate } from 'react-router-dom';
 import { contentLessonEditRoute } from '../../../../app/router/routes';
 import type { LessonDraftResponse } from '../../lessons/types/LessonDraftResponse';
+import type { Topic } from '../../topics/types/Topic';
+import { useTranslation } from '../../../../shared/i18n/useTranslation';
+import { effectiveTarget } from '../../topics/utils/effectiveTarget';
+import { progressPercent } from '../utils/progress';
 import {
   hasSystemIssue,
   isContinueWorkingLesson,
@@ -16,12 +20,19 @@ import {
 
 interface ContinueWorkingCardProps {
   items: LessonDraftResponse[];
+  topicsById?: ReadonlyMap<number, Topic>;
+  defaultLessonsPerTopic?: number | null;
 }
 
 const ACTUAL_LIMIT = 5;
 
-export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items }) => {
+export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({
+  items,
+  topicsById,
+  defaultLessonsPerTopic,
+}) => {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   const { actual, stale } = useMemo(() => {
@@ -49,6 +60,16 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
     const badges = lessonReadinessBadges(lesson.readinessSummary);
     const editRoute = contentLessonEditRoute(lesson.topicId, lesson.id);
     const openLesson = () => navigate(editRoute);
+    const topic = topicsById?.get(lesson.topicId);
+    const topicProgress = topic
+      ? {
+          actual: topic.lessonCount ?? 0,
+          target: effectiveTarget(topic, defaultLessonsPerTopic),
+        }
+      : null;
+    const topicPercent = topicProgress
+      ? progressPercent(topicProgress.actual, topicProgress.target)
+      : 0;
 
     return (
       <Box
@@ -115,6 +136,24 @@ export const ContinueWorkingCard: React.FC<ContinueWorkingCardProps> = ({ items 
               variant="determinate"
               value={required === 0 ? 0 : progress.barValue}
               sx={{ height: 4, borderRadius: 2 }}
+            />
+          </Box>
+        )}
+
+        {topicProgress != null && (
+          <Box sx={{ mt: 0.75 }} data-testid={`lesson-topic-progress-${lesson.id}`}>
+            <Typography variant="caption" color="text.secondary">
+              {t('contentDashboard.progress.topicLessons', {
+                actual: topicProgress.actual,
+                target: topicProgress.target,
+              })}
+              {' · '}
+              {t('contentDashboard.progress.percent', { percent: topicPercent })}
+            </Typography>
+            <LinearProgress
+              variant="determinate"
+              value={topicPercent}
+              sx={{ height: 4, borderRadius: 2, mt: 0.25 }}
             />
           </Box>
         )}

@@ -30,12 +30,17 @@ import ru.ildar.schoolpoint.education.application.service.ProgramGradeSubjectSer
 
 import java.util.List;
 
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -56,6 +61,8 @@ class ProgramGradeSubjectControllerTest {
     private static final Long SUBJECT_ID = 100L;
     private static final Long USER_ID = 42L;
 
+    // Зависимости конструктора GlobalExceptionHandler.
+    // При NotFoundException (404) они не вызываются — только в обработчике AccessDeniedException.
     @Mock
     private ProgramGradeSubjectService programGradeSubjectService;
 
@@ -74,20 +81,8 @@ class ProgramGradeSubjectControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setCustomArgumentResolvers(
                         new PageableHandlerMethodArgumentResolver(),
-                        new HandlerMethodArgumentResolver() {
-                            @Override
-                            public boolean supportsParameter(MethodParameter parameter) {
-                                return parameter.getParameterType().equals(CurrentUser.class);
-                            }
-
-                            @Override
-                            public Object resolveArgument(MethodParameter parameter,
-                                                          ModelAndViewContainer mavContainer,
-                                                          NativeWebRequest webRequest,
-                                                          WebDataBinderFactory binderFactory) {
-                                return new CurrentUser(USER_ID, "teacher", false);
-                            }
-                        })
+                        new TestCurrentUserArgumentResolver(USER_ID)
+                )
                 .setControllerAdvice(new GlobalExceptionHandler(
                         new ErrorCodeHttpStatusResolver(),
                         authorizationDiagnosticService,
@@ -97,7 +92,7 @@ class ProgramGradeSubjectControllerTest {
 
     @Test
     @DisplayName("GET /{id}: передаёт currentUser.userId() и возвращает 200 с полным JSON-контрактом")
-    void getByIdPassesCurrentUserAndReturnsResponseStructure() throws Exception {
+    void getProgramGradeSubject_whenExists_shouldReturnLessonsTotals() throws Exception {
         ProgramGradeSubjectResponse response = subjectResponse();
 
         when(programGradeSubjectService.getById(SUBJECT_ID, USER_ID)).thenReturn(response);
@@ -115,7 +110,12 @@ class ProgramGradeSubjectControllerTest {
                 .andExpect(jsonPath("$.subjectName", is("Математика")))
                 .andExpect(jsonPath("$.sortOrder", is(1)))
                 .andExpect(jsonPath("$.active", is(true)))
+                // Поля агрегатов уроков присутствуют, не null, числового типа и имеют ожидаемые значения
+                .andExpect(jsonPath("$.lessonsActualTotal", notNullValue()))
+                .andExpect(jsonPath("$.lessonsActualTotal").isNumber())
                 .andExpect(jsonPath("$.lessonsActualTotal", is(7)))
+                .andExpect(jsonPath("$.lessonsPlannedTotal", notNullValue()))
+                .andExpect(jsonPath("$.lessonsPlannedTotal").isNumber())
                 .andExpect(jsonPath("$.lessonsPlannedTotal", is(10)));
 
         verify(programGradeSubjectService).getById(SUBJECT_ID, USER_ID);
@@ -123,7 +123,7 @@ class ProgramGradeSubjectControllerTest {
 
     @Test
     @DisplayName("GET /{id}: несуществующий program grade subject → 404 с телом ErrorResponse")
-    void getByIdNotFoundReturns404() throws Exception {
+    void getProgramGradeSubject_whenNotFound_shouldReturn404() throws Exception {
         when(programGradeSubjectService.getById(SUBJECT_ID, USER_ID))
                 .thenThrow(new NotFoundException("ProgramGradeSubject not found: " + SUBJECT_ID));
 
@@ -134,13 +134,18 @@ class ProgramGradeSubjectControllerTest {
                 .andExpect(jsonPath("$.code", is("NOT_FOUND")));
 
         verify(programGradeSubjectService).getById(SUBJECT_ID, USER_ID);
+        // При NotFoundException (404) authorizationDiagnosticService и auditFailureHandler не вызываются
+        verifyNoInteractions(authorizationDiagnosticService, auditFailureHandler);
     }
 
     @Test
     @DisplayName("GET /: передаёт currentUser.userId() в поиск и возвращает страницу с агрегатами")
     void searchPassesCurrentUserAndReturnsAggregates() throws Exception {
+        ProgramGradeSubjectResponse first = subjectResponse(100L, "Математика", 1, 7, 10);
+        ProgramGradeSubjectResponse second = subjectResponse(101L, "Физика", 2, 12, 15);
+
         Page<ProgramGradeSubjectResponse> page = new PageImpl<>(
-                List.of(subjectResponse()), PageRequest.of(0, 20), 1);
+                List.of(first, second), PageRequest.of(0, 20), 2);
 
         when(programGradeSubjectService.search(
                 isNull(), isNull(), isNull(), isNull(), isNull(), any(Pageable.class), eq(USER_ID)))
@@ -149,28 +154,44 @@ class ProgramGradeSubjectControllerTest {
         mockMvc.perform(get("/api/v1/program-grade-subjects"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.content", hasSize(1)))
-                .andExpect(jsonPath("$.content[0].lessonsActualTotal", is(7)))
-                .andExpect(jsonPath("$.content[0].lessonsPlannedTotal", is(10)));
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                // Поэлементные проверки на всём массиве content[*]
+                .andExpect(jsonPath("$.content[*].lessonsActualTotal", everyItem(notNullValue())))
+                .andExpect(jsonPath("$.content[*].lessonsPlannedTotal", everyItem(notNullValue())))
+                .andExpect(jsonPath("$.content[*].lessonsActualTotal", everyItem(instanceOf(Number.class))))
+                .andExpect(jsonPath("$.content[*].lessonsPlannedTotal", everyItem(instanceOf(Number.class))))
+                // Значения в порядке, заданном репозиторием (ORDER BY gl.sortOrder, pgs.sortOrder, pgs.id)
+                .andExpect(jsonPath("$.content[*].lessonsActualTotal").value(contains(7, 12)))
+                .andExpect(jsonPath("$.content[*].lessonsPlannedTotal").value(contains(10, 15)));
 
         verify(programGradeSubjectService).search(
                 isNull(), isNull(), isNull(), isNull(), isNull(), any(Pageable.class), eq(USER_ID));
     }
 
     private static ProgramGradeSubjectResponse subjectResponse() {
+        return subjectResponse(100L, "Математика", 1, 7, 10);
+    }
+
+    private static ProgramGradeSubjectResponse subjectResponse(
+            Long id,
+            String subjectName,
+            int sortOrder,
+            int lessonsActualTotal,
+            int lessonsPlannedTotal
+    ) {
         return new ProgramGradeSubjectResponse(
-                100L,
-                20L,
-                10L,
-                1L,
-                "5 класс",
-                5,
-                3L,
-                "Математика",
-                1,
-                true,
-                7,
-                10
+                id,
+                20L,          // programGradeId
+                10L,          // programId
+                1L,           // gradeLevelId
+                "5 класс",    // gradeLevelName
+                5,            // gradeLevel
+                id - 97L,     // subjectId: тестовое упрощение. В реальном DTO id и subjectId независимы
+                subjectName,
+                sortOrder,
+                true,         // active
+                lessonsActualTotal,
+                lessonsPlannedTotal
         );
     }
 }

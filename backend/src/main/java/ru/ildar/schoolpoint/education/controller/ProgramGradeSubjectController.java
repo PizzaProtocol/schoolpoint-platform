@@ -54,7 +54,10 @@ public class ProgramGradeSubjectController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get program grade subject by ID", description = "Returns a specific subject assignment in a program with lessonsActualTotal and lessonsPlannedTotal aggregates")
+    @Operation(summary = "Get program grade subject by ID",
+            description = "Returns a specific subject assignment in a program with lessonsActualTotal "
+                    + "(non-deleted DRAFT and PUBLISHED lessons of non-deleted topics; ARCHIVED excluded) "
+                    + "and lessonsPlannedTotal aggregates calculated for the current user")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).CURRICULUM_GRADE_SUBJECT_VIEW)")
     public ProgramGradeSubjectResponse getById(
             @PathVariable Long id,

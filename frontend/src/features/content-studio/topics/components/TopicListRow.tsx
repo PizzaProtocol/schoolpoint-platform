@@ -7,11 +7,13 @@ import { buildTopicContentViewModel } from '../lifecycle';
 import { contentTopicRoute } from '../../../../app/router/routes';
 import { formatLessonsCount, formatExercisesCount } from '../../../../shared/utils/formatters';
 import { formatDate } from '../../../../shared/utils/date-utils';
+import { topicLessonsProgress } from '../utils/effectiveTarget';
 import type { Topic } from '../types/Topic';
 
 interface TopicListRowProps {
   topic: Topic;
   readOnly?: boolean;
+  defaultLessonsPerTopic?: number | null;
   onEdit: (topic: Topic) => void;
   onDelete: (topic: Topic) => void;
   onArchive: (topicId: number) => void;
@@ -25,15 +27,24 @@ interface TopicListRowProps {
 export const TopicListRow: React.FC<TopicListRowProps> = ({
   topic,
   readOnly = false,
+  defaultLessonsPerTopic,
   onEdit,
   onDelete,
   onArchive,
 }) => {
   const navigate = useNavigate();
   const model = buildTopicContentViewModel(topic, { readOnly });
+  const targetLabel = topic.targetLessonsCount != null
+    ? `Цель: ${formatLessonsCount(topic.targetLessonsCount)}`
+    : 'Цель: по умолчанию';
+  const progress = topic.lessonCount != null
+    ? topicLessonsProgress(topic, defaultLessonsPerTopic)
+    : null;
 
   const metaParts = [
     topic.lessonCount != null ? formatLessonsCount(topic.lessonCount) : null,
+    progress ? `Наполнение: ${progress.label}` : null,
+    targetLabel,
     topic.activityCount != null ? formatExercisesCount(topic.activityCount) : null,
     topic.updatedAt ? `обновлено ${formatDate(topic.updatedAt)}` : null,
   ].filter((part): part is string => part != null);

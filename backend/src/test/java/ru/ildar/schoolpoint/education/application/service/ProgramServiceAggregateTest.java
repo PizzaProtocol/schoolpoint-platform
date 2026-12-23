@@ -25,6 +25,7 @@ import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
@@ -98,7 +99,9 @@ class ProgramServiceAggregateTest {
                 subjectRepository, new ProgramTargetUserResolver(userRepository),
                 programMapper, programStructureService, programDraftFactory,
                 audit, programValidationService, mock(TopicQueryService.class),
-                mock(ProgramGradeSubjectAggregateService.class)
+                mock(ProgramGradeSubjectAggregateService.class),
+                new AggregateCalculationService(topicRepository, lessonRepository,
+                        TopicTargetResolver.DEFAULT_TARGET_LESSONS)
         );
 
         program = mock(Program.class);

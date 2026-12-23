@@ -4,6 +4,7 @@ import type { ApiError } from '../../../shared/api/errors/ApiError';
 import { lessonDocumentApi } from '../api/lessonDocumentApi';
 import { lessonDocumentKeys } from '../api/lessonDocumentKeys';
 import { lessonKeys } from '../../content-studio/lessons/hooks/lessonKeys';
+import { invalidateLessonAggregateQueries } from '../../content-studio/lessons/hooks/lessonInvalidation';
 import type { LessonStatus } from '../../content-studio/lessons/types/Lesson';
 
 export type LessonLifecycleAction = 'publish' | 'unpublish' | 'archive' | 'restore';
@@ -185,6 +186,10 @@ export function useLessonPublishing(
       setLastReason(null);
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
       await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
+      // ARCHIVED не учитывается в lessonsActualTotal / topic.lessonCount:
+      // после архивации обновляем список уроков и агрегаты Dashboard/программ/тем.
+      await queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
     onError: (error: ApiError, _vars, context) => {
       const captured = context as LifecycleCapture | undefined;
@@ -203,6 +208,9 @@ export function useLessonPublishing(
       setLastReason(null);
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
       await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
+      // После восстановления урок снова учитывается в агрегатах.
+      await queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
     onError: (error: ApiError, _vars, context) => {
       const captured = context as LifecycleCapture | undefined;

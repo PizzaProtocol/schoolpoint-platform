@@ -183,13 +183,18 @@ class EducationLessonRepositoryIntegrationTest extends BaseIntegrationTest {
     }
 
     private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder) {
+        return insertLesson(topicId, userId, isDeleted, sortOrder, "DRAFT");
+    }
+
+    private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder, String status) {
         em.createNativeQuery("""
             INSERT INTO lesson (topic_id, code, title, sort_order, status, current_version, is_deleted, version, created_by, updated_by, created_at, updated_at)
-            VALUES (:topicId, :code, 'Lesson', :sortOrder, 'DRAFT', 1, :isDeleted, 0, :userId, :userId, NOW(), NOW())
+            VALUES (:topicId, :code, 'Lesson', :sortOrder, :status, 1, :isDeleted, 0, :userId, :userId, NOW(), NOW())
             """)
             .setParameter("topicId", topicId)
             .setParameter("code", "lesson-" + (++seq))
             .setParameter("sortOrder", sortOrder)
+            .setParameter("status", status)
             .setParameter("isDeleted", isDeleted)
             .setParameter("userId", userId)
             .executeUpdate();
@@ -229,6 +234,28 @@ class EducationLessonRepositoryIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    @DisplayName("countByTopicIdsGrouped omits topic without any lessons")
+    void countByTopicIdsGrouped_topicWithoutLessons_absent() {
+        // Given: one topic with a lesson and one topic without lessons at all
+        Long topicWithLessons = insertTopic(pgsId, userId, false);
+        Long topicWithoutLessons = insertTopic(pgsId, userId, false);
+        em.flush();
+
+        insertLesson(topicWithLessons, userId, false, 1);
+        em.flush();
+        em.clear();
+
+        // When: counting for both topics
+        List<Object[]> rows = lessonRepository.countByTopicIdsGrouped(
+                List.of(topicWithLessons, topicWithoutLessons));
+
+        // Then: topic without lessons is absent from the result
+        Map<Long, Long> counts = toCountMap(rows);
+        assertThat(counts).containsOnly(Map.entry(topicWithLessons, 1L));
+        assertThat(counts).doesNotContainKey(topicWithoutLessons);
+    }
+
+    @Test
     @DisplayName("countByTopicIdsGrouped returns empty for topics with only deleted lessons")
     void countByTopicIdsGrouped_onlyDeletedLessons() {
         // Given: a topic with only deleted lessons
@@ -242,6 +269,67 @@ class EducationLessonRepositoryIntegrationTest extends BaseIntegrationTest {
         List<Object[]> rows = lessonRepository.countByTopicIdsGrouped(List.of(topic));
 
         // Then: topic is absent from results (no active lessons)
+        assertThat(rows).isEmpty();
+    }
+
+    @Test
+    @DisplayName("countByTopicIdsGrouped counts DRAFT and PUBLISHED, excludes ARCHIVED and deleted")
+    void countByTopicIdsGrouped_countsDraftAndPublished_excludesArchivedAndDeleted() {
+        Long topic1 = insertTopic(pgsId, userId, false);
+        Long topic2 = insertTopic(pgsId, userId, false);
+        Long archivedOnlyTopic = insertTopic(pgsId, userId, false);
+        em.flush();
+
+        insertLesson(topic1, userId, false, 1, "DRAFT");
+        insertLesson(topic1, userId, false, 2, "PUBLISHED");
+        insertLesson(topic1, userId, false, 3, "ARCHIVED");       // archived — excluded
+        insertLesson(topic1, userId, true, 4, "PUBLISHED");       // deleted — excluded
+
+        insertLesson(topic2, userId, false, 1, "PUBLISHED");
+        insertLesson(topic2, userId, false, 2, "ARCHIVED");       // archived — excluded
+
+        insertLesson(archivedOnlyTopic, userId, false, 1, "ARCHIVED");
+        em.flush();
+        em.clear();
+
+        List<Object[]> rows = lessonRepository.countByTopicIdsGrouped(
+                List.of(topic1, topic2, archivedOnlyTopic));
+
+        Map<Long, Long> counts = toCountMap(rows);
+        assertThat(counts).containsExactly(
+                Map.entry(topic1, 2L),  // DRAFT + PUBLISHED
+                Map.entry(topic2, 1L)   // PUBLISHED only
+        );
+        assertThat(counts).doesNotContainKey(archivedOnlyTopic);
+    }
+
+    @Test
+    @DisplayName("countByTopicIdAndIsDeletedFalse counts DRAFT and PUBLISHED, excludes ARCHIVED and deleted")
+    void countByTopicIdAndIsDeletedFalse_countsDraftAndPublished_excludesArchivedAndDeleted() {
+        Long topic = insertTopic(pgsId, userId, false);
+        em.flush();
+
+        insertLesson(topic, userId, false, 1, "DRAFT");
+        insertLesson(topic, userId, false, 2, "PUBLISHED");
+        insertLesson(topic, userId, false, 3, "ARCHIVED");
+        insertLesson(topic, userId, true, 4, "DRAFT");
+        em.flush();
+        em.clear();
+
+        assertThat(lessonRepository.countByTopicIdAndIsDeletedFalse(topic)).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("countByTopicIdsGrouped returns empty for topics with only archived lessons")
+    void countByTopicIdsGrouped_onlyArchivedLessons() {
+        Long topic = insertTopic(pgsId, userId, false);
+        insertLesson(topic, userId, false, 1, "ARCHIVED");
+        insertLesson(topic, userId, false, 2, "ARCHIVED");
+        em.flush();
+        em.clear();
+
+        List<Object[]> rows = lessonRepository.countByTopicIdsGrouped(List.of(topic));
+
         assertThat(rows).isEmpty();
     }
 

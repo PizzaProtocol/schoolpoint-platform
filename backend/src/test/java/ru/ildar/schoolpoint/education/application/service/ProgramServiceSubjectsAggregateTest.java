@@ -12,6 +12,7 @@ import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.education.domain.model.Program;
+import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeRepository;
@@ -98,8 +99,10 @@ class ProgramServiceSubjectsAggregateTest {
     @BeforeEach
     void setUp() {
         ProgramTargetUserResolver targetUserResolver = new ProgramTargetUserResolver(userRepository);
+        AggregateCalculationService aggregateCalculationService = new AggregateCalculationService(
+                topicRepository, lessonRepository, TopicTargetResolver.DEFAULT_TARGET_LESSONS);
         ProgramGradeSubjectAggregateService aggregateService =
-                new ProgramGradeSubjectAggregateService(topicRepository, lessonRepository, targetUserResolver);
+                new ProgramGradeSubjectAggregateService(aggregateCalculationService, targetUserResolver);
 
         service = new ProgramService(
                 programRepository, programGradeRepository, programGradeSubjectRepository,
@@ -107,7 +110,7 @@ class ProgramServiceSubjectsAggregateTest {
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
                 subjectRepository, targetUserResolver, programMapper, programStructureService,
                 programDraftFactory, audit, programValidationService, topicQueryService,
-                aggregateService
+                aggregateService, aggregateCalculationService
         );
 
         activeProgram = mock(Program.class);
@@ -375,6 +378,37 @@ class ProgramServiceSubjectsAggregateTest {
             assertThat(responses).isEmpty();
             verify(programGradeSubjectRepository, times(1)).findByProgramIdOrdered(PROGRAM_ID);
             verifyNoInteractions(topicRepository, lessonRepository);
+        }
+    }
+
+    // ========= ARCHIVED уроки не учитываются в lessonsActualTotal =========
+
+    @Nested
+    class ArchivedLessonsExcluded {
+
+        @Test
+        void archivedOnlyTopicOmittedFromRepositoryCountsDoesNotAddToActualTotal() {
+            ProgramGradeSubject subject1 = mockSubject(1L);
+            Topic topicWithActiveLessons = mockTopic(101L, null, 1L);
+            Topic archivedOnlyTopic = mockTopic(102L, null, 1L);
+
+            when(programGradeSubjectRepository.findByProgramIdOrdered(PROGRAM_ID))
+                    .thenReturn(List.of(subject1));
+            when(topicRepository.findByProgramGradeSubjectIdInAndIsDeletedFalse(List.of(1L)))
+                    .thenReturn(List.of(topicWithActiveLessons, archivedOnlyTopic));
+            // countByTopicIdsGrouped considers only DRAFT + PUBLISHED;
+            // the topic with only ARCHIVED lessons is absent from the result.
+            when(lessonRepository.countByTopicIdsGrouped(List.of(101L, 102L)))
+                    .thenReturn(List.<Object[]>of(new Object[]{101L, 2L}));
+
+            UserEntity user = new UserEntity();
+            when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+            List<ProgramGradeSubjectResponse> responses = service.getSubjects(PROGRAM_ID, USER_ID);
+
+            assertThat(responses).hasSize(1);
+            assertThat(responses.get(0).getLessonsActualTotal()).isEqualTo(2);
+            assertThat(responses.get(0).getLessonsPlannedTotal()).isEqualTo(10);
         }
     }
 }

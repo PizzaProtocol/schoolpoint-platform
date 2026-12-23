@@ -6,17 +6,12 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.education.application.dto.ProgramGradeSubjectResponse;
-import ru.ildar.schoolpoint.education.domain.model.Topic;
-import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /**
  * Batch-обогащение {@link ProgramGradeSubjectResponse} агрегатами
@@ -30,8 +25,7 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class ProgramGradeSubjectAggregateService {
 
-    private final EducationTopicRepository topicRepository;
-    private final EducationLessonRepository lessonRepository;
+    private final AggregateCalculationService aggregateCalculationService;
     private final ProgramTargetUserResolver programTargetUserResolver;
 
     public Page<ProgramGradeSubjectResponse> enrichPage(
@@ -51,7 +45,7 @@ public class ProgramGradeSubjectAggregateService {
      *
      * @param response ответ одного {@link ProgramGradeSubject} (не {@code null})
      * @param userId   идентификатор текущего пользователя
-     * @return тот же экземпляр {@code response} с заполненными {@code lessonsActualTotal} /
+     * @return тот же экземпляр {@code response} с заполненными полями {@code lessonsActualTotal} /
      *         {@code lessonsPlannedTotal}, или {@code null} если {@code response == null}
      */
     public ProgramGradeSubjectResponse enrich(ProgramGradeSubjectResponse response, Long userId) {
@@ -87,11 +81,11 @@ public class ProgramGradeSubjectAggregateService {
         // Пользователь резолвится до early-return, чтобы сохранить фиксированный
         // SQL-контракт ProgramService.getSubjects для пустого списка предметов
         // (program + subjects + user; topic/lesson запросы не выполняются).
-        UserEntity user = resolveUser(userId);
+        UserEntity user = programTargetUserResolver.resolve(userId);
         if (responses.isEmpty()) {
             return responses;
         }
-        // null-элементы не допускаются: response.getId() привел бы к NPE.
+        // null-элементы не допускаются: response.getId() привёл бы к NPE.
         responses.forEach(Objects::requireNonNull);
 
         List<Long> subjectIds = responses.stream()
@@ -103,41 +97,19 @@ public class ProgramGradeSubjectAggregateService {
             return responses;
         }
 
-        List<Topic> topics = topicRepository.findByProgramGradeSubjectIdInAndIsDeletedFalse(subjectIds);
-        Map<Long, List<Topic>> topicsBySubject = topics.stream()
-                .collect(Collectors.groupingBy(t -> t.getProgramGradeSubject().getId()));
-
-        List<Long> topicIds = topics.stream()
-                .map(Topic::getId)
-                .distinct()
-                .toList();
-        Map<Long, Long> lessonCounts = topicIds.isEmpty() ? Map.of() : toLessonCountMap(topicIds);
+        Map<Long, AggregateCalculationService.SubjectAggregate> aggregates =
+                aggregateCalculationService.calculate(subjectIds, user);
 
         for (ProgramGradeSubjectResponse response : responses) {
-            List<Topic> subjectTopics = topicsBySubject.getOrDefault(response.getId(), List.of());
-            long actual = subjectTopics.stream()
-                    .mapToLong(t -> lessonCounts.getOrDefault(t.getId(), 0L))
-                    .sum();
-            long planned = subjectTopics.stream()
-                    .mapToLong(t -> TopicTargetResolver.effectiveTarget(t, user))
-                    .sum();
-            response.setLessonsActualTotal((int) actual);
-            response.setLessonsPlannedTotal((int) planned);
+            AggregateCalculationService.SubjectAggregate aggregate = aggregates.get(response.getId());
+            if (aggregate == null) {
+                response.setLessonsActualTotal(0);
+                response.setLessonsPlannedTotal(0);
+            } else {
+                response.setLessonsActualTotal(aggregate.actual());
+                response.setLessonsPlannedTotal(aggregate.planned());
+            }
         }
         return responses;
-    }
-
-    private Map<Long, Long> toLessonCountMap(List<Long> topicIds) {
-        // countByTopicIdsGrouped возвращает строки Object[2]:
-        // row[0] — topicId (Long), row[1] — количество уроков в теме (Long).
-        return lessonRepository.countByTopicIdsGrouped(topicIds).stream()
-                .collect(Collectors.toMap(
-                        row -> ((Number) row[0]).longValue(),
-                        row -> ((Number) row[1]).longValue(),
-                        Long::sum));
-    }
-
-    private UserEntity resolveUser(Long userId) {
-        return programTargetUserResolver.resolve(userId);
     }
 }

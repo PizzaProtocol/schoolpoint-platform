@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Grid2, Card, CardActionArea, CardContent, Typography, Skeleton, Button } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { MenuBook as TopicsIcon, School as LessonsIcon, FitnessCenter as ExercisesIcon, Quiz as TestsIcon, Add as AddIcon } from '@mui/icons-material';
+import { MenuBook as TopicsIcon, School as LessonsIcon, FitnessCenter as ExercisesIcon, Quiz as TestsIcon, Add as AddIcon, Settings as SettingsIcon } from '@mui/icons-material';
 import { KPIStrip } from '../components/KPIStrip';
 import { QuickActions } from '../components/QuickActions';
 import { ContinueWorkingCard } from '../components/ContinueWorkingCard';
@@ -15,11 +15,16 @@ import {
   ContextRequirement,
   useAcademicContext,
   useAcademicProgram,
+  useAcademicSubject,
   useIsAcademicContextReadOnly,
 } from '@/shared/context/academic/useAcademicContext';
+import { useProgramGradeSubjectId } from '@/shared/hooks/useProgramGradeSubjectId';
 import { useAcademicContextUIStore } from '@/shared/context/academic/AcademicContextUIStore';
 import { CONTENT_ROUTES, contentTopicCreateRoute, contentLessonCreateRoute } from '../../../../app/router/routes';
 import { useDashboardData } from '../hooks/useDashboardData';
+import { ContentProgressCard } from '../components/ContentProgressCard';
+import { TopicProgressCard } from '../components/TopicProgressCard';
+import { useUserPreferences } from '../../settings/hooks/useUserPreferences';
 import type { TopicContext } from '../../topics/types/Topic';
 
 const CONTEXT_SECTION_CARDS = [
@@ -27,6 +32,7 @@ const CONTEXT_SECTION_CARDS = [
   { title: 'Уроки', icon: <LessonsIcon />, path: CONTENT_ROUTES.lessons, color: 'secondary' as const },
   { title: 'Упражнения', icon: <ExercisesIcon />, path: CONTENT_ROUTES.exercises, color: 'success' as const },
   { title: 'Тесты', icon: <TestsIcon />, path: CONTENT_ROUTES.tests, color: 'warning' as const },
+  { title: 'Настройки обучения', icon: <SettingsIcon />, path: CONTENT_ROUTES.settings, color: 'info' as const },
 ];
 
 export const ContentStudioDashboardPage: React.FC = () => {
@@ -47,7 +53,12 @@ const MissingContextState: React.FC = () => {
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Выберите образовательную систему, программу, класс и предмет.
       </Typography>
-      <Button variant="contained" onClick={() => openDrawer('topics')}>Выбрать контекст</Button>
+      <Button variant="contained" onClick={() => openDrawer('topics')} sx={{ mr: 1 }}>
+        Выбрать контекст
+      </Button>
+      <Button variant="outlined" component={RouterLink} to={CONTENT_ROUTES.settings}>
+        Настройки обучения
+      </Button>
     </Box>
   );
 };
@@ -91,6 +102,13 @@ const DashboardStats: React.FC<{ context: TopicContext; readOnly: boolean }> = (
   const { data, lessonDrafts, isLoading, isError, error, refetch } = useDashboardData(context);
   const { hasPermission } = usePermissions();
   const program = useAcademicProgram();
+  const subject = useAcademicSubject();
+  const {
+    data: programGradeSubjectId,
+    isLoading: programGradeSubjectLoading,
+  } = useProgramGradeSubjectId(context.programId, context.gradeId, context.subjectId);
+  const { data: userPreferences } = useUserPreferences();
+  const defaultLessonsPerTopic = userPreferences?.defaultLessonsPerTopic;
 
   if (isLoading && !data) {
     return (
@@ -116,9 +134,27 @@ const DashboardStats: React.FC<{ context: TopicContext; readOnly: boolean }> = (
 
   const canCreate = hasPermission(PermissionCode.TOPIC_CREATE) || hasPermission(PermissionCode.LESSON_CREATE);
 
+  const activeTopics = data.activeTopics ?? [];
+  const topicsById = new Map(activeTopics.map((topic) => [topic.id, topic]));
+  const lessonTopicIds = new Set(lessonDrafts.map((lesson) => lesson.topicId));
+  const lessonTitles = new Set(lessonDrafts.map((lesson) => lesson.title));
+  const progressTopicExclusions = new Set(
+    activeTopics
+      .filter((topic) => lessonTopicIds.has(topic.id) || lessonTitles.has(topic.title))
+      .map((topic) => topic.id),
+  );
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <KPIStrip counts={data.counts} />
+
+      <ContentProgressCard
+        programId={context.programId}
+        programName={program?.name}
+        programGradeSubjectId={programGradeSubjectId}
+        subjectName={subject?.name}
+        subjectProgressLoading={programGradeSubjectLoading}
+      />
 
       {!data.hasAnyContent ? (
         <EmptyState
@@ -143,8 +179,19 @@ const DashboardStats: React.FC<{ context: TopicContext; readOnly: boolean }> = (
         />
       ) : (
         <Grid2 container spacing={2}>
-          <Grid2 size={{ xs: 12 }}>
-            <ContinueWorkingCard items={lessonDrafts} />
+          <Grid2 size={{ xs: 12, lg: 7 }}>
+            <ContinueWorkingCard
+              items={lessonDrafts}
+              topicsById={topicsById}
+              defaultLessonsPerTopic={defaultLessonsPerTopic}
+            />
+          </Grid2>
+          <Grid2 size={{ xs: 12, lg: 5 }}>
+            <TopicProgressCard
+              topics={activeTopics}
+              defaultLessonsPerTopic={defaultLessonsPerTopic}
+              excludeTopicIds={progressTopicExclusions}
+            />
           </Grid2>
         </Grid2>
       )}

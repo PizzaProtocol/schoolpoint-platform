@@ -12,6 +12,7 @@ const ScenariosListPage = React.lazy(() => import('../scenarios/pages/ScenariosL
 const SuggestionsPage = React.lazy(() => import('../suggestions/pages/SuggestionsPage'));
 const DraftsPage = React.lazy(() => import('../drafts/pages/DraftsPage'));
 const ContentAuditPage = React.lazy(() => import('../content-studio/audit/pages/ContentAuditPage'));
+const LearningSettingsPage = React.lazy(() => import('../content-studio/settings/pages/LearningSettingsPage'));
 const TopicsListPage = React.lazy(() => import('../content-studio/topics/pages/TopicsListPage'));
 const TopicDetailPage = React.lazy(() => import('../content-studio/topics/pages/TopicDetailPage'));
 const LessonDetailPage = React.lazy(() => import('../content-studio/lessons/pages/LessonDetailPage'));
@@ -130,6 +131,7 @@ const contentRoutes = [
       { path: CONTENT_ROUTE_SEGMENTS.suggestions, element: <SuggestionsPage /> },
       { path: CONTENT_ROUTE_SEGMENTS.drafts, element: <DraftsPage /> },
       { path: CONTENT_ROUTE_SEGMENTS.history, element: <ContentAuditPage /> },
+      { path: CONTENT_ROUTE_SEGMENTS.settings, element: <LearningSettingsPage /> },
     ],
   },
   {

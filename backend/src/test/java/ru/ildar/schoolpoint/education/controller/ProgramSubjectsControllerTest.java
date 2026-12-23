@@ -25,9 +25,14 @@ import ru.ildar.schoolpoint.education.application.service.ProgramService;
 
 import java.util.List;
 
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -41,6 +46,8 @@ class ProgramSubjectsControllerTest {
     private static final Long PROGRAM_ID = 10L;
     private static final Long USER_ID = 42L;
 
+    // Зависимости конструктора GlobalExceptionHandler.
+    // При NotFoundException (404) они не вызываются — только в обработчике AccessDeniedException.
     @Mock
     private ProgramService programService;
 
@@ -57,25 +64,52 @@ class ProgramSubjectsControllerTest {
         ProgramSubjectsController controller = new ProgramSubjectsController(programService);
 
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
-                .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
-                    @Override
-                    public boolean supportsParameter(MethodParameter parameter) {
-                        return parameter.getParameterType().equals(CurrentUser.class);
-                    }
-
-                    @Override
-                    public Object resolveArgument(MethodParameter parameter,
-                                                  ModelAndViewContainer mavContainer,
-                                                  NativeWebRequest webRequest,
-                                                  WebDataBinderFactory binderFactory) {
-                        return new CurrentUser(USER_ID, "teacher", false);
-                    }
-                })
+                .setCustomArgumentResolvers(
+                        new TestCurrentUserArgumentResolver(USER_ID)
+                )
                 .setControllerAdvice(new GlobalExceptionHandler(
                         new ErrorCodeHttpStatusResolver(),
                         authorizationDiagnosticService,
                         auditFailureHandler))
                 .build();
+    }
+
+    @Test
+    @DisplayName("Возвращает 200 и lessonsActualTotal/lessonsPlannedTotal для каждого предмета (contains)")
+    void getProgramSubjects_shouldReturnLessonsTotalsForEachSubject() throws Exception {
+        // Порядок элементов гарантирован репозиторием: ORDER BY gl.sortOrder ASC, pgs.sortOrder ASC, pgs.id ASC
+        ProgramGradeSubjectResponse math = new ProgramGradeSubjectResponse(
+                100L, 20L, PROGRAM_ID, 1L, "5 класс", 5, 3L, "Математика", 1, true, 10, 15);
+        ProgramGradeSubjectResponse russian = new ProgramGradeSubjectResponse(
+                101L, 20L, PROGRAM_ID, 1L, "5 класс", 5, 4L, "Русский язык", 2, true, 20, 25);
+        ProgramGradeSubjectResponse literature = new ProgramGradeSubjectResponse(
+                102L, 20L, PROGRAM_ID, 1L, "5 класс", 5, 5L, "Литература", 3, true, 30, 35);
+
+        List<ProgramGradeSubjectResponse> subjects = List.of(math, russian, literature);
+
+        when(programService.getSubjects(PROGRAM_ID, USER_ID)).thenReturn(subjects);
+
+        mockMvc.perform(get("/api/v1/programs/{programId}/subjects", PROGRAM_ID))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$", hasSize(3)))
+                // Поэлементные проверки: каждое значение не null и имеет числовой тип
+                .andExpect(jsonPath("$[*].lessonsActualTotal", everyItem(notNullValue())))
+                .andExpect(jsonPath("$[*].lessonsPlannedTotal", everyItem(notNullValue())))
+                .andExpect(jsonPath("$[*].lessonsActualTotal", everyItem(instanceOf(Number.class))))
+                .andExpect(jsonPath("$[*].lessonsPlannedTotal", everyItem(instanceOf(Number.class))))
+                // Поля имеют ожидаемые числовые значения в порядке, заданном сервисом (sortOrder)
+                .andExpect(jsonPath("$[*].lessonsActualTotal").value(contains(10, 20, 30)))
+                .andExpect(jsonPath("$[*].lessonsPlannedTotal").value(contains(15, 25, 35)))
+                // Дополнительно: точные значения по индексам
+                .andExpect(jsonPath("$[0].lessonsActualTotal", is(10)))
+                .andExpect(jsonPath("$[0].lessonsPlannedTotal", is(15)))
+                .andExpect(jsonPath("$[1].lessonsActualTotal", is(20)))
+                .andExpect(jsonPath("$[1].lessonsPlannedTotal", is(25)))
+                .andExpect(jsonPath("$[2].lessonsActualTotal", is(30)))
+                .andExpect(jsonPath("$[2].lessonsPlannedTotal", is(35)));
+
+        verify(programService).getSubjects(PROGRAM_ID, USER_ID);
     }
 
     @Test
@@ -113,7 +147,10 @@ class ProgramSubjectsControllerTest {
                 .andExpect(jsonPath("$[0].subjectName", is("Математика")))
                 .andExpect(jsonPath("$[0].sortOrder", is(1)))
                 .andExpect(jsonPath("$[0].active", is(true)))
+                // Явная проверка числового типа и значения агрегатов уроков
+                .andExpect(jsonPath("$[0].lessonsActualTotal").isNumber())
                 .andExpect(jsonPath("$[0].lessonsActualTotal", is(7)))
+                .andExpect(jsonPath("$[0].lessonsPlannedTotal").isNumber())
                 .andExpect(jsonPath("$[0].lessonsPlannedTotal", is(10)));
 
         verify(programService).getSubjects(PROGRAM_ID, USER_ID);
@@ -146,5 +183,7 @@ class ProgramSubjectsControllerTest {
                 .andExpect(jsonPath("$.code", is("NOT_FOUND")));
 
         verify(programService).getSubjects(PROGRAM_ID, USER_ID);
+        // При NotFoundException (404) authorizationDiagnosticService и auditFailureHandler не вызываются
+        verifyNoInteractions(authorizationDiagnosticService, auditFailureHandler);
     }
 }

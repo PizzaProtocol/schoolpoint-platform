@@ -100,7 +100,11 @@ describe('useLessonPublishing — серверный lesson.status как ист
   });
 
   it('успешная мутация применяет подтверждённый сервером статус', async () => {
-    const { result } = renderHook(() => useLessonPublishing(1, 1, 'DRAFT'), { wrapper: createWrapper() });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    const { result } = renderHook(() => useLessonPublishing(1, 1, 'DRAFT'), { wrapper });
     expect(result.current.archived).toBe(false);
 
     await act(async () => {
@@ -111,10 +115,19 @@ describe('useLessonPublishing — серверный lesson.status как ист
     expect(result.current.status).toBe('ARCHIVED');
     expect(result.current.archived).toBe(true);
     expect(result.current.published).toBe(false);
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'lessons', 'by-topic', 1, undefined] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'dashboard'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'programs'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'program-grade-subjects'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'topics'] });
   });
 
   it('восстановление отражает актуальный серверный статус', async () => {
-    const { result } = renderHook(() => useLessonPublishing(1, 1, 'ARCHIVED'), { wrapper: createWrapper() });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    const { result } = renderHook(() => useLessonPublishing(1, 1, 'ARCHIVED'), { wrapper });
     expect(result.current.archived).toBe(true);
 
     await act(async () => {
@@ -124,6 +137,11 @@ describe('useLessonPublishing — серверный lesson.status как ист
     expect(result.current.status).toBe('PUBLISHED');
     expect(result.current.archived).toBe(false);
     expect(result.current.published).toBe(true);
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'lessons', 'by-topic', 1, undefined] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'dashboard'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'programs'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'program-grade-subjects'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['content', 'topics'] });
   });
 
   it('ошибка мутации не показывает неподтверждённое сервером состояние', async () => {

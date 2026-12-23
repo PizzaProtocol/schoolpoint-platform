@@ -192,6 +192,7 @@ export const CONTENT_ROUTES = {
   exams:           `${ROUTES.content}/exams` as const,
   suggestions:     `${ROUTES.content}/suggestions` as const,
   history:         `${ROUTES.content}/history` as const,
+  settings:        `${ROUTES.content}/settings` as const,
 } as const;
 
 /**
@@ -352,6 +353,7 @@ export const CONTENT_ROUTE_SEGMENTS = {
   chapters:        'chapters',
   suggestions:     'suggestions',
   history:         'history',
+  settings:        'settings',
 } as const;
 
 /* ═══════════════════════════════════════════════════════════════════════════

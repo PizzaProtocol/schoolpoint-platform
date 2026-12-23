@@ -4,8 +4,10 @@ info:
   version: 1.0.0
   description: |
     Specification for program grade subject responses that include lesson aggregates:
-    `lessonsActualTotal` (actual non-deleted lessons across all non-deleted topics of
-    the subject) and `lessonsPlannedTotal` (sum of effective target lessons per topic:
+    `lessonsActualTotal` (actual lessons across all non-deleted topics of the subject:
+    only non-deleted lessons with `isDeleted = false` and status `DRAFT` or `PUBLISHED`
+    are counted; archived lessons with status `ARCHIVED` and deleted lessons are
+    excluded) and `lessonsPlannedTotal` (sum of effective target lessons per topic:
     topic `targetLessonsCount` override, otherwise user `defaultLessonsPerTopic`,
     otherwise fallback `5`). The current user is required for the calculation; if the
     user is not found the endpoint returns `404 NotFoundException` (no silent fallback).
@@ -295,7 +297,7 @@ paths:
   /program-grade-subjects/{id}:
     get:
       summary: Get program grade subject by ID
-      description: Returns a specific subject assignment in a program with real lessonsActualTotal and lessonsPlannedTotal aggregates calculated for the current user.
+      description: Returns a specific subject assignment in a program with lessonsActualTotal (non-deleted DRAFT and PUBLISHED lessons across non-deleted topics; ARCHIVED and deleted lessons excluded) and lessonsPlannedTotal aggregates calculated for the current user.
       operationId: getProgramGradeSubjectById
       tags:
         - Program Grade Subjects
@@ -473,7 +475,7 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Actual non-deleted lessons across non-deleted topics of the subject
+          description: Actual lessons across non-deleted topics of the subject. Counts only non-deleted lessons (isDeleted = false) with status DRAFT or PUBLISHED; archived lessons (ARCHIVED) and deleted lessons are excluded.
           example: 2
         lessonsPlannedTotal:
           type: integer

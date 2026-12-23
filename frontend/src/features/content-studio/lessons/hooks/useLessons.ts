@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { lessonsApi } from '../api/lessons.api';
 import { lessonKeys } from './lessonKeys';
+import { invalidateLessonAggregateQueries } from './lessonInvalidation';
 import type { Lesson, LessonPatchRequest } from '../types/Lesson';
 import type { ReorderRequest } from '../../../../shared/api/types/Reorder';
 
@@ -37,6 +38,7 @@ export function useCreateLesson(topicId: number) {
     mutationFn: (): Promise<Lesson> => lessonsApi.create(topicId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
   });
 }
@@ -49,6 +51,7 @@ export function usePatchLesson(topicId: number, lessonId: number) {
     onSuccess: (lesson) => {
       queryClient.setQueryData<Lesson>(lessonKeys.detail(topicId, lessonId), lesson);
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
   });
 }
@@ -59,6 +62,38 @@ export function useDeleteLesson(topicId: number) {
     mutationFn: (id: number) => lessonsApi.delete(topicId, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
+    },
+  });
+}
+
+/**
+ * Архивация урока (POST /topics/{topicId}/lessons/{id}/archive).
+ * Урок перестаёт учитываться в lessonsActualTotal / topic.lessonCount,
+ * поэтому помимо списка уроков инвалидируем агрегаты и Dashboard.
+ */
+export function useArchiveLesson(topicId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => lessonsApi.archive(topicId, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
+    },
+  });
+}
+
+/**
+ * Восстановление урока из архива (POST /topics/{topicId}/lessons/{id}/restore).
+ * Урок снова учитывается в агрегатах — инвалидируем список и агрегатные запросы.
+ */
+export function useRestoreLesson(topicId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => lessonsApi.restore(topicId, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
   });
 }
@@ -70,6 +105,7 @@ export function useMoveLesson(topicId: number, targetTopicId: number) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(targetTopicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
   });
 }
@@ -80,6 +116,7 @@ export function useReorderLessons(topicId: number) {
     mutationFn: (data: ReorderRequest) => lessonsApi.reorder(topicId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: lessonKeys.list(topicId) });
+      invalidateLessonAggregateQueries(queryClient);
     },
   });
 }

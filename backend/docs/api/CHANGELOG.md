@@ -16,7 +16,7 @@
 - `POST /api/v1/program-grade-subjects` и `PUT /api/v1/program-grade-subjects/{id}` — ответ обогащается агрегатами;
 - `GET /api/v1/program-grade-subjects/{id}` — карточка назначения предмета; `currentUser.userId()` передаётся в расчёт агрегатов.
 
-`lessonsActualTotal` — фактическое число не удалённых уроков по не удалённым темам предмета.
+`lessonsActualTotal` — фактическое число уроков по не удалённым темам предмета: учитываются только не удалённые уроки (`isDeleted = false`) со статусами `DRAFT` и `PUBLISHED`; архивные (`ARCHIVED`) и удалённые уроки не включаются.
 `lessonsPlannedTotal` — сумма эффективных целей по темам (`targetLessonsCount` темы → `user.defaultLessonsPerTopic` → fallback `5`).
 
 ### Новые эндпоинты

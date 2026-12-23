@@ -93,7 +93,7 @@ export const SubjectSelector: React.FC<SubjectSelectorProps> = ({
         setSearchInput('');
         onChange(next?.id ?? null);
       }}
-      inputValue={focused ? searchInput : (selectedOption?.name ?? searchInput)}
+      inputValue={selectedOption ? selectedOption.name : focused ? searchInput : ''}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onInputChange={(_event, next, reason) => {

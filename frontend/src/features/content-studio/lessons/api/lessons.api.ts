@@ -39,6 +39,16 @@ export const lessonsApi = {
     return apiClient.delete(API_ENDPOINTS.content.topicLesson(topicId, id)).then(() => undefined);
   },
 
+  /** POST /topics/{topicId}/lessons/{id}/archive — PUBLISHED → ARCHIVED. */
+  archive: (topicId: number, id: number): Promise<Lesson> => {
+    return apiClient.post<Lesson>(API_ENDPOINTS.content.lessonArchive(topicId, id));
+  },
+
+  /** POST /topics/{topicId}/lessons/{id}/restore — ARCHIVED → PUBLISHED/DRAFT. */
+  restore: (topicId: number, id: number): Promise<Lesson> => {
+    return apiClient.post<Lesson>(API_ENDPOINTS.content.lessonRestore(topicId, id));
+  },
+
   reorder: (topicId: number, request: ReorderRequest): Promise<void> => {
     return apiClient.post(
       API_ENDPOINTS.content.topicLessonsReorder(topicId),

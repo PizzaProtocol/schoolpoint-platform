@@ -14,6 +14,7 @@ import ru.ildar.schoolpoint.common.exception.NotFoundException;
 import ru.ildar.schoolpoint.education.application.dto.ProgramGradeSubjectResponse;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGradeSubject;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
+import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.user.entity.UserEntity;
@@ -50,8 +51,10 @@ class ProgramGradeSubjectAggregateServiceTest {
 
     @BeforeEach
     void setUp() {
+        AggregateCalculationService aggregateCalculationService = new AggregateCalculationService(
+                topicRepository, lessonRepository, TopicTargetResolver.DEFAULT_TARGET_LESSONS);
         service = new ProgramGradeSubjectAggregateService(
-                topicRepository, lessonRepository, new ProgramTargetUserResolver(userRepository));
+                aggregateCalculationService, new ProgramTargetUserResolver(userRepository));
     }
 
     @Test
@@ -106,6 +109,26 @@ class ProgramGradeSubjectAggregateServiceTest {
         ArgumentCaptor<List<Long>> topicIdsCaptor = ArgumentCaptor.forClass(List.class);
         verify(lessonRepository, times(1)).countByTopicIdsGrouped(topicIdsCaptor.capture());
         assertThat(topicIdsCaptor.getValue()).containsExactlyInAnyOrder(101L, 102L);
+    }
+
+    @Test
+    @DisplayName("ARCHIVED-only topic omitted by countByTopicIdsGrouped contributes 0 to lessonsActualTotal")
+    void enrich_archivedOnlyTopicNotCountedInActual() {
+        ProgramGradeSubjectResponse response = response(1L);
+        Topic draftTopic = topic(101L, null, 1L);
+        Topic archivedOnlyTopic = topic(102L, null, 1L);
+
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(new UserEntity()));
+        when(topicRepository.findByProgramGradeSubjectIdInAndIsDeletedFalse(List.of(1L)))
+                .thenReturn(List.of(draftTopic, archivedOnlyTopic));
+        // Repository returns only DRAFT + PUBLISHED counts; archived-only 102L has no row.
+        when(lessonRepository.countByTopicIdsGrouped(List.of(101L, 102L)))
+                .thenReturn(List.<Object[]>of(new Object[]{101L, 2L}));
+
+        ProgramGradeSubjectResponse enriched = service.enrich(response, USER_ID);
+
+        assertThat(enriched.getLessonsActualTotal()).isEqualTo(2);
+        assertThat(enriched.getLessonsPlannedTotal()).isEqualTo(10); // 5 + 5
     }
 
     private static ProgramGradeSubjectResponse response(Long id) {

@@ -1,17 +1,19 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Typography, Button, IconButton, Chip, Skeleton, Card,
   Alert, CircularProgress, ButtonBase, Tooltip,
+  ToggleButton, ToggleButtonGroup,
 } from '@mui/material';
 import {
   Add as AddIcon, DeleteOutline as DeleteIcon,
   MenuBook as MenuBookIcon, ChevronRight as ChevronRightIcon,
+  Unarchive as RestoreIcon,
 } from '@mui/icons-material';
 import { useTopicDetail } from '../../topics/hooks/useTopics';
 import { TopicPicker } from '../../topics/components/TopicPicker';
 import { formatAcademicHours } from '../../../../shared/utils/formatters';
-import { useLessons, useCreateLesson, useDeleteLesson } from '../../lessons/hooks/useLessons';
+import { useLessons, useCreateLesson, useDeleteLesson, useRestoreLesson } from '../../lessons/hooks/useLessons';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
 import { contentLessonEditRoute, contentLessonRoute } from '../../../../app/router/routes';
 import { PermissionCode, usePermissions } from '@/shared/rbac';
@@ -28,6 +30,8 @@ const LESSON_STATUS_LABELS: Record<LessonStatus, string> = {
   PUBLISHED: 'Опубликован',
   ARCHIVED: 'Архив',
 };
+
+type LessonListMode = 'active' | 'archived';
 
 /** Fallback для нулевого названия (null title — валидное состояние Draft). */
 const UNTITLED_LESSON_LABEL = 'Без названия';
@@ -76,6 +80,7 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { hasPermission } = usePermissions();
+  const prevContextRef = useRef<{ programId: number | null; gradeId: number | null; subjectId: number | null } | null>(null);
 
   // --- URL-derived state (Single Source of Truth) ---------------------------
 
@@ -86,7 +91,51 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
   }, [locked, searchParams]);
 
-  const { data: urlTopic } = useTopicDetail(context, urlTopicId ?? 0, { enabled: urlTopicId != null });
+  const { data: urlTopic, isError: topicDetailError } = useTopicDetail(
+    context,
+    urlTopicId ?? 0,
+    { enabled: urlTopicId != null },
+  );
+
+  /**
+   * Если тема по topicId из URL не найдена (удалена, не принадлежит предмету,
+   * или бэкенд вернул ошибку) — сбрасываем topicId из URL, чтобы селектор
+   * показал плейсхолдер, а не застрял на несуществующем значении.
+   */
+  useEffect(() => {
+    if (urlTopicId != null && topicDetailError) {
+      const params = new URLSearchParams(searchParams);
+      params.delete('topicId');
+      setSearchParams(params, { replace: true });
+    }
+  }, [urlTopicId, topicDetailError, searchParams, setSearchParams]);
+
+  /**
+   * При смене учебного контекста (предмет/класс/программа) сбрасываем topicId
+   * из URL, чтобы не пытаться открыть чужую тему в новом предмете.
+   * Срабатывает только при реальном изменении контекста — не при первом монтировании.
+   */
+  useEffect(() => {
+    const current = {
+      programId: context.programId ?? null,
+      gradeId: context.gradeId ?? null,
+      subjectId: context.subjectId ?? null,
+    };
+    if (prevContextRef.current === null) {
+      prevContextRef.current = current;
+      return;
+    }
+    const changed =
+      current.programId !== prevContextRef.current.programId ||
+      current.gradeId !== prevContextRef.current.gradeId ||
+      current.subjectId !== prevContextRef.current.subjectId;
+    if (!locked && changed && urlTopicId != null) {
+      const params = new URLSearchParams(searchParams);
+      params.delete('topicId');
+      setSearchParams(params, { replace: true });
+    }
+    prevContextRef.current = current;
+  }, [context.programId, context.gradeId, context.subjectId, locked, searchParams, setSearchParams, urlTopicId]);
 
   const selectedTopic = locked ? (topic ?? null) : (urlTopic ?? null);
   const selectedTopicId = locked
@@ -98,17 +147,41 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
   const { data: lessons, isLoading, error: lessonsError } = useLessons(selectedTopicId);
   const createLesson = useCreateLesson(selectedTopicId ?? 0);
   const deleteLesson = useDeleteLesson(selectedTopicId ?? 0);
+  const restoreLesson = useRestoreLesson(selectedTopicId ?? 0);
 
   // --- UI state ------------------------------------------------------------
 
+  const [lessonListMode, setLessonListMode] = useState<LessonListMode>('active');
   const [createError, setCreateError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [deleteLessonTarget, setDeleteLessonTarget] = useState<Lesson | null>(null);
+
+  // При смене темы всегда показываем основной (неархивный) список.
+  useEffect(() => {
+    setLessonListMode('active');
+    setRestoreError(null);
+  }, [selectedTopicId]);
 
   // --- Derived -------------------------------------------------------------
 
-  const lessonList = lessons ?? [];
-  const hasLessons = lessonList.length > 0;
+  const lessonList = useMemo(() => lessons ?? [], [lessons]);
+  // Архивные уроки по умолчанию скрыты из основного списка и счётчика «Уроки (N)».
+  const activeLessons = useMemo(
+    () => lessonList.filter((lesson) => lesson.status !== 'ARCHIVED'),
+    [lessonList],
+  );
+  const archivedLessons = useMemo(
+    () => lessonList.filter((lesson) => lesson.status === 'ARCHIVED'),
+    [lessonList],
+  );
+  const isArchivedMode = lessonListMode === 'archived';
+  const visibleLessons = isArchivedMode ? archivedLessons : activeLessons;
+  const hasLessons = activeLessons.length > 0;
+  const showModeToggle = selectedTopicId != null
+    && !isLoading
+    && !lessonsError
+    && (activeLessons.length > 0 || archivedLessons.length > 0);
 
   // --- Granular permissions ------------------------------------------------
 
@@ -117,12 +190,15 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
     && hasPermission(PermissionCode.LESSON_CREATE);
   const canEdit = !readOnly && hasPermission(PermissionCode.LESSON_EDIT);
   const canDelete = !readOnly && hasPermission(PermissionCode.LESSON_DELETE);
+  const canRestore = !readOnly && hasPermission(PermissionCode.LESSON_RESTORE);
 
   // --- Handlers ------------------------------------------------------------
 
   const handleTopicChange = useCallback((next: Topic | null) => {
     setCreateError(null);
     setDeleteError(null);
+    setRestoreError(null);
+    setLessonListMode('active');
 
     const params = new URLSearchParams(searchParams);
     if (next) {
@@ -163,20 +239,32 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
     });
   }, [deleteLessonTarget, deleteLesson]);
 
+  const handleRestoreLesson = useCallback((lesson: Lesson) => {
+    if (selectedTopicId == null || restoreLesson.isPending) return;
+    setRestoreError(null);
+    restoreLesson.mutate(lesson.id, {
+      onError: (error) => {
+        setRestoreError(error instanceof Error ? error.message : 'Не удалось восстановить урок. Попробуйте ещё раз.');
+      },
+    });
+  }, [selectedTopicId, restoreLesson]);
+
   // --- Render --------------------------------------------------------------
 
   return (
     <Card variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
       {/* Header */}
       <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Уроки</Typography>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+          {isArchivedMode ? 'Архив' : 'Уроки'}
+        </Typography>
         <Typography
           variant="body2"
           component="span"
           color="text.secondary"
           sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
         >
-          ({lessonList.length})
+          ({isArchivedMode ? archivedLessons.length : activeLessons.length})
         </Typography>
         {estimatedHours != null && hasLessons && (
           <Chip
@@ -218,6 +306,24 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
         </Box>
       )}
 
+      {/* Restore error */}
+      {restoreError && (
+        <Box sx={{ px: 2, pb: 1.5 }}>
+          <Alert severity="error" onClose={() => setRestoreError(null)} sx={{ '& .MuiAlert-message': { width: '100%' } }}>
+            {restoreError}
+          </Alert>
+        </Box>
+      )}
+
+      {/* Topic not found error */}
+      {topicDetailError && urlTopicId != null && (
+        <Box sx={{ px: 2, pb: 1.5 }}>
+          <Alert severity="error" sx={{ '& .MuiAlert-message': { width: '100%' } }}>
+            Тема не найдена. Возможно, она была удалена или не относится к выбранному предмету.
+          </Alert>
+        </Box>
+      )}
+
       {/* Topic picker (always visible in unlocked mode) */}
       {!locked && (
         <Box sx={{ px: 2, pb: 1 }}>
@@ -226,6 +332,30 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
             value={selectedTopic}
             onChange={handleTopicChange}
           />
+        </Box>
+      )}
+
+      {/* Active / archived filter — in the same ToggleButtonGroup style as TopicsListPage */}
+      {showModeToggle && (
+        <Box sx={{ px: 2, pb: 1.25, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={lessonListMode}
+            onChange={(_event, value: LessonListMode | null) => {
+              if (value == null) return;
+              setLessonListMode(value);
+              setRestoreError(null);
+            }}
+            aria-label="Фильтр уроков по архиву"
+          >
+            <ToggleButton value="active" sx={{ textTransform: 'none', px: 1.5 }}>
+              Активные
+            </ToggleButton>
+            <ToggleButton value="archived" sx={{ textTransform: 'none', px: 1.5 }}>
+              Архив ({archivedLessons.length})
+            </ToggleButton>
+          </ToggleButtonGroup>
         </Box>
       )}
 
@@ -252,26 +382,37 @@ export const LessonSection: React.FC<LessonSectionProps> = ({
           <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
             <Typography variant="body2">Выберите тему, чтобы увидеть её уроки</Typography>
           </Box>
-        ) : !hasLessons ? (
+        ) : visibleLessons.length === 0 ? (
           <Box sx={{ px: 2, py: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <MenuBookIcon sx={{ fontSize: 20, color: 'text.disabled', flexShrink: 0 }} />
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.4 }}>
-                Пока нет уроков
+                {isArchivedMode
+                  ? 'Архивных уроков нет'
+                  : archivedLessons.length > 0
+                    ? 'Нет активных уроков'
+                    : 'Пока нет уроков'}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.4, mt: 0.25 }}>
-                Создайте первый урок для этой темы.
+                {isArchivedMode
+                  ? 'Восстановленные из архива уроки снова появятся в основном списке.'
+                  : archivedLessons.length > 0
+                    ? `Архивные уроки доступны в разделе «Архив» (${archivedLessons.length}).`
+                    : 'Создайте первый урок для этой темы.'}
               </Typography>
             </Box>
           </Box>
         ) : (
           <Box sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-            {lessonList.map((lesson) => (
+            {visibleLessons.map((lesson) => (
               <LessonRow
                 key={lesson.id}
                 lesson={lesson}
                 canEdit={canEdit}
                 canDelete={canDelete}
+                canRestore={canRestore}
+                restorePending={restoreLesson.isPending}
+                onRestore={() => handleRestoreLesson(lesson)}
                 onDelete={() => setDeleteLessonTarget(lesson)}
               />
             ))}
@@ -307,6 +448,9 @@ interface LessonRowProps {
   readonly lesson: Lesson;
   readonly canEdit: boolean;
   readonly canDelete: boolean;
+  readonly canRestore: boolean;
+  readonly restorePending: boolean;
+  readonly onRestore: () => void;
   readonly onDelete: () => void;
 }
 
@@ -318,7 +462,9 @@ interface LessonRowProps {
  * Используется {@link ButtonBase} для семантической интерактивности
  * и клавиатурной доступности (Tab, Enter, Space).
  */
-const LessonRow: React.FC<LessonRowProps> = ({ lesson, canEdit, canDelete, onDelete }) => {
+const LessonRow: React.FC<LessonRowProps> = ({
+  lesson, canEdit, canDelete, canRestore, restorePending, onRestore, onDelete,
+}) => {
   const navigate = useNavigate();
   const title = lesson.title ?? UNTITLED_LESSON_LABEL;
   const activitiesCount = lesson.activities?.length ?? 0;
@@ -397,8 +543,23 @@ const LessonRow: React.FC<LessonRowProps> = ({ lesson, canEdit, canDelete, onDel
       </ButtonBase>
 
       {/* Action buttons */}
-      {(canEdit || canDelete) && (
+      {(canEdit || canDelete || (canRestore && lesson.status === 'ARCHIVED')) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pr: 1, flexShrink: 0 }}>
+          {canRestore && lesson.status === 'ARCHIVED' && (
+            <Tooltip title={restorePending ? 'Восстановление…' : 'Восстановить урок из архива'} placement="top">
+              <span>
+                <IconButton
+                  size="small"
+                  color="primary"
+                  aria-label={`Восстановить урок: ${title}`}
+                  disabled={restorePending}
+                  onClick={(e) => { e.stopPropagation(); onRestore(); }}
+                >
+                  <RestoreIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          )}
           {canDelete && (
             <Tooltip
               title={hasActivities ? 'Сначала удалите активности из урока' : 'Удалить урок'}

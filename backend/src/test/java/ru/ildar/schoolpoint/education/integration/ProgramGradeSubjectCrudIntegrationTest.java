@@ -205,16 +205,21 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
     }
 
     private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder) {
+        return insertLesson(topicId, userId, isDeleted, sortOrder, "DRAFT");
+    }
+
+    private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder, String status) {
         String code = "l-" + uniqueCode();
         em.createNativeQuery("""
             INSERT INTO lesson (topic_id, code, title, sort_order, status, current_version, is_deleted,
                                 version, created_by, updated_by, created_at, updated_at)
-            VALUES (:topicId, :code, 'Lesson', :sortOrder, 'DRAFT', 1, :isDeleted,
+            VALUES (:topicId, :code, 'Lesson', :sortOrder, :status, 1, :isDeleted,
                     0, :userId, :userId, NOW(), NOW())
             """)
             .setParameter("topicId", topicId)
             .setParameter("code", code)
             .setParameter("sortOrder", sortOrder)
+            .setParameter("status", status)
             .setParameter("isDeleted", isDeleted)
             .setParameter("userId", userId)
             .executeUpdate();
@@ -237,6 +242,7 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
      *   <li>topicOverride (target=10) → planned = 10, 1 actual урок</li>
      *   <li>deletedTopic (isDeleted=true) → исключён, его урок не считается</li>
      *   <li>один удалённый урок в topicDefault → исключён из actual</li>
+     *   <li>архивные (ARCHIVED) уроки в темах → исключены из actual</li>
      * </ul>
      * Ожидаемый результат: lessonsActualTotal = 3, lessonsPlannedTotal = 17.
      */
@@ -247,12 +253,14 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
         Long topicOverride = insertTopic(pgsId, userId, false, 10);    // planned = override 10
         Long deletedTopic = insertTopic(pgsId, userId, true, 20);      // excluded (isDeleted=true)
 
-        // topicDefault: 2 неудалённых урока + 1 удалённый (исключён из actual)
+        // topicDefault: 2 неудалённых урока + 1 удалённый + 1 архивный (исключены из actual)
         insertLesson(topicDefault, userId, false, 1);
         insertLesson(topicDefault, userId, false, 2);
         insertLesson(topicDefault, userId, true, 3);
-        // topicOverride: 1 неудалённый урок
+        insertLesson(topicDefault, userId, false, 4, "ARCHIVED");
+        // topicOverride: 1 неудалённый урок + 1 архивный (исключён из actual)
         insertLesson(topicOverride, userId, false, 1);
+        insertLesson(topicOverride, userId, false, 2, "ARCHIVED");
         // deletedTopic: урок исключён, так как тема удалена
         insertLesson(deletedTopic, userId, false, 1);
 
@@ -273,12 +281,13 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
         Long topic1 = insertTopic(pgsId, userId, false, null);   // topic 1: planned = defaultLessonsPerTopic
         Long topic2 = insertTopic(pgsId, userId, false, overrideTarget); // topic 2: planned = overrideTarget
 
-        // topic 1: 2 actual урока; topic 2: 1 actual урок → actual = 3
+        // topic 1: 2 actual урока + 1 архивный (исключён); topic 2: 1 actual урок → actual = 3
         // planned topic 1 = defaultLessonsPerTopic пользователя
         // planned topic 2 = overrideTarget
         // planned total = defaultLessonsPerTopic + overrideTarget
         insertLesson(topic1, userId, false, 1);
         insertLesson(topic1, userId, false, 2);
+        insertLesson(topic1, userId, false, 3, "ARCHIVED");
         insertLesson(topic2, userId, false, 1);
 
         em.flush();
@@ -471,7 +480,8 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
         Long pgsId = createSubjectViaApi(subjectId, 3, true);
 
         seedThreeTopicsWithLessons(pgsId, userId);
-        // Expected: actual = 2 (topicDefault) + 1 (topicOverride) = 3
+        // Expected: actual = 2 (topicDefault, DRAFT) + 1 (topicOverride, PUBLISHED) = 3;
+        // ARCHIVED and deleted lessons are excluded.
         //           planned = 7 (topicDefault, user default) + 10 (topicOverride override) = 17
         mockMvc.perform(get("/api/v1/program-grade-subjects/{id}", pgsId)
                 .header("Authorization", bearer(adminToken)))
@@ -479,6 +489,27 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
             .andExpect(jsonPath("$.id").value(pgsId))
             .andExpect(jsonPath("$.lessonsActualTotal").value(3))
             .andExpect(jsonPath("$.lessonsPlannedTotal").value(17));
+    }
+
+    @Test
+    void getById_countsDraftAndPublished_excludesArchivedAndDeleted() throws Exception {
+        Long userId = insertUser();
+        Long subjectId = insertSubject();
+        Long pgsId = createSubjectViaApi(subjectId, 3, true);
+        Long topic = insertTopic(pgsId, userId, false, null);
+
+        insertLesson(topic, userId, false, 1, "DRAFT");
+        insertLesson(topic, userId, false, 2, "PUBLISHED");
+        insertLesson(topic, userId, false, 3, "ARCHIVED");     // excluded
+        insertLesson(topic, userId, true, 4, "PUBLISHED");     // excluded (deleted)
+        em.flush();
+        em.clear();
+
+        mockMvc.perform(get("/api/v1/program-grade-subjects/{id}", pgsId)
+                .header("Authorization", bearer(adminToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lessonsActualTotal").value(2))
+            .andExpect(jsonPath("$.lessonsPlannedTotal").value(5));
     }
 
     /**
@@ -676,7 +707,9 @@ class ProgramGradeSubjectCrudIntegrationTest extends BaseIntegrationTest {
         insertLesson(topicDefault, userId, false, 1);
         insertLesson(topicDefault, userId, false, 2);
         insertLesson(topicDefault, userId, true, 3);                       // deleted lesson excluded
+        insertLesson(topicDefault, userId, false, 4, "ARCHIVED");          // archived lesson excluded
         insertLesson(topicOverride, userId, false, 1);
+        insertLesson(topicOverride, userId, false, 2, "ARCHIVED");         // archived lesson excluded
         insertLesson(deletedTopic, userId, false, 1);                      // deleted topic excluded
 
         em.flush();

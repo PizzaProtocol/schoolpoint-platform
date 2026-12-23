@@ -9,15 +9,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.education.application.dto.ProgramGradeSubjectResponse;
+import ru.ildar.schoolpoint.education.application.dto.TopicResponse;
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.Topic;
 import ru.ildar.schoolpoint.support.BaseIntegrationTest;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,6 +71,15 @@ class ProgramServiceGetSubjectsIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private ProgramService programService;
+
+    @Autowired
+    private AggregateCalculationService aggregateCalculationService;
+
+    @Autowired
+    private ProgramTargetUserResolver programTargetUserResolver;
+
+    @Autowired
+    private TopicQueryService topicQueryService;
 
     private Long userId;
     private Long educationSystemId;
@@ -213,14 +225,19 @@ class ProgramServiceGetSubjectsIntegrationTest extends BaseIntegrationTest {
     }
 
     private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder) {
+        return insertLesson(topicId, userId, isDeleted, sortOrder, "DRAFT");
+    }
+
+    private Long insertLesson(Long topicId, Long userId, boolean isDeleted, int sortOrder, String status) {
         String code = "lesson-" + (++seq);
         em.createNativeQuery("""
             INSERT INTO lesson (topic_id, code, title, sort_order, status, current_version, is_deleted, version, created_by, updated_by, created_at, updated_at)
-            VALUES (:topicId, :code, 'Lesson', :sortOrder, 'DRAFT', 1, :isDeleted, 0, :userId, :userId, NOW(), NOW())
+            VALUES (:topicId, :code, 'Lesson', :sortOrder, :status, 1, :isDeleted, 0, :userId, :userId, NOW(), NOW())
             """)
             .setParameter("topicId", topicId)
             .setParameter("code", code)
             .setParameter("sortOrder", sortOrder)
+            .setParameter("status", status)
             .setParameter("isDeleted", isDeleted)
             .setParameter("userId", userId)
             .executeUpdate();
@@ -286,8 +303,10 @@ class ProgramServiceGetSubjectsIntegrationTest extends BaseIntegrationTest {
 
         insertLesson(topic1, userId, false, 1);
         insertLesson(topic1, userId, false, 2);
-        insertLesson(topic1, userId, true, 3);                         // deleted, must be excluded
+        insertLesson(topic1, userId, false, 3, "ARCHIVED");            // archived, must be excluded
+        insertLesson(topic1, userId, true, 4);                         // deleted, must be excluded
         insertLesson(topic2, userId, false, 1);
+        insertLesson(topic2, userId, false, 2, "ARCHIVED");            // archived, must be excluded
         insertLesson(deletedTopic, userId, false, 1);                  // belongs to deleted topic
 
         // Subject 2: default target (5) + override (3), 1 active lesson + deleted lesson
@@ -297,7 +316,8 @@ class ProgramServiceGetSubjectsIntegrationTest extends BaseIntegrationTest {
         Long topic4 = insertTopic(pgs2, userId, false, 3);             // planned 3
 
         insertLesson(topic3, userId, false, 1);
-        insertLesson(topic3, userId, true, 2);                         // deleted, must be excluded
+        insertLesson(topic3, userId, false, 2, "ARCHIVED");            // archived, must be excluded
+        insertLesson(topic3, userId, true, 3);                         // deleted, must be excluded
 
         em.flush();
         em.clear();
@@ -318,7 +338,7 @@ class ProgramServiceGetSubjectsIntegrationTest extends BaseIntegrationTest {
         assertThat(first.getGradeLevelId()).isEqualTo(gradeLevelId);
         assertThat(first.getSubjectId()).isEqualTo(subject1Id);
         assertThat(first.getSubjectName()).startsWith("Math");
-        assertThat(first.getLessonsActualTotal()).isEqualTo(3); // 2 + 1; deleted lesson/topic ignored
+        assertThat(first.getLessonsActualTotal()).isEqualTo(3); // 2 + 1; archived/deleted lesson/topic ignored
         assertThat(first.getLessonsPlannedTotal()).isEqualTo(15); // 5 + 10; deleted topic ignored
 
         ProgramGradeSubjectResponse second = responses.get(1);
@@ -326,13 +346,120 @@ class ProgramServiceGetSubjectsIntegrationTest extends BaseIntegrationTest {
         assertThat(second.getProgramId()).isEqualTo(programId);
         assertThat(second.getSubjectId()).isEqualTo(subject2Id);
         assertThat(second.getSubjectName()).startsWith("Physics");
-        assertThat(second.getLessonsActualTotal()).isEqualTo(1); // deleted lesson ignored
+        assertThat(second.getLessonsActualTotal()).isEqualTo(1); // archived/deleted lessons ignored
         assertThat(second.getLessonsPlannedTotal()).isEqualTo(8); // 5 + 3
 
         assertThat(statements)
                 .as("getSubjects(programId, userId) must use the fixed batch query count "
                         + "(program + subjects + user + topics + lesson counts)")
                 .isEqualTo(EXPECTED_GET_SUBJECTS_STATEMENTS);
+    }
+
+    @Test
+    @DisplayName("ProgramService.getSubjects matches AggregateCalculationService aggregates on same fixtures")
+    void getSubjects_matchesAggregateCalculationService_includingOverridesAndDeletedRecords() {
+        // Subject 1: default target, override target, deleted topic; active + deleted lessons
+        Long subject1Id = insertSubject(subjectTypeId, "Consistency Math " + seq);
+        Long pgs1 = insertProgramGradeSubject(programGradeId, subject1Id, 1, userId);
+        Long topicDefault = insertTopic(pgs1, userId, false, null);      // planned 5
+        Long topicOverride = insertTopic(pgs1, userId, false, 10);       // planned 10
+        Long deletedTopic = insertTopic(pgs1, userId, true, 20);         // excluded
+        insertLesson(topicDefault, userId, false, 1);
+        insertLesson(topicDefault, userId, false, 2);
+        insertLesson(topicDefault, userId, false, 3, "ARCHIVED");       // archived lesson excluded
+        insertLesson(topicDefault, userId, true, 4);                    // deleted lesson excluded
+        insertLesson(topicOverride, userId, false, 1);
+        insertLesson(topicOverride, userId, false, 2, "ARCHIVED");      // archived lesson excluded
+        insertLesson(deletedTopic, userId, false, 1);                    // topic deleted, excluded
+
+        // Subject 2: default target + override target; active + deleted lessons
+        Long subject2Id = insertSubject(subjectTypeId, "Consistency Physics " + seq);
+        Long pgs2 = insertProgramGradeSubject(programGradeId, subject2Id, 2, userId);
+        Long topic3 = insertTopic(pgs2, userId, false, null);            // planned 5
+        Long topic4 = insertTopic(pgs2, userId, false, 3);               // planned 3
+        insertLesson(topic3, userId, false, 1);
+        insertLesson(topic3, userId, false, 2, "ARCHIVED");              // archived lesson excluded
+        insertLesson(topic3, userId, true, 3);                           // deleted lesson excluded
+
+        em.flush();
+        em.clear();
+
+        List<ProgramGradeSubjectResponse> responses = programService.getSubjects(programId, userId);
+        Map<Long, AggregateCalculationService.SubjectAggregate> direct =
+                aggregateCalculationService.calculate(
+                        List.of(pgs1, pgs2),
+                        programTargetUserResolver.resolve(userId)
+                );
+
+        assertThat(responses).hasSize(2);
+        for (ProgramGradeSubjectResponse response : responses) {
+            AggregateCalculationService.SubjectAggregate expected = direct.get(response.getId());
+            assertThat(expected).isNotNull();
+            assertThat(response.getLessonsActualTotal()).isEqualTo(expected.actual());
+            assertThat(response.getLessonsPlannedTotal()).isEqualTo(expected.planned());
+        }
+        // Explicit shared contract values: deleted topic/lessons excluded, overrides respected
+        assertThat(responses.get(0).getLessonsActualTotal()).isEqualTo(3);  // 2 + 1 (draft + published)
+        assertThat(responses.get(0).getLessonsPlannedTotal()).isEqualTo(15); // 5 + 10
+        assertThat(responses.get(1).getLessonsActualTotal()).isEqualTo(1); // only published active lesson
+        assertThat(responses.get(1).getLessonsPlannedTotal()).isEqualTo(8);  // 5 + 3
+    }
+
+    @Test
+    @DisplayName("topic.lessonCount and subject.lessonsActualTotal return the same value on the same mixed-status fixture")
+    void topicLessonCountAndSubjectActualTotal_areEqualOnSameFixture() {
+        Long subjectId = insertSubject(subjectTypeId, "Counter Consistency " + seq);
+        Long pgsId = insertProgramGradeSubject(programGradeId, subjectId, 1, userId);
+        Long topicId = insertTopic(pgsId, userId, false, null);
+
+        // Same topic: DRAFT + PUBLISHED counted; ARCHIVED + deleted must be excluded.
+        insertLesson(topicId, userId, false, 1, "DRAFT");
+        insertLesson(topicId, userId, false, 2, "PUBLISHED");
+        insertLesson(topicId, userId, false, 3, "ARCHIVED");
+        insertLesson(topicId, userId, true, 4, "PUBLISHED");
+
+        em.flush();
+        em.clear();
+
+        TopicResponse groupedTopicResponse = topicQueryService
+                .findTopics(pgsId, null, null, PageRequest.of(0, 20))
+                .getContent()
+                .get(0);
+        TopicResponse singleTopicResponse = topicQueryService.findById(pgsId, topicId);
+        ProgramGradeSubjectResponse subjectResponse = programService
+                .getSubjects(programId, userId)
+                .get(0);
+
+        assertThat(groupedTopicResponse.getId()).isEqualTo(topicId);
+        assertThat(groupedTopicResponse.getLessonCount()).isEqualTo(2);
+        assertThat(singleTopicResponse.getLessonCount()).isEqualTo(2);
+        assertThat(subjectResponse.getLessonsActualTotal())
+                .isEqualTo(groupedTopicResponse.getLessonCount());
+        assertThat(subjectResponse.getLessonsActualTotal())
+                .isEqualTo(singleTopicResponse.getLessonCount());
+    }
+
+    @Test
+    @DisplayName("getSubjects counts only DRAFT and PUBLISHED lessons; ARCHIVED and deleted excluded")
+    void getSubjects_excludesArchivedAndDeletedLessonsFromActualTotal() {
+        Long subjectId = insertSubject(subjectTypeId, "Archive Filter " + seq);
+        Long pgsId = insertProgramGradeSubject(programGradeId, subjectId, 1, userId);
+        Long topic = insertTopic(pgsId, userId, false, null);
+
+        insertLesson(topic, userId, false, 1, "DRAFT");
+        insertLesson(topic, userId, false, 2, "PUBLISHED");
+        insertLesson(topic, userId, false, 3, "ARCHIVED");     // excluded
+        insertLesson(topic, userId, true, 4, "PUBLISHED");     // excluded (deleted)
+
+        em.flush();
+        em.clear();
+
+        List<ProgramGradeSubjectResponse> responses = programService.getSubjects(programId, userId);
+
+        assertThat(responses).hasSize(1);
+        assertThat(responses.get(0).getId()).isEqualTo(pgsId);
+        assertThat(responses.get(0).getLessonsActualTotal()).isEqualTo(2); // DRAFT + PUBLISHED
+        assertThat(responses.get(0).getLessonsPlannedTotal()).isEqualTo(5); // default target
     }
 
     @Test

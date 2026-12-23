@@ -20,6 +20,7 @@ import ru.ildar.schoolpoint.education.application.dto.ProgramUpdateRequest;
 import ru.ildar.schoolpoint.education.application.mapper.ProgramMapper;
 import ru.ildar.schoolpoint.education.domain.model.Program;
 import ru.ildar.schoolpoint.education.domain.model.ProgramGrade;
+import ru.ildar.schoolpoint.education.domain.service.TopicTargetResolver;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationProgramRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationTopicRepository;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
@@ -29,6 +30,7 @@ import ru.ildar.schoolpoint.education.infrastructure.repository.ProgramGradeSubj
 import ru.ildar.schoolpoint.dictionary.gradelevel.mapper.GradeLevelMapper;
 import ru.ildar.schoolpoint.dictionary.gradelevel.repository.GradeLevelRepository;
 import ru.ildar.schoolpoint.subjects.repository.SubjectRepository;
+import ru.ildar.schoolpoint.user.entity.UserEntity;
 
 import java.util.Optional;
 
@@ -91,8 +93,12 @@ class ProgramServiceArchiveRestoreTest {
                 educationSystemRepository, gradeLevelRepository, gradeLevelMapper,
                 subjectRepository, new ProgramTargetUserResolver(userRepository), programMapper, programStructureService,
                 mock(ProgramDraftFactory.class), audit, programValidationService,
-                mock(TopicQueryService.class), mock(ProgramGradeSubjectAggregateService.class)
+                mock(TopicQueryService.class), mock(ProgramGradeSubjectAggregateService.class),
+                new AggregateCalculationService(topicRepository, lessonRepository,
+                        TopicTargetResolver.DEFAULT_TARGET_LESSONS)
         );
+
+        lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(new UserEntity()));
 
         auditDsl = mock(AuditDsl.class);
         lenient().when(audit.record()).thenReturn(auditDsl);

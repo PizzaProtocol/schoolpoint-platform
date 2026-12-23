@@ -53,14 +53,16 @@ export const topicsApi = {
   },
 
   /**
-   * Update topic in ProgramGradeSubject context.
+   * Partially update topic in ProgramGradeSubject context.
+   * Update uses PATCH with full metadata payload; targetLessonsCount: null explicitly
+   * resets the override to null.
    */
   updateBySubject: (
     programGradeSubjectId: number,
     topicId: number,
     data: UpdateTopicRequest,
   ): Promise<Topic> => {
-    return apiClient.put<Topic>(
+    return apiClient.patch<Topic>(
       API_ENDPOINTS.content.programGradeSubjectTopic(programGradeSubjectId, topicId),
       data,
     );

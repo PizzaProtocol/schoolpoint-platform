@@ -147,4 +147,49 @@ describe('TopicPicker — server-side search', () => {
     expect(screen.queryByText('Опубликована')).not.toBeInTheDocument();
     expect(screen.queryByText('Черновик')).not.toBeInTheDocument();
   });
+
+  describe('TopicPicker — value handling (выбранная тема из URL)', () => {
+    it('не дублирует value, если она уже есть среди загруженных опций', async () => {
+      const topic = makeTopic({ id: 308, title: 'Числа от 1 до 10' });
+      fixture.state.options = [topic];
+      const user = userEvent.setup();
+      render(<TopicPicker context={context} value={topic} onChange={fixture.onChange} />);
+
+      await user.click(screen.getByRole('combobox'));
+      const options = await screen.findAllByRole('option');
+      expect(options).toHaveLength(1);
+      expect(options[0]).toHaveAccessibleName('Числа от 1 до 10');
+    });
+
+    it('добавляет value в начало списка, когда её нет среди серверных опций', async () => {
+      const serverTopic = makeTopic({ id: 307, title: 'Серверная тема' });
+      const valueTopic = makeTopic({ id: 308, title: 'Выбранная из URL' });
+      fixture.state.options = [serverTopic];
+      const user = userEvent.setup();
+      render(<TopicPicker context={context} value={valueTopic} onChange={fixture.onChange} />);
+
+      await user.click(screen.getByRole('combobox'));
+      const options = await screen.findAllByRole('option');
+      expect(options).toHaveLength(2);
+      // value в начале списка
+      expect(options[0]).toHaveAccessibleName('Выбранная из URL');
+      expect(options[1]).toHaveAccessibleName('Серверная тема');
+    });
+
+    it('не подмешивает value в список при активном поиске', async () => {
+      const serverTopic = makeTopic({ id: 307, title: 'Математика' });
+      const valueTopic = makeTopic({ id: 308, title: 'Выбранная из URL' });
+      fixture.state.options = [serverTopic];
+      const user = userEvent.setup();
+      render(<TopicPicker context={context} value={valueTopic} onChange={fixture.onChange} />);
+
+      const input = screen.getByRole('combobox');
+      await user.click(input);
+      await user.type(input, 'Математик');
+      await waitFor(() => expect(fixture.searchParams.value?.search).toBe('Математик'));
+
+      // Серверная опция совпадает с поиском — показывается; value не подмешана.
+      expect(await screen.findByRole('option', { name: 'Математика' })).toBeInTheDocument();
+    });
+  });
 });

@@ -23,6 +23,8 @@ export interface DashboardViewModel {
   counts: DashboardCounts;
   /** Темы в работе (только DRAFT) — «Продолжить работу», по updatedAt desc. */
   continueWorking: Topic[];
+  /** Активные темы (DRAFT + PUBLISHED) для прогресса наполнения. */
+  activeTopics: Topic[];
   /** Черновики — раздел «Черновики», по updatedAt desc. */
   recentDrafts: Topic[];
   /** Архив не входит ни в один рабочий список Dashboard. */
@@ -52,6 +54,7 @@ export function buildDashboardViewModel(
       archived: archived.length,
     },
     continueWorking,
+    activeTopics: [...drafts, ...published].sort(byUpdatedAtDesc),
     recentDrafts,
     hasAnyContent: drafts.length > 0 || published.length > 0,
   };

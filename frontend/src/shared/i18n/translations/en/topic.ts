@@ -14,4 +14,7 @@ export const topic = {
     puzzle: 'Puzzles',
     idea: 'Ideas / Rules',
   },
+  targetLessonsCount: {
+    invalid: 'Enter an integer between 1 and 50',
+  },
 };

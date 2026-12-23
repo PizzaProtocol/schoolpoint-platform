@@ -129,6 +129,20 @@ export const ProgramOverviewTab: React.FC = () => {
               <Typography variant="caption" color="text.secondary">Опубликованная версия</Typography>
               <Typography variant="body1">{program.publishedVersion != null ? program.publishedVersion : '-'}</Typography>
             </Grid>
+            <Grid item xs={12} sm={6}>
+              <Typography variant="caption" color="text.secondary">Фактическое количество уроков</Typography>
+              <Typography variant="body1">{program.lessonsActualTotal}</Typography>
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <Typography variant="caption" color="text.secondary">Плановое количество уроков</Typography>
+              <Typography variant="body1">{program.lessonsPlannedTotal}</Typography>
+            </Grid>
+            <Grid item xs={12}>
+              <Typography variant="caption" color="text.secondary">Прогресс наполнения уроками</Typography>
+              <Typography variant="body1">
+                {program.lessonsActualTotal} / {program.lessonsPlannedTotal}
+              </Typography>
+            </Grid>
             <Grid item xs={12}>
               <Typography variant="caption" color="text.secondary">Описание</Typography>
               <Typography variant="body1">{program.description || 'Нет описания'}</Typography>
