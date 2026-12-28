@@ -73,6 +73,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void businessException_returns400WithBusinessErrorCode() {
+        BusinessException ex = new BusinessException("field[0] x must be finite");
+
+        ResponseEntity<ErrorResponse> response = handler.handleBaseException(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo("BUSINESS_ERROR");
+        assertThat(response.getBody().message()).isEqualTo("field[0] x must be finite");
+    }
+
+    @Test
     void unknownCode_doesNotLeakAs500WhenRegistered() {
         ErrorCodeHttpStatusResolver resolver = new ErrorCodeHttpStatusResolver();
         assertThat(resolver.resolve("RESOURCE_HAS_ACTIVE_CHILDREN")).isEqualTo(HttpStatus.CONFLICT);

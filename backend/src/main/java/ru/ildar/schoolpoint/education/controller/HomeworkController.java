@@ -15,6 +15,7 @@ import ru.ildar.schoolpoint.education.application.dto.HomeworkResponse;
 import ru.ildar.schoolpoint.education.application.dto.HomeworkUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
 import ru.ildar.schoolpoint.education.application.service.HomeworkService;
+import ru.ildar.schoolpoint.education.application.service.LessonAccessGuard;
 
 @RestController
 @RequiredArgsConstructor
@@ -22,11 +23,13 @@ import ru.ildar.schoolpoint.education.application.service.HomeworkService;
 public class HomeworkController {
 
     private final HomeworkService homeworkService;
+    private final LessonAccessGuard lessonAccessGuard;
 
     @GetMapping("/api/v1/lessons/{lessonId}/homework")
     @Operation(summary = "Get homework by lesson", description = "Get homework for a lesson")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).HOMEWORK_VIEW)")
-    public HomeworkResponse getByLesson(@PathVariable Long lessonId) {
+    public HomeworkResponse getByLesson(@PathVariable Long lessonId, CurrentUser currentUser) {
+        lessonAccessGuard.requireLessonReadableByLessonId(lessonId, currentUser.userId());
         return homeworkService.getByLesson(lessonId);
     }
 

@@ -107,6 +107,187 @@ describe('ImagePage (Phase 9 M3)', () => {
     expect(onFieldAdd).not.toHaveBeenCalled();
   });
 
+  // ── E1.7: IMAGE surface drag-create & resize minimum 20×8 ──
+
+  it('E1.7: drag 19×8 below min width does not create a TEXT field', () => {
+    const onFieldAdd = vi.fn();
+    renderPage({ onFieldAdd, designTool: 'TEXT' });
+    const container = pageContainer();
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 119, clientY: 108 }); // 19×8
+    fireEvent.mouseUp(container, { clientX: 119, clientY: 108 });
+    expect(onFieldAdd).not.toHaveBeenCalled();
+  });
+
+  it('E1.7: drag 20×7 below min height does not create a TEXT field', () => {
+    const onFieldAdd = vi.fn();
+    renderPage({ onFieldAdd, designTool: 'TEXT' });
+    const container = pageContainer();
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 120, clientY: 107 }); // 20×7
+    fireEvent.mouseUp(container, { clientX: 120, clientY: 107 });
+    expect(onFieldAdd).not.toHaveBeenCalled();
+  });
+
+  it('E1.7: drag exactly 20×8 creates a TEXT field', () => {
+    const onFieldAdd = vi.fn();
+    renderPage({ onFieldAdd, designTool: 'TEXT' });
+    const container = pageContainer();
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 120, clientY: 108 }); // 20×8
+    fireEvent.mouseUp(container, { clientX: 120, clientY: 108 });
+    expect(onFieldAdd).toHaveBeenCalledTimes(1);
+    const created = onFieldAdd.mock.calls[0][0] as PdfExerciseField;
+    expect(created.rect).toEqual({ x: 100, y: 100, width: 20, height: 8 });
+  });
+
+  it('E1.7: resize e handle below min width clamps to 20', () => {
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ rect: { x: 100, y: 100, width: 100, height: 40 } })],
+      selectedFieldId: 'f1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="e"]')!;
+    fireEvent.pointerDown(handle, { clientX: 200, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 105, clientY: 140 }); // dx = -95 → width = 5
+    fireEvent.mouseUp(window, { clientX: 105, clientY: 140 });
+    unmount();
+    const rect = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(rect.width).toBe(20);
+    expect(rect.height).toBe(40);
+  });
+
+  it('E1.7: resize s handle below min height clamps to 8', () => {
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ rect: { x: 100, y: 100, width: 100, height: 40 } })],
+      selectedFieldId: 'f1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="s"]')!;
+    fireEvent.pointerDown(handle, { clientX: 200, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 200, clientY: 100 }); // dy = -40 → height = 0 → clamp 8
+    fireEvent.mouseUp(window, { clientX: 200, clientY: 100 });
+    unmount();
+    const rect = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(rect.height).toBe(8);
+  });
+
+  it('E1.7: resize w handle below min width clamps to 20 (anchors right edge)', () => {
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ rect: { x: 100, y: 100, width: 100, height: 40 } })],
+      selectedFieldId: 'f1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="w"]')!;
+    fireEvent.pointerDown(handle, { clientX: 200, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 280, clientY: 140 }); // dx = +80 → x=180, width=20
+    fireEvent.mouseUp(window, { clientX: 280, clientY: 140 });
+    unmount();
+    const rect = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(rect.width).toBe(20);
+    expect(rect.x).toBe(180); // anchor right edge at 200, width 20 → x = 180
+  });
+
+  it('E1.7: resize nw handle below min both dims clamps to 20×8', () => {
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ rect: { x: 100, y: 100, width: 100, height: 40 } })],
+      selectedFieldId: 'f1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="nw"]')!;
+    fireEvent.pointerDown(handle, { clientX: 200, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 300, clientY: 240 }); // dx=+100, dy=+100 → x=180 width=20, y=132 height=8
+    fireEvent.mouseUp(window, { clientX: 300, clientY: 240 });
+    unmount();
+    const rect = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(rect.width).toBe(20);
+    expect(rect.height).toBe(8);
+    // right=200 bottom=140 preserved: x=180 y=132
+    expect(rect.x).toBe(180);
+    expect(rect.y).toBe(132);
+  });
+
+  it('E1.7: CHECKBOX click-to-create 24×24 can be resized down to 20×8 but not below', () => {
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ id: 'c1', type: 'CHECKBOX', rect: { x: 100, y: 100, width: 24, height: 24 } })],
+      selectedFieldId: 'c1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="se"]')!;
+    fireEvent.pointerDown(handle, { clientX: 200, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 105, clientY: 109 }); // try to shrink to 5×5
+    fireEvent.mouseUp(window, { clientX: 105, clientY: 109 });
+    unmount();
+    const rect = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(rect.width).toBe(20);
+    expect(rect.height).toBe(8);
+  });
+
+  it('E1.7: resize at image right edge does not produce zero/negative width', () => {
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ rect: { x: 780, y: 100, width: 20, height: 40 } })],
+      selectedFieldId: 'f1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="e"]')!;
+    fireEvent.pointerDown(handle, { clientX: 800, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 900, clientY: 140 }); // try to expand beyond right edge
+    fireEvent.mouseUp(window, { clientX: 900, clientY: 140 });
+    unmount();
+    const rect = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(rect.width).toBeGreaterThanOrEqual(20);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(800);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+  });
+
+  it('E1.7: key AC — drag-create min === resize min (20×8)', () => {
+    // Drag-create minimum
+    const onFieldAdd = vi.fn();
+    renderPage({ onFieldAdd, designTool: 'TEXT' });
+    const container = pageContainer();
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 119, clientY: 107 }); // 19×7 → below min
+    fireEvent.mouseUp(container, { clientX: 119, clientY: 107 });
+    expect(onFieldAdd).not.toHaveBeenCalled(); // below min → no field
+
+    // Drag exactly at min → creates 20×8
+    fireEvent.pointerDown(container, { clientX: 200, clientY: 200 });
+    fireEvent.mouseMove(container, { clientX: 220, clientY: 208 }); // exactly 20×8
+    fireEvent.mouseUp(container, { clientX: 220, clientY: 208 });
+    expect(onFieldAdd).toHaveBeenCalledTimes(1);
+    const created = onFieldAdd.mock.calls[0][0] as PdfExerciseField;
+    expect(created.rect.width).toBe(20);
+    expect(created.rect.height).toBe(8);
+
+    // Resize minimum — shrink a 100×40 field down below min via 'se'
+    const onFieldResize = vi.fn();
+    const { unmount } = renderPage({
+      fields: [textField({ rect: { x: 100, y: 100, width: 100, height: 40 } })],
+      selectedFieldId: 'f1',
+      designTool: 'TEXT',
+      onFieldResize,
+    });
+    const handle = document.querySelector('[data-resize-handle="se"]')!;
+    fireEvent.pointerDown(handle, { clientX: 200, clientY: 140 });
+    fireEvent.mouseMove(window, { clientX: 105, clientY: 100 }); // try to shrink below min → clamped to 20×8
+    fireEvent.mouseUp(window, { clientX: 105, clientY: 109 });
+    unmount();
+    const resized = onFieldResize.mock.calls[0]?.[1] as PdfRect;
+    expect(resized.width).toBe(created.rect.width); // 20
+    expect(resized.height).toBe(created.rect.height); // 8
+  });
   it('selected field shows 8 resize handles (N/S/E/W + corners)', () => {
     renderPage({ fields: [textField()], selectedFieldId: 'f1' });
     const handles = document.querySelectorAll('[data-resize-handle]');
@@ -434,8 +615,8 @@ describe('ImagePage — DESIGN resize via all 8 handles (Phase 9 M3.5 §3)', () 
 
   it('resize never produces a negative or sub-minimum width/height', () => {
     const r = dragHandle('nw', -400, -400)!;
-    expect(r.width).toBeGreaterThanOrEqual(5);
-    expect(r.height).toBeGreaterThanOrEqual(5);
+    expect(r.width).toBeGreaterThanOrEqual(20);
+    expect(r.height).toBeGreaterThanOrEqual(8);
     expect(r.x).toBeGreaterThanOrEqual(0);
     expect(r.y).toBeGreaterThanOrEqual(0);
   });

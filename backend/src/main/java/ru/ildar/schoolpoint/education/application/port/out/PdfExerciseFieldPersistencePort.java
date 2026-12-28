@@ -21,5 +21,7 @@ public interface PdfExerciseFieldPersistencePort {
 
     void deleteByPdfDocumentIdAndPageIndexIn(UUID pdfDocumentId, List<Integer> pageIndices);
 
+    void deleteByIds(Iterable<UUID> ids);
+
     <S extends PdfExerciseFieldEntity> List<S> saveAll(Iterable<S> fields);
 }

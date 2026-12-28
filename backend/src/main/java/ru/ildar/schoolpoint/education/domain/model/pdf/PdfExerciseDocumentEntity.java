@@ -16,6 +16,8 @@ import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import ru.ildar.schoolpoint.assessment.domain.QuestionEntity;
 import ru.ildar.schoolpoint.education.domain.model.Exercise;
 import ru.ildar.schoolpoint.media.domain.model.MediaAsset;
@@ -128,6 +130,15 @@ public class PdfExerciseDocumentEntity {
     @Column(name = "image_height")
     private Integer imageHeight;
 
+    /**
+     * Optional per-source-page PDF geometry (JSON array of
+     * {pageIndex,widthPt,heightPt,rotation,cropBoxX,cropBoxY,cropBoxWidth,cropBoxHeight}).
+     * {@code null} means legacy fallback (A4 595x842 pt). IMAGE documents always null.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "page_geometry", columnDefinition = "JSONB")
+    private String pageGeometry;
+
     public PdfExerciseDocumentEntity(Exercise exercise, MediaAsset mediaAsset,
                                      Integer pageCount, Long createdBy) {
         this(exercise, mediaAsset, pageCount, createdBy, mediaAsset.getOriginalName());
@@ -218,6 +229,13 @@ public class PdfExerciseDocumentEntity {
         this.imageHeight = height;
         this.pageCount = 1;
         this.sourcePageIndices = null;
+        this.pageGeometry = null;
+    }
+
+    public void updatePageGeometry(String pageGeometryJson) {
+        this.pageGeometry = (pageGeometryJson == null || pageGeometryJson.isBlank())
+                ? null
+                : pageGeometryJson;
     }
 
     /**

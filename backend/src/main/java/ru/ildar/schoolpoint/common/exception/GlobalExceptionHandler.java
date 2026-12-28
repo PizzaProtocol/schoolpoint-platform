@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -21,6 +22,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 
 import ru.ildar.schoolpoint.audit.model.AuditEventType;
 import ru.ildar.schoolpoint.audit.service.AuditFailureHandler;
+import ru.ildar.schoolpoint.common.detector.DetectorProxyException;
 import ru.ildar.schoolpoint.authorization.diagnostics.AuthorizationDiagnosticService;
 import ru.ildar.schoolpoint.authorization.exception.AccessDeniedException;
 
@@ -215,6 +217,26 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.CONFLICT)
                 .body(new ErrorResponse("Resource was modified by another user. Please refresh and retry.",
                         "optimistic-lock"));
+    }
+
+    @ExceptionHandler(DetectorProxyException.class)
+    public ResponseEntity<ErrorResponse> handleDetectorProxy(DetectorProxyException ex) {
+        log.warn("Detector proxy error: status={}, code={}", ex.getStatus().value(), ex.getCode());
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.getStatus());
+        if (ex.getRetryAfterSeconds() != null) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+        }
+        return builder.body(new ErrorResponse(ex.getMessage(), ex.getCode()));
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimit(RateLimitExceededException ex) {
+        log.warn("Rate limit exceeded: {}", ex.getMessage());
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS);
+        if (ex.getRetryAfterSeconds() > 0) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+        }
+        return builder.body(new ErrorResponse(ex.getMessage(), "RATE_LIMITED"));
     }
 
     @ExceptionHandler(StorageConflictException.class)

@@ -37,6 +37,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { contentTopicLessonsRoute } from '../../../app/router/routes';
 import { useAcademicContext } from '@/shared/context/academic/useAcademicContext';
+import { useNotifier } from '@/app/providers/NotifierProvider';
+import { ApiError } from '@/shared/api/errors/ApiError';
 import { useLessonEditorContext } from './LessonEditorContext';
 import { SaveStatus } from './SaveStatus';
 import { useEditorReadOnly, useCanUndo, useCanRedo, useEditorStore } from '../model/editorStore';
@@ -69,6 +71,12 @@ interface LessonEditorHeaderProps {
   lastSavedAt?: Date | null;
   onRetrySave: () => void;
   onFlush: () => Promise<boolean>;
+  /** Есть несохранённые локальные изменения в документе. */
+  isDirty: boolean;
+  /** Текущая версия черновика документа (null, если черновика ещё нет). */
+  draftDocumentVersion: number | null;
+  /** Версия опубликованного документа (null, если ничего не опубликовано). */
+  publishedVersion: number | null;
   onRunAction: (action: LifecycleAction) => Promise<void>;
   /** Inline-редактирование названия (debounced PATCH {title}). */
   titleValue: string;
@@ -99,6 +107,9 @@ export function LessonEditorHeader({
   onRetrySave,
   onFlush,
   onRunAction,
+  isDirty,
+  draftDocumentVersion,
+  publishedVersion,
   titleValue,
   onTitleChange,
   onTitleCommit,
@@ -114,12 +125,19 @@ export function LessonEditorHeader({
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
   const academic = useAcademicContext();
+  const { notify, notifyError } = useNotifier();
 
   // Контекст — приоритетный источник read-only (он вычисляется синхронно из
   // `lesson.status`); флаг стора подтверждает его следующим рендером.
   const readOnly = contextReadOnly || storeReadOnly;
   const archived = status === 'ARCHIVED';
   const published = status === 'PUBLISHED';
+  /** Опубликован и черновик совпадает с опубликованной версией — публиковать нечего. */
+  const noChangesToPublish =
+    published &&
+    !isDirty &&
+    publishedVersion != null &&
+    draftDocumentVersion === publishedVersion;
   // Архивный урок не редактируется в любом случае — даже если read-only ещё
   // не доехал до поддерева (read-only включается одним рендером позже).
   const contentReadOnly = readOnly || archived;
@@ -157,8 +175,27 @@ export function LessonEditorHeader({
     if (confirmAction === null) return;
     const action = confirmAction;
     setConfirmAction(null);
-    await onFlush();
-    await onRunAction(action);
+    try {
+      if (action === 'publish') {
+        const saved = await onFlush();
+        if (!saved) {
+          notifyError('Не удалось сохранить изменения перед публикацией');
+          return;
+        }
+      }
+      await onRunAction(action);
+    } catch (error) {
+      const apiError = ApiError.fromUnknown(error);
+      if (
+        action === 'publish' &&
+        apiError.status === 400 &&
+        /No changes to publish/i.test(apiError.message)
+      ) {
+        notify('Нет изменений для публикации', 'info');
+      } else {
+        notifyError(apiError.message || 'Не удалось выполнить действие');
+      }
+    }
   };
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- scope parameter added for ExportPdfButton API compatibility
@@ -274,16 +311,20 @@ void documentExport.fetchLessonFromApi(lessonId, undefined, topicId);
         {/* Публикация недоступна для архивного урока и для урока с ещё не
             подтверждённым серверным статусом. */}
         {statusKnown && !archived && (
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={<PublishIcon />}
-            onClick={() => setConfirmAction('publish')}
-            disabled={lifecycleBusy || !canPublish || saveState === 'conflict'}
-            sx={{ flexShrink: 0 }}
-          >
-            Опубликовать
-          </Button>
+          <Tooltip title={noChangesToPublish ? 'Нет изменений для публикации' : 'Опубликовать урок'}>
+            <span>
+              <Button
+                variant="contained"
+                size="small"
+                startIcon={<PublishIcon />}
+                onClick={() => setConfirmAction('publish')}
+                disabled={lifecycleBusy || !canPublish || saveState === 'conflict' || noChangesToPublish}
+                sx={{ flexShrink: 0 }}
+              >
+                Опубликовать
+              </Button>
+            </span>
+          </Tooltip>
         )}
 
         {showLifecycleMenu && (

@@ -24,9 +24,8 @@ import ru.ildar.schoolpoint.education.application.dto.ActivityPatchRequest;
 import ru.ildar.schoolpoint.education.application.dto.ActivityResponse;
 import ru.ildar.schoolpoint.education.application.dto.ActivityUpdateRequest;
 import ru.ildar.schoolpoint.education.application.dto.ReorderRequest;
+import ru.ildar.schoolpoint.education.application.service.LessonAccessGuard;
 import ru.ildar.schoolpoint.education.application.service.ActivityService;
-import ru.ildar.schoolpoint.education.domain.model.Activity;
-import ru.ildar.schoolpoint.education.infrastructure.repository.EducationActivityRepository;
 
 @RestController
 @RequestMapping("/api/v1/lessons/{lessonId}/activities")
@@ -39,7 +38,7 @@ public class ActivityController {
     private final ActivityService activityService;
     private final QuestionBankService questionBankService;
     private final QuestionCommandService questionCommandService;
-    private final EducationActivityRepository activityRepository;
+    private final LessonAccessGuard lessonAccessGuard;
 
     @GetMapping
     @Operation(summary = "List activities by lesson", description = "Get paginated activities for a lesson with search")
@@ -47,8 +46,10 @@ public class ActivityController {
     public Page<ActivityResponse> findByLesson(
             @PathVariable Long lessonId,
             @Parameter(description = "Search by title or code") @RequestParam(required = false) String search,
-            @ParameterObject Pageable pageable
+            @ParameterObject Pageable pageable,
+            CurrentUser currentUser
     ) {
+        lessonAccessGuard.requireLessonReadableByLessonId(lessonId, currentUser.userId());
         return activityService.findByLesson(lessonId, search, pageable);
     }
 
@@ -69,8 +70,10 @@ public class ActivityController {
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).ACTIVITY_VIEW)")
     public ActivityResponse findById(
             @PathVariable Long lessonId,
-            @PathVariable Long id
+            @PathVariable Long id,
+            CurrentUser currentUser
     ) {
+        lessonAccessGuard.requireLessonReadableByLessonId(lessonId, currentUser.userId());
         return activityService.findById(lessonId, id);
     }
 
@@ -131,11 +134,11 @@ public class ActivityController {
     public Page<QuestionResponse> findQuestionsByActivity(
             @PathVariable Long lessonId,
             @PathVariable Long id,
-            @ParameterObject Pageable pageable
+            @ParameterObject Pageable pageable,
+        CurrentUser currentUser
     ) {
-        Activity activity = activityRepository.findById(id)
-                .orElseThrow(() -> new BusinessException("Activity not found"));
-        Long exerciseId = activity.getExerciseId();
+        lessonAccessGuard.requireLessonReadableByLessonId(lessonId, currentUser.userId());
+        Long exerciseId = activityService.resolveExerciseId(lessonId, id);
         if (exerciseId == null) {
             return new org.springframework.data.domain.PageImpl<>(
                     java.util.List.of(), pageable, 0);
@@ -150,14 +153,14 @@ public class ActivityController {
     public QuestionResponse createQuestionForActivity(
             @PathVariable Long lessonId,
             @PathVariable Long id,
-            @Valid @RequestBody CreateQuestionRequest request
+            @Valid @RequestBody CreateQuestionRequest request,
+            CurrentUser currentUser
     ) {
         log.info("[QuestionCreate][Controller] createQuestionForActivity lessonId={} activityId={}",
                 lessonId, id);
 
-        Activity activity = activityRepository.findById(id)
-                .orElseThrow(() -> new BusinessException("Activity not found"));
-        Long exerciseId = activity.getExerciseId();
+        lessonAccessGuard.requireLessonReadableByLessonId(lessonId, currentUser.userId());
+        Long exerciseId = activityService.resolveExerciseId(lessonId, id);
         if (exerciseId == null) {
             throw new BusinessException("Activity " + id + " has no exercise linked");
         }

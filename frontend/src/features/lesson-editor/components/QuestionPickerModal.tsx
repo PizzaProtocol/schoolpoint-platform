@@ -101,6 +101,8 @@ export function QuestionPickerModal({ open, lessonId, onClose, onSelect }: Quest
       onClose={handleClose}
       maxWidth="sm"
       fullWidth
+      disableRestoreFocus
+      disableScrollLock
       PaperProps={{
         sx: { borderRadius: 2 },
       }}

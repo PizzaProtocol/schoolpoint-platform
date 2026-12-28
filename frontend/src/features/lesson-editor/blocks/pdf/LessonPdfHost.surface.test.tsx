@@ -18,6 +18,15 @@ import type { PdfBlock } from '../../model/types';
 
 const captured = vi.hoisted(() => ({
   core: null as Record<string, unknown> | null,
+  auth: {
+    isSystemAdmin: false as boolean,
+    user: { permissions: ['EXERCISE_EDIT'] as string[] } as { permissions: string[] } | null,
+  },
+  fetchTextLayer: vi.fn(() => Promise.resolve({ pages: [] })),
+}));
+
+vi.mock('../../../../app/providers/AuthProvider', () => ({
+  useOptionalAuthState: () => captured.auth,
 }));
 
 vi.mock('../../../pdf-form/components/PdfEditorCore', () => ({
@@ -50,7 +59,7 @@ vi.mock('../../components/LessonEditorContext', () => ({
 }));
 
 vi.mock('../../../pdf-form/api/textLayerClient', () => ({
-  fetchTextLayer: () => Promise.resolve({ pages: [] }),
+  fetchTextLayer: captured.fetchTextLayer,
 }));
 
 const ASSET_UUID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -77,6 +86,9 @@ beforeEach(() => {
   localStorage.clear();
   mutateAsync.mockClear();
   captured.core = null;
+  captured.fetchTextLayer.mockClear();
+  captured.auth.isSystemAdmin = false;
+  captured.auth.user = { permissions: ['EXERCISE_EDIT'] };
   useEditorStore.getState().reset();
   useEditorStore.getState().setReadOnly(false);
   usePdfPanelStore.getState().close();
@@ -97,13 +109,24 @@ describe('LessonPdfHost authoring surface', () => {
     expect(core.onPdfBytesChange).toBeTypeOf('function');
   });
 
-  it('read-only sessions never enable authoring actions (search layer still forwarded)', async () => {
+  it('read-only sessions never enable authoring actions and skip /api/detect-text', async () => {
     const block = blockWith({});
     useEditorStore.getState().setDocument({ schemaVersion: 1, blocks: [block] });
     renderHost(block, true);
     await waitFor(() => expect(screen.getByTestId('stub-editor-core')).toBeInTheDocument());
-    await waitFor(() => expect((captured.core as { textLayer: unknown }).textLayer).toEqual({ pages: [] }));
+    expect((captured.core as { textLayer: unknown }).textLayer).toBeNull();
     expect((captured.core as Record<string, unknown>).enableLessonActions).toBe(false);
+    expect(captured.fetchTextLayer).not.toHaveBeenCalled();
+  });
+
+  it('authoring without EXERCISE_EDIT also skips /api/detect-text (no 403)', async () => {
+    captured.auth.user = { permissions: ['EXERCISE_VIEW'] };
+    const block = blockWith({});
+    useEditorStore.getState().setDocument({ schemaVersion: 1, blocks: [block] });
+    renderHost(block, false);
+    await waitFor(() => expect(screen.getByTestId('stub-editor-core')).toBeInTheDocument());
+    expect((captured.core as { textLayer: unknown }).textLayer).toBeNull();
+    expect(captured.fetchTextLayer).not.toHaveBeenCalled();
   });
 
   it('add-pages commits assetId + pageCount + sourcePageIndices in one store write', async () => {

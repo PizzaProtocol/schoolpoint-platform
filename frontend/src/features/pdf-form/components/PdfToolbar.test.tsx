@@ -38,23 +38,78 @@ describe('PdfToolbar drawing tools', () => {
     expect(screen.queryByRole('button', { name: 'Карандаш' })).not.toBeInTheDocument();
   });
 
-  it('strict separation: DESIGN shows field creation (Текст), FILL hides it', () => {
-    const { unmount } = render(<PdfToolbar {...baseProps({ mode: 'DESIGN' })} />);
-    expect(screen.getByRole('button', { name: 'Текст' })).toBeInTheDocument();
-    unmount();
-    render(<PdfToolbar {...baseProps({ mode: 'FILL' })} />);
-    expect(screen.queryByRole('button', { name: 'Текст' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Флажок' })).not.toBeInTheDocument();
+  it('1-click text tool Т is available in DESIGN, FILL and VIEW; checkbox stays DESIGN-only', () => {
+    for (const mode of ['DESIGN', 'FILL', 'VIEW'] as const) {
+      const onAnnotationToolChange = vi.fn();
+      const { unmount } = render(
+        <PdfToolbar
+          {...baseProps({ mode })}
+          onAnnotationToolChange={onAnnotationToolChange}
+        />,
+      );
+      const textTool = screen.getByRole('button', { name: 'Текст' });
+      expect(textTool).toBeInTheDocument();
+      expect(textTool).toHaveTextContent('Т');
+      fireEvent.click(textTool);
+      expect(onAnnotationToolChange).toHaveBeenCalledWith('TEXT_BOX');
+      if (mode !== 'DESIGN') {
+        expect(screen.queryByRole('button', { name: 'Флажок' })).not.toBeInTheDocument();
+      }
+      unmount();
+    }
   });
 
-  it('autodetect (Найти поля) is disabled outside DESIGN', async () => {
-    const { unmount } = render(<PdfToolbar {...baseProps({ mode: 'FILL' })} onDetectFields={vi.fn()} />);
+  it('VIEW keeps only Т; hides Найти поля, + Поле and Сделать полем ответа', async () => {
+    const onDetectFields = vi.fn();
+    const onFieldPlacementToggle = vi.fn();
+    const onMakeFieldFromText = vi.fn();
+    render(
+      <PdfToolbar
+        {...baseProps({ mode: 'VIEW' })}
+        onAnnotationToolChange={vi.fn()}
+        onDetectFields={onDetectFields}
+        onFieldPlacementToggle={onFieldPlacementToggle}
+        canMakeFieldFromText
+        onMakeFieldFromText={onMakeFieldFromText}
+      />,
+    );
+    const textTool = screen.getByTestId('pdf-text-tool-button');
+    expect(textTool).toBeInTheDocument();
+    expect(textTool).toHaveTextContent('Т');
+    expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
-    expect(await screen.findByRole('menuitem', { name: 'Найти поля' })).toHaveAttribute('aria-disabled', 'true');
-    unmount();
-    render(<PdfToolbar {...baseProps({ mode: 'DESIGN' })} onDetectFields={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
-    expect(await screen.findByRole('menuitem', { name: 'Найти поля' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('menuitem', { name: 'Найти поля' })).not.toBeInTheDocument();
+  });
+
+  it('E5.2: autodetect is prominent in FILL and DESIGN (main button + menu item enabled)', async () => {
+    for (const mode of ['FILL', 'DESIGN'] as const) {
+      const onDetectFields = vi.fn();
+      const onFieldPlacementToggle = vi.fn();
+      const onMakeFieldFromText = vi.fn();
+      const { unmount } = render(
+        <PdfToolbar
+          {...baseProps({ mode })}
+          onAnnotationToolChange={vi.fn()}
+          onDetectFields={onDetectFields}
+          onFieldPlacementToggle={onFieldPlacementToggle}
+          canMakeFieldFromText
+          onMakeFieldFromText={onMakeFieldFromText}
+        />,
+      );
+      const button = screen.getByRole('button', { name: 'Найти поля' });
+      expect(button).toBeInTheDocument();
+      expect(button).not.toBeDisabled();
+      fireEvent.click(button);
+      expect(onDetectFields).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Текст' })).toHaveTextContent('Т');
+      expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Сделать полем ответа' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
+      expect(await screen.findByRole('menuitem', { name: 'Найти поля' })).not.toHaveAttribute('aria-disabled', 'true');
+      unmount();
+    }
   });
 
   it('hides drawing tools when no handler is provided', () => {
@@ -128,5 +183,40 @@ describe('PdfToolbar drawing tools', () => {
     expect(screen.queryByTestId('pdf-stroke-colors')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Размер ластика L' }));
     expect(onEraserSizeChange).toHaveBeenCalledWith(20);
+  });
+});
+
+describe('TEXT_BOX color palette — white (#FFFFFF)', () => {
+  it('renders #FFFFFF swatch with label', () => {
+    const onAnnotationStyleChange = vi.fn();
+    render(
+      <PdfToolbar
+        {...baseProps()}
+        annotationTool="TEXT_BOX"
+        onAnnotationToolChange={vi.fn()}
+        annotationStyles={DEFAULT_ANNOTATION_STYLES}
+        onAnnotationStyleChange={onAnnotationStyleChange}
+        textBoxColor={null}
+      />,
+    );
+    const whiteSwatch = screen.getByRole('button', { name: 'Color White (#FFFFFF)' });
+    expect(whiteSwatch).toBeInTheDocument();
+    expect(whiteSwatch).toHaveStyle({ backgroundColor: '#ffffff' });
+  });
+
+  it('emits #FFFFFF on click and does not fall back to black', () => {
+    const onAnnotationStyleChange = vi.fn();
+    render(
+      <PdfToolbar
+        {...baseProps()}
+        annotationTool="TEXT_BOX"
+        onAnnotationToolChange={vi.fn()}
+        annotationStyles={DEFAULT_ANNOTATION_STYLES}
+        onAnnotationStyleChange={onAnnotationStyleChange}
+        textBoxColor={null}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Color White (#FFFFFF)' }));
+    expect(onAnnotationStyleChange).toHaveBeenCalledWith('TEXT_BOX', { color: '#FFFFFF' });
   });
 });

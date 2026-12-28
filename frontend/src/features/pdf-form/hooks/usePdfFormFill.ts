@@ -39,6 +39,7 @@ export function usePdfFormFill({
   );
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const pendingReconcileRef = useRef<Record<string, string> | null>(null);
 
   const fieldCompositionKey = useMemo(
     () => fields.map((f) => f.id).join('|'),
@@ -48,6 +49,11 @@ export function usePdfFormFill({
   // Reset values when field IDs composition changes (not on value edits)
   /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => {
+    if (pendingReconcileRef.current) {
+      // This composition change is only an id reconciliation; values were
+      // already remapped in reconcileFieldIds and must not reset.
+      return;
+    }
     setValues(extractInitialValues(fields, initialValues));
     setIsDirty(false);
     setActiveFieldId(null);
@@ -58,6 +64,10 @@ export function usePdfFormFill({
   // without resetting activeFieldId/isDirty unnecessarily. Fixes bug where preview stays empty
   // after backend persists value="Иван" but fill.values still "".
   useEffect(() => {
+    if (pendingReconcileRef.current) {
+      pendingReconcileRef.current = null;
+      return;
+    }
     setValues((prev) => {
       const nextValues = extractInitialValues(fields, initialValues);
       let differs = false;
@@ -102,6 +112,29 @@ export function usePdfFormFill({
 
   const registerFieldRef = useRef<Record<string, HTMLElement | null>>({});
 
+  const reconcileFieldIds = useCallback((map: Record<string, string>) => {
+    const keys = Object.keys(map);
+    if (keys.length === 0) return;
+    pendingReconcileRef.current = { ...(pendingReconcileRef.current ?? {}), ...map };
+    setValues((prev) => {
+      let changed = false;
+      const next: FillValuesMap = {};
+      for (const [key, value] of Object.entries(prev)) {
+        const mapped = map[key] ?? key;
+        if (mapped !== key) changed = true;
+        next[mapped] = value;
+      }
+      return changed ? next : prev;
+    });
+    setActiveFieldId((prev) => (prev != null ? (map[prev] ?? prev) : prev));
+    const currentRefs = registerFieldRef.current;
+    const nextRefs: Record<string, HTMLElement | null> = {};
+    for (const [key, el] of Object.entries(currentRefs)) {
+      nextRefs[map[key] ?? key] = el;
+    }
+    registerFieldRef.current = nextRefs;
+  }, []);
+
   const setFieldRef = useCallback((fieldId: string, el: HTMLElement | null) => {
     registerFieldRef.current[fieldId] = el;
   }, []);
@@ -109,7 +142,7 @@ export function usePdfFormFill({
   const focusField = useCallback((fieldId: string) => {
     const el = registerFieldRef.current[fieldId];
     if (el) {
-      el.focus();
+      el.focus({ preventScroll: true });
       setActiveFieldId(fieldId);
     }
   }, []);
@@ -149,5 +182,6 @@ export function usePdfFormFill({
     focusField,
     getNextFieldId,
     handleTabKey,
+    reconcileFieldIds,
   };
 }

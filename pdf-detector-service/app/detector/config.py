@@ -278,6 +278,33 @@ class DetectorConfig:
     # baseline. The toggle itself never influences page classification.
     scan_aware_detection_enabled: bool = True
 
+    # --- E4 INFORMAL FIELD HEURISTICS (independent feature flags) ---
+    table_cell_detection_enabled: bool = True
+    table_cell_padding_pt: float = 4.0
+    table_cell_min_width_pt: float = 16.0
+    table_cell_min_height_pt: float = 12.0
+    table_cell_max_width_ratio: float = 0.60
+    table_cell_max_height_ratio: float = 0.40
+    table_cell_line_tolerance_pt: float = 1.5
+    table_cell_min_confidence: float = 0.75
+    table_cell_enable_raster_fallback: bool = True
+
+    bracket_blank_detection_enabled: bool = True
+    bracket_blank_min_width_pt: float = 12.0
+    bracket_blank_min_confidence: float = 0.78
+
+    insertion_point_detection_enabled: bool = True
+    insertion_point_min_gap_pt: float = 18.0
+    insertion_point_median_gap_multiplier: float = 4.0
+    insertion_point_min_gap_height_ratio: float = 1.2
+    insertion_point_padding_pt: float = 3.0
+    insertion_point_min_confidence: float = 0.72
+
+    long_line_decorative_filter_enabled: bool = True
+    long_line_decorative_max_width_ratio: float = 0.72
+    long_line_heading_gap_pt: float = 14.0
+    long_line_heading_size_ratio: float = 1.12
+
     def __post_init__(self) -> None:
         if self.dpi <= 0:
             raise ValueError("dpi must be positive")
@@ -466,3 +493,44 @@ class DetectorConfig:
             raise ValueError("checkbox_debug must be bool")
         if not isinstance(self.scan_aware_detection_enabled, bool):
             raise ValueError("scan_aware_detection_enabled must be bool")
+        for _flag_name in (
+            "table_cell_detection_enabled",
+            "table_cell_enable_raster_fallback",
+            "bracket_blank_detection_enabled",
+            "insertion_point_detection_enabled",
+            "long_line_decorative_filter_enabled",
+        ):
+            if not isinstance(getattr(self, _flag_name), bool):
+                raise ValueError(f"{_flag_name} must be bool")
+        if self.table_cell_padding_pt < 0:
+            raise ValueError("table_cell_padding_pt must be >= 0")
+        if self.table_cell_min_width_pt <= 0 or self.table_cell_min_height_pt <= 0:
+            raise ValueError("table cell min dimensions must be positive")
+        if not (0.0 < self.table_cell_max_width_ratio <= 1.0):
+            raise ValueError("table_cell_max_width_ratio must be in (0, 1]")
+        if not (0.0 < self.table_cell_max_height_ratio <= 1.0):
+            raise ValueError("table_cell_max_height_ratio must be in (0, 1]")
+        if self.table_cell_line_tolerance_pt <= 0:
+            raise ValueError("table_cell_line_tolerance_pt must be positive")
+        if not (0.0 <= self.table_cell_min_confidence <= 1.0):
+            raise ValueError("table_cell_min_confidence must be in [0, 1]")
+        if self.bracket_blank_min_width_pt <= 0:
+            raise ValueError("bracket_blank_min_width_pt must be positive")
+        if not (0.0 <= self.bracket_blank_min_confidence <= 1.0):
+            raise ValueError("bracket_blank_min_confidence must be in [0, 1]")
+        if self.insertion_point_min_gap_pt <= 0:
+            raise ValueError("insertion_point_min_gap_pt must be positive")
+        if self.insertion_point_median_gap_multiplier <= 1.0:
+            raise ValueError("insertion_point_median_gap_multiplier must be > 1")
+        if self.insertion_point_min_gap_height_ratio <= 0:
+            raise ValueError("insertion_point_min_gap_height_ratio must be positive")
+        if self.insertion_point_padding_pt < 0:
+            raise ValueError("insertion_point_padding_pt must be >= 0")
+        if not (0.0 <= self.insertion_point_min_confidence <= 1.0):
+            raise ValueError("insertion_point_min_confidence must be in [0, 1]")
+        if not (0.0 < self.long_line_decorative_max_width_ratio <= 1.0):
+            raise ValueError("long_line_decorative_max_width_ratio must be in (0, 1]")
+        if self.long_line_heading_gap_pt < 0:
+            raise ValueError("long_line_heading_gap_pt must be >= 0")
+        if self.long_line_heading_size_ratio <= 1.0:
+            raise ValueError("long_line_heading_size_ratio must be > 1")

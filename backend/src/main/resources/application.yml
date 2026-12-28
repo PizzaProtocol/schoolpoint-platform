@@ -29,6 +29,7 @@ spring:
       - classpath:config/resilience.yml
       - classpath:config/password.yml
       - classpath:config/media.yml
+      - classpath:config/detector.yml
 
 schoolpoint:
   authorization:

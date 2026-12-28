@@ -8,7 +8,9 @@ from typing import Any
 import fitz
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from app.exceptions import InvalidPdfError
+from app.exceptions import InvalidPdfError, PdfLimitExceededError
+from app.services.async_runner import DetectionTimeoutError, run_blocking_with_timeout
+from app.services.pdf_renderer import validate_pdf_limits
 from app.schemas.detection import DetectionResponse
 from app.services.detector_service import DetectorService
 
@@ -19,6 +21,7 @@ _detector_service = DetectorService()
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+DETECTION_TIMEOUT_MS = 30000
 
 
 def apply_geometric_clipping(fields: list[dict[str, Any]], pdf_bytes: bytes) -> list[dict[str, Any]]:
@@ -34,6 +37,14 @@ def apply_geometric_clipping(fields: list[dict[str, Any]], pdf_bytes: bytes) -> 
     """
     import fitz
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return _apply_geometric_clipping_with_doc(fields, doc)
+    finally:
+        doc.close()
+
+
+def _apply_geometric_clipping_with_doc(fields: list[dict[str, Any]], doc: Any) -> list[dict[str, Any]]:
+    import fitz
     clipped_fields: list[dict[str, Any]] = []
 
     for field in fields:
@@ -147,7 +158,6 @@ def apply_geometric_clipping(fields: list[dict[str, Any]], pdf_bytes: bytes) -> 
             else:
                 logger.debug("Clipped field page=%d ctx=%r width too small: %.1f", page_num, left_ctx, final_w)
 
-    doc.close()
     return clipped_fields
 
 
@@ -157,6 +167,13 @@ def detect_anchor_fields(pdf_bytes: bytes) -> list[dict[str, Any]]:
     import hashlib
 
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return _detect_anchor_fields_with_doc(doc)
+    finally:
+        doc.close()
+
+
+def _detect_anchor_fields_with_doc(doc: Any) -> list[dict[str, Any]]:
     fields: list[dict[str, Any]] = []
 
     for page_num in range(len(doc)):
@@ -251,12 +268,18 @@ async def detect_fields(file: UploadFile = File(...)) -> DetectionResponse:
 
     try:
         t0 = time.monotonic()
+        validate_pdf_limits(pdf_bytes)
 
         # Full pipeline: OpenCV + Dotted + Underscore + cross-detector dedup
         # Anchor heuristic is disabled by default — a question number alone
         # does not prove that an answer area exists.  It can be enabled
         # via the query parameter ?enable_anchors=true for experimental use.
-        all_fields, dedup_diagnostics = _detector_service.detect_all(pdf_bytes)
+        all_fields, dedup_diagnostics = await run_blocking_with_timeout(
+            _detector_service.detect_all,
+            pdf_bytes,
+            timeout_ms=DETECTION_TIMEOUT_MS,
+        )
+        raw_lines = dedup_diagnostics.pop("_raw_lines", []) if isinstance(dedup_diagnostics, dict) else []
 
         # Geometric clipping: trim fields that overlap with text characters
         final_fields = apply_geometric_clipping(all_fields, pdf_bytes)
@@ -313,6 +336,17 @@ async def detect_fields(file: UploadFile = File(...)) -> DetectionResponse:
             "processing_time_ms": round((time.monotonic() - t0) * 1000, 2),
             **dedup_diagnostics,
         }
+    except DetectionTimeoutError:
+        logger.warning("Legacy PDF detection timeout after %dms", DETECTION_TIMEOUT_MS)
+        raise HTTPException(
+            status_code=504,
+            detail={"code": "DETECTION_TIMEOUT", "message": f"Detection exceeded {DETECTION_TIMEOUT_MS}ms"},
+        )
+    except PdfLimitExceededError as e:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": e.code, "message": str(e)},
+        ) from e
     except InvalidPdfError as e:
         raise HTTPException(
             status_code=422,
@@ -325,7 +359,7 @@ async def detect_fields(file: UploadFile = File(...)) -> DetectionResponse:
             detail={"code": "INTERNAL_ERROR", "message": "Internal processing error"},
         )
 
-    return DetectionResponse(fields=final_fields, diagnostics=diagnostics)
+    return DetectionResponse(fields=final_fields, diagnostics=diagnostics, lines=raw_lines)
 
 
 @router.get("/health")

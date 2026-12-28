@@ -1,4 +1,5 @@
 import type { ActivityType, ContentDifficulty } from '../../activities/types/Activity';
+import type { LessonReadinessSummary } from './LessonReadiness';
 
 export interface LessonActivity {
   id: number;
@@ -31,6 +32,12 @@ export interface Lesson {
   publishedVersion?: number | null;
   snapshotId?: string | null;
   activities?: LessonActivity[];
+  /**
+   * Compact readiness summary populated by the backend for lesson lists and
+   * lesson details. The full readiness state is loaded separately from
+   * GET /api/v1/topics/{topicId}/lessons/{id}/readiness.
+   */
+  readinessSummary?: LessonReadinessSummary | null;
   createdAt: string;
   updatedAt: string;
   version?: number;

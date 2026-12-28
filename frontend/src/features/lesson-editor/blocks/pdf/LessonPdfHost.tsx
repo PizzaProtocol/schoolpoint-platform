@@ -10,6 +10,8 @@ import type { PdfAnnotation } from '../../../pdf-form/model/annotationTypes';
 import type { PdfExerciseField } from '../../../pdf-form/model/types';
 import { fetchTextLayer } from '../../../pdf-form/api/textLayerClient';
 import type { TextLayerResponse } from '../../../pdf-form/api/textLayerClient';
+import { canFetchTextLayer } from '../../../pdf-form/api/textLayerPermissions';
+import { useOptionalAuthState } from '../../../../app/providers/AuthProvider';
 import { downloadAssetBufferShared, useLessonAssetUpload } from '../../hooks/useLessonAsset';
 import { useEditorStore } from '../../model/editorStore';
 import { usePdfPanelStore } from '../../model/pdfPanelStore';
@@ -77,18 +79,27 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
   const { lessonId } = useLessonEditorContext();
   const { pdf, isLoading, error: loadError, numPages, loadDocument, resetDocument } = usePdfDocument();
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const authState = useOptionalAuthState();
 
   // Text layer for search + text-selection actions (same react-query pattern
   // as the Interactive PDF card). Served from the shared content-addressed
   // asset cache, so the bytes are already in memory after the initial
-  // download — one extra query, no second network fetch. Independent of
-  // `readOnly`: the viewer's search works in read-only sessions too.
+  // download — one extra query, no second network fetch.
+  // `/api/detect-text` requires EXERCISE_EDIT: skip the call entirely in
+  // read-only sessions and for users without edit permission (avoids 403s);
+  // the PDF still renders, fills and persists without the text layer.
+  const canFetchTextLayerNow = canFetchTextLayer({
+    readOnly: readOnly === true,
+    auth: authState,
+  });
   const { data: textLayer } = useQuery<TextLayerResponse | null>({
     queryKey: ['lesson-pdf-text-layer', assetId],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!canFetchTextLayerNow) return null;
       const buffer = await downloadAssetBufferShared(assetId);
-      return fetchTextLayer(new Uint8Array(buffer), `${assetId}.pdf`);
+      return fetchTextLayer(new Uint8Array(buffer), `${assetId}.pdf`, { signal });
     },
+    enabled: canFetchTextLayerNow,
     staleTime: Infinity,
     gcTime: Infinity,
     retry: 1,
@@ -362,7 +373,7 @@ function LessonPdfHostInner({ block, readOnly }: { block: PdfBlock; readOnly?: b
         readOnly={readOnly}
         fillPersistence="ephemeral"
         enableLessonActions={!readOnly}
-        textLayer={textLayer ?? null}
+        textLayer={canFetchTextLayerNow ? (textLayer ?? null) : null}
         onPdfBytesChange={handlePdfBytesChange}
         onRuntimeSliceChange={handleRuntimeSliceChange}
         externalFields={externalOverride?.fields}

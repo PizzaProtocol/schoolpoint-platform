@@ -7,16 +7,21 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ildar.schoolpoint.approval.dto.ApprovalRequestResponse;
+import ru.ildar.schoolpoint.approval.dto.ApprovalHistoryResponse;
 import ru.ildar.schoolpoint.approval.dto.CreateApprovalRequest;
 import ru.ildar.schoolpoint.approval.dto.UpdateApprovalRequest;
 import ru.ildar.schoolpoint.approval.entity.ApprovalRequestEntity;
 import ru.ildar.schoolpoint.approval.enums.ApprovalStatus;
 import ru.ildar.schoolpoint.approval.mapper.ApprovalRequestMapper;
+import ru.ildar.schoolpoint.approval.mapper.ApprovalHistoryMapper;
 import ru.ildar.schoolpoint.approval.model.ApprovalKey;
 import ru.ildar.schoolpoint.approval.model.ResourceType;
 import ru.ildar.schoolpoint.approval.repository.ApprovalRequestRepository;
+import ru.ildar.schoolpoint.approval.repository.ApprovalHistoryRepository;
 import ru.ildar.schoolpoint.approval.strategy.ApprovalStrategyRegistry;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
+
+import java.util.List;
 
 @Slf4j
 @Service
@@ -25,7 +30,9 @@ import ru.ildar.schoolpoint.common.exception.NotFoundException;
 public class ApprovalRequestService {
 
     private final ApprovalRequestRepository approvalRequestRepository;
+    private final ApprovalHistoryRepository approvalHistoryRepository;
     private final ApprovalRequestMapper approvalRequestMapper;
+    private final ApprovalHistoryMapper approvalHistoryMapper;
     private final ApprovalStrategyRegistry strategyRegistry;
     private final ApprovalHistoryRecorder historyRecorder;
 
@@ -57,6 +64,15 @@ public class ApprovalRequestService {
     public ApprovalRequestResponse findById(Long id) {
         ApprovalRequestEntity entity = findActive(id);
         return approvalRequestMapper.toResponse(entity);
+    }
+
+    public boolean existsById(Long id) {
+        return approvalRequestRepository.existsById(id);
+    }
+
+    public List<ApprovalHistoryResponse> getHistory(Long id) {
+        return approvalHistoryMapper.toResponseList(
+                approvalHistoryRepository.findByRequestIdOrderByCreatedAtAsc(id));
     }
 
     public Page<ApprovalRequestResponse> search(String resourceType, ApprovalStatus status, Long createdBy, Pageable pageable) {

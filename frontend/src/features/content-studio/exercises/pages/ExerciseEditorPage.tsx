@@ -31,6 +31,19 @@ import { DocumentPreview } from '../../../document-export/components/DocumentPre
 import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
 import { formTypeToDtoFieldType } from '../../../pdf-form/model/pdfFieldDisplay';
+import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
+import {
+  buildAnnotationSaveDtos,
+  buildFieldSaveDtos,
+  buildIdReconciliationMap,
+  remapAnnotationIdsInPlace,
+  serverIdSetFromResponse,
+} from '../../../pdf-form/model/pdfFieldMapper';
+import {
+  dtoToPdfAnnotations,
+  serializeAnnotationsForComparison,
+} from '../../../pdf-form/model/annotationMappers';
+import type { PdfAnnotation } from '../../../pdf-form/model/annotationTypes';
 import type { ExportScope } from '../../../document-export/components/ExportPdfButton';
 import { useDocumentExport } from '../../../document-export/hooks/useDocumentExport';
 import { usePdfExport } from '../../../document-export/hooks/usePdfExport';
@@ -49,11 +62,11 @@ import {
 import { useQuestionsByExercise, useDeleteQuestion, useUpdateQuestion } from '../../questions/hooks/useQuestions';
 import { AttachExerciseToLessonDialog } from '../components/AttachExerciseToLessonDialog';
 import { QuestionComposer } from '../components/QuestionComposer';
-import { PdfQuestionComposer, type PdfExerciseDraft } from '../components/PdfQuestionComposer';
+import { PdfQuestionComposer, type PdfExerciseDraft, type PdfExistingSaveResult } from '../components/PdfQuestionComposer';
 import { ExerciseSolverDialog } from '../components/ExerciseSolverDialog';
 import { ImageQuestionComposer, type ImageExerciseDraft } from '../components/ImageQuestionComposer';
 import { pdfExerciseDocumentApi } from '../api/pdfExerciseDocument.api';
-import type { PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
+import type { PdfExerciseAnnotationDto, PdfExerciseDocumentDto, PdfExerciseFieldDto } from '../api/pdfExerciseDocument.api';
 import { ExerciseAudioSection } from '../components/ExerciseAudioSection';
 import { usePdfExerciseDocuments, useUpdatePdfDocumentTitle } from '../hooks/usePdfExerciseDocuments';
 import { questionsApi } from '../../questions/api/questions.api';
@@ -178,6 +191,13 @@ export const ExerciseEditorPage: React.FC = () => {
   const [pdfComposerOpen, setPdfComposerOpen] = useState(false);
   const [pdfDrafts, setPdfDrafts] = useState<PdfExerciseDraft[]>([]);
   const [editingPdfDocumentId, setEditingPdfDocumentId] = useState<string | null>(null);
+  // E1.1/E1.3: per-document known server ids; fully overwritten after each replace response.
+  const knownServerFieldIdsByDocRef = useRef<Map<string, Set<string>>>(new Map());
+  const knownServerAnnotationIdsByDocRef = useRef<Map<string, Set<string>>>(new Map());
+  const pdfSaveChainsRef = useRef<Map<string, Promise<unknown>>>(new Map());
+  const documentVersionsRef = useRef<Map<string, number>>(new Map());
+  const lastSavedAnnotationsByDocRef = useRef<Map<string, string>>(new Map());
+  const lastSavedSourcePageIndicesByDocRef = useRef<Map<string, number[] | null>>(new Map());
   // Phase 9 M2: interactive image drafts (mirror of the PDF immediate flow).
   const [imageComposerOpen, setImageComposerOpen] = useState(false);
   const [imageDrafts, setImageDrafts] = useState<ImageExerciseDraft[]>([]);
@@ -401,31 +421,38 @@ export const ExerciseEditorPage: React.FC = () => {
           draft.pageCount,
           draft.sourcePageIndices,
           createdQuestion.id,
+          undefined,
+          draft.pageGeometry ?? null,
         );
 
+        let currentVersion = doc.version;
         if (draft.fields.length > 0) {
-          const fieldDtos = draft.fields.map((f, idx) => ({
-            id: f.id,
-            pageIndex: f.pageIndex,
-            sortOrder: idx,
-            x: f.rect.x,
-            y: f.rect.y,
-            width: f.rect.width,
-            height: f.rect.height,
-            fieldType: formTypeToDtoFieldType(f.type),
-            name: f.name,
-            required: f.required,
-            readOnly: f.readOnly,
-            value: f.value == null || f.value === '' ? null : String(f.value),
-            fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-            textColor: f.textColor ?? '#000000',
-          }));
-          await pdfExerciseDocumentApi.replaceFields(exerciseId, doc.id, fieldDtos);
+          const fieldDtos = buildFieldSaveDtos(draft.fields, new Set());
+          const fieldsResult = await pdfExerciseDocumentApi.replaceFields(exerciseId, doc.id, fieldDtos, currentVersion);
+          if (fieldsResult.version != null) currentVersion = fieldsResult.version;
+          knownServerFieldIdsByDocRef.current.set(doc.id, serverIdSetFromResponse(fieldsResult.fields));
         }
+        const draftAnnotations = draft.annotations ?? [];
+        if (draftAnnotations.length > 0) {
+          const annotationDtos = buildAnnotationSaveDtos(draftAnnotations, new Set());
+          const annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
+            exerciseId, doc.id, annotationDtos, currentVersion,
+          );
+          if (annotationsResult.version != null) currentVersion = annotationsResult.version;
+          const annotationIdMap = buildIdReconciliationMap(annotationDtos, annotationsResult.annotations);
+          knownServerAnnotationIdsByDocRef.current.set(doc.id, serverIdSetFromResponse(annotationsResult.annotations));
+          lastSavedAnnotationsByDocRef.current.set(
+            doc.id,
+            serializeAnnotationsForComparison(remapAnnotationIdsInPlace(draftAnnotations, annotationIdMap)),
+          );
+        } else {
+          lastSavedAnnotationsByDocRef.current.set(doc.id, serializeAnnotationsForComparison([]));
+        }
+        documentVersionsRef.current.set(doc.id, currentVersion);
         succeededDraftIds.push(draft.id);
       } catch (err) {
-        console.error('Failed to persist PDF draft as Question:', err);
-        const msg = err instanceof Error ? err.message : String(err);
+        console.error('Failed to persist PDF draft as Question:', err instanceof Error ? err.message : err);
+        const msg = getPdfSaveErrorMessage(err, 'Не удалось сохранить PDF');
         setPdfSaveError(`Не удалось сохранить PDF "${draft.fileName}": ${msg}`);
       }
     }
@@ -469,27 +496,34 @@ export const ExerciseEditorPage: React.FC = () => {
         draft.pageCount,
         draft.sourcePageIndices,
         createdQuestion.id,
+        undefined,
+        draft.pageGeometry ?? null,
       );
 
+      let currentVersion = doc.version;
       if (draft.fields.length > 0) {
-        const fieldDtos = draft.fields.map((f, idx) => ({
-          id: f.id,
-          pageIndex: f.pageIndex,
-          sortOrder: idx,
-          x: f.rect.x,
-          y: f.rect.y,
-          width: f.rect.width,
-          height: f.rect.height,
-          fieldType: formTypeToDtoFieldType(f.type),
-          name: f.name,
-          required: f.required,
-          readOnly: f.readOnly,
-          value: f.value == null || f.value === '' ? null : String(f.value),
-          fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-          textColor: f.textColor ?? '#000000',
-        }));
-        await pdfExerciseDocumentApi.replaceFields(exerciseIdNum, doc.id, fieldDtos);
+        const fieldDtos = buildFieldSaveDtos(draft.fields, new Set());
+        const fieldsResult = await pdfExerciseDocumentApi.replaceFields(exerciseIdNum, doc.id, fieldDtos, currentVersion);
+        if (fieldsResult.version != null) currentVersion = fieldsResult.version;
+        knownServerFieldIdsByDocRef.current.set(doc.id, serverIdSetFromResponse(fieldsResult.fields));
       }
+      const draftAnnotations = draft.annotations ?? [];
+      if (draftAnnotations.length > 0) {
+        const annotationDtos = buildAnnotationSaveDtos(draftAnnotations, new Set());
+        const annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
+          exerciseIdNum, doc.id, annotationDtos, currentVersion,
+        );
+        if (annotationsResult.version != null) currentVersion = annotationsResult.version;
+        const annotationIdMap = buildIdReconciliationMap(annotationDtos, annotationsResult.annotations);
+        knownServerAnnotationIdsByDocRef.current.set(doc.id, serverIdSetFromResponse(annotationsResult.annotations));
+        lastSavedAnnotationsByDocRef.current.set(
+          doc.id,
+          serializeAnnotationsForComparison(remapAnnotationIdsInPlace(draftAnnotations, annotationIdMap)),
+        );
+      } else {
+        lastSavedAnnotationsByDocRef.current.set(doc.id, serializeAnnotationsForComparison([]));
+      }
+      documentVersionsRef.current.set(doc.id, currentVersion);
       // Ensure draft list cleared if this draft was previously in pdfDrafts (legacy path)
       setPdfDrafts((prev) => prev.filter((d) => d.id !== draft.id));
       queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseIdNum] });
@@ -511,7 +545,7 @@ export const ExerciseEditorPage: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseIdNum) });
         queryClient.invalidateQueries({ queryKey: questionKeys.all });
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getPdfSaveErrorMessage(err, 'Не удалось сохранить PDF');
       setPdfSaveError(`Не удалось сохранить PDF "${draft.fileName}": ${msg}`);
       throw err;
     }
@@ -547,6 +581,7 @@ export const ExerciseEditorPage: React.FC = () => {
         createdQuestion.id,
         'IMAGE',
       );
+      let currentVersion = doc.version;
 
       if (draft.fields.length > 0) {
         const fieldDtos = draft.fields.map((f, idx) => ({
@@ -568,7 +603,10 @@ export const ExerciseEditorPage: React.FC = () => {
           caseSensitive: !!f.caseSensitive,
           exactMatch: !!f.exactMatch,
         }));
-        await pdfExerciseDocumentApi.replaceFields(exerciseIdNum, doc.id, fieldDtos);
+        const fieldsResult = await pdfExerciseDocumentApi.replaceFields(
+          exerciseIdNum, doc.id, fieldDtos, doc.version,
+        );
+        if (fieldsResult.version != null) currentVersion = fieldsResult.version;
       }
       if (draft.annotations.length > 0) {
         const annotationDtos = draft.annotations.map((a, idx) => ({
@@ -582,8 +620,12 @@ export const ExerciseEditorPage: React.FC = () => {
           points: a.points ? JSON.stringify(a.points) : null,
           rects: a.rects ? JSON.stringify(a.rects) : null,
         }));
-        await pdfExerciseDocumentApi.replaceAnnotations(exerciseIdNum, doc.id, annotationDtos);
+        const annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
+          exerciseIdNum, doc.id, annotationDtos, currentVersion,
+        );
+        if (annotationsResult.version != null) currentVersion = annotationsResult.version;
       }
+      documentVersionsRef.current.set(doc.id, currentVersion);
       setImageDrafts((prev) => prev.filter((d) => d.id !== draft.id));
       queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseIdNum] });
       queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents'] });
@@ -602,55 +644,134 @@ export const ExerciseEditorPage: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: questionKeys.byExercise(exerciseIdNum) });
         queryClient.invalidateQueries({ queryKey: questionKeys.all });
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = getPdfSaveErrorMessage(err, 'Не удалось сохранить изображение');
       setPdfSaveError(`Не удалось сохранить изображение "${draft.fileName}": ${msg}`);
       throw err;
     }
   }, [exerciseId, queryClient]);
 
-  const handleUpdatePersistedPdf = useCallback(async (documentId: string, fields: import('../../../pdf-form/model/types').PdfExerciseField[], sourcePageIndices: number[] | null) => {
-    if (!exerciseId) return;
-    try {
-      const fieldDtos = fields.map((f, idx) => ({
-        id: f.id,
-        pageIndex: f.pageIndex,
-        sortOrder: idx,
-        x: f.rect.x,
-        y: f.rect.y,
-        width: f.rect.width,
-        height: f.rect.height,
-        fieldType: formTypeToDtoFieldType(f.type),
-        name: f.name,
-        required: f.required,
-        readOnly: f.readOnly,
-        value: f.value == null || f.value === '' ? null : String(f.value),
-        fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-        textColor: f.textColor ?? '#000000',
-      }));
-      console.log('[PDF SAVE API START] ' + JSON.stringify({ documentId, fieldCount: fieldDtos.length, fieldsWithValue: fieldDtos.filter((f) => f.value != null).length, sampleValues: fieldDtos.slice(0, 3).map((f) => ({ id: f.id, value: f.value })) }));
-      await pdfExerciseDocumentApi.replaceFields(exerciseId, documentId, fieldDtos);
-      console.log('[PDF SAVE API SUCCESS] ' + JSON.stringify({ documentId, fieldCount: fieldDtos.length }));
-      // If source pages changed, update them (optional, but ensure persistence)
-      if (sourcePageIndices !== null) {
-        const currentDoc = persistedPdfDocuments?.find(d => d.id === documentId);
-        const currentIndices = currentDoc?.sourcePageIndices;
-        const indicesChanged = JSON.stringify(currentIndices) !== JSON.stringify(sourcePageIndices);
-        if (indicesChanged) {
-          await pdfExerciseDocumentApi.updateSourcePageIndices(exerciseId, documentId, sourcePageIndices);
+  const handleUpdatePersistedPdf = useCallback(async (
+    documentId: string,
+    fields: import('../../../pdf-form/model/types').PdfExerciseField[],
+    sourcePageIndices: number[] | null,
+    expectedVersion?: number | null,
+    annotations: PdfAnnotation[] = [],
+  ): Promise<PdfExistingSaveResult> => {
+    if (!exerciseId) return {};
+    const previous = pdfSaveChainsRef.current.get(documentId) ?? Promise.resolve();
+    const run = previous.catch(() => {}).then(async (): Promise<PdfExistingSaveResult> => {
+      let currentVersion: number | null =
+        expectedVersion ?? documentVersionsRef.current.get(documentId) ?? null;
+      try {
+        const currentDoc = persistedPdfDocuments?.find((d) => d.id === documentId);
+
+        // Strict order step 1: structural changes (source indices) before fields/annotations.
+        const baselineIndices = lastSavedSourcePageIndicesByDocRef.current.has(documentId)
+          ? lastSavedSourcePageIndicesByDocRef.current.get(documentId)
+          : (currentDoc?.sourcePageIndices ?? null);
+        if (sourcePageIndices !== null && JSON.stringify(baselineIndices) !== JSON.stringify(sourcePageIndices)) {
+          const updatedDoc = await pdfExerciseDocumentApi.updateSourcePageIndices(
+            exerciseId, documentId, sourcePageIndices,
+          );
+          currentVersion = updatedDoc.version;
+          documentVersionsRef.current.set(documentId, updatedDoc.version);
+          lastSavedSourcePageIndicesByDocRef.current.set(documentId, [...sourcePageIndices]);
+        } else if (!lastSavedSourcePageIndicesByDocRef.current.has(documentId)) {
+          lastSavedSourcePageIndicesByDocRef.current.set(
+            documentId,
+            sourcePageIndices === null ? null : [...sourcePageIndices],
+          );
         }
+
+        // Strict order step 2: replaceFields with expectedVersion, update version from ETag.
+        let knownFields = knownServerFieldIdsByDocRef.current.get(documentId);
+        if (!knownFields) {
+          knownFields = new Set((currentDoc?.fields ?? []).map((f) => f.id));
+          knownServerFieldIdsByDocRef.current.set(documentId, knownFields);
+        }
+        const fieldDtos = buildFieldSaveDtos(fields, knownFields);
+        const fieldsResult = await pdfExerciseDocumentApi.replaceFields(
+          exerciseId, documentId, fieldDtos, currentVersion,
+        );
+        if (fieldsResult.version != null) currentVersion = fieldsResult.version;
+        const fieldIdMap = buildIdReconciliationMap(fieldDtos, fieldsResult.fields);
+        knownServerFieldIdsByDocRef.current.set(documentId, serverIdSetFromResponse(fieldsResult.fields));
+        const savedFieldsForResult: PdfExerciseFieldDto[] = fieldsResult.fields;
+
+        // Strict order step 3: replaceAnnotations only when changed relative to loaded/last saved.
+        let knownAnnotations = knownServerAnnotationIdsByDocRef.current.get(documentId);
+        if (!knownAnnotations) {
+          knownAnnotations = new Set((currentDoc?.annotations ?? []).map((a) => a.id));
+          knownServerAnnotationIdsByDocRef.current.set(documentId, knownAnnotations);
+        }
+        if (!lastSavedAnnotationsByDocRef.current.has(documentId)) {
+          lastSavedAnnotationsByDocRef.current.set(
+            documentId,
+            serializeAnnotationsForComparison(dtoToPdfAnnotations(currentDoc?.annotations ?? [])),
+          );
+        }
+        const baselineAnnotationsKey = lastSavedAnnotationsByDocRef.current.get(documentId)
+          ?? serializeAnnotationsForComparison([]);
+        const nextAnnotationsKey = serializeAnnotationsForComparison(annotations);
+        let annotationIdMap: Record<string, string> | undefined;
+        let savedAnnotations: PdfExerciseAnnotationDto[] | undefined;
+        if (nextAnnotationsKey !== baselineAnnotationsKey) {
+          const annotationDtos = buildAnnotationSaveDtos(annotations, knownAnnotations);
+          const annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
+            exerciseId, documentId, annotationDtos, currentVersion,
+          );
+          if (annotationsResult.version != null) currentVersion = annotationsResult.version;
+          annotationIdMap = buildIdReconciliationMap(annotationDtos, annotationsResult.annotations);
+          savedAnnotations = annotationsResult.annotations;
+          knownServerAnnotationIdsByDocRef.current.set(
+            documentId, serverIdSetFromResponse(annotationsResult.annotations),
+          );
+          const reconciledAnnotations = Object.keys(annotationIdMap).length > 0
+            ? remapAnnotationIdsInPlace(annotations, annotationIdMap)
+            : annotations;
+          lastSavedAnnotationsByDocRef.current.set(
+            documentId, serializeAnnotationsForComparison(reconciledAnnotations),
+          );
+        }
+
+        if (currentVersion != null) documentVersionsRef.current.set(documentId, currentVersion);
+        queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
+        return {
+          version: currentVersion ?? undefined,
+          fieldIdMap,
+          annotationIdMap,
+          savedFields: savedFieldsForResult,
+          savedAnnotations,
+        };
+      } catch (err) {
+        const message = getPdfSaveErrorMessage(err, 'Не удалось сохранить PDF-документ');
+        setPdfSaveError(message);
+        if (currentVersion != null && err && typeof err === 'object') {
+          (err as { currentVersion?: number }).currentVersion = currentVersion;
+        }
+        console.error('Failed to update persisted PDF:', err instanceof Error ? err.message : err);
+        throw err;
       }
-      queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
-    } catch (err) {
-      console.log('[PDF SAVE API ERROR] ' + JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
-      console.error('Failed to update persisted PDF:', err);
-    }
+    });
+    pdfSaveChainsRef.current.set(documentId, run.catch(() => {}));
+    return run;
   }, [exerciseId, persistedPdfDocuments, queryClient]);
 
   // Phase 9 M2: fields-only update for a persisted IMAGE document
   // (binary replacement happens inside ImageQuestionComposer).
   // Annotations travel alongside when the composer supplies them.
-  const handleUpdatePersistedImage = useCallback(async (documentId: string, fields: import('../../../pdf-form/model/types').PdfExerciseField[], annotations: import('../../../pdf-form/model/annotationTypes').PdfAnnotation[] = []) => {
+  const handleUpdatePersistedImage = useCallback(async (
+    documentId: string,
+    fields: import('../../../pdf-form/model/types').PdfExerciseField[],
+    annotations: import('../../../pdf-form/model/annotationTypes').PdfAnnotation[] = [],
+    expectedVersion?: number | null,
+  ) => {
     if (!exerciseId) return;
+    let currentVersion: number | null =
+      expectedVersion
+      ?? documentVersionsRef.current.get(documentId)
+      ?? persistedPdfDocuments?.find((d) => d.id === documentId)?.version
+      ?? null;
     try {
       const fieldDtos = fields.map((f, idx) => ({
         id: f.id,
@@ -671,7 +792,21 @@ export const ExerciseEditorPage: React.FC = () => {
         caseSensitive: !!f.caseSensitive,
         exactMatch: !!f.exactMatch,
       }));
-      await pdfExerciseDocumentApi.replaceFields(exerciseId, documentId, fieldDtos);
+      let fieldsResult;
+      try {
+        fieldsResult = await pdfExerciseDocumentApi.replaceFields(
+          exerciseId, documentId, fieldDtos, currentVersion,
+        );
+      } catch (err) {
+        if (err && typeof err === 'object') {
+          (err as { currentVersion?: number | null }).currentVersion = currentVersion;
+        }
+        throw err;
+      }
+      if (fieldsResult.version != null) {
+        currentVersion = fieldsResult.version;
+        documentVersionsRef.current.set(documentId, fieldsResult.version);
+      }
       const annotationDtos = annotations.map((a, idx) => ({
         id: a.id,
         pageIndex: 0,
@@ -683,12 +818,29 @@ export const ExerciseEditorPage: React.FC = () => {
         points: a.points ? JSON.stringify(a.points) : null,
         rects: a.rects ? JSON.stringify(a.rects) : null,
       }));
-      await pdfExerciseDocumentApi.replaceAnnotations(exerciseId, documentId, annotationDtos);
+      let annotationsResult;
+      try {
+        annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
+          exerciseId, documentId, annotationDtos, currentVersion,
+        );
+      } catch (err) {
+        if (err && typeof err === 'object') {
+          (err as { currentVersion?: number | null }).currentVersion = currentVersion;
+        }
+        throw err;
+      }
+      if (annotationsResult.version != null) {
+        currentVersion = annotationsResult.version;
+        documentVersionsRef.current.set(documentId, annotationsResult.version);
+      }
       queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
     } catch (err) {
-      console.error('Failed to update persisted image:', err);
+      const message = getPdfSaveErrorMessage(err, 'Не удалось сохранить изображение');
+      setPdfSaveError(message);
+      console.error('Failed to update persisted image:', err instanceof Error ? err.message : err);
+      throw err;
     }
-  }, [exerciseId, queryClient]);
+  }, [exerciseId, persistedPdfDocuments, queryClient]);
 
   const handleStartEditTitle = useCallback((e: React.MouseEvent, doc: PdfExerciseDocumentDto) => {
     e.stopPropagation();
@@ -1917,10 +2069,13 @@ export const ExerciseEditorPage: React.FC = () => {
           onSaveDraft={async (draft) => {
             await handleCreatePdfImmediate(draft);
           }}
-          onSaveExisting={async (docId, fields, sourcePageIndices) => {
-            await handleUpdatePersistedPdf(docId, fields, sourcePageIndices);
+          onSaveExisting={async (docId, fields, sourcePageIndices, expectedVersion, annotations) => {
+            const result = await handleUpdatePersistedPdf(
+              docId, fields, sourcePageIndices, expectedVersion, annotations ?? [],
+            );
             setPdfComposerOpen(false);
             setEditingPdfDocumentId(null);
+            return result;
           }}
         />
       )}
@@ -1934,8 +2089,8 @@ export const ExerciseEditorPage: React.FC = () => {
           onSaveDraft={async (draft) => {
             await handleCreateImageImmediate(draft);
           }}
-          onSaveExisting={async (docId, fields, annotations) => {
-            await handleUpdatePersistedImage(docId, fields, annotations);
+          onSaveExisting={async (docId, fields, annotations, expectedVersion) => {
+            await handleUpdatePersistedImage(docId, fields, annotations, expectedVersion);
             setImageComposerOpen(false);
             setEditingImageDocumentId(null);
           }}

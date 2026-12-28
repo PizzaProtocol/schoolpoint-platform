@@ -135,3 +135,11 @@ export const useThemeMode = (): ThemeContextValue => {
   }
   return ctx;
 };
+
+/**
+ * Tolerant variant for components that may be mounted outside the app theme
+ * provider (unit tests, standalone PDF harnesses). Returns undefined instead
+ * of throwing so optional UI controls can hide themselves cleanly.
+ */
+export const useOptionalThemeMode = (): ThemeContextValue | undefined =>
+  useContext(ThemeContext);

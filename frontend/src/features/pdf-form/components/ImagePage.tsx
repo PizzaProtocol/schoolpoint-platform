@@ -19,8 +19,6 @@ import { PdfEraserInteractionLayer } from './PdfEraserInteractionLayer';
 import { PdfTextAnnotationLayer } from './PdfTextAnnotationLayer';
 import type { TextBoxPlacementRequest } from './PdfTextAnnotationLayer';
 
-/** Minimum edge length in canonical image pixels, enforced on move/resize. */
-const MIN_IMAGE_FIELD_SIZE = 5;
 /** Pure-punctuation tokens glued to the previous word (?, !, ., ,, …). */
 const TRAILING_PUNCT_RE = /^[?!.,…]+$/;
 /** Hit/geometry floor for a glued punctuation box with a degenerate OCR bbox. */
@@ -87,13 +85,20 @@ export function renderSpanText(text: string, isLineFinal: boolean): string {
   return isLineFinal && /[?!]$/.test(text) ? text + TALL_MARK_TRAILING_PAD : text;
 }
 
-/** Minimum drag size in canonical image pixels required to create a field. */
-const MIN_CREATE_WIDTH = 20;
-const MIN_CREATE_HEIGHT = 8;
+/**
+ * Минимальные размеры поля в канонических image px (E1.7 — канон 20×8).
+ * Значения синхронизированы с frontend/src/features/pdf-form/model/fieldConstraints.ts
+ * (MIN_FIELD_WIDTH = 20 pt, MIN_FIELD_HEIGHT = 8 pt), но выражаются в
+ * image px поверхности IMAGE, а не в PDF pt.
+ */
+const MIN_FIELD_WIDTH_IMAGE = 20;
+const MIN_FIELD_HEIGHT_IMAGE = 8;
 /** Max pointer travel (screen px) that still counts as a click for CHECKBOX click-to-create. */
 const CHECKBOX_CLICK_MAX_DIST_PX = 6;
 /** Default CHECKBOX edge length (canonical image px) for click-to-create. */
 const CHECKBOX_CLICK_SIZE_PX = 24;
+/** Минимальный размер HIGHLIGHT-аннотации (не поля) в image px. Оставлен 5. */
+const MIN_HIGHLIGHT_SIZE = 5;
 
 /**
  * Whether committed TEXT_BOXes are interactive (select/move/resize/edit/
@@ -395,23 +400,30 @@ export function ImagePage({
       // West/North handles anchor the opposite edge, so width/height are derived
       // from the anchored edge after the moving edge has been clamped. Deriving them
       // from the unclamped delta would grow the field when dragged past the boundary.
-      if (h.includes('e')) width = Math.max(MIN_IMAGE_FIELD_SIZE, width + dx);
-      if (h.includes('s')) height = Math.max(MIN_IMAGE_FIELD_SIZE, height + dy);
+      if (h.includes('e')) width = Math.max(MIN_FIELD_WIDTH_IMAGE, width + dx);
+      if (h.includes('s')) height = Math.max(MIN_FIELD_HEIGHT_IMAGE, height + dy);
       if (h.includes('w')) {
         const anchor = x + width;
-        const nextX = Math.max(0, Math.min(x + dx, anchor - MIN_IMAGE_FIELD_SIZE));
+        const nextX = Math.max(0, Math.min(x + dx, anchor - MIN_FIELD_WIDTH_IMAGE));
         x = nextX;
         width = anchor - nextX;
       }
       if (h.includes('n')) {
         const anchor = y + height;
-        const nextY = Math.max(0, Math.min(y + dy, anchor - MIN_IMAGE_FIELD_SIZE));
+        const nextY = Math.max(0, Math.min(y + dy, anchor - MIN_FIELD_HEIGHT_IMAGE));
         y = nextY;
         height = anchor - nextY;
       }
       // clamp to image bounds if east/south overflow
       if (x + width > imageWidth) width = imageWidth - x;
       if (y + height > imageHeight) height = imageHeight - y;
+      // Enforce E1.7 minimums after boundary clamp, then re-clamp anchor so the
+      // field stays inside the image even when a boundary clamp reduced width/height
+      // below the canonical minimum.
+      width = Math.max(MIN_FIELD_WIDTH_IMAGE, width);
+      height = Math.max(MIN_FIELD_HEIGHT_IMAGE, height);
+      x = Math.max(0, Math.min(x, imageWidth - width));
+      y = Math.max(0, Math.min(y, imageHeight - height));
       setFieldResize((prev) => (prev ? { ...prev, curRect: { x, y, width, height } } : prev));
     };
     const onUp = () => {
@@ -542,7 +554,7 @@ export function ImagePage({
               height: Math.abs(endPt.y - startPt.y),
             };
             const imageRect = domToImageRect(domRect);
-            if (imageRect.width >= MIN_IMAGE_FIELD_SIZE && imageRect.height >= MIN_IMAGE_FIELD_SIZE) {
+            if (imageRect.width >= MIN_HIGHLIGHT_SIZE && imageRect.height >= MIN_HIGHLIGHT_SIZE) {
               const { x, y, width, height } = clampImageRect(imageRect, imageWidth, imageHeight);
               onAnnotationAdd({
                 id: crypto.randomUUID(),
@@ -578,7 +590,7 @@ export function ImagePage({
       // Sub-minimum gesture: a CHECKBOX click creates a default-size field, while a TEXT
       // click creates nothing — a bare click must never spawn an accidental TEXT field
       // (e.g. when the user only meant to deselect).
-      if (imageRect.width < MIN_CREATE_WIDTH || imageRect.height < MIN_CREATE_HEIGHT) {
+      if (imageRect.width < MIN_FIELD_WIDTH_IMAGE || imageRect.height < MIN_FIELD_HEIGHT_IMAGE) {
         if (effectiveCreateType === 'CHECKBOX') {
           const travelPx = Math.hypot(endPt.x - dragStart.x, endPt.y - dragStart.y);
           if (travelPx <= CHECKBOX_CLICK_MAX_DIST_PX) {
@@ -605,14 +617,21 @@ export function ImagePage({
       if (effectiveCreateType == null) return;
       // Intersect with the image bounds (a drag released outside the image is
       // trimmed to the visible part instead of collapsing onto the full image).
-      const { x, y, width, height } = clampImageRect(imageRect, imageWidth, imageHeight);
+      const { x: cx, y: cy, width: cw, height: ch } = clampImageRect(imageRect, imageWidth, imageHeight);
+      // Enforce E1.7 minimums after clamp — a drag near the image edge must not
+      // produce a field smaller than the canonical minimum.
+      const finalWidth = Math.max(MIN_FIELD_WIDTH_IMAGE, cw);
+      const finalHeight = Math.max(MIN_FIELD_HEIGHT_IMAGE, ch);
+      // Re-clamp anchor so the enforced-minimum field still fits inside the image.
+      const finalX = Math.max(0, Math.min(cx, imageWidth - finalWidth));
+      const finalY = Math.max(0, Math.min(cy, imageHeight - finalHeight));
       const isCheckbox = effectiveCreateType === 'CHECKBOX';
       onFieldAdd({
         id: crypto.randomUUID(),
         name: `field_${crypto.randomUUID().slice(0, 8)}`,
         type: isCheckbox ? 'CHECKBOX' : 'TEXT',
         pageIndex,
-        rect: { x, y, width, height },
+        rect: { x: finalX, y: finalY, width: finalWidth, height: finalHeight },
         value: isCheckbox ? false : '',
         required: false,
         readOnly: false,

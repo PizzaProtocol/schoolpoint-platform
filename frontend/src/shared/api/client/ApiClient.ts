@@ -23,6 +23,11 @@ import { forbiddenErrorBus } from '../forbidden-error-handler';
 import type { RequestOptions } from '../types';
 import type { ValidationErrorResponse } from '../types';
 
+export interface ApiResponseWithMeta<T> {
+  data: T;
+  headers: Record<string, unknown>;
+}
+
 const CONTEXT_FREE_ENDPOINTS: readonly string[] = [
   API_ENDPOINTS.identity.login,
   API_ENDPOINTS.identity.me,
@@ -188,6 +193,19 @@ class ApiClient {
     const config = buildRequestConfig(options);
     const response = await this.client.put<T>(url, data, config);
     return response.data;
+  }
+
+  /**
+   * PUT that also returns response headers (needed for optimistic-locking
+   * `ETag` parsing, e.g. PDF document saves). `put` stays unchanged.
+   */
+  async putWithMeta<T>(url: string, data?: unknown, options?: RequestOptions): Promise<ApiResponseWithMeta<T>> {
+    const config = buildRequestConfig(options);
+    const response = await this.client.put<T>(url, data, config);
+    return {
+      data: response.data,
+      headers: response.headers as unknown as Record<string, unknown>,
+    };
   }
 
   async patch<T>(url: string, data?: unknown, options?: RequestOptions): Promise<T> {

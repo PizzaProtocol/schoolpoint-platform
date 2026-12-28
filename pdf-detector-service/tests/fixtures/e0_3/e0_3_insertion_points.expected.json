@@ -1,0 +1,72 @@
+{
+  "fixture": "e0_3_insertion_points.pdf",
+  "page_size": [
+    595.0,
+    842.0
+  ],
+  "coordinate_space": "PDF_POINTS_BOTTOM_LEFT",
+  "type": "INSERTION_POINT",
+  "notes": "Wide gaps between text spans are positives; ordinary/justified spaces are negatives.",
+  "expected": [
+    {
+      "id": "ip_pos_1",
+      "type": "INSERTION_POINT",
+      "page": 0,
+      "rect": {
+        "x": 145,
+        "y": 726.0,
+        "width": 60,
+        "height": 18
+      }
+    },
+    {
+      "id": "ip_pos_2",
+      "type": "INSERTION_POINT",
+      "page": 0,
+      "rect": {
+        "x": 132,
+        "y": 666.0,
+        "width": 78,
+        "height": 18
+      }
+    }
+  ],
+  "negatives": [
+    {
+      "id": "ip_neg_normal_spaces",
+      "type": "INSERTION_POINT",
+      "page": 0,
+      "rect": {
+        "x": 130,
+        "y": 566.0,
+        "width": 60,
+        "height": 18
+      },
+      "reason": "ordinary spaces"
+    },
+    {
+      "id": "ip_neg_justified",
+      "type": "INSERTION_POINT",
+      "page": 0,
+      "rect": {
+        "x": 160,
+        "y": 506.0,
+        "width": 60,
+        "height": 18
+      },
+      "reason": "justified word spacing"
+    },
+    {
+      "id": "ip_neg_wide_spaces",
+      "type": "INSERTION_POINT",
+      "page": 0,
+      "rect": {
+        "x": 135,
+        "y": 436.0,
+        "width": 60,
+        "height": 18
+      },
+      "reason": "ordinary wide inter-word spaces"
+    }
+  ]
+}

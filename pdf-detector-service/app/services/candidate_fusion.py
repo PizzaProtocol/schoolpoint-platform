@@ -27,8 +27,28 @@ _COMPATIBLE: dict[str, set[str]] = {
     "INLINE_BLANK": {"HORIZONTAL_LINE", "VECTOR_LINE", "INLINE_BLANK", "DOTTED", "HORIZONTAL_LINE"},
     "DOTTED": {"INLINE_BLANK", "DOTTED"},
     "CHECKBOX": {"CHECKBOX"},
+    "TABLE_CELL": {"TABLE_CELL"},
+    "BRACKET_BLANK": {"BRACKET_BLANK"},
+    "INSERTION_POINT": {"INSERTION_POINT"},
     "UNKNOWN": {"HORIZONTAL_LINE", "VECTOR_LINE", "INLINE_BLANK", "DOTTED", "UNKNOWN"},
 }
+
+_E4_HEURISTIC_TYPES = frozenset({"TABLE_CELL", "BRACKET_BLANK", "INSERTION_POINT"})
+
+
+def _overlap_min_ratio(a: PdfRect, b: PdfRect) -> float:
+    """Intersection area divided by the smaller rect area."""
+    ix0 = max(a.x, b.x)
+    iy0 = max(a.y, b.y)
+    ix1 = min(a.x + a.width, b.x + b.width)
+    iy1 = min(a.y + a.height, b.y + b.height)
+    iw = max(0.0, ix1 - ix0)
+    ih = max(0.0, iy1 - iy0)
+    inter = iw * ih
+    if inter <= 0.0:
+        return 0.0
+    min_area = min(a.width * a.height, b.width * b.height)
+    return inter / min_area if min_area > 0 else 0.0
 
 
 def _is_compatible(a_type: str, b_type: str) -> bool:
@@ -290,6 +310,22 @@ def fuse_candidates(
         fc = _fuse_cluster(cluster, cfg, page_dimensions)
         if fc is not None and _is_valid(fc):
             fused.append(fc)
+
+    # E4: never keep a new informal heuristic duplicate on top of an existing
+    # line/underline/checkbox candidate. Existing detector semantics win.
+    if any(c.candidateType in _E4_HEURISTIC_TYPES for c in fused):
+        base = [c for c in fused if c.candidateType not in _E4_HEURISTIC_TYPES]
+        e4 = [c for c in fused if c.candidateType in _E4_HEURISTIC_TYPES]
+        kept_e4: list[PdfFieldCandidate] = []
+        for cand in e4:
+            duplicate = any(
+                other.pageIndex == cand.pageIndex
+                and _overlap_min_ratio(cand.rect, other.rect) >= 0.5
+                for other in base
+            )
+            if not duplicate:
+                kept_e4.append(cand)
+        fused = base + kept_e4
 
     # Deterministic output sort
     fused_sorted = sorted(fused, key=lambda c: (c.pageIndex, c.rect.x, c.rect.y))

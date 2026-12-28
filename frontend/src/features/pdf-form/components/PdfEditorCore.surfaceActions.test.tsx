@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { PdfEditorCore } from './PdfEditorCore';
 import type { PdfExerciseField } from '../model/types';
 import type { TextLayerResponse } from '../api/textLayerClient';
+import type { PdfAnnotation } from '../model/annotationTypes';
 
 const captured = vi.hoisted(() => ({
   toolbar: null as Record<string, unknown> | null,
@@ -127,5 +128,61 @@ describe('PdfEditorCore surface gating', () => {
         .getAllByRole('option')
         .map((o) => (o as HTMLOptionElement).value),
     ).toEqual(['TEXT', 'CHECKBOX', 'TRUE_FALSE']);
+  });
+
+
+  it('E1.3: forwards annotations and applies idReconciliation to runtime callbacks/viewer', async () => {
+    const annotation: PdfAnnotation = {
+      id: 'local-a1', pageIndex: 0, type: 'PENCIL', color: '#000000', opacity: 1,
+      width: 1.5, points: [{ x: 1, y: 1 }, { x: 5, y: 5 }], sortOrder: 0, createdAt: 1,
+    };
+    const localField = { ...textField, id: 'local-f1' };
+    const onFieldsChange = vi.fn();
+    const onAnnotationsChange = vi.fn();
+    const { rerender } = render(
+      <PdfEditorCore
+        pdf={pdfStub}
+        initialFields={[localField]}
+        initialAnnotations={[annotation]}
+        numPages={2}
+        initialMode="DESIGN"
+        onFieldsChange={onFieldsChange}
+        onAnnotationsChange={onAnnotationsChange}
+      />,
+    );
+
+    await waitFor(() => expect(onAnnotationsChange).toHaveBeenCalled());
+    expect(onAnnotationsChange.mock.calls.at(-1)?.[0]).toEqual([annotation]);
+
+    rerender(
+      <PdfEditorCore
+        pdf={pdfStub}
+        initialFields={[localField]}
+        initialAnnotations={[annotation]}
+        numPages={2}
+        initialMode="DESIGN"
+        onFieldsChange={onFieldsChange}
+        onAnnotationsChange={onAnnotationsChange}
+        idReconciliation={{
+          token: 1,
+          fieldIdMap: { 'local-f1': 'server-f1' },
+          annotationIdMap: { 'local-a1': 'server-a1' },
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onFieldsChange.mock.calls.at(-1)?.[0]?.[0]?.id).toBe('server-f1');
+      expect(onAnnotationsChange.mock.calls.at(-1)?.[0]?.[0]?.id).toBe('server-a1');
+    });
+    expect((captured.viewer!.fields as Array<{ id: string }>)[0].id).toBe('server-f1');
+    expect((captured.viewer!.annotations as Array<{ id: string }>)[0].id).toBe('server-a1');
+  });
+
+
+  it('E1.5: shows non-blocking AcroForm extraction warning when extractionError prop is provided', () => {
+    renderCore({ extractionError: 'Bad AcroForm dictionary' });
+    expect(screen.getByText(/Не удалось автоматически извлечь поля AcroForm/)).toBeInTheDocument();
+    expect(screen.getByText(/Bad AcroForm dictionary/)).toBeInTheDocument();
   });
 });

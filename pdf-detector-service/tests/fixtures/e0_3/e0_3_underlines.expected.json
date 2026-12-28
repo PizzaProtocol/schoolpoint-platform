@@ -1,0 +1,49 @@
+{
+  "fixture": "e0_3_underlines.pdf",
+  "page_size": [
+    595.0,
+    842.0
+  ],
+  "coordinate_space": "PDF_POINTS_BOTTOM_LEFT",
+  "type": "UNDERLINE",
+  "notes": "Positive text underscores and solid graphic underlines.",
+  "expected": [
+    {
+      "id": "u_text_1",
+      "type": "UNDERLINE",
+      "kind": "text_underscores",
+      "page": 0,
+      "rect": {
+        "x": 108,
+        "y": 736.0,
+        "width": 82,
+        "height": 18
+      }
+    },
+    {
+      "id": "u_graphic_1",
+      "type": "UNDERLINE",
+      "kind": "graphic_underline",
+      "page": 0,
+      "rect": {
+        "x": 130,
+        "y": 666.0,
+        "width": 130,
+        "height": 15.0
+      }
+    },
+    {
+      "id": "u_graphic_2",
+      "type": "UNDERLINE",
+      "kind": "graphic_underline",
+      "page": 0,
+      "rect": {
+        "x": 70,
+        "y": 590.0,
+        "width": 110,
+        "height": 15.0
+      }
+    }
+  ],
+  "negatives": []
+}

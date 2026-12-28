@@ -68,6 +68,10 @@ public class ActivityService {
         return activityQueryService.findById(lessonId, id);
     }
 
+    public Long resolveExerciseId(Long lessonId, Long id) {
+        return activityQueryService.findExerciseId(lessonId, id);
+    }
+
     /**
      * Создание Activity с retry при collision на {@code uk_activity_lesson_sort}.
      * <p>

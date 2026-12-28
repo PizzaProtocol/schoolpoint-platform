@@ -504,6 +504,30 @@ but the controller is mapped under the topic context — `LessonDocumentControll
 
 **Where to look:** `backend/src/main/java/.../education/application/service/ProgramStructureService.java` (`getStructure`, `buildStructure`, `toSubjectResponse`), `controller/ProgramStructureController.java`, `controller/ProgramGradeSubjectsController.java`, `application/service/ProgramGradeSubjectAggregateService.java`, `application/dto/ProgramGradeStructureResponse.java`.
 
+## ISSUE-030 — PDF field/annotation validation uses A4 default instead of real PDF page dimensions (Open — follow-up)
+
+**Status:** Open — follow-up, not fixed in E1.2 (documented limitation). E1.2 validation itself is strict and tested; the A4 default is only the page-bounds approximation for PDF documents.
+
+**Area:** Backend / education → PDF exercise validation (`PdfFieldGeometryValidator`, `PdfFieldService.pageWidthOf/pageHeightOf`, `PdfExerciseDocumentEntity`); frontend PDF editor geometry checks.
+
+**Issue:** `PdfExerciseDocumentEntity` does not persist real page dimensions (`imageWidth`/`imageHeight` exist only for IMAGE documents). For PDF documents `PdfFieldGeometryValidator` therefore uses `DEFAULT_PAGE_WIDTH_PT = 595` and `DEFAULT_PAGE_HEIGHT_PT = 842` (A4, PDF points). The frontend validates field rects and annotations against actual `pdf.js` page dimensions (`pdfPageDimensions(viewport)` / `page.getViewport({ scale: 1 })`). For non-A4 PDFs (Letter 612×792, A3 842×1191, custom sizes) this can cause:
+
+- **false positive 400** — a rect valid on the real larger page but extending past A4 is rejected by the backend;
+- **false negative** — a rect extending past a smaller real page but inside A4 is accepted by the backend.
+
+This was explicitly documented in Javadoc/OpenAPI (`PdfFieldGeometryValidator.DEFAULT_PAGE_WIDTH_PT`, `PdfFieldService.pageWidthOf/pageHeightOf`, `PdfExerciseFieldDto` / `PdfExerciseAnnotationDto` `@Schema`) and is tracked here as follow-up F1.
+
+**Follow-up F1 (medium priority):**
+- [ ] Persist real page dimensions in `PdfExerciseDocumentEntity` (document-level `pageWidth`/`pageHeight`, or per-page dimensions if pages differ), fill them when uploading/importing PDF (PDFBox or client metadata) and add a migration.
+- [ ] Use persisted dimensions in `PdfFieldService.pageWidthOf/pageHeightOf` / `PdfFieldGeometryValidator` (keep A4 only as fallback when dimensions are unknown for legacy rows).
+- [ ] Add integration tests for non-A4 pages (Letter/A3/custom) covering both false-positive and false-negative cases, and update OpenAPI/DTO descriptions.
+
+**Follow-up F2 (low priority, related):** frontend `isValidPdfAnnotation` / `assertValidPdfField` and backend `PdfFieldGeometryValidator` duplicate validation rules (including PENCIL/BRUSH min 2 points, HIGHLIGHT rects, TEXT_BOX requirements). Consider one shared schema/config or generated contract tests to prevent future drift.
+
+**Where to look:** `backend/src/main/java/ru/ildar/schoolpoint/education/domain/document/PdfFieldGeometryValidator.java`, `backend/src/main/java/ru/ildar/schoolpoint/education/application/service/PdfFieldService.java`, `backend/src/main/java/ru/ildar/schoolpoint/education/domain/model/pdf/PdfExerciseDocumentEntity.java`, `frontend/src/features/pdf-form/pdf/pdfCoordinates.ts`, `frontend/src/features/pdf-form/model/annotationTypes.ts`.
+
+---
+
 ## Historical Issues (from agent.md)
 
 - Draft lessons data leak (agent.md 9.1) — Needs verification if fully resolved

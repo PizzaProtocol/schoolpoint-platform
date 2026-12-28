@@ -5,7 +5,8 @@
 Артефакт для развёртывания чистой базы данных на уровне схемы после применения всех
 исторических миграций до `V2024_12_03_01__update_invitation_model.sql` включительно.
 После этого состояния применяются только новые корректирующие миграции
-(`V2024_12_04_01`, `V2024_12_04_02`) через обычный `flyway migrate`.
+(`V228`, `V229`, `V2024_12_04_01`..`V2024_12_04_03`) через `flyway migrate`
+(для V228/V229 — с `outOfOrder=true`).
 
 ## Содержимое
 
@@ -32,6 +33,25 @@ locations: classpath:db/migration
 ```
 
 Автоматический baseline и автоматический validate не используются.
+
+## PostgreSQL integration tests
+
+`schema_baseline.sql` is not only a manual clean-install artifact: it is also the
+source of truth for PostgreSQL integration tests (`AbstractPostgresIntegrationTest`,
+`PdfFieldUpsertIntegrationTest`, `DbConstraintsIntegrationTest`). The shared helper
+`PostgresSchemaBaseline` applies the baseline (with the compatibility adjustments
+above) and then runs the post-baseline Flyway migrations listed in
+`POST_BASELINE_MIGRATIONS` (currently V228, V229, V2024_12_04_01..03).
+
+Spring Boot's Flyway auto-configuration is disabled for the `testcontainers` test
+profile, because replaying the historical `classpath:db/migration` chain from V1
+fails on V125/V205/V224 drift. When a new migration appears after the baseline:
+
+1. Add it to `PostgresSchemaBaseline.POST_BASELINE_MIGRATIONS`, or
+2. Regenerate `schema_baseline.sql` from a database with all historical migrations
+   applied, and update this README with the new baseline version.
+
+Applied historical migrations (V125, V205, V224, etc.) must never be edited.
 
 ## Процедура чистой установки
 
@@ -68,9 +88,15 @@ flyway migrate \
   -password=root
 ```
 
-Применяются только миграции новее baseline:
+Применяются только миграции, отсутствующие в baseline (в текущем репозитории):
+- `V228__add_default_lessons_per_topic_to_users.sql`
+- `V229__add_target_lessons_count_to_topics.sql`
 - `V2024_12_04_01__fix_invitation_data_after_v224.sql`
 - `V2024_12_04_02__align_invitation_constraints.sql`
+- `V2024_12_04_03__invalidate_legacy_invitations.sql`
+
+V228/V229 имеют числовой номер меньше даты baseline, поэтому для существующей
+истории Flyway их применение требует `outOfOrder=true` (как в интеграционных тестах).
 
 ### Шаг 5. (Опционально) Пересобрать schema-артефакт
 

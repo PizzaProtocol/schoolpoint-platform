@@ -42,8 +42,19 @@ export function useCreatePdfExerciseDocument(exerciseId: number) {
 export function useReplacePdfFields(exerciseId: number, documentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (fields: Parameters<typeof pdfExerciseDocumentApi.replaceFields>[2]) =>
-      pdfExerciseDocumentApi.replaceFields(exerciseId, documentId, fields),
+    mutationFn: ({
+      fields,
+      expectedVersion,
+    }: {
+      fields: Parameters<typeof pdfExerciseDocumentApi.replaceFields>[2];
+      expectedVersion?: number | null;
+    }) =>
+      pdfExerciseDocumentApi.replaceFields(
+        exerciseId,
+        documentId,
+        fields,
+        expectedVersion,
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
       queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, documentId) });

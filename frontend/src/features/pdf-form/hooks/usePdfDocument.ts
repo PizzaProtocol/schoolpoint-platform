@@ -8,15 +8,21 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 import type { PdfExerciseField, PdfImportDiagnostics } from '../model/types';
 import { extractAcroFieldsRobust } from '../pdf/acroFormReader';
+import { extractPdfPageGeometry, type PdfPageGeometry } from '../model/pdfPageGeometry';
 
 export interface UsePdfDocumentResult {
   pdf: PDFDocumentProxy | null;
   fields: PdfExerciseField[];
   diagnostics: PdfImportDiagnostics | null;
+  /** Explicit error from AcroForm extraction (distinguishes parse failure from "no fields"). */
+  extractionError: string | null;
+  /** Diagnostics of the last successful extraction (null when extraction itself failed). */
+  extractionDiagnostics: PdfImportDiagnostics | null;
   isLoading: boolean;
   error: string | null;
   numPages: number;
   fingerprint: string | null;
+  pageGeometry: PdfPageGeometry[] | null;
   loadDocument: (buffer: ArrayBuffer | Uint8Array) => Promise<void>;
   resetDocument: () => void;
 }
@@ -92,10 +98,12 @@ export function usePdfDocument(): UsePdfDocumentResult {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [fields, setFields] = useState<PdfExerciseField[]>([]);
   const [diagnostics, setDiagnostics] = useState<PdfImportDiagnostics | null>(null);
+  const [extractionError, setExtractionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [fingerprint, setFingerprint] = useState<string | null>(null);
+  const [pageGeometry, setPageGeometry] = useState<PdfPageGeometry[] | null>(null);
 
   const loadingTaskRef = useRef<ReturnType<typeof pdfjs.getDocument> | null>(null);
   const activePdfRef = useRef<PDFDocumentProxy | null>(null);
@@ -140,10 +148,12 @@ export function usePdfDocument(): UsePdfDocumentResult {
     setPdf((prev) => (prev === null ? prev : null));
     setFields((prev) => (prev.length === 0 ? prev : []));
     setDiagnostics((prev) => (prev === null ? prev : null));
+    setExtractionError((prev) => (prev === null ? prev : null));
     setIsLoading((prev) => (prev === false ? prev : false));
     setError((prev) => (prev === null ? prev : null));
     setNumPages((prev) => (prev === 0 ? prev : 0));
     setFingerprint((prev) => (prev === null ? prev : null));
+    setPageGeometry((prev) => (prev === null ? prev : null));
   }, []);
 
   const loadDocument = useCallback(
@@ -155,6 +165,7 @@ export function usePdfDocument(): UsePdfDocumentResult {
       const isCurrent = (): boolean => seq === loadSeqRef.current;
       setIsLoading(true);
       setError(null);
+      setExtractionError(null);
 
       cleanupActivePdf();
 
@@ -203,6 +214,16 @@ export function usePdfDocument(): UsePdfDocumentResult {
         setNumPages(loadedPdf.numPages);
         setFingerprint(resolvePdfFingerprint(loadedPdf));
 
+        // E1.2: extract per-page geometry (CropBox/dimensions/rotation) from pdf.js proxy.
+        try {
+          const geometry = await extractPdfPageGeometry(loadedPdf);
+          if (!isCurrent()) return;
+          setPageGeometry(geometry);
+        } catch {
+          if (!isCurrent()) return;
+          setPageGeometry(null);
+        }
+
         // Extraction is non-blocking for rendering: run after pdf is displayed
         try {
           const pdfLibBuffer = rawBytes.slice().buffer;
@@ -210,10 +231,15 @@ export function usePdfDocument(): UsePdfDocumentResult {
           if (!isCurrent()) return;
           setFields(extractionResult.fields);
           setDiagnostics(extractionResult.diagnostics);
-        } catch {
+          setExtractionError(null);
+        } catch (extractionErr) {
           if (!isCurrent()) return;
+          const message = extractionErr instanceof Error
+            ? extractionErr.message
+            : 'Не удалось разобрать поля AcroForm';
           setFields([]);
           setDiagnostics(null);
+          setExtractionError(message || 'Не удалось разобрать поля AcroForm');
         }
       } catch (err) {
         if (!isCurrent()) {
@@ -225,8 +251,10 @@ export function usePdfDocument(): UsePdfDocumentResult {
         setPdf(null);
         setFields([]);
         setDiagnostics(null);
+        setExtractionError(null);
         setNumPages(0);
         setFingerprint(null);
+        setPageGeometry(null);
 
         const message = err instanceof Error ? err.message : 'Unknown PDF loading error';
         if (message.includes('PasswordException') || message.includes('password')) {
@@ -250,10 +278,13 @@ export function usePdfDocument(): UsePdfDocumentResult {
     pdf,
     fields,
     diagnostics,
+    extractionError,
+    extractionDiagnostics: diagnostics,
     isLoading,
     error,
     numPages,
     fingerprint,
+    pageGeometry,
     loadDocument,
     resetDocument,
   };

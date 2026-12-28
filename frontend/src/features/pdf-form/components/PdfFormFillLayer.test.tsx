@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
 import { PdfFormFillLayer } from './PdfFormFillLayer';
+import { editorReducer } from '../model/editorReducer';
+import { INITIAL_STATE } from '../model/types';
 import type { PdfExerciseField } from '../model/types';
 
 vi.mock('../pdf/pdfCoordinates', async () => {
@@ -920,3 +923,428 @@ describe('PdfFormFillLayer — TRUE_FALSE selector', () => {
     expect(queryByFieldId(container, 'tx')!.getAttribute('data-selected')).toBe('');
   });
 });
+
+
+describe('PdfFormFillLayer — authorInteractiveFields vs student default', () => {
+  function AuthorHarness({
+    authorInteractive = true,
+    onFieldMoveSpy,
+    onFieldResizeSpy,
+    initialFields,
+  }: {
+    authorInteractive?: boolean;
+    onFieldMoveSpy?: (fieldId: string, rect: { x: number; y: number; width: number; height: number }) => void;
+    onFieldResizeSpy?: (fieldId: string, rect: { x: number; y: number; width: number; height: number }) => void;
+    initialFields?: PdfExerciseField[];
+  }) {
+    const fields0 = initialFields ?? [makeField({ id: 'f1', pageIndex: 0, rect: { x: 50, y: 50, width: 100, height: 20 } })];
+    const [fields, setFields] = useState(fields0);
+    const [values, setValues] = useState<Record<string, string | boolean>>({ f1: '' });
+    const [active, setActive] = useState<string | null>(null);
+    const [selected, setSelected] = useState<string | null>(null);
+    return (
+      <div>
+        <span data-testid="active-id">{active ?? ''}</span>
+        <span data-testid="selected-id">{selected ?? ''}</span>
+        <PdfFormFillLayer
+          pageIndex={0}
+          viewport={mockViewport}
+          fields={fields}
+          values={values}
+          activeFieldId={active}
+          selectedFieldId={selected}
+          onFieldSelect={setSelected}
+          onFieldFocus={setActive}
+          onClearActiveField={() => setActive(null)}
+          onFieldValueChange={(id, v) => {
+            setValues((prev) => ({ ...prev, [id]: v }));
+            setFields((prev) => prev.map((f) => (f.id === id ? { ...f, value: v } : f)));
+          }}
+          onTabKey={vi.fn()}
+          setFieldRef={vi.fn()}
+          authorInteractiveFields={authorInteractive}
+          onFieldMove={(id, rect) => {
+            onFieldMoveSpy?.(id, rect);
+            setFields((prev) => prev.map((f) => (f.id === id ? { ...f, rect } : f)));
+          }}
+          onFieldResize={(id, rect) => {
+            onFieldResizeSpy?.(id, rect);
+            setFields((prev) => prev.map((f) => (f.id === id ? { ...f, rect } : f)));
+          }}
+        />
+      </div>
+    );
+  }
+
+  it('author FILL: single click selects without opening input; drag moves; double-click opens focused input; Enter saves/closes; background clears', () => {
+    const onMove = vi.fn();
+    render(<AuthorHarness onFieldMoveSpy={onMove} />);
+    const hit = () => queryByFieldId(document.body, 'f1')!;
+
+    // Single click: selection only, no input, no move.
+    fireEvent.pointerDown(hit(), { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+    expect(screen.getByTestId('selected-id').textContent).toBe('f1');
+    expect(screen.getByTestId('active-id').textContent).toBe('');
+    expect(queryVisualInput(document.body, 'f1')).toBeNull();
+    expect(onMove).not.toHaveBeenCalled();
+
+    // Drag: one commit on pointerup, moved by dx=20/dy=30 (fallback scale=1, PDF y flips).
+    fireEvent.pointerDown(hit(), { button: 0, pointerId: 2, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 120, clientY: 130 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 120, clientY: 130 });
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenCalledWith('f1', { x: 70, y: 20, width: 100, height: 20 });
+
+    // Double click opens input with focus, accepts Cyrillic.
+    fireEvent.doubleClick(hit());
+    const input = queryVisualInput(document.body, 'f1')!;
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: 'Кириллица' } });
+    expect(input.value).toBe('Кириллица');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByTestId('active-id').textContent).toBe('');
+    expect(queryVisualInput(document.body, 'f1')).toBeNull();
+    expect(screen.getByTestId('selected-id').textContent).toBe('f1');
+    // Value is persisted in layer state and shown as preview.
+    expect(queryPreview(document.body, 'f1')?.textContent).toBe('Кириллица');
+
+    // Re-open and close with Escape.
+    fireEvent.doubleClick(hit());
+    const input2 = queryVisualInput(document.body, 'f1')!;
+    fireEvent.keyDown(input2, { key: 'Escape' });
+    expect(screen.getByTestId('active-id').textContent).toBe('');
+
+    // Re-open, type, then click empty background -> closes input and clears selection.
+    fireEvent.doubleClick(hit());
+    const input3 = queryVisualInput(document.body, 'f1')!;
+    fireEvent.change(input3, { target: { value: 'Ещё' } });
+    const bg = document.querySelector('[data-fill-background]') as HTMLElement;
+    fireEvent.pointerDown(bg);
+    expect(screen.getByTestId('active-id').textContent).toBe('');
+    expect(screen.getByTestId('selected-id').textContent).toBe('');
+    expect(queryVisualInput(document.body, 'f1')).toBeNull();
+  });
+
+  it('author FILL drag clamps to pageBounds and stays one undo step via MOVE_FIELD', () => {
+    const onMove = vi.fn();
+    render(<AuthorHarness onFieldMoveSpy={onMove} />);
+    const hit = queryByFieldId(document.body, 'f1')!;
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 2000, clientY: 2000 });
+    fireEvent.pointerUp(window, { pointerId: 3, clientX: 2000, clientY: 2000 });
+    const movedRect = onMove.mock.calls[0][1] as { x: number; y: number; width: number; height: number };
+    expect(movedRect.x).toBe(495); // 595 page width - 100 field width
+    expect(movedRect.y).toBe(0); // clamped to bottom page bound
+
+    let state = {
+      ...INITIAL_STATE,
+      mode: 'FILL' as const,
+      fields: [makeField({ id: 'f1', pageIndex: 0, rect: { x: 50, y: 50, width: 100, height: 20 } })],
+      pageDimensions: { 0: { x: 0, y: 0, width: 200, height: 100 } },
+    };
+    state = editorReducer(state, { type: 'MOVE_FIELD', fieldId: 'f1', rect: { x: 500, y: 500, width: 100, height: 20 } });
+    expect(state.fields[0].rect).toEqual({ x: 100, y: 80, width: 100, height: 20 });
+    expect(state.undoStack).toHaveLength(1);
+    state = editorReducer(state, { type: 'UNDO' });
+    expect(state.fields[0].rect).toEqual({ x: 50, y: 50, width: 100, height: 20 });
+  });
+
+  it('student/default FILL: single click still opens input immediately and drag does not move', () => {
+    const onMove = vi.fn();
+    render(<AuthorHarness authorInteractive={false} onFieldMoveSpy={onMove} />);
+    const hit = queryByFieldId(document.body, 'f1')!;
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 4, clientX: 100, clientY: 100 });
+    expect(screen.getByTestId('active-id').textContent).toBe('f1');
+    expect(queryVisualInput(document.body, 'f1')).not.toBeNull();
+    fireEvent.pointerMove(window, { pointerId: 4, clientX: 160, clientY: 140 });
+    fireEvent.pointerUp(window, { pointerId: 4, clientX: 160, clientY: 140 });
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByTestId('selected-id').textContent).toBe('f1');
+  });
+
+  it('author FILL resize handles: visible for selected TEXT, hidden for student, drag resizes by se handle with clamp + UPDATE_FIELD_RECT undo', () => {
+    const onResize = vi.fn();
+    const { unmount } = render(<AuthorHarness onFieldResizeSpy={onResize} />);
+    const hit = queryByFieldId(document.body, 'f1')!;
+    // Not selected yet -> no handles.
+    expect(document.querySelectorAll('[data-resize-handle]')).toHaveLength(0);
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+    expect(screen.getByTestId('selected-id').textContent).toBe('f1');
+    const handles = Array.from(document.querySelectorAll('[data-resize-handle]')) as HTMLElement[];
+    expect(handles).toHaveLength(8);
+    for (const h of handles) expect(h.style.opacity).toBe('1');
+
+    const se = document.querySelector('[data-resize-handle="se"]') as HTMLElement;
+    fireEvent.pointerDown(se, { button: 0, pointerId: 2, clientX: 150, clientY: 70 });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 200, clientY: 100 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 200, clientY: 100 });
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith('f1', { x: 50, y: 50, width: 150, height: 50 });
+    unmount();
+
+    // Student/default mode has no resize handles at all.
+    render(<AuthorHarness authorInteractive={false} />);
+    const studentHit = queryByFieldId(document.body, 'f1')!;
+    fireEvent.pointerDown(studentHit, { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
+    expect(document.querySelectorAll('[data-resize-handle]')).toHaveLength(0);
+  });
+
+  it('UPDATE_FIELD_RECT in FILL preserves min size, clamps to pageBounds and is one undo step', () => {
+    let state = {
+      ...INITIAL_STATE,
+      mode: 'FILL' as const,
+      fields: [makeField({ id: 'f1', pageIndex: 0, rect: { x: 50, y: 50, width: 100, height: 20 } })],
+      pageDimensions: { 0: { x: 0, y: 0, width: 200, height: 100 } },
+    };
+    state = editorReducer(state, {
+      type: 'UPDATE_FIELD_RECT',
+      fieldId: 'f1',
+      rect: { x: 50, y: 50, width: 500, height: 500 },
+    });
+    expect(state.fields[0].rect).toEqual({ x: 50, y: 50, width: 150, height: 50 });
+    expect(state.undoStack).toHaveLength(1);
+    // Min size enforced even when collapsing.
+    state = editorReducer(state, {
+      type: 'UPDATE_FIELD_RECT',
+      fieldId: 'f1',
+      rect: { x: 50, y: 50, width: 0, height: 0 },
+    });
+    expect(state.fields[0].rect.width).toBeGreaterThanOrEqual(20);
+    expect(state.fields[0].rect.height).toBeGreaterThanOrEqual(8);
+    state = editorReducer(state, { type: 'UNDO' });
+    expect(state.fields[0].rect).toEqual({ x: 50, y: 50, width: 150, height: 50 });
+  });
+});
+
+  it('multiline TEXT: double-click opens textarea, Enter keeps newline, Ctrl+Enter saves/closes, preview wraps from top', () => {
+    const onValue = vi.fn();
+    const fields = [makeField({
+      id: 'f1',
+      pageIndex: 0,
+      rect: { x: 50, y: 50, width: 180, height: 70 },
+      fontSize: 12,
+    })];
+    function MultilineHarness() {
+      const [fieldsState, setFieldsState] = useState(fields);
+      const [values, setValues] = useState<Record<string, string | boolean>>({ f1: '' });
+      const [active, setActive] = useState<string | null>(null);
+      const [selected, setSelected] = useState<string | null>(null);
+      return (
+        <PdfFormFillLayer
+          pageIndex={0}
+          viewport={mockViewport}
+          fields={fieldsState}
+          values={values}
+          activeFieldId={active}
+          selectedFieldId={selected}
+          onFieldSelect={setSelected}
+          onFieldFocus={setActive}
+          onClearActiveField={() => setActive(null)}
+          onFieldValueChange={(id, v) => {
+            onValue(id, v);
+            setValues((prev) => ({ ...prev, [id]: v }));
+            setFieldsState((prev) => prev.map((f) => (f.id === id ? { ...f, value: v } : f)));
+          }}
+          onTabKey={vi.fn()}
+          setFieldRef={vi.fn()}
+          authorInteractiveFields
+        />
+      );
+    }
+    render(<MultilineHarness />);
+    const hit = queryByFieldId(document.body, 'f1')!;
+    fireEvent.doubleClick(hit);
+    const textarea = document.querySelector('[data-field-id="f1"][data-fill-visual]') as HTMLTextAreaElement;
+    expect(textarea).not.toBeNull();
+    expect(textarea.tagName).toBe('TEXTAREA');
+    expect(textarea.style.whiteSpace).toBe('pre-wrap');
+    expect(textarea.style.overflowWrap).toBe('break-word');
+    expect(textarea.style.wordBreak).toBe('break-word');
+    expect(textarea.style.resize).toBe('none');
+    expect(textarea.style.height).toBe('100%');
+    expect(document.activeElement).toBe(textarea);
+
+    const longWord = 'фывавафвафвыЧЯСЧСЧЯсЧЯсЧЯсЧ';
+    fireEvent.change(textarea, { target: { value: `Строка 1\n${longWord}` } });
+    const enterEvent = fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(enterEvent).toBe(true); // plain Enter is NOT prevented: newline is inserted
+    expect(document.querySelector('[data-field-id="f1"][data-fill-visual]')).toBe(textarea);
+
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    expect(document.querySelector('[data-field-id="f1"][data-fill-visual]')).toBeNull();
+    expect(onValue).toHaveBeenLastCalledWith('f1', `Строка 1\n${longWord}`);
+
+    const preview = queryPreview(document.body, 'f1')!;
+    expect(preview.textContent).toBe(`Строка 1\n${longWord}`);
+    expect(preview.style.alignItems).toBe('flex-start');
+    expect(preview.style.whiteSpace).toBe('pre-wrap');
+    expect(preview.style.overflowWrap).toBe('break-word');
+    expect(preview.style.wordBreak).toBe('break-word');
+  });
+
+describe('author FILL: field deletion', () => {
+    function DeleteHarness({
+      authorInteractive = true,
+      initialFields,
+      onDeleteSpy,
+    }: {
+      authorInteractive?: boolean;
+      initialFields?: PdfExerciseField[];
+      onDeleteSpy?: (fieldId: string) => void;
+    }) {
+      const fields0 = initialFields ?? [
+        makeField({ id: 'f1', pageIndex: 0, rect: { x: 50, y: 50, width: 100, height: 20 } }),
+        makeField({ id: 'f2', pageIndex: 0, rect: { x: 200, y: 50, width: 100, height: 20 } }),
+      ];
+      const [fields, setFields] = useState(fields0);
+      const [selected, setSelected] = useState<string | null>(null);
+      const [active, setActive] = useState<string | null>(null);
+      return (
+        <div>
+          <span data-testid="selected-id">{selected ?? ''}</span>
+          <span data-testid="active-id">{active ?? ''}</span>
+          <PdfFormFillLayer
+            pageIndex={0}
+            viewport={mockViewport}
+            fields={fields}
+            values={{}}
+            activeFieldId={active}
+            selectedFieldId={selected}
+            onFieldSelect={setSelected}
+            onFieldFocus={setActive}
+            onClearActiveField={() => setActive(null)}
+            onFieldValueChange={vi.fn()}
+            onTabKey={vi.fn()}
+            setFieldRef={vi.fn()}
+            authorInteractiveFields={authorInteractive}
+            onFieldDelete={(id) => {
+              onDeleteSpy?.(id);
+              setFields((prev) => prev.filter((f) => f.id !== id));
+              setSelected(null);
+              setActive(null);
+            }}
+          />
+        </div>
+      );
+    }
+
+    it('renders delete button × on selected field (opacity 1) and removes field on click', () => {
+      const onDelete = vi.fn();
+      render(<DeleteHarness onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+      expect(screen.getByTestId('selected-id').textContent).toBe('f1');
+
+      const delBtn = document.querySelector('[data-testid="pdf-fill-field-delete"]');
+      expect(delBtn).not.toBeNull();
+      expect(delBtn!.getAttribute('aria-label')).toBe('Удалить поле');
+      expect(window.getComputedStyle(delBtn!).opacity).toBe('1');
+
+      // Click delete does not trigger drag/resize, just removes field.
+      fireEvent.click(delBtn!);
+      expect(onDelete).toHaveBeenCalledWith('f1');
+      expect(queryByFieldId(document.body, 'f1')).toBeNull();
+      expect(queryByFieldId(document.body, 'f2')).not.toBeNull();
+    });
+
+    it('Delete key removes selected field and clears selection', () => {
+      const onDelete = vi.fn();
+      render(<DeleteHarness onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+      expect(screen.getByTestId('selected-id').textContent).toBe('f1');
+
+      // Delete in capture phase on window
+      fireEvent.keyDown(window, { key: 'Delete' });
+      expect(onDelete).toHaveBeenCalledWith('f1');
+      expect(screen.getByTestId('selected-id').textContent).toBe('');
+      expect(queryByFieldId(document.body, 'f1')).toBeNull();
+    });
+
+    it('Backspace key removes selected field', () => {
+      const onDelete = vi.fn();
+      render(<DeleteHarness onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+
+      fireEvent.keyDown(window, { key: 'Backspace' });
+      expect(onDelete).toHaveBeenCalledWith('f1');
+      expect(queryByFieldId(document.body, 'f1')).toBeNull();
+    });
+
+    it('Backspace in focused input does NOT delete field', () => {
+      const onDelete = vi.fn();
+      render(<DeleteHarness onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+
+      // Double-click to open input and focus it
+      fireEvent.doubleClick(hit);
+      const input = document.querySelector('[data-field-id="f1"][data-fill-visual]') as HTMLInputElement;
+      expect(input).not.toBeNull();
+      input.focus();
+      expect(document.activeElement).toBe(input);
+
+      // Backspace inside editable should NOT delete the field
+      fireEvent.keyDown(input, { key: 'Backspace' });
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(queryByFieldId(document.body, 'f1')).not.toBeNull();
+    });
+
+    it('Delete in focused textarea does NOT delete field', () => {
+      const onDelete = vi.fn();
+      const multiline = makeField({
+        id: 'f1',
+        pageIndex: 0,
+        rect: { x: 50, y: 50, width: 180, height: 70 },
+        fontSize: 12,
+      });
+      render(<DeleteHarness initialFields={[multiline]} onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.doubleClick(hit);
+      const textarea = document.querySelector('[data-field-id="f1"][data-fill-visual]') as HTMLTextAreaElement;
+      expect(textarea).not.toBeNull();
+      textarea.focus();
+      expect(document.activeElement).toBe(textarea);
+
+      fireEvent.keyDown(textarea, { key: 'Delete' });
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(queryByFieldId(document.body, 'f1')).not.toBeNull();
+    });
+
+    it('importedFromAcroForm field: no delete button and no key deletion', () => {
+      const acro = makeField({ id: 'f1', pageIndex: 0, importedFromAcroForm: true });
+      const onDelete = vi.fn();
+      render(<DeleteHarness initialFields={[acro]} onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+
+      expect(screen.queryByTestId('pdf-fill-field-delete')).toBeNull();
+      fireEvent.keyDown(window, { key: 'Delete' });
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(queryByFieldId(document.body, 'f1')).not.toBeNull();
+    });
+
+    it('student mode (authorInteractiveFields=false): no delete button, no key deletion', () => {
+      const onDelete = vi.fn();
+      render(<DeleteHarness authorInteractive={false} onDeleteSpy={onDelete} />);
+      const hit = queryByFieldId(document.body, 'f1')!;
+      fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 });
+
+      expect(screen.queryByTestId('pdf-fill-field-delete')).toBeNull();
+      fireEvent.keyDown(window, { key: 'Delete' });
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(queryByFieldId(document.body, 'f1')).not.toBeNull();
+    });
+  });

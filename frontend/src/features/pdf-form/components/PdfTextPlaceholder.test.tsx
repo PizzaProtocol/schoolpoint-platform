@@ -281,3 +281,98 @@ describe('PdfTextAnnotationLayer — cross-tree delete claim', () => {
     expect(hasArmedTextBoxDelete()).toBe(false);
   });
 });
+
+describe('PdfTextAnnotationLayer — edit/view geometry stability', () => {
+  const longCyrillic = 'фывфывфывфывфыв';
+
+  it('view mode shows full long Cyrillic line without left truncation', () => {
+    renderLayer([box('a', longCyrillic)]);
+    const boxEl = document.querySelector('[data-text-box-id="a"]')!;
+    expect(boxEl.textContent).toBe(longCyrillic);
+    // No horizontal clipping: the box maxWidth extends to page bounds.
+    const sx = window.getComputedStyle(boxEl);
+    expect(sx.overflowX).not.toBe('hidden');
+  });
+
+  it('entering edit mode does not shrink the box width below text width', () => {
+    renderLayer([box('a', longCyrillic)]);
+    fireEvent.doubleClick(document.querySelector('[data-text-box-id="a"]')!);
+    const input = editInput() as HTMLInputElement;
+    expect(input.value).toBe(longCyrillic);
+    // The input must not have a fixed 220px width that squeezes long text.
+    expect(input.style.width).toBe('100%');
+    expect(input.style.maxWidth).toBe('100%');
+    expect(input.style.boxSizing).toBe('border-box');
+    // Typography matches view mode.
+    expect(input.style.fontFamily).toBe('inherit');
+    expect(input.style.lineHeight).toBe('1.25');
+  });
+
+  it('after edit commit, box width and position remain stable on re-enter', () => {
+    const { onUpdate, rerenderWith } = renderLayer([box('a', longCyrillic)]);
+    fireEvent.doubleClick(document.querySelector('[data-text-box-id="a"]')!);
+    const input = editInput() as HTMLInputElement;
+    fireEvent.change(input, { target: { value: longCyrillic + ' ' + longCyrillic } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    const updated = onUpdate.mock.calls[0][0];
+    expect(updated.text).toBe(longCyrillic + ' ' + longCyrillic);
+    // Anchor unchanged.
+    expect(updated.points?.[0]).toEqual({ x: 16, y: 16 });
+
+    // Re-enter edit: width still stable, no squeeze.
+    rerenderWith([box('a', updated.text)]);
+    fireEvent.doubleClick(document.querySelector('[data-text-box-id="a"]')!);
+    const input2 = editInput() as HTMLInputElement;
+    expect(input2.value).toBe(longCyrillic + ' ' + longCyrillic);
+    expect(input2.style.width).toBe('100%');
+  });
+
+  it('view mode maxWidth reaches right page boundary (pageBounds/CropBox)', () => {
+    const { rerenderWith } = renderLayer([box('a', longCyrillic)]);
+    const boxEl = document.querySelector('[data-text-box-id="a"]') as HTMLElement;
+    // Page viewport width is 500px; box at x=16pt * 0.625 scale = 10px,
+    // so maxWidth should be 500 - 10 - 4 = 486px (right up to page edge).
+    const maxWidth = window.getComputedStyle(boxEl).maxWidth;
+    expect(maxWidth).toBe('486px');
+  });
+
+  it('framed box edits inside the exact frame; white text gets dark contrast background', () => {
+    const framed: PdfAnnotation = {
+      ...box('a', 'Текст'),
+      color: '#FFFFFF',
+      rects: [{ x: 16, y: 16, width: 160, height: 80 }],
+    };
+    renderLayer([framed]);
+    const boxEl = document.querySelector('[data-text-box-id="a"]') as HTMLElement;
+    fireEvent.doubleClick(boxEl);
+    const input = editInput() as HTMLTextAreaElement;
+    expect(input.style.width).toBe('100%');
+    expect(input.style.height).toBe('100%');
+    expect(input.style.boxSizing).toBe('border-box');
+    expect(input.style.resize).toBe('none');
+    expect(input.style.whiteSpace).toBe('pre-wrap');
+    expect(input.style.overflowWrap).toBe('break-word');
+    expect(input.style.wordBreak).toBe('break-word');
+    expect(input.style.background).toContain('0, 0, 0');
+    expect(input.style.background).not.toContain('255, 255, 255');
+  });
+
+  it('framed multiline box: Enter adds a line, Ctrl+Enter commits; Backspace stays in textarea', () => {
+    const framed: PdfAnnotation = {
+      ...box('a', 'Две строки'),
+      rects: [{ x: 16, y: 16, width: 160, height: 80 }],
+    };
+    const { onUpdate, onDelete } = renderLayer([framed]);
+    fireEvent.doubleClick(document.querySelector('[data-text-box-id="a"]')!);
+    const input = editInput() as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Первая\nВторая' } });
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onUpdate).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate.mock.calls[0][0]).toMatchObject({ id: 'a', text: 'Первая\nВторая' });
+  });
+});

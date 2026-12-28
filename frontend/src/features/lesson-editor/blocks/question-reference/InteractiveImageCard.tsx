@@ -42,6 +42,7 @@ import {
 } from '../../../pdf-form/model/annotationTypes';
 import { withTextBoxColor, withTextBoxFontSize } from '../../../pdf-form/model/textBoxLogic';
 import { TextBoxStyleControls } from '../../../pdf-form/components/TextBoxStyleControls';
+import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
 
 interface InteractiveImageCardProps {
   block: QuestionReferenceBlock;
@@ -199,6 +200,20 @@ export function InteractiveImageCard({
     [documents, block.data.questionId],
   );
 
+  const documentVersionRef = useRef<number>(0);
+  const persistQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueuePersist = useCallback(
+    <T,>(task: () => Promise<T>): Promise<T> => {
+      const run = persistQueueRef.current.catch(() => {}).then(task);
+      persistQueueRef.current = run.then(() => undefined, () => undefined);
+      return run;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (document) documentVersionRef.current = document.version ?? 0;
+  }, [document]);
+
   const {
     data: arrayBuffer,
     isLoading: fileLoading,
@@ -258,7 +273,7 @@ export function InteractiveImageCard({
     isFetching: textFetching,
   } = useQuery<TextLayerResponse | null>({
     queryKey: ['image-text-layer', exerciseId, document?.id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!arrayBuffer || !document?.id) return null;
       const unknownBuf = arrayBuffer as unknown;
       const bytes = unknownBuf instanceof ArrayBuffer
@@ -267,7 +282,7 @@ export function InteractiveImageCard({
           ? unknownBuf as Uint8Array
           : new Uint8Array(await (unknownBuf as Blob).arrayBuffer());
       const ext = imageExtensionForBytes(bytes) ?? 'png';
-      return fetchTextLayer(bytes, `image.${ext}`);
+      return fetchTextLayer(bytes, `image.${ext}`, { signal });
     },
     enabled: !!exerciseId && !!document?.id && !!arrayBuffer,
     staleTime: Infinity,
@@ -509,16 +524,21 @@ export function InteractiveImageCard({
       void (async () => {
         try {
           const dtos = nextAnns.map((a, idx) => annotationToDto(a, idx));
-          await pdfExerciseDocumentApi.replaceAnnotations(exerciseId, document.id, dtos);
+          const result = await enqueuePersist(() =>
+            pdfExerciseDocumentApi.replaceAnnotations(
+              exerciseId, document.id, dtos, documentVersionRef.current,
+            ),
+          );
+          if (result.version != null) documentVersionRef.current = result.version;
           queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
           if (document.id) queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, document.id) });
           setPersistError(null);
         } catch (err) {
-          setPersistError(err instanceof Error ? err.message : 'Ошибка сохранения аннотаций');
+          setPersistError(getPdfSaveErrorMessage(err, 'Ошибка сохранения аннотаций'));
         }
       })();
     }, 450);
-  }, [document, exerciseId, queryClient, previewRole]);
+  }, [document, exerciseId, queryClient, previewRole, enqueuePersist]);
 
   useEffect(() => () => { if (annotationPersistTimeoutRef.current) window.clearTimeout(annotationPersistTimeoutRef.current); }, []);
 
@@ -698,16 +718,24 @@ export function InteractiveImageCard({
             caseSensitive: !!f.caseSensitive,
             exactMatch: !!f.exactMatch,
           }));
-          await pdfExerciseDocumentApi.replaceFields(exerciseId, document.id, fieldDtos as unknown as import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseFieldDto[]);
+          const result = await enqueuePersist(() =>
+            pdfExerciseDocumentApi.replaceFields(
+              exerciseId,
+              document.id,
+              fieldDtos as unknown as import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseFieldDto[],
+              documentVersionRef.current,
+            ),
+          );
+          if (result.version != null) documentVersionRef.current = result.version;
           queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
           if (document.id) queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, document.id) });
           setPersistError(null);
         } catch (err) {
-          setPersistError(err instanceof Error ? err.message : 'Ошибка сохранения');
+          setPersistError(getPdfSaveErrorMessage(err, 'Ошибка сохранения'));
         }
       })();
     }, 450);
-  }, [document, exerciseId, queryClient, previewRole]);
+  }, [document, exerciseId, queryClient, previewRole, enqueuePersist]);
 
   useEffect(() => () => { if (persistTimeoutRef.current) window.clearTimeout(persistTimeoutRef.current); }, []);
 

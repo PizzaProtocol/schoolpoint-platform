@@ -1,6 +1,7 @@
 package ru.ildar.schoolpoint.education.infrastructure.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -33,4 +34,9 @@ interface PdfExerciseDocumentRepository extends JpaRepository<PdfExerciseDocumen
 
     @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND (d.question IS NULL OR d.question.isDeleted = false)")
     List<PdfExerciseDocumentEntity> findByExerciseIdIncludingDeleted(@Param("exerciseId") Long exerciseId);
+    @Override
+    @Modifying
+    @Query(value = "UPDATE pdf_exercise_documents SET version = version + 1 WHERE id = :docId AND version = :expectedVersion", nativeQuery = true)
+    int incrementDocumentVersionIfMatches(@Param("docId") UUID docId, @Param("expectedVersion") Long expectedVersion);
+
 }

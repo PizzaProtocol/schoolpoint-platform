@@ -539,7 +539,7 @@ function LocalAnswerDraft({
       const next = index >= 0 ? list[index + 1] : undefined;
       if (!next) return;
       event.preventDefault();
-      next.focus();
+      next.focus({ preventScroll: true });
     },
     [readOnly],
   );

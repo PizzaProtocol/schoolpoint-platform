@@ -11,6 +11,40 @@ export interface PdfRect {
   height: number;
 }
 
+/**
+ * Canonical PDF page bounds in unrotated user space (`page.view` / CropBox):
+ * `[x, y, width, height]`. Unlike viewport dimensions, these never swap axes
+ * for `/Rotate 90|270` and include the CropBox origin (`xMin/yMin`).
+ */
+export interface PdfPageBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PdfFieldBaseline {
+  x0: number;
+  x1: number;
+  y: number;
+}
+
+/** Raw horizontal line geometry reported by the detector (canonical PDF pt). */
+export interface PdfDetectedLine {
+  page: number;
+  x0: number;
+  x1: number;
+  y: number;
+  thickness?: number | null;
+  source: string;
+  classifiedAsField: boolean;
+}
+
+/** Local-only stable identity for a missed raw-line suggestion (E5). */
+export interface PdfSuggestedLine extends PdfDetectedLine {
+  id: string;
+}
+
 export interface PdfExerciseField {
   id: string;
   name: string;
@@ -42,6 +76,10 @@ export interface PdfExerciseField {
   detectionSource?: string;
   /** Raw detector confidence 0..1, if reported. Debug-only, see above. */
   detectionConfidence?: number;
+  /** Detector candidateType (e.g. UNDERLINE/LONG_LINE/INLINE_BLANK). Debug-only. */
+  detectionCandidateType?: string;
+  /** Optional canonical bottom-left baseline/anchor of the detected field. Debug-only. */
+  detectionBaseline?: PdfFieldBaseline;
 }
 
 export interface PdfImportDiagnostics {
@@ -70,7 +108,7 @@ export interface EditorState {
   totalPages: number;
   undoStack: EditorSnapshot[];
   redoStack: EditorSnapshot[];
-  pageDimensions: Record<number, { width: number; height: number }>;
+  pageDimensions: Record<number, { x?: number; y?: number; width: number; height: number }>;
   /** Ordered list of source PDF page indices (0-based) included in this exercise. null = all pages. */
   sourcePageIndices: number[] | null;
   /** Active annotation tool — not part of undo history */
@@ -91,22 +129,32 @@ export interface EditorSnapshot {
   readonly sourcePageIndices: readonly number[] | null;
 }
 
+/** One-shot server-id reconciliation request applied by the PDF runtime. */
+export interface PdfIdReconciliationRequest {
+  token: number;
+  fieldIdMap?: Record<string, string>;
+  annotationIdMap?: Record<string, string>;
+}
+
 export type EditorAction =
   | { type: 'SET_MODE'; mode: EditorMode }
   | { type: 'SET_FIELDS'; fields: PdfExerciseField[] }
+  | { type: 'MERGE_DETECTED_FIELDS'; fields: PdfExerciseField[]; replaceNonAcroForm?: boolean }
   | { type: 'SELECT_FIELD'; fieldId: string | null }
   | { type: 'UPDATE_FIELD_VALUE'; fieldId: string; value: string | boolean }
-  | { type: 'ADD_FIELD'; field: PdfExerciseField }
+  | { type: 'ADD_FIELD'; field: PdfExerciseField; allowInAnyMode?: boolean }
+  | { type: 'CONVERT_TEXT_BOX_TO_FIELD'; annotationId: string; field: PdfExerciseField }
   | { type: 'DELETE_FIELD'; fieldId: string }
   | { type: 'MOVE_FIELD'; fieldId: string; rect: PdfRect }
   | { type: 'RESIZE_FIELD'; fieldId: string; rect: PdfRect }
+  | { type: 'UPDATE_FIELD_RECT'; fieldId: string; rect: PdfRect }
   | { type: 'RENAME_FIELD'; fieldId: string; name: string }
   | { type: 'SET_FIELD_TYPE'; fieldId: string; fieldType: PdfExerciseFieldType }
   | { type: 'SET_FONT_SIZE'; fieldId: string; fontSize: number }
   | { type: 'SET_TEXT_COLOR'; fieldId: string; textColor: string }
   | { type: 'SET_CURRENT_PAGE'; pageIndex: number }
   | { type: 'SET_TOTAL_PAGES'; totalPages: number }
-  | { type: 'SET_PAGE_DIMENSIONS'; pageIndex: number; width: number; height: number }
+  | { type: 'SET_PAGE_DIMENSIONS'; pageIndex: number; width: number; height: number; x?: number; y?: number; bounds?: PdfPageBounds }
   | { type: 'DELETE_PAGE'; sourcePageIndex: number }
   | { type: 'ADD_PAGES'; sourcePageIndices: number[] | null; totalPages: number }
   | { type: 'SET_ANNOTATIONS'; annotations: PdfAnnotation[] }
@@ -117,6 +165,7 @@ export type EditorAction =
   | { type: 'SET_ANNOTATION_TOOL'; tool: AnnotationTool }
   | { type: 'SET_ANNOTATION_STYLE'; tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>; style: Partial<AnnotationStyle> }
   | { type: 'SET_ERASER_SIZE'; radiusPx: number }
+  | { type: 'RECONCILE_IDS'; fieldIdMap?: Record<string, string>; annotationIdMap?: Record<string, string> }
   | { type: 'UNDO' }
   | { type: 'REDO' };
 

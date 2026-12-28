@@ -33,11 +33,24 @@ class PdfVectorFieldDetector:
         self._cfg = cfg or DetectorConfig()
 
     def detect(self, pdf_bytes: bytes) -> list[PdfFieldCandidate]:
+        candidates, _raw_lines = self.detect_with_raw_lines(pdf_bytes)
+        return candidates
+
+    def detect_with_raw_lines(
+        self, pdf_bytes: bytes
+    ) -> tuple[list[PdfFieldCandidate], list[dict[str, Any]]]:
+        """Return accepted candidates plus raw horizontal line geometry.
+
+        Raw lines are reported in canonical bottom-left PDF points before any
+        field filtering so callers can inspect rejected decorative lines too.
+        Filtering/precision rules for candidates are unchanged.
+        """
         candidates: list[PdfFieldCandidate] = []
+        raw_lines: list[dict[str, Any]] = []
         try:
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         except Exception:
-            return []
+            return candidates, raw_lines
 
         try:
             for page_idx in range(len(doc)):
@@ -53,6 +66,11 @@ class PdfVectorFieldDetector:
                     continue
 
                 for d_idx, drawing in enumerate(drawings):
+                    raw_line = self._drawing_to_raw_line(
+                        drawing, page_idx, page_width, page_height
+                    )
+                    if raw_line is not None:
+                        raw_lines.append(raw_line)
                     cand = self._drawing_to_candidate(
                         drawing, d_idx, page_idx, page_width, page_height
                     )
@@ -61,7 +79,58 @@ class PdfVectorFieldDetector:
         finally:
             doc.close()
 
-        return candidates
+        return candidates, raw_lines
+
+    def _drawing_to_raw_line(
+        self,
+        drawing: dict[str, Any],
+        page_idx: int,
+        page_width: float,
+        page_height: float,
+    ) -> dict[str, Any] | None:
+        """Extract horizontal line-like drawing geometry without field filtering."""
+        rect = drawing.get("rect")
+        if rect is None:
+            return None
+        try:
+            x0 = float(rect.x0)
+            y0 = float(rect.y0)
+            x1 = float(rect.x1)
+            y1 = float(rect.y1)
+        except Exception:
+            return None
+        if not all(math.isfinite(v) for v in (x0, y0, x1, y1)):
+            return None
+        raw_width = abs(x1 - x0)
+        raw_height = abs(y1 - y0)
+        if raw_width <= 0 or raw_height > raw_width:
+            return None
+        stroke_width = drawing.get("width")
+        try:
+            sw = float(stroke_width) if stroke_width is not None else 0.0
+        except Exception:
+            sw = 0.0
+        if not math.isfinite(sw) or sw <= 0:
+            sw = 0.5
+        thickness = raw_height if raw_height > 0 else sw
+        if thickness > self._cfg.vector_max_thickness_pt:
+            return None
+        if raw_width < self._cfg.vector_min_length_pt:
+            return None
+        if not (0.0 <= x0 <= page_width + 0.5 and 0.0 <= y0 <= page_height + 0.5):
+            return None
+        x_left = min(x0, x1)
+        y_top = min(y0, y1)
+        y_canonical = page_height - (y_top + thickness)
+        return {
+            "page": page_idx,
+            "x0": round(x_left, 2),
+            "x1": round(max(x0, x1), 2),
+            "y": round(y_canonical, 2),
+            "thickness": round(thickness, 2),
+            "source": "VECTOR",
+            "classifiedAsField": False,
+        }
 
     def _drawing_to_candidate(
         self,

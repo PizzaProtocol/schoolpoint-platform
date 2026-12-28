@@ -1,4 +1,6 @@
 import type { PdfRect } from '../model/types';
+import { resolveDetectorUrls } from './detectorClient';
+import { detectorFetch, toDetectorRequestError, type DetectorRequestOptions } from './detectorHttp';
 
 export interface TextWord {
   id: string;
@@ -32,17 +34,22 @@ export interface TextLayerResponse {
   diagnostics: Record<string, unknown>;
 }
 
-const TEXT_API_URL = import.meta.env.VITE_PDF_DETECTOR_URL?.replace('/detect-fields', '/detect-text') || 'http://localhost:8000/api/detect-text';
-
-export async function fetchTextLayer(bytes: Uint8Array, filename: string): Promise<TextLayerResponse> {
+export async function fetchTextLayer(
+  bytes: Uint8Array,
+  filename: string,
+  requestOptions?: DetectorRequestOptions,
+): Promise<TextLayerResponse> {
   const formData = new FormData();
   const mime = filename.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png';
   const blob = new Blob([new Uint8Array(bytes)], { type: mime });
   formData.append('file', blob, filename);
-  const resp = await fetch(TEXT_API_URL, { method: 'POST', body: formData });
+  const resp = await detectorFetch(
+    resolveDetectorUrls().detectTextUrl,
+    { method: 'POST', body: formData },
+    requestOptions,
+  );
   if (!resp.ok) {
-    const txt = await resp.text();
-    throw new Error(`TextLayer error (${resp.status}): ${txt}`);
+    throw await toDetectorRequestError(resp);
   }
   return (await resp.json()) as TextLayerResponse;
 }

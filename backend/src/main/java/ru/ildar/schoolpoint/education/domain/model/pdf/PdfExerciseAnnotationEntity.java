@@ -91,6 +91,25 @@ public class PdfExerciseAnnotationEntity {
         this.fontSize = fontSize;
     }
 
+    /**
+     * Applies annotation attributes to this entity in place, preserving {@code id} and {@code pdfDocument}.
+     * Used by diff-based upsert so existing records keep their server-generated UUID.
+     */
+    public void applyFrom(Integer pageIndex, Integer sortOrder,
+                          String type, String color, Double opacity, Double width,
+                          String points, String rects, String textContent, Double fontSize) {
+        this.pageIndex = pageIndex;
+        this.sortOrder = sortOrder;
+        this.type = Objects.requireNonNull(type, "type must not be null");
+        this.color = Objects.requireNonNull(color, "color must not be null");
+        this.opacity = opacity;
+        this.width = width;
+        this.points = points;
+        this.rects = rects;
+        this.textContent = textContent;
+        this.fontSize = fontSize;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();

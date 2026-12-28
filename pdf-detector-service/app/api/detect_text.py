@@ -13,7 +13,9 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.exceptions import InvalidPdfError
+from app.exceptions import InvalidPdfError, PdfLimitExceededError
+from app.services.async_runner import DetectionTimeoutError, run_blocking_with_timeout
+from app.services.pdf_renderer import validate_pdf_limits
 from app.services.image_preprocessing import ALLOWED_IMAGE_MIMES, validate_and_decode_image
 from app.text.document_text_service import DocumentTextService
 from app.text.types import CoordinateSpace, TextSource
@@ -104,15 +106,20 @@ async def detect_text(file: UploadFile = File(...)) -> DetectTextResponse:
     t0 = time.monotonic()
     try:
         if is_pdf:
+            validate_pdf_limits(data)
             try:
-                layer = await asyncio.wait_for(asyncio.to_thread(_text_service.extract_pdf, data), timeout=DETECTION_TIMEOUT_MS / 1000)
-            except asyncio.TimeoutError:
+                layer = await run_blocking_with_timeout(
+                    _text_service.extract_pdf,
+                    data,
+                    timeout_ms=DETECTION_TIMEOUT_MS,
+                )
+            except DetectionTimeoutError:
                 raise HTTPException(status_code=504, detail={"code": "DETECTION_TIMEOUT", "message": f"Text extraction exceeded {DETECTION_TIMEOUT_MS}ms"})
             except InvalidPdfError as e:
                 raise HTTPException(status_code=422, detail={"code": "INVALID_PDF", "message": str(e)}) from e
             except Exception as e:
                 logger.exception("detect-text pdf error")
-                raise HTTPException(status_code=500, detail={"code": "INTERNAL_ERROR", "message": str(e)}) from e
+                raise HTTPException(status_code=500, detail={"code": "INTERNAL_ERROR", "message": "Internal error"}) from e
         else:
             # image
             try:
@@ -127,12 +134,16 @@ async def detect_text(file: UploadFile = File(...)) -> DetectTextResponse:
                     raise HTTPException(status_code=413, detail={"code": "DECOMPRESSION_BOMB", "message": msg})
                 raise HTTPException(status_code=422, detail={"code": "INVALID_IMAGE", "message": msg})
             try:
-                layer = await asyncio.wait_for(asyncio.to_thread(_text_service.extract_image, decoded), timeout=DETECTION_TIMEOUT_MS / 1000)
-            except asyncio.TimeoutError:
+                layer = await run_blocking_with_timeout(
+                    _text_service.extract_image,
+                    decoded,
+                    timeout_ms=DETECTION_TIMEOUT_MS,
+                )
+            except DetectionTimeoutError:
                 raise HTTPException(status_code=504, detail={"code": "DETECTION_TIMEOUT", "message": f"Text extraction exceeded {DETECTION_TIMEOUT_MS}ms"})
             except Exception as e:
                 logger.exception("detect-text image error")
-                raise HTTPException(status_code=500, detail={"code": "INTERNAL_ERROR", "message": str(e)}) from e
+                raise HTTPException(status_code=500, detail={"code": "INTERNAL_ERROR", "message": "Internal error"}) from e
 
         pages_resp: list[TextPageResponse] = []
         for page in layer.pages:
@@ -180,6 +191,8 @@ async def detect_text(file: UploadFile = File(...)) -> DetectTextResponse:
         )
     except HTTPException:
         raise
+    except PdfLimitExceededError as e:
+        raise HTTPException(status_code=413, detail={"code": e.code, "message": str(e)}) from e
     except InvalidPdfError as e:
         raise HTTPException(status_code=422, detail={"code": "INVALID_PDF", "message": str(e)}) from e
     except Exception as e:

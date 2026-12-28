@@ -12,12 +12,50 @@ class PdfRect(BaseModel):
     height: float = Field(gt=0)
 
 
+class FieldBaseline(BaseModel):
+    """Canonical horizontal baseline/anchor of a field in bottom-left PDF points."""
+
+    x0: float
+    x1: float
+    y: float
+
+
 class DetectedField(BaseModel):
     page: int = Field(ge=0)
     rect: PdfRect
     confidence: float = Field(ge=0.0, le=1.0)
     type: str = Field(default="TEXT", description="Field type: TEXT or CHECKBOX")
     source: str = Field(default="OPENCV", description="Provenance detector source")
+    candidateType: str | None = Field(
+        default=None,
+        description=(
+            "Detector candidate type (e.g. UNDERLINE, LONG_LINE, TABLE_CELL, "
+            "BRACKET_BLANK, INSERTION_POINT, CHECKBOX, INLINE_BLANK, UNKNOWN)"
+        ),
+    )
+    baseline: FieldBaseline | None = Field(
+        default=None,
+        description="Optional baseline/anchor line in canonical bottom-left PDF points",
+    )
+
+    model_config = {"extra": "allow"}
+
+
+class DetectedLine(BaseModel):
+    """Raw horizontal line geometry discovered by a detector.
+
+    Coordinates are canonical PDF points with a bottom-left origin.
+    ``classifiedAsField`` tells whether this raw line corresponds to a field
+    returned in ``DetectionResponse.fields``.
+    """
+
+    page: int = Field(ge=0)
+    x0: float
+    x1: float
+    y: float
+    thickness: float | None = Field(default=None)
+    source: str = Field(default="UNKNOWN", description="Detector source (OPENCV/VECTOR/LINEBLANK)")
+    classifiedAsField: bool = Field(default=False)
 
     model_config = {"extra": "allow"}
 
@@ -52,6 +90,7 @@ class DetectionDiagnostics(BaseModel):
 class DetectionResponse(BaseModel):
     fields: list[DetectedField]
     diagnostics: DetectionDiagnostics
+    lines: list[DetectedLine] = Field(default_factory=list)
 
     model_config = {"extra": "allow"}
 

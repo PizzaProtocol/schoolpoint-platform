@@ -115,7 +115,7 @@ describe('PdfFieldProperties deferred font-size commit', () => {
     expect(props.onFontSizeChange).not.toHaveBeenCalled();
   });
 
-  it('commits the clamped value on blur (100 -> 48)', () => {
+  it('commits the clamped value on blur (100 -> 72)', () => {
     const field = makeField({ id: 'f', fontSize: 12 });
     const props = baseProps(field);
     render(<PdfFieldProperties {...props} />);
@@ -123,18 +123,18 @@ describe('PdfFieldProperties deferred font-size commit', () => {
     fireEvent.change(fontSizeInput(), { target: { value: '100' } });
     fireEvent.blur(fontSizeInput());
     expect(props.onFontSizeChange).toHaveBeenCalledTimes(1);
-    expect(props.onFontSizeChange).toHaveBeenCalledWith(48);
-    expect(fontSizeInput().value).toBe('48');
+    expect(props.onFontSizeChange).toHaveBeenCalledWith(72);
+    expect(fontSizeInput().value).toBe('72');
   });
 
-  it('commits on Enter and clamps the lower bound (3 -> 8)', () => {
+  it('commits on Enter and clamps the lower bound (3 -> 6)', () => {
     const field = makeField({ id: 'f', fontSize: 12 });
     const props = baseProps(field);
     render(<PdfFieldProperties {...props} />);
 
     fireEvent.change(fontSizeInput(), { target: { value: '3' } });
     fireEvent.keyDown(fontSizeInput(), { key: 'Enter' });
-    expect(props.onFontSizeChange).toHaveBeenCalledWith(8);
+    expect(props.onFontSizeChange).toHaveBeenCalledWith(6);
   });
 
   it('reverts invalid/empty input to field.fontSize without notifying', () => {
@@ -156,5 +156,21 @@ describe('PdfFieldProperties deferred font-size commit', () => {
     fireEvent.change(fontSizeInput(), { target: { value: '14' } });
     fireEvent.blur(fontSizeInput());
     expect(props.onFontSizeChange).not.toHaveBeenCalled();
+  });
+
+
+  it('accepts 6 and 72 as valid boundaries without clamping', () => {
+    for (const size of [6, 72]) {
+      const field = makeField({ id: `boundary-${size}`, fontSize: 12 });
+      const props = baseProps(field);
+      const { unmount } = render(<PdfFieldProperties {...props} />);
+      const input = fontSizeInput();
+      expect(input.min).toBe('6');
+      expect(input.max).toBe('72');
+      fireEvent.change(input, { target: { value: String(size) } });
+      fireEvent.blur(input);
+      expect(props.onFontSizeChange).toHaveBeenCalledWith(size);
+      unmount();
+    }
   });
 });

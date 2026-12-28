@@ -55,6 +55,10 @@ class PdfFieldCandidate(BaseModel):
         default_factory=dict,
         description="Detector-specific diagnostics",
     )
+    baseline: dict[str, float] | None = Field(
+        default=None,
+        description="Optional baseline/anchor {x0, x1, y} in canonical PDF points",
+    )
 
 
 @runtime_checkable

@@ -18,18 +18,23 @@ export function getDefaultFieldInsertionRect(params: {
   pageHeight: number;
   width: number;
   height: number;
+  pageX?: number;
+  pageY?: number;
 }): PdfRect {
-  const { pageWidth, pageHeight, width, height } = params;
+  const { pageWidth, pageHeight, width, height, pageX = 0, pageY = 0 } = params;
   // PDF y is bottom-origin: to place at visual top-left with margin, y = pageHeight - margin - height
-  const y = pageHeight > 0 ? pageHeight - DEFAULT_FIELD_MARGIN - height : DEFAULT_FIELD_MARGIN;
+  const maxY = pageY + pageHeight;
+  const y = pageHeight > 0
+    ? maxY - DEFAULT_FIELD_MARGIN - height
+    : pageY + DEFAULT_FIELD_MARGIN;
   const rect: PdfRect = {
-    x: DEFAULT_FIELD_MARGIN,
-    y: Math.max(0, y),
+    x: pageX + DEFAULT_FIELD_MARGIN,
+    y: Math.max(pageY, y),
     width,
     height,
   };
   if (pageWidth > 0 && pageHeight > 0) {
-    return clampRectToPage(rect, pageWidth, pageHeight);
+    return clampRectToPage(rect, { x: pageX, y: pageY, width: pageWidth, height: pageHeight });
   }
   return rect;
 }
@@ -39,7 +44,7 @@ export function getDefaultFieldInsertionRect(params: {
  * Falls back to DEFAULT margin when page dimensions are unknown.
  */
 export function getDefaultFieldRectForPage(
-  pageDimensions: Record<number, { width: number; height: number }> | undefined,
+  pageDimensions: Record<number, { x?: number; y?: number; width: number; height: number }> | undefined,
   pageIndex: number,
   fieldWidth: number,
   fieldHeight: number
@@ -49,6 +54,8 @@ export function getDefaultFieldRectForPage(
     return getDefaultFieldInsertionRect({
       pageWidth: dims.width,
       pageHeight: dims.height,
+      pageX: dims.x ?? 0,
+      pageY: dims.y ?? 0,
       width: fieldWidth,
       height: fieldHeight,
     });

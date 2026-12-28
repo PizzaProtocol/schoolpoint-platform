@@ -584,14 +584,14 @@ export function PdfFormSandbox(): React.JSX.Element {
           ],
         };
 
-        // 7a. Min size: пытаемся уменьшить до 5x8 — должно стать 20x20
+        // 7a. Min size: пытаемся уменьшить до 5x8 — должно стать 20x8 (MIN_FIELD_WIDTH x MIN_FIELD_HEIGHT)
         state = editorReducer(state, {
           type: 'RESIZE_FIELD',
           fieldId: 'test_f',
           rect: { x: -100, y: -50, width: 5, height: 8 },
         });
         const fMin = state.fields[0];
-        const minOk = fMin.rect.x === 0 && fMin.rect.y === 0 && fMin.rect.width === 20 && fMin.rect.height === 20;
+        const minOk = fMin.rect.x === 0 && fMin.rect.y === 0 && fMin.rect.width === 20 && fMin.rect.height === 8;
 
         // 7b. Right/bottom bounds: пытаемся выйти за правый/нижний край
         state = editorReducer(state, {
@@ -609,7 +609,7 @@ export function PdfFormSandbox(): React.JSX.Element {
           name: '7. Reducer Geometry — Min Size & Page Bounds',
           passed: ok,
           message: ok
-            ? `Min clamp: (0,0,20x20) OK. Bounds: right=${rightBound}≤500, bottom=${bottomBound}≤400 OK.`
+            ? `Min clamp: (0,0,20x8) OK. Bounds: right=${rightBound}≤500, bottom=${bottomBound}≤400 OK.`
             : `Failed: minOk=${minOk}, boundsOk=${boundsOk}, rect=${JSON.stringify(fBounds.rect)}`,
         });
       } catch (err) {

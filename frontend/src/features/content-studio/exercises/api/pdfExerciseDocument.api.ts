@@ -1,8 +1,54 @@
 import { apiClient } from '../../../../shared/api/client/ApiClient';
 import { API_ENDPOINTS } from '../../../../shared/api/endpoints';
+import type { PdfPageGeometry } from '../../../pdf-form/model/pdfPageGeometry';
+
+export type PdfPageGeometryDto = PdfPageGeometry;
+
+export interface PdfFieldsReplaceResult {
+  fields: PdfExerciseFieldDto[];
+  /** Parsed from ETag response header; undefined when header is absent/unparseable. */
+  version?: number;
+}
+
+export interface PdfAnnotationsReplaceResult {
+  annotations: PdfExerciseAnnotationDto[];
+  /** Parsed from ETag response header; undefined when header is absent/unparseable. */
+  version?: number;
+}
+
+/**
+ * Parses optimistic-locking version from an ETag header.
+ * Accepts `"1"`, `W/"2"`, `3` (also numeric header values); returns undefined for
+ * missing/weakly malformed headers. Handles header bags case-insensitively.
+ */
+export function parseVersionFromEtag(headersOrValue: unknown): number | undefined {
+  let raw: unknown = headersOrValue;
+  if (headersOrValue && typeof headersOrValue === 'object' && !Array.isArray(headersOrValue)) {
+    const headers = headersOrValue as { get?: (name: string) => unknown } & Record<string, unknown>;
+    if (typeof headers.get === 'function') {
+      raw = headers.get('etag') ?? headers.get('ETag');
+    } else {
+      const key = Object.keys(headers).find((k) => k.toLowerCase() === 'etag');
+      raw = key ? headers[key] : undefined;
+    }
+  }
+  if (Array.isArray(raw)) raw = raw[0];
+  if (raw == null) return undefined;
+  let text = String(raw).trim();
+  if (!text) return undefined;
+  if (/^W\//i.test(text)) text = text.slice(2).trim();
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
+    text = text.slice(1, -1).trim();
+  }
+  if (!/^\d+$/.test(text)) return undefined;
+  const version = Number(text);
+  return Number.isSafeInteger(version) ? version : undefined;
+}
 
 export interface PdfExerciseDocumentDto {
   id: string;
+  /** Optimistic-locking version (E1.5). Sent back via expectedVersion on replace and updated after each save. */
+  version: number;
   exerciseId: number;
   mediaAssetId: number;
   pageCount: number;
@@ -18,6 +64,8 @@ export interface PdfExerciseDocumentDto {
   imageWidth?: number | null;
   /** Original image height in pixels (IMAGE only, server-derived). */
   imageHeight?: number | null;
+  /** Per-source-page PDF geometry (CropBox/dimensions/rotation); null legacy. */
+  pageGeometry?: PdfPageGeometryDto[] | null;
   isDeleted?: boolean;
   deletedByName?: string | null;
   deletionReason?: string | null;
@@ -38,6 +86,7 @@ export interface PdfExerciseAnnotationDto {
   rects?: string | null;
   textContent?: string | null;
   fontSize?: number | null;
+  clientKey?: string | null;
 }
 
 export interface PdfExerciseFieldDto {
@@ -59,6 +108,16 @@ export interface PdfExerciseFieldDto {
   correctAnswers?: string | null;
   caseSensitive?: boolean | null;
   exactMatch?: boolean | null;
+  clientKey?: string | null;
+}
+
+/** Save payload: new fields are sent with id:null + clientKey. */
+export interface PdfExerciseFieldSaveDto extends Omit<PdfExerciseFieldDto, 'id'> {
+  id: string | null;
+}
+
+export interface PdfExerciseAnnotationSaveDto extends Omit<PdfExerciseAnnotationDto, 'id'> {
+  id: string | null;
 }
 
 export interface StudentPdfExerciseFieldDto {
@@ -114,6 +173,7 @@ export const pdfExerciseDocumentApi = {
     sourcePageIndices: number[] | null,
     questionId?: string | null,
     sourceType?: string | null,
+    pageGeometry?: PdfPageGeometryDto[] | null,
   ): Promise<PdfExerciseDocumentDto> => {
     const formData = new FormData();
     formData.append('file', file);
@@ -126,6 +186,9 @@ export const pdfExerciseDocumentApi = {
     }
     if (sourceType === 'IMAGE') {
       formData.append('sourceType', 'IMAGE');
+    }
+    if (pageGeometry != null && pageGeometry.length > 0) {
+      formData.append('pageGeometry', JSON.stringify(pageGeometry));
     }
     return apiClient.upload<PdfExerciseDocumentDto>(
       API_ENDPOINTS.content.exercisePdfDocuments(exerciseId),
@@ -159,15 +222,21 @@ export const pdfExerciseDocumentApi = {
     );
   },
 
-  replaceFields: (
+  replaceFields: async (
     exerciseId: number,
     documentId: string,
-    fields: PdfExerciseFieldDto[],
-  ): Promise<PdfExerciseFieldDto[]> => {
-    return apiClient.put<PdfExerciseFieldDto[]>(
+    fields: PdfExerciseFieldSaveDto[],
+    expectedVersion?: number | null,
+  ): Promise<PdfFieldsReplaceResult> => {
+    const response = await apiClient.putWithMeta<PdfExerciseFieldDto[]>(
       API_ENDPOINTS.content.exercisePdfDocumentFields(exerciseId, documentId),
       fields,
+      { params: { expectedVersion } },
     );
+    return {
+      fields: response.data,
+      version: parseVersionFromEtag(response.headers),
+    };
   },
 
   updateSourcePageIndices: (
@@ -181,6 +250,17 @@ export const pdfExerciseDocumentApi = {
     );
   },
 
+  updatePageGeometry: (
+    exerciseId: number,
+    documentId: string,
+    pageGeometry: PdfPageGeometryDto[],
+  ): Promise<PdfExerciseDocumentDto> => {
+    return apiClient.put<PdfExerciseDocumentDto>(
+      `${API_ENDPOINTS.content.exercisePdfDocuments(exerciseId)}/${documentId}/page-geometry`,
+      pageGeometry,
+    );
+  },
+
   updateDocumentFile: async (
     exerciseId: number,
     documentId: string,
@@ -188,6 +268,7 @@ export const pdfExerciseDocumentApi = {
     pageCount: number,
     sourcePageIndices: number[] | null,
     sourceType?: string | null,
+    pageGeometry?: PdfPageGeometryDto[] | null,
   ): Promise<PdfExerciseDocumentDto> => {
     const formData = new FormData();
     formData.append('file', file);
@@ -197,6 +278,9 @@ export const pdfExerciseDocumentApi = {
     }
     if (sourceType === 'IMAGE') {
       formData.append('sourceType', 'IMAGE');
+    }
+    if (pageGeometry != null && pageGeometry.length > 0) {
+      formData.append('pageGeometry', JSON.stringify(pageGeometry));
     }
     return apiClient.uploadPut<PdfExerciseDocumentDto>(
       `${API_ENDPOINTS.content.exercisePdfDocuments(exerciseId)}/${documentId}/file`,
@@ -222,15 +306,21 @@ export const pdfExerciseDocumentApi = {
     );
   },
 
-  replaceAnnotations: (
+  replaceAnnotations: async (
     exerciseId: number,
     documentId: string,
-    annotations: PdfExerciseAnnotationDto[],
-  ): Promise<PdfExerciseAnnotationDto[]> => {
-    return apiClient.put<PdfExerciseAnnotationDto[]>(
+    annotations: PdfExerciseAnnotationSaveDto[],
+    expectedVersion?: number | null,
+  ): Promise<PdfAnnotationsReplaceResult> => {
+    const response = await apiClient.putWithMeta<PdfExerciseAnnotationDto[]>(
       API_ENDPOINTS.content.exercisePdfDocumentAnnotations(exerciseId, documentId),
       annotations,
+      { params: { expectedVersion } },
     );
+    return {
+      annotations: response.data,
+      version: parseVersionFromEtag(response.headers),
+    };
   },
 
   listStudentDocuments: (exerciseId: number): Promise<StudentPdfExerciseDocumentDto[]> => {

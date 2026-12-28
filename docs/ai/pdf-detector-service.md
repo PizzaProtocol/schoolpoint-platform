@@ -86,12 +86,26 @@ uv run uvicorn app.main:app --reload --port 8000
 **API:**
 
 ```
-POST /api/pdf/detect-fields
+POST /api/detect-fields          # unified PDF + raster image
+POST /api/pdf/detect-fields      # legacy PDF-only endpoint
+POST /api/detect-text            # text layer
 Content-Type: multipart/form-data
-Body: file=<PDF>
+Body: file=<PDF|image>
 ```
 
 Возвращает поля, совместимые со SchoolPoint `PdfFormFillLayer`.
+
+**CORS и аутентификация:**
+
+- `CORS_ALLOWED_ORIGINS` — список разрешённых origin через запятую
+  (по умолчанию `http://localhost:3000`); origin эхом возвращается с `Vary: Origin`.
+- `CORS_ALLOW_CREDENTIALS` — по умолчанию `false`; комбинация с `*` отклоняется.
+- `CORS_MAX_AGE` — по умолчанию `600` секунд.
+- `DETECTOR_API_KEY` — опциональный ключ (`X-API-Key`) для прямых вызовов.
+  `OPTIONS` preflight всегда обрабатывается CORS-middleware без ключа; `POST`
+  без/с неверным ключом возвращает `401` с CORS-заголовками. Если ключ не задан,
+  аутентификация делегируется reverse-proxy/API-gateway (браузерный клиент
+  `X-API-Key` не отправляет).
 
 **Запуск юнит- и интеграционных тестов:**
 

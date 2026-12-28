@@ -1,0 +1,60 @@
+{
+  "fixture": "e0_3_long_lines.pdf",
+  "page_size": [
+    595.0,
+    842.0
+  ],
+  "coordinate_space": "PDF_POINTS_BOTTOM_LEFT",
+  "type": "LONG_LINE",
+  "notes": "Positive long insertion lines; negative decorative separators/heading rules.",
+  "expected": [
+    {
+      "id": "ll_pos_1",
+      "type": "LONG_LINE",
+      "page": 0,
+      "rect": {
+        "x": 70,
+        "y": 700.0,
+        "width": 280,
+        "height": 15.0
+      }
+    },
+    {
+      "id": "ll_pos_2",
+      "type": "LONG_LINE",
+      "page": 0,
+      "rect": {
+        "x": 70,
+        "y": 550.0,
+        "width": 290,
+        "height": 15.0
+      }
+    }
+  ],
+  "negatives": [
+    {
+      "id": "ll_neg_separator",
+      "type": "LONG_LINE",
+      "page": 0,
+      "rect": {
+        "x": 70,
+        "y": 395.0,
+        "width": 455,
+        "height": 15.0
+      },
+      "reason": "decorative separator"
+    },
+    {
+      "id": "ll_neg_heading_underline",
+      "type": "LONG_LINE",
+      "page": 0,
+      "rect": {
+        "x": 70,
+        "y": 270.0,
+        "width": 140,
+        "height": 15.0
+      },
+      "reason": "heading underline"
+    }
+  ]
+}

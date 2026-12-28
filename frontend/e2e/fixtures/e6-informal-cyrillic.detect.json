@@ -1,0 +1,338 @@
+{
+  "fields": [
+    {
+      "page": 0,
+      "rect": {
+        "x": 111.62,
+        "y": 138.69,
+        "width": 85.38,
+        "height": 15.53
+      },
+      "confidence": 0.72,
+      "type": "TEXT",
+      "source": "INSERTION_POINT",
+      "candidateType": "INSERTION_POINT",
+      "baseline": {
+        "x0": 111.62,
+        "x1": 197.0,
+        "y": 138.69
+      }
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 106.18,
+        "y": 178.69,
+        "width": 85.82,
+        "height": 15.53
+      },
+      "confidence": 0.72,
+      "type": "TEXT",
+      "source": "INSERTION_POINT",
+      "candidateType": "INSERTION_POINT",
+      "baseline": {
+        "x0": 106.18,
+        "x1": 192.0,
+        "y": 178.69
+      }
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 99.54,
+        "y": 308.69,
+        "width": 24.63,
+        "height": 15.53
+      },
+      "confidence": 0.78,
+      "type": "TEXT",
+      "source": "BRACKET_BLANK",
+      "candidateType": "BRACKET_BLANK",
+      "baseline": {
+        "x0": 99.54,
+        "x1": 124.17,
+        "y": 308.69
+      }
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 194.0,
+        "y": 367.0,
+        "width": 122.0,
+        "height": 34.0
+      },
+      "confidence": 0.75,
+      "type": "TEXT",
+      "source": "TABLE_CELL",
+      "candidateType": "TABLE_CELL",
+      "baseline": {
+        "x0": 194.0,
+        "x1": 316.0,
+        "y": 367.0
+      }
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 324.0,
+        "y": 367.0,
+        "width": 122.0,
+        "height": 34.0
+      },
+      "confidence": 0.75,
+      "type": "TEXT",
+      "source": "TABLE_CELL",
+      "candidateType": "TABLE_CELL",
+      "baseline": {
+        "x0": 324.0,
+        "x1": 446.0,
+        "y": 367.0
+      }
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 61.5,
+        "y": 521.4,
+        "width": 287.0,
+        "height": 15.0
+      },
+      "confidence": 0.8500000000000001,
+      "type": "TEXT",
+      "source": "VECTOR",
+      "candidateType": "VECTOR_LINE",
+      "baseline": {
+        "x0": 60.0,
+        "x1": 350.0,
+        "y": 521.4
+      },
+      "group_size": 1
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 61.5,
+        "y": 626.48,
+        "width": 106.92,
+        "height": 15.0
+      },
+      "confidence": 0.93,
+      "type": "TEXT",
+      "source": "OPENCV",
+      "candidateType": "HORIZONTAL_LINE",
+      "baseline": {
+        "x0": 60.0,
+        "x1": 169.92,
+        "y": 626.48
+      },
+      "group_size": 1
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 116.22,
+        "y": 687.44,
+        "width": 127.56,
+        "height": 15.0
+      },
+      "confidence": 0.93,
+      "type": "TEXT",
+      "source": "OPENCV",
+      "candidateType": "HORIZONTAL_LINE",
+      "baseline": {
+        "x0": 114.72,
+        "x1": 245.28,
+        "y": 687.44
+      },
+      "group_size": 1
+    },
+    {
+      "page": 0,
+      "rect": {
+        "x": 88.94,
+        "y": 738.69,
+        "width": 65.54,
+        "height": 15.0
+      },
+      "confidence": 1.0,
+      "type": "TEXT",
+      "source": "UNDERSCORE",
+      "candidateType": "INLINE_BLANK",
+      "baseline": {
+        "x0": 87.44,
+        "x1": 155.98,
+        "y": 738.69
+      },
+      "group_size": 1
+    }
+  ],
+  "lines": [
+    {
+      "page": 0,
+      "x0": 60.0,
+      "x1": 535.0,
+      "y": 49.4,
+      "thickness": 0.6,
+      "source": "VECTOR",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 60.0,
+      "x1": 535.2,
+      "y": 49.52,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 61.44,
+      "x1": 97.92,
+      "y": 312.08,
+      "thickness": 1.44,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 60.48,
+      "x1": 97.92,
+      "y": 316.4,
+      "thickness": 1.92,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 59.52,
+      "x1": 450.24,
+      "y": 362.48,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 70.56,
+      "x1": 101.76,
+      "y": 379.76,
+      "thickness": 2.4,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 70.56,
+      "x1": 101.76,
+      "y": 383.6,
+      "thickness": 1.92,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 59.52,
+      "x1": 450.24,
+      "y": 404.72,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 59.52,
+      "x1": 450.24,
+      "y": 446.48,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 60.0,
+      "x1": 350.4,
+      "y": 521.36,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 60.0,
+      "x1": 350.0,
+      "y": 521.4,
+      "thickness": 0.6,
+      "source": "VECTOR",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 60.0,
+      "x1": 170.0,
+      "y": 626.4,
+      "thickness": 0.6,
+      "source": "VECTOR",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 60.0,
+      "x1": 169.92,
+      "y": 626.48,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 115.0,
+      "x1": 245.0,
+      "y": 687.4,
+      "thickness": 0.6,
+      "source": "VECTOR",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 114.72,
+      "x1": 245.28,
+      "y": 687.44,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": true
+    },
+    {
+      "page": 0,
+      "x0": 61.44,
+      "x1": 92.16,
+      "y": 692.24,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 60.48,
+      "x1": 92.16,
+      "y": 696.08,
+      "thickness": 1.92,
+      "source": "OPENCV",
+      "classifiedAsField": false
+    },
+    {
+      "page": 0,
+      "x0": 87.36,
+      "x1": 156.48,
+      "y": 739.76,
+      "thickness": 0.96,
+      "source": "OPENCV",
+      "classifiedAsField": true
+    }
+  ],
+  "diagnostics": {
+    "total_candidates": 9,
+    "processing_time_ms": 123.99
+  }
+}

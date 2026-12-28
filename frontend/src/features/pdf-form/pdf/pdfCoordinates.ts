@@ -1,10 +1,39 @@
 import type { PageViewport } from 'pdfjs-dist';
-import type { PdfRect } from '../model/types';
+import type { PdfPageBounds, PdfRect } from '../model/types';
 import type { PdfPoint } from '../model/annotationTypes';
 
 export interface ViewportBounds {
   width: number;
   height: number;
+}
+
+export type PageBounds = PdfPageBounds;
+
+function isPageBoundsObject(value: unknown): value is PdfPageBounds {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as PdfPageBounds).x === 'number' &&
+    typeof (value as PdfPageBounds).y === 'number' &&
+    typeof (value as PdfPageBounds).width === 'number' &&
+    typeof (value as PdfPageBounds).height === 'number'
+  );
+}
+
+function resolvePageBounds(
+  pageWidthOrBounds: number | PdfPageBounds | undefined | null,
+  pageHeight?: number,
+  explicitBounds?: PdfPageBounds | null,
+): PdfPageBounds {
+  if (isPageBoundsObject(pageWidthOrBounds)) {
+    return { ...pageWidthOrBounds };
+  }
+  if (isPageBoundsObject(explicitBounds)) {
+    return { ...explicitBounds };
+  }
+  const width = typeof pageWidthOrBounds === 'number' ? pageWidthOrBounds : 0;
+  const height = typeof pageHeight === 'number' ? pageHeight : 0;
+  return { x: 0, y: 0, width, height };
 }
 
 /** DOM/CSS pixels — unified minimum hit area for every valid field, document-independent. */
@@ -68,33 +97,39 @@ export function isValidPdfRect(rect: PdfRect): boolean {
 
 export function isRectInsidePage(
   rect: PdfRect,
-  pageWidth: number,
-  pageHeight: number,
-  epsilon: number = PDF_EPSILON
+  pageWidth: number | PdfPageBounds,
+  pageHeight?: number,
+  epsilon: number = PDF_EPSILON,
+  explicitBounds?: PdfPageBounds | null
 ): boolean {
+  const bounds = resolvePageBounds(pageWidth, pageHeight, explicitBounds);
   return (
-    rect.x >= -epsilon &&
-    rect.y >= -epsilon &&
-    rect.x + rect.width <= pageWidth + epsilon &&
-    rect.y + rect.height <= pageHeight + epsilon
+    rect.x >= bounds.x - epsilon &&
+    rect.y >= bounds.y - epsilon &&
+    rect.x + rect.width <= bounds.x + bounds.width + epsilon &&
+    rect.y + rect.height <= bounds.y + bounds.height + epsilon
   );
 }
 
 export function assertValidPdfField(
   rect: PdfRect,
   pageIndex: number,
-  pageWidth?: number,
-  pageHeight?: number
+  pageWidth?: number | PdfPageBounds,
+  pageHeight?: number,
+  explicitBounds?: PdfPageBounds | null
 ): string | null {
   if (!Number.isFinite(rect.x) || !Number.isFinite(rect.y) || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) {
     return `non-finite rect ${JSON.stringify(rect)}`;
   }
   if (rect.width <= 0 || rect.height <= 0) return `non-positive size w=${rect.width} h=${rect.height}`;
   if (!Number.isInteger(pageIndex) || pageIndex < 0) return `invalid pageIndex ${pageIndex}`;
-  if (pageWidth != null && pageHeight != null) {
-    if (pageWidth <= 0 || pageHeight <= 0) return `invalid page dimensions ${pageWidth}x${pageHeight}`;
-    if (!isRectInsidePage(rect, pageWidth, pageHeight)) {
-      return `rect outside page bounds ${JSON.stringify(rect)} vs ${pageWidth}x${pageHeight}`;
+  if (pageWidth != null && (pageHeight != null || isPageBoundsObject(pageWidth))) {
+    const bounds = resolvePageBounds(pageWidth, pageHeight, explicitBounds);
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return `invalid page dimensions ${bounds.width}x${bounds.height}`;
+    }
+    if (!isRectInsidePage(rect, bounds)) {
+      return `rect outside page bounds ${JSON.stringify(rect)} vs ${JSON.stringify(bounds)}`;
     }
   }
   return null;
@@ -102,15 +137,27 @@ export function assertValidPdfField(
 
 export function clampRectToPage(
   rect: PdfRect,
-  pageWidth: number,
-  pageHeight: number,
-  minSize: number = 20
+  pageWidth: number | PdfPageBounds,
+  pageHeight?: number,
+  minSize: number = MIN_FIELD_SIZE,
+  explicitBounds?: PdfPageBounds | null
 ): PdfRect {
+  const bounds = isPageBoundsObject(pageWidth)
+    ? { ...pageWidth }
+    : resolvePageBounds(pageWidth, pageHeight, explicitBounds);
+  // Backward-compatible call form: clampRectToPage(rect, bounds, minSize)
+  const effectiveMinSize = isPageBoundsObject(pageWidth) && typeof pageHeight === 'number'
+    ? pageHeight
+    : minSize;
   let { x, y, width, height } = rect;
-  width = Math.max(width, minSize);
-  height = Math.max(height, minSize);
-  x = Math.max(0, Math.min(x, pageWidth - width));
-  y = Math.max(0, Math.min(y, pageHeight - height));
+  width = Math.max(width, effectiveMinSize);
+  height = Math.max(height, effectiveMinSize);
+  const minX = bounds.x;
+  const minY = bounds.y;
+  const maxX = bounds.x + bounds.width;
+  const maxY = bounds.y + bounds.height;
+  x = Math.min(Math.max(x, minX), Math.max(minX, maxX - width));
+  y = Math.min(Math.max(y, minY), Math.max(minY, maxY - height));
   return { x, y, width, height };
 }
 
@@ -125,20 +172,32 @@ export function clampRectToPage(
  */
 export function normalizePdfRect(
   rect: PdfRect,
-  pageWidth?: number,
+  pageWidth?: number | PdfPageBounds,
   pageHeight?: number,
-  minSize: number = 0
+  minSize: number = 0,
+  explicitBounds?: PdfPageBounds | null
 ): PdfRect | null {
   if (!isValidPdfRect(rect)) return null;
-  if (pageWidth != null && pageHeight != null && pageWidth > 0 && pageHeight > 0) {
-    // Preserve valid detector geometry — only clamp to page bounds, do not inflate via minSize
-    if (minSize > 0) {
-      return clampRectToPage(rect, pageWidth, pageHeight, minSize);
+  const boundsProvided = isPageBoundsObject(pageWidth) || (pageWidth != null && pageHeight != null);
+  if (boundsProvided) {
+    const bounds = resolvePageBounds(pageWidth, pageHeight, explicitBounds);
+    const effectiveMinSize = isPageBoundsObject(pageWidth) && typeof pageHeight === 'number'
+      ? pageHeight
+      : minSize;
+    if (bounds.width > 0 && bounds.height > 0) {
+      // Preserve valid detector geometry — only clamp to page bounds, do not inflate via minSize
+      if (effectiveMinSize > 0) {
+        return clampRectToPage(rect, bounds, effectiveMinSize);
+      }
+      let { x, y, width, height } = rect;
+      const minX = bounds.x;
+      const minY = bounds.y;
+      const maxX = bounds.x + bounds.width;
+      const maxY = bounds.y + bounds.height;
+      x = Math.min(Math.max(x, minX), Math.max(minX, maxX - width));
+      y = Math.min(Math.max(y, minY), Math.max(minY, maxY - height));
+      return { x, y, width, height };
     }
-    let { x, y, width, height } = rect;
-    x = Math.max(0, Math.min(x, pageWidth - width));
-    y = Math.max(0, Math.min(y, pageHeight - height));
-    return { x, y, width, height };
   }
   return { ...rect };
 }
@@ -150,11 +209,56 @@ export function getPageDimensions(viewport: PageViewport): ViewportBounds {
   };
 }
 
-export function pdfPageDimensions(viewport: PageViewport): ViewportBounds {
-  return {
-    width: viewport.width / viewport.scale,
-    height: viewport.height / viewport.scale,
-  };
+function normalizeRotationDegrees(rotation: unknown): number {
+  const value = Number(rotation ?? 0);
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round(value / 90) * 90;
+  return ((rounded % 360) + 360) % 360;
+}
+
+/**
+ * Canonical page bounds in unrotated PDF user space.
+ *
+ * `viewport.viewBox` is `[xMin, yMin, xMax, yMax]` from `page.view` (CropBox
+ * intersected with MediaBox). It is independent of page `/Rotate`, whereas
+ * `viewport.width/height` swap axes for 90/270 and never carry `xMin/yMin`.
+ *
+ * For legacy/mock viewports without `viewBox`, falls back to `[0, 0, w, h]`
+ * (un-swapping viewport dimensions for 90/270 so canonical axes stay stable).
+ */
+export function pdfPageDimensions(
+  viewport: PageViewport,
+  explicitBounds?: PdfPageBounds | readonly [number, number, number, number] | null
+): PdfPageBounds {
+  if (isPageBoundsObject(explicitBounds)) {
+    if (explicitBounds.width > 0 && explicitBounds.height > 0) return { ...explicitBounds };
+  } else if (Array.isArray(explicitBounds) && explicitBounds.length === 4) {
+    const [x0, y0, x1, y1] = explicitBounds.map(Number);
+    if ([x0, y0, x1, y1].every(Number.isFinite) && x1 > x0 && y1 > y0) {
+      return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    }
+  }
+
+  const viewBox = (viewport as unknown as { viewBox?: unknown }).viewBox;
+  if (Array.isArray(viewBox) && viewBox.length === 4) {
+    const [x0, y0, x1, y1] = viewBox.map(Number);
+    if ([x0, y0, x1, y1].every(Number.isFinite) && x1 > x0 && y1 > y0) {
+      return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    }
+  }
+
+  const scale = viewport.scale || 1;
+  const displayWidth = viewport.width / scale;
+  const displayHeight = viewport.height / scale;
+  const rotation = normalizeRotationDegrees((viewport as { rotation?: number }).rotation);
+  if (rotation === 90 || rotation === 270) {
+    return { x: 0, y: 0, width: displayHeight, height: displayWidth };
+  }
+  return { x: 0, y: 0, width: displayWidth, height: displayHeight };
+}
+
+export function pdfPageBounds(viewport: PageViewport): PdfPageBounds {
+  return pdfPageDimensions(viewport);
 }
 
 export function domDragToPdfRect(
@@ -197,9 +301,14 @@ export function domMoveToPdfRect(
   };
 }
 
-/** PDF-space minima — single source of truth for geometry. Width 20pt per spec, height 8pt for inline 8pt blanks (preserve detector geometry). */
-export const MIN_FIELD_WIDTH_PDF = 20;
-export const MIN_FIELD_HEIGHT_PDF = 8;
+/** PDF-space minima — single source of truth for geometry. Width 20pt per spec, height 8pt for inline 8pt blanks (preserve detector geometry).
+ * Re-exported from fieldConstraints.ts — single source of truth. */
+import {
+  MIN_FIELD_WIDTH_PDF,
+  MIN_FIELD_HEIGHT_PDF,
+  MIN_FIELD_SIZE,
+} from '../model/fieldConstraints';
+export { MIN_FIELD_WIDTH_PDF, MIN_FIELD_HEIGHT_PDF };
 
 export function domResizeToPdfRect(
   startDomRect: { left: number; top: number; width: number; height: number },

@@ -73,4 +73,17 @@ public interface PdfExerciseDocumentPersistencePort {
     @org.springframework.data.jpa.repository.Modifying
     @Query("DELETE FROM PdfExerciseDocumentEntity d WHERE d.id = :docId AND d.isDeleted = true AND d.mediaAsset.id = :mediaAssetId")
     int deleteSoftDeletedDocument(@Param("docId") UUID docId, @Param("mediaAssetId") Long mediaAssetId);
+
+    /**
+     * Optimistic locking (E1.5): atomically increment the document version only if it still
+     * equals {@code expectedVersion}. Returns the number of updated rows (1 on success, 0 on
+     * stale version → concurrent modification). Executed as a single SQL statement so parallel
+     * bulk-replace transactions cannot both succeed on the same version.
+     *
+     * @param docId          document primary key
+     * @param expectedVersion version the caller believes is current
+     * @return 1 if the version was incremented, 0 if the document version no longer matches
+     */
+    int incrementDocumentVersionIfMatches(@Param("docId") UUID docId, @Param("expectedVersion") Long expectedVersion);
+
 }

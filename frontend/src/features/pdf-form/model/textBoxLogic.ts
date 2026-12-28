@@ -1,6 +1,6 @@
 import type { PdfAnnotation, PdfPoint } from './annotationTypes';
 import { ANNOTATION_DEFAULTS, TEXT_BOX_MAX_LENGTH, isValidPdfPoint } from './annotationTypes';
-import type { PdfRect } from './types';
+import type { PdfPageBounds, PdfRect } from './types';
 import { clampRectToPage } from '../pdf/pdfCoordinates';
 
 export interface TextBoxOverrides {
@@ -17,6 +17,44 @@ export interface TextBoxOverrides {
  * must carry valid non-blank text. The user replaces it via double-click edit.
  */
 export const TEXT_BOX_DEFAULT_TEXT = 'Текст';
+
+/** Comfortable starting frame for a 1-click created TEXT_BOX, PDF points.
+ *  Matches the `+ Поле` creation footprint (160×18 pt): one text line at the
+ *  default 16pt font, wide enough for a short phrase before resizing. */
+export const TEXT_BOX_DEFAULT_WIDTH = 160;
+export const TEXT_BOX_DEFAULT_HEIGHT = 18;
+
+/**
+ * Starting frame + anchor for a click-created TEXT_BOX. The click point is the
+ * visual top-left corner (PDF top-left anchor convention, no axis flip for
+ * IMAGE coordinateOrigin); the frame is clamped inside the page/CropBox
+ * bounds so the whole box stays visible near page edges.
+ */
+export function textBoxDefaultFrameAtPoint(
+  point: PdfPoint,
+  bounds: PdfPageBounds,
+  coordinateOrigin: 'pdf' | 'image' = 'pdf',
+): { anchor: PdfPoint; frame: PdfRect } | null {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  const maxWidth = bounds.width > 0 ? bounds.width : TEXT_BOX_DEFAULT_WIDTH;
+  const maxHeight = bounds.height > 0 ? bounds.height : TEXT_BOX_DEFAULT_HEIGHT;
+  const width = Math.min(TEXT_BOX_DEFAULT_WIDTH, maxWidth);
+  const height = Math.min(TEXT_BOX_DEFAULT_HEIGHT, maxHeight);
+  if (width <= 0 || height <= 0) return null;
+  const initialRect: PdfRect = coordinateOrigin === 'image'
+    ? { x: point.x, y: point.y, width, height }
+    : { x: point.x, y: point.y - height, width, height };
+  const clamped = bounds.width > 0 && bounds.height > 0
+    ? clampRectToPage(initialRect, bounds, 0)
+    : initialRect;
+  const anchor: PdfPoint = coordinateOrigin === 'image'
+    ? { x: clamped.x, y: clamped.y }
+    : { x: clamped.x, y: clamped.y + clamped.height };
+  return {
+    anchor,
+    frame: { x: anchor.x, y: anchor.y, width: clamped.width, height: clamped.height },
+  };
+}
 
 /**
  * TEXT_BOX factory. Position is a single anchor (visual top-left, PDF coordinates).
@@ -59,9 +97,11 @@ export function withTextBoxContent(annotation: PdfAnnotation, text: string): Pdf
   return { ...annotation, text };
 }
 
-/** Toolbar font-size bounds, PDF points (no pre-existing range — 6..72). */
-export const TEXT_BOX_FONT_SIZE_MIN = 6;
-export const TEXT_BOX_FONT_SIZE_MAX = 72;
+import { MIN_FONT_SIZE_PT, MAX_FONT_SIZE_PT, isValidFontSizePt } from './pdfFieldConstraints';
+
+/** Toolbar font-size bounds, PDF points (shared 6..72). */
+export const TEXT_BOX_FONT_SIZE_MIN = MIN_FONT_SIZE_PT;
+export const TEXT_BOX_FONT_SIZE_MAX = MAX_FONT_SIZE_PT;
 
 /** Fixed toolbar font-size options, PDF points (replaces S/M/L + arrows). */
 export const TEXT_BOX_FONT_SIZE_OPTIONS = [
@@ -72,7 +112,7 @@ export const TEXT_BOX_FONT_SIZE_OPTIONS = [
  *  Fractional sizes are allowed (model + backend accept any positive finite). */
 export function withTextBoxFontSize(annotation: PdfAnnotation, fontSize: number): PdfAnnotation | null {
   if (annotation.type !== 'TEXT_BOX') return null;
-  if (!Number.isFinite(fontSize) || fontSize <= 0) return null;
+  if (!isValidFontSizePt(fontSize)) return null;
   if (annotation.fontSize === fontSize) return annotation;
   return { ...annotation, fontSize };
 }

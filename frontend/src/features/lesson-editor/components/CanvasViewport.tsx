@@ -108,6 +108,8 @@ import { PdfOverlayProvider } from './InteractivePdfOverlayContext';
 import { PdfCardStateProvider, usePdfCardStateLookup } from './PdfCardStateContext';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
 import { InlineBlankSidebar } from './InlineBlankSidebar';
+import { hasArmedFieldDelete } from '../../pdf-form/model/fieldDeleteClaim';
+import { hasArmedTextBoxDelete } from '../../pdf-form/model/textBoxDeleteClaim';
 
 /**
  * Spatial canvas surface: React Flow viewport over the canonical lesson
@@ -1550,11 +1552,19 @@ function CanvasContent(): ReactNode {
    * cleared on lesson switch below.
    */
   const contentHeightRef = useRef(new Map<string, number>());
+  /**
+   * Last measured width per block. A height change caused by a WIDTH change
+   * that was not a manual resize gesture (pane/sidebar resize, zoom re-clamp)
+   * is a responsive reflow, not new content — it must update the baseline
+   * without shifting saved block positions or triggering autosave.
+   */
+  const contentWidthRef = useRef(new Map<string, number>());
   useEffect(() => {
     const prev = stackTransitionRef.current;
     stackTransitionRef.current = { lessonId, expanded: expandedBlockId, collapsed: panelCollapsed };
     if (prev == null || prev.lessonId !== lessonId) {
       contentHeightRef.current.clear();
+      contentWidthRef.current.clear();
       // The geometry cache holds the last measured size per block id — the
       // ids belong to the previous lesson, so they must not leak into it.
       measuredSizesRef.current.clear();
@@ -1718,7 +1728,11 @@ function CanvasContent(): ReactNode {
       setNodes((nds) => applyNodeChanges(changes, nds));
 
       // 3. Обработка dimensions (ресайз) как раньше — сохраняем в layout overlay:
-      const applyContentDrivenHeight = (id: string, nextHeight: number | undefined): void => {
+      const applyContentDrivenHeight = (
+        id: string,
+        nextHeight: number | undefined,
+        options?: { width?: number; allowWidthChangeReflow?: boolean },
+      ): void => {
         if (
           nextHeight == null ||
           typeof nextHeight !== 'number' ||
@@ -1736,6 +1750,22 @@ function CanvasContent(): ReactNode {
         ) {
           return;
         }
+        const nextWidth = options?.width;
+        if (typeof nextWidth === 'number' && Number.isFinite(nextWidth) && nextWidth > 0) {
+          const prevWidth = contentWidthRef.current.get(id);
+          contentWidthRef.current.set(id, nextWidth);
+          if (
+            prevWidth != null &&
+            Math.abs(nextWidth - prevWidth) > 0.5 &&
+            !options?.allowWidthChangeReflow
+          ) {
+            // Responsive reflow (pane/panel/zoom changed the rendered width):
+            // adopt the new height as the baseline without shifting the
+            // canonical document positions of the blocks below.
+            contentHeightRef.current.set(id, nextHeight);
+            return;
+          }
+        }
         const { delta, baseline } = resolveContentHeightShift(
           contentHeightRef.current.get(id),
           nextHeight,
@@ -1747,7 +1777,9 @@ function CanvasContent(): ReactNode {
       for (const change of changes) {
         if (change.type === 'dimensions' && change.dimensions) {
           if (change.resizing === false) {
-            applyContentDrivenHeight(change.id, change.dimensions.height);
+            applyContentDrivenHeight(change.id, change.dimensions.height, {
+              width: change.dimensions.width,
+            });
             resizeAxesRef.current.delete(change.id);
             resizeHeightRef.current.delete(change.id);
             continue;
@@ -1789,6 +1821,9 @@ function CanvasContent(): ReactNode {
             // The first frame of a gesture on a block without a stored
             // height only establishes the baseline (no trustworthy delta).
             if (axes.height && layout.height !== undefined) {
+              if (typeof change.dimensions.width === 'number' && Number.isFinite(change.dimensions.width) && change.dimensions.width > 0) {
+                contentWidthRef.current.set(change.id, change.dimensions.width);
+              }
               const baseline = resizeHeightRef.current.get(change.id) ?? existing.height;
               resizeHeightRef.current.set(change.id, layout.height);
               if (baseline !== undefined) {
@@ -1804,7 +1839,10 @@ function CanvasContent(): ReactNode {
               // Width-only resize: the text wraps and its height changes
               // without the height axis being dragged — still reflow the
               // blocks below by the real measured delta.
-              applyContentDrivenHeight(change.id, change.dimensions.height);
+              applyContentDrivenHeight(change.id, change.dimensions.height, {
+                width: change.dimensions.width,
+                allowWidthChangeReflow: true,
+              });
             }
           } else {
             // Content-driven height (TEXT / AUDIO / HEADING): React Flow
@@ -1813,7 +1851,12 @@ function CanvasContent(): ReactNode {
             // keeps its natural size. Every real height change shifts the
             // blocks below by the exact delta (Push-Down / Pull-Up), so the
             // next block stays tightly docked below the visible text.
-            applyContentDrivenHeight(change.id, change.dimensions.height);
+            // A height delta caused solely by a responsive width change is
+            // NOT content growth: it only updates the baseline (see
+            // applyContentDrivenHeight).
+            applyContentDrivenHeight(change.id, change.dimensions.height, {
+              width: change.dimensions.width,
+            });
           }
         }
       }
@@ -2028,6 +2071,19 @@ function CanvasContent(): ReactNode {
     const inEditable =
       event.target instanceof HTMLElement && event.target.closest('[contenteditable="true"]') != null;
     const activeEl = active instanceof HTMLElement ? active : null;
+    // Interactive PDF card (embedded question-reference editor) owns its own
+    // keyboard surface: Delete/Backspace, undo/redo, arrows and tool hotkeys
+    // must never leak to the lesson canvas while working inside the card.
+    const inInteractivePdf =
+      (event.target instanceof Element && event.target.closest('[data-interactive-pdf-card]') != null)
+      || (activeEl != null && activeEl.closest('[data-interactive-pdf-card]') != null);
+    if (inInteractivePdf) return;
+    if (
+      (event.key === 'Delete' || event.key === 'Backspace')
+      && (hasArmedFieldDelete() || hasArmedTextBoxDelete())
+    ) {
+      return;
+    }
     const inMenuOrDialog =
       activeEl != null && activeEl.closest('[role="menu"], [role="menuitem"], [role="dialog"]') != null;
 
@@ -2047,7 +2103,7 @@ function CanvasContent(): ReactNode {
       if (store.focusedBlockId != null) {
         store.focusBlock(null);
         if (inEditable) activeEl?.blur();
-        containerRef.current?.focus();
+        containerRef.current?.focus({ preventScroll: true });
         return;
       }
       if (store.selectedBlockIds.length > 0) {
@@ -2266,12 +2322,13 @@ function CanvasContent(): ReactNode {
       if (
         target != null &&
         target.closest(
-          '[contenteditable="true"], input, textarea, select, button, [role="button"], [role="menuitem"]',
+          '[data-interactive-pdf-card], [contenteditable="true"], input, textarea, select, button, [role="button"], [role="menuitem"]',
         ) != null
       ) {
         return;
       }
       const active = document.activeElement;
+      if (active instanceof Element && active.closest('[data-interactive-pdf-card]') != null) return;
       const isEditable = active instanceof HTMLElement && active.isContentEditable;
       const isControl =
         active instanceof HTMLElement &&
@@ -3466,9 +3523,10 @@ function CanvasContent(): ReactNode {
         .filter((existing) => existing.type === block.type)
         .map((existing) => measuredSizes.get(existing.id))
         .filter((size): size is BlockSize => size != null);
+      const footprint = footprintForNewBlock(block.type, sameTypeMeasured);
       const position = computeAppendedBlockPlacement(
         existingRects,
-        footprintForNewBlock(block.type, sameTypeMeasured),
+        footprint,
         visiblePane(),
         'down',
       );

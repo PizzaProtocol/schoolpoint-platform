@@ -9,6 +9,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import type { PdfExerciseField } from '../model/types';
+import { MIN_FONT_SIZE_PT, MAX_FONT_SIZE_PT, clampFontSizePt } from '../model/pdfFieldConstraints';
 
 export interface PdfTextPropertiesSidebarProps {
   field: PdfExerciseField | null;
@@ -20,8 +21,8 @@ export interface PdfTextPropertiesSidebarProps {
 
 const DEFAULT_FONT_SIZE = 16;
 const DEFAULT_TEXT_COLOR = '#000000';
-const MIN_FONT_SIZE = 6;
-const MAX_FONT_SIZE = 72;
+const MIN_FONT_SIZE = MIN_FONT_SIZE_PT;
+const MAX_FONT_SIZE = MAX_FONT_SIZE_PT;
 
 function normalizeHex(color: string): string | null {
   if (!color) return null;
@@ -54,7 +55,7 @@ export function PdfTextPropertiesSidebar({
       setLocalFontSize(raw);
       const num = Number(raw);
       if (raw === '' || Number.isNaN(num)) return;
-      const clamped = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(num)));
+      const clamped = clampFontSizePt(num);
       if (clamped !== num && raw !== String(clamped)) {
         // still allow typing, but only commit clamped on valid number
       }
@@ -69,7 +70,7 @@ export function PdfTextPropertiesSidebar({
       setLocalFontSize(String(field?.fontSize ?? DEFAULT_FONT_SIZE));
       return;
     }
-    const clamped = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(num)));
+    const clamped = clampFontSizePt(num);
     setLocalFontSize(String(clamped));
     onFontSizeChange(clamped);
   }, [localFontSize, field?.fontSize, onFontSizeChange]);

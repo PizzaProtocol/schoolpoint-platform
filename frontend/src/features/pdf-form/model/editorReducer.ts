@@ -3,18 +3,22 @@ import type {
   EditorAction,
   EditorSnapshot,
   PdfExerciseField,
+  PdfPageBounds,
   PdfRect,
 } from './types';
 import { INITIAL_STATE } from './types';
 import { isValidPdfRect } from '../pdf/pdfCoordinates';
 import { isValidPdfAnnotation } from './annotationTypes';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from './types';
+import { clampFontSizePt } from './pdfFieldConstraints';
 
-const MIN_FIELD_SIZE = 20;
-const MIN_FIELD_WIDTH = 20;
-const MIN_FIELD_HEIGHT = 8;
-const MIN_CHECKBOX_WIDTH = 5;
-const MIN_CHECKBOX_HEIGHT = 5;
+import {
+  MIN_FIELD_SIZE,
+  MIN_FIELD_WIDTH,
+  MIN_FIELD_HEIGHT,
+  MIN_CHECKBOX_WIDTH,
+  MIN_CHECKBOX_HEIGHT,
+} from './fieldConstraints';
 
 function snapshot(state: EditorState): EditorSnapshot {
   return {
@@ -26,30 +30,91 @@ function snapshot(state: EditorState): EditorSnapshot {
   };
 }
 
+function fieldRectsIoU(a: PdfRect, b: PdfRect): number {
+  const ix0 = Math.max(a.x, b.x);
+  const iy0 = Math.max(a.y, b.y);
+  const ix1 = Math.min(a.x + a.width, b.x + b.width);
+  const iy1 = Math.min(a.y + a.height, b.y + b.height);
+  const inter = Math.max(0, ix1 - ix0) * Math.max(0, iy1 - iy0);
+  if (inter <= 0) return 0;
+  const union = a.width * a.height + b.width * b.height - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function isDuplicateField(
+  candidate: PdfExerciseField,
+  existing: readonly PdfExerciseField[],
+  iouThreshold = 0.5,
+): boolean {
+  return existing.some(
+    (f) =>
+      f.id === candidate.id ||
+      (f.pageIndex === candidate.pageIndex && fieldRectsIoU(f.rect, candidate.rect) >= iouThreshold),
+  );
+}
+
 /**
  * Доменный валидатор геометрии.
  * Гарантирует минимум ширины 20pt / высоты 8pt (inline 8pt) и неотрицательные координаты.
  * Если размеры страницы известны — удерживает поле в границах страницы.
  * Phase 8: CHECKBOX сохраняет оригинальную геометрию 5-40pt — минимум 5pt, не 20.
  */
+type PageDims = { x?: number; y?: number; width: number; height: number };
+
+function dimsToBounds(dims: PageDims | undefined): PdfPageBounds | undefined {
+  if (!dims || !Number.isFinite(dims.width) || !Number.isFinite(dims.height)) return undefined;
+  if (dims.width <= 0 || dims.height <= 0) return undefined;
+  return { x: dims.x ?? 0, y: dims.y ?? 0, width: dims.width, height: dims.height };
+}
+
+function resolveReducerBounds(
+  pageWidthOrBounds: number | PdfPageBounds | undefined,
+  pageHeight: number | undefined,
+  pageBounds: PdfPageBounds | undefined,
+  isCheckbox: boolean | undefined
+): { bounds: PdfPageBounds | null; isCheckbox: boolean | undefined } {
+  if (typeof pageWidthOrBounds === 'object' && pageWidthOrBounds !== null) {
+    return {
+      bounds: pageWidthOrBounds,
+      isCheckbox: typeof pageHeight === 'boolean' ? pageHeight : isCheckbox,
+    };
+  }
+  if (pageBounds && Number.isFinite(pageBounds.width) && Number.isFinite(pageBounds.height) && pageBounds.width > 0 && pageBounds.height > 0) {
+    return { bounds: pageBounds, isCheckbox };
+  }
+  if (typeof pageWidthOrBounds === 'number' && typeof pageHeight === 'number' && pageWidthOrBounds > 0 && pageHeight > 0) {
+    return { bounds: { x: 0, y: 0, width: pageWidthOrBounds, height: pageHeight }, isCheckbox };
+  }
+  return { bounds: null, isCheckbox };
+}
+
 function clampToPage(
   rect: PdfRect,
-  pageWidth?: number,
-  pageHeight?: number,
-  isCheckbox?: boolean
+  pageWidth?: number | PdfPageBounds,
+  pageHeight?: number | boolean,
+  isCheckbox?: boolean,
+  pageBounds?: PdfPageBounds
 ): PdfRect {
-  const minW = isCheckbox ? MIN_CHECKBOX_WIDTH : MIN_FIELD_SIZE;
-  const minH = isCheckbox ? MIN_CHECKBOX_HEIGHT : MIN_FIELD_HEIGHT;
+  const resolved = resolveReducerBounds(
+    pageWidth,
+    typeof pageHeight === 'number' ? pageHeight : undefined,
+    pageBounds,
+    isCheckbox
+  );
+  const bounds = resolved.bounds;
+  const checkbox = resolved.isCheckbox;
+  const minW = checkbox ? MIN_CHECKBOX_WIDTH : MIN_FIELD_SIZE;
+  const minH = checkbox ? MIN_CHECKBOX_HEIGHT : MIN_FIELD_HEIGHT;
   const width = Math.max(minW, rect.width);
   const height = Math.max(minH, rect.height);
-  let x = Math.max(0, rect.x);
-  let y = Math.max(0, rect.y);
+  const minX = bounds ? bounds.x : 0;
+  const minY = bounds ? bounds.y : 0;
+  let x = Math.max(minX, rect.x);
+  let y = Math.max(minY, rect.y);
 
-  if (pageWidth !== undefined && pageWidth > 0) {
-    x = Math.min(x, Math.max(0, pageWidth - width));
-  }
-  if (pageHeight !== undefined && pageHeight > 0) {
-    y = Math.min(y, Math.max(0, pageHeight - height));
+  if (bounds) {
+    x = Math.min(x, Math.max(minX, bounds.x + bounds.width - width));
+    y = Math.min(y, Math.max(minY, bounds.y + bounds.height - height));
   }
 
   return { x, y, width, height };
@@ -57,47 +122,60 @@ function clampToPage(
 
 /**
  * Валидатор для RESIZE: сохраняет противоположный якорь при clamp к границам страницы.
- * - x<0 → сохраняет right (уменьшает width)
- * - y<0 → сохраняет top (уменьшает height)
- * - x+width>pageWidth → сохраняет left (уменьшает width)
- * - y+height>pageHeight → сохраняет bottom (уменьшает height)
+ * - x<minX → сохраняет right (уменьшает width)
+ * - y<minY → сохраняет top (уменьшает height)
+ * - x+width>maxX → сохраняет left (уменьшает width)
+ * - y+height>maxY → сохраняет bottom (уменьшает height)
  * Это корректно для всех 4 угловых handles (см. domResizeToPdfRect).
  */
 function clampResizeToPage(
   rect: PdfRect,
-  pageWidth?: number,
-  pageHeight?: number,
-  isCheckbox?: boolean
+  pageWidth?: number | PdfPageBounds,
+  pageHeight?: number | boolean,
+  isCheckbox?: boolean,
+  pageBounds?: PdfPageBounds
 ): PdfRect {
-  const minW = isCheckbox ? MIN_CHECKBOX_WIDTH : MIN_FIELD_WIDTH;
-  const minH = isCheckbox ? MIN_CHECKBOX_HEIGHT : MIN_FIELD_HEIGHT;
+  const resolved = resolveReducerBounds(
+    pageWidth,
+    typeof pageHeight === 'number' ? pageHeight : undefined,
+    pageBounds,
+    isCheckbox
+  );
+  const bounds = resolved.bounds;
+  const checkbox = resolved.isCheckbox;
+  const minW = checkbox ? MIN_CHECKBOX_WIDTH : MIN_FIELD_WIDTH;
+  const minH = checkbox ? MIN_CHECKBOX_HEIGHT : MIN_FIELD_HEIGHT;
   let { x, y, width, height } = rect;
   width = Math.max(minW, width);
   height = Math.max(minH, height);
 
-  if (x < 0) {
-    width += x; // x negative → shrink width preserving right
-    x = 0;
+  const minX = bounds ? bounds.x : 0;
+  const minY = bounds ? bounds.y : 0;
+  const maxX = bounds ? bounds.x + bounds.width : undefined;
+  const maxY = bounds ? bounds.y + bounds.height : undefined;
+
+  if (x < minX) {
+    width += x - minX; // x negative relative to bounds → shrink width preserving right
+    x = minX;
     width = Math.max(width, minW);
   }
-  if (y < 0) {
-    height += y; // y negative → shrink height preserving top
-    y = 0;
+  if (y < minY) {
+    height += y - minY; // y negative relative to bounds → shrink height preserving top
+    y = minY;
     height = Math.max(height, minH);
   }
-  if (pageWidth !== undefined && pageWidth > 0 && x + width > pageWidth) {
-    width = pageWidth - x; // preserve left
+  if (maxX !== undefined && x + width > maxX) {
+    width = maxX - x; // preserve left
     width = Math.max(width, minW);
-    // if still overflows due to x<0 already handled; if width at min and x+width still > page, shift x
-    if (x + width > pageWidth) {
-      x = Math.max(0, pageWidth - width);
+    if (x + width > maxX) {
+      x = Math.max(minX, maxX - width);
     }
   }
-  if (pageHeight !== undefined && pageHeight > 0 && y + height > pageHeight) {
-    height = pageHeight - y; // preserve bottom
+  if (maxY !== undefined && y + height > maxY) {
+    height = maxY - y; // preserve bottom
     height = Math.max(height, minH);
-    if (y + height > pageHeight) {
-      y = Math.max(0, pageHeight - height);
+    if (y + height > maxY) {
+      y = Math.max(minY, maxY - height);
     }
   }
   return { x, y, width, height };
@@ -118,14 +196,14 @@ export function editorReducer(
   state: EditorState = INITIAL_STATE,
   action: EditorAction
 ): EditorState {
-  let nextState: EditorState | null = null;
+  let nextState: EditorState | null;
   let result: EditorState;
   switch (action.type) {
     // -------------------------------------------------------------
     // РЕЖИМЫ И НАВИГАЦИЯ
     // -------------------------------------------------------------
     case 'SET_MODE': {
-      const shouldResetTool = action.mode !== 'DESIGN' && (state.annotationTool === 'PENCIL' || state.annotationTool === 'BRUSH' || state.annotationTool === 'ERASER' || state.annotationTool === 'TEXT_BOX');
+      const shouldResetTool = action.mode !== 'DESIGN' && (state.annotationTool === 'PENCIL' || state.annotationTool === 'BRUSH' || state.annotationTool === 'ERASER');
       result = {
         ...state,
         mode: action.mode,
@@ -147,14 +225,45 @@ export function editorReducer(
       break;
 
     case 'SET_PAGE_DIMENSIONS': {
+      const rawBounds: PdfPageBounds | null = action.bounds != null
+        ? {
+            x: action.bounds.x ?? 0,
+            y: action.bounds.y ?? 0,
+            width: action.bounds.width,
+            height: action.bounds.height,
+          }
+        : (typeof action.width === 'number' && typeof action.height === 'number'
+            ? {
+                x: action.x ?? 0,
+                y: action.y ?? 0,
+                width: action.width,
+                height: action.height,
+              }
+            : null);
+      if (
+        !rawBounds ||
+        !Number.isFinite(rawBounds.x) ||
+        !Number.isFinite(rawBounds.y) ||
+        !Number.isFinite(rawBounds.width) ||
+        !Number.isFinite(rawBounds.height) ||
+        rawBounds.width <= 0 ||
+        rawBounds.height <= 0
+      ) {
+        nextState = state;
+        break;
+      }
       const existing = state.pageDimensions[action.pageIndex];
-      const sameDims = existing != null && existing.width === action.width && existing.height === action.height;
+      const sameDims = existing != null
+        && existing.width === rawBounds.width
+        && existing.height === rawBounds.height
+        && (existing.x ?? 0) === rawBounds.x
+        && (existing.y ?? 0) === rawBounds.y;
       if (sameDims) {
         let needNormalize = false;
         for (const f of state.fields) {
           if (f.pageIndex !== action.pageIndex) continue;
           if (!isValidPdfRect(f.rect)) continue;
-          const normalized = clampToPage(f.rect, action.width, action.height, f.type === 'CHECKBOX');
+          const normalized = clampToPage(f.rect, rawBounds, f.type === 'CHECKBOX');
           if (
             normalized.x !== f.rect.x ||
             normalized.y !== f.rect.y ||
@@ -172,12 +281,17 @@ export function editorReducer(
       }
       const nextDims = {
         ...state.pageDimensions,
-        [action.pageIndex]: { width: action.width, height: action.height },
+        [action.pageIndex]: {
+          x: rawBounds.x,
+          y: rawBounds.y,
+          width: rawBounds.width,
+          height: rawBounds.height,
+        },
       };
       const normalizedFields = state.fields.map((f) => {
         if (f.pageIndex !== action.pageIndex) return f;
         if (!isValidPdfRect(f.rect)) return f;
-        const normalized = clampToPage(f.rect, action.width, action.height, f.type === 'CHECKBOX');
+        const normalized = clampToPage(f.rect, rawBounds, f.type === 'CHECKBOX');
         return { ...f, rect: normalized };
       });
       if (sameDims) {
@@ -268,19 +382,30 @@ export function editorReducer(
     case 'SET_FIELDS': {
       const validated = action.fields.filter((f) => {
         if (!isValidPdfRect(f.rect)) {
-          if (import.meta.env.DEV) console.warn('[pdf-form] SET_FIELDS dropped invalid rect', f);
+          if (import.meta.env.DEV) {
+            console.warn(
+              '[pdf-form] SET_FIELDS dropped invalid rect',
+              { id: f.id, name: f.name, type: f.type, pageIndex: f.pageIndex, rect: f.rect },
+            );
+          }
           return false;
         }
         if (!Number.isInteger(f.pageIndex) || f.pageIndex < 0) {
-          if (import.meta.env.DEV) console.warn('[pdf-form] SET_FIELDS dropped invalid pageIndex', f);
+          if (import.meta.env.DEV) {
+            console.warn(
+              '[pdf-form] SET_FIELDS dropped invalid pageIndex',
+              { id: f.id, name: f.name, type: f.type, pageIndex: f.pageIndex, rect: f.rect },
+            );
+          }
           return false;
         }
         return true;
       }).map((f) => {
         const dims = state.pageDimensions?.[f.pageIndex];
         const isCb = f.type === 'CHECKBOX';
-        if (dims && dims.width > 0 && dims.height > 0) {
-          const normalized = clampToPage(f.rect, dims.width, dims.height, isCb);
+        const bounds = dimsToBounds(dims);
+        if (bounds) {
+          const normalized = clampToPage(f.rect, bounds, isCb);
           return { ...f, rect: normalized };
         }
         const minW = isCb ? MIN_CHECKBOX_WIDTH : MIN_FIELD_WIDTH;
@@ -299,6 +424,94 @@ export function editorReducer(
         selectedFieldId: null,
         // annotations intentionally preserved; undoStack cleared but snapshot included annotations via future ops
         undoStack: [],
+        redoStack: [],
+      };
+      nextState = result;
+      break;
+    }
+
+    case 'MERGE_DETECTED_FIELDS': {
+      const incoming = action.fields ?? [];
+      const replaceNonAcroForm = action.replaceNonAcroForm === true;
+      if (incoming.length === 0 && !replaceNonAcroForm) {
+        nextState = state;
+        break;
+      }
+
+      const validated = incoming
+        .filter((f) => {
+          if (!isValidPdfRect(f.rect)) {
+            if (import.meta.env.DEV) {
+              console.warn(
+                '[pdf-form] MERGE_DETECTED_FIELDS dropped invalid rect',
+                { id: f.id, name: f.name, type: f.type, pageIndex: f.pageIndex, rect: f.rect },
+              );
+            }
+            return false;
+          }
+          if (!Number.isInteger(f.pageIndex) || f.pageIndex < 0) {
+            if (import.meta.env.DEV) {
+              console.warn(
+                '[pdf-form] MERGE_DETECTED_FIELDS dropped invalid pageIndex',
+                { id: f.id, name: f.name, type: f.type, pageIndex: f.pageIndex, rect: f.rect },
+              );
+            }
+            return false;
+          }
+          return true;
+        })
+        .map((f) => {
+          const dims = state.pageDimensions?.[f.pageIndex];
+          const isCb = f.type === 'CHECKBOX';
+          const bounds = dimsToBounds(dims);
+          if (bounds) {
+            return { ...f, rect: clampToPage(f.rect, bounds, isCb) };
+          }
+          const minW = isCb ? MIN_CHECKBOX_WIDTH : MIN_FIELD_WIDTH;
+          const minH = isCb ? MIN_CHECKBOX_HEIGHT : MIN_FIELD_HEIGHT;
+          const width = Math.max(minW, f.rect.width);
+          const height = Math.max(minH, f.rect.height);
+          return {
+            ...f,
+            rect: {
+              ...f.rect,
+              width,
+              height,
+            },
+          };
+        });
+
+      const baseFields = replaceNonAcroForm
+        ? state.fields.filter((f) => f.importedFromAcroForm === true)
+        : state.fields;
+      const mergedFields: PdfExerciseField[] = [...baseFields];
+      for (const field of validated) {
+        if (isDuplicateField(field, mergedFields)) continue;
+        mergedFields.push(field);
+      }
+
+      const unchanged =
+        mergedFields.length === state.fields.length &&
+        mergedFields.every((f, idx) => {
+          const prev = state.fields[idx];
+          return prev != null
+            && prev.id === f.id
+            && prev.rect.x === f.rect.x
+            && prev.rect.y === f.rect.y
+            && prev.rect.width === f.rect.width
+            && prev.rect.height === f.rect.height;
+        });
+      if (unchanged && validated.every((f) => isDuplicateField(f, state.fields))) {
+        nextState = state;
+        break;
+      }
+
+      const snap = snapshot(state);
+      result = {
+        ...state,
+        fields: mergedFields,
+        selectedFieldId: null,
+        undoStack: [...state.undoStack, snap],
         redoStack: [],
       };
       nextState = result;
@@ -351,7 +564,7 @@ export function editorReducer(
     // СТРУКТУРНЫЕ ОПЕРАЦИИ (СТРОГО DESIGN РЕЖИМ)
     // -------------------------------------------------------------
     case 'ADD_FIELD': {
-      if (state.mode !== 'DESIGN') {
+      if (state.mode !== 'DESIGN' && !action.allowInAnyMode) {
         nextState = state;
         break;
       }
@@ -363,8 +576,7 @@ export function editorReducer(
       const isCbAdd = action.field.type === 'CHECKBOX';
       const validatedRect = clampToPage(
         action.field.rect,
-        pageDims?.width,
-        pageDims?.height,
+        dimsToBounds(pageDims),
         isCbAdd
       );
       const fieldToAdd: PdfExerciseField = {
@@ -375,6 +587,38 @@ export function editorReducer(
       result = {
         ...state,
         fields: [...state.fields, fieldToAdd],
+        selectedFieldId: fieldToAdd.id,
+        undoStack: [...state.undoStack, snap],
+        redoStack: [],
+      };
+      nextState = result;
+      break;
+    }
+
+    case 'CONVERT_TEXT_BOX_TO_FIELD': {
+      const source = state.annotations.find(
+        (a) => a.id === action.annotationId && a.type === 'TEXT_BOX'
+      );
+      if (!source) {
+        nextState = state;
+        break;
+      }
+      if (state.fields.some((f) => f.id === action.field.id)) {
+        nextState = state;
+        break;
+      }
+      const dims = state.pageDimensions?.[action.field.pageIndex];
+      const validatedRect = clampToPage(
+        action.field.rect,
+        dimsToBounds(dims),
+        action.field.type === 'CHECKBOX'
+      );
+      const fieldToAdd: PdfExerciseField = { ...action.field, rect: validatedRect };
+      const snap = snapshot(state);
+      result = {
+        ...state,
+        fields: [...state.fields, fieldToAdd],
+        annotations: state.annotations.filter((a) => a.id !== action.annotationId),
         selectedFieldId: fieldToAdd.id,
         undoStack: [...state.undoStack, snap],
         redoStack: [],
@@ -398,8 +642,8 @@ export function editorReducer(
         nextState = state;
         break;
       }
-      // Разрешить удаление для пользовательских полей СТРОГО в DESIGN (FILL — только интерактив)
-      if (state.mode !== 'DESIGN') {
+      // Разрешить удаление пользовательских полей в DESIGN и в авторском FILL
+      if (state.mode !== 'DESIGN' && state.mode !== 'FILL') {
         nextState = state;
         break;
       }
@@ -417,7 +661,9 @@ export function editorReducer(
     }
 
     case 'MOVE_FIELD': {
-      if (state.mode !== 'DESIGN') {
+      // FILL move is used by the author-interactive fill layer; VIEW/student
+      // never dispatches it (authorInteractiveFields defaults false).
+      if (state.mode !== 'DESIGN' && state.mode !== 'FILL') {
         nextState = state;
         break;
       }
@@ -434,8 +680,7 @@ export function editorReducer(
       const isCbMove = target.type === 'CHECKBOX';
       const validatedRect = clampToPage(
         action.rect,
-        pageDims?.width,
-        pageDims?.height,
+        dimsToBounds(pageDims),
         isCbMove
       );
       const snap = snapshot(state);
@@ -451,8 +696,10 @@ export function editorReducer(
       break;
     }
 
-    case 'RESIZE_FIELD': {
-      if (state.mode !== 'DESIGN') {
+    case 'RESIZE_FIELD':
+    case 'UPDATE_FIELD_RECT': {
+      const allowFillAuthorResize = action.type === 'UPDATE_FIELD_RECT' && state.mode === 'FILL';
+      if (state.mode !== 'DESIGN' && !allowFillAuthorResize) {
         nextState = state;
         break;
       }
@@ -469,8 +716,7 @@ export function editorReducer(
       const isCbResize = target.type === 'CHECKBOX';
       const validatedRect = clampResizeToPage(
         action.rect,
-        pageDims?.width,
-        pageDims?.height,
+        dimsToBounds(pageDims),
         isCbResize
       );
       const snap = snapshot(state);
@@ -560,7 +806,7 @@ export function editorReducer(
         nextState = state;
         break;
       }
-      const clampedSize = Math.max(6, Math.min(72, Math.round(action.fontSize)));
+      const clampedSize = clampFontSizePt(action.fontSize);
       if ((target.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT) === clampedSize) {
         nextState = state;
         break;
@@ -626,7 +872,12 @@ export function editorReducer(
       const incoming = action.annotations ?? [];
       const validated = incoming.filter((a) => {
         if (!isValidPdfAnnotation(a)) {
-          if (import.meta.env.DEV) console.warn('[pdf-form] SET_ANNOTATIONS dropped invalid', a);
+          if (import.meta.env.DEV) {
+            console.warn(
+              '[pdf-form] SET_ANNOTATIONS dropped invalid',
+              { id: a.id, sortOrder: a.sortOrder },
+            );
+          }
           return false;
         }
         return true;
@@ -643,7 +894,8 @@ export function editorReducer(
     }
 
     case 'ADD_ANNOTATION': {
-      if (state.mode !== 'DESIGN') {
+      const canAddTextBox = action.annotation.type === 'TEXT_BOX' && state.annotationTool === 'TEXT_BOX';
+      if (state.mode !== 'DESIGN' && !canAddTextBox) {
         nextState = state;
         break;
       }
@@ -670,11 +922,15 @@ export function editorReducer(
     }
 
     case 'DELETE_ANNOTATION': {
-      if (state.mode !== 'DESIGN') {
+      const existing = state.annotations.find((a) => a.id === action.annotationId);
+      if (!existing) {
         nextState = state;
         break;
       }
-      if (!state.annotations.some((a) => a.id === action.annotationId)) {
+      // TEXT_BOX authoring works in VIEW/FILL/DESIGN even after the one-shot
+      // Т tool disarms; strokes/highlights stay DESIGN-only.
+      const canDeleteTextBox = existing.type === 'TEXT_BOX';
+      if (state.mode !== 'DESIGN' && !canDeleteTextBox) {
         nextState = state;
         break;
       }
@@ -690,10 +946,6 @@ export function editorReducer(
     }
 
     case 'UPDATE_ANNOTATION': {
-      if (state.mode !== 'DESIGN') {
-        nextState = state;
-        break;
-      }
       if (!isValidPdfAnnotation(action.annotation)) {
         nextState = state;
         break;
@@ -704,6 +956,12 @@ export function editorReducer(
         break;
       }
       const current = state.annotations[index];
+      const canEditTextBox = current.type === 'TEXT_BOX'
+        && action.annotation.type === 'TEXT_BOX';
+      if (state.mode !== 'DESIGN' && !canEditTextBox) {
+        nextState = state;
+        break;
+      }
       if (current.type !== action.annotation.type || current.pageIndex !== action.annotation.pageIndex) {
         nextState = state;
         break;
@@ -747,8 +1005,10 @@ export function editorReducer(
     }
 
     case 'SET_ANNOTATION_TOOL': {
-      // Tool is UI state — never goes to undo history. Restrict PENCIL/BRUSH/ERASER/TEXT_BOX to DESIGN.
-      if ((action.tool === 'PENCIL' || action.tool === 'BRUSH' || action.tool === 'ERASER' || action.tool === 'TEXT_BOX') && state.mode !== 'DESIGN') {
+      // Tool is UI state — never goes to undo history. PENCIL/BRUSH/ERASER
+      // stay DESIGN-only; TEXT_BOX is the author's 1-click text tool in all
+      // modes (VIEW / FILL / DESIGN).
+      if ((action.tool === 'PENCIL' || action.tool === 'BRUSH' || action.tool === 'ERASER') && state.mode !== 'DESIGN') {
         nextState = state;
         break;
       }
@@ -800,6 +1060,41 @@ export function editorReducer(
         break;
       }
       result = { ...state, eraserRadiusPx: action.radiusPx };
+      nextState = result;
+      break;
+    }
+
+    // -------------------------------------------------------------
+    // RECONCILIATION of temporary local ids with server-generated UUIDs (E1.1)
+    // -------------------------------------------------------------
+    case 'RECONCILE_IDS': {
+      const fieldIdMap = action.fieldIdMap ?? {};
+      const annotationIdMap = action.annotationIdMap ?? {};
+      const hasFieldMap = Object.keys(fieldIdMap).length > 0;
+      const hasAnnotationMap = Object.keys(annotationIdMap).length > 0;
+      if (!hasFieldMap && !hasAnnotationMap) {
+        nextState = state;
+        break;
+      }
+      const mapField = (f: PdfExerciseField): PdfExerciseField =>
+        fieldIdMap[f.id] ? { ...f, id: fieldIdMap[f.id] } : f;
+      const mapAnnotation = (a: EditorState['annotations'][number]): EditorState['annotations'][number] =>
+        annotationIdMap[a.id] ? { ...a, id: annotationIdMap[a.id] } : a;
+      const mapSnapshot = (snap: EditorSnapshot): EditorSnapshot => ({
+        fields: hasFieldMap ? snap.fields.map(mapField) : snap.fields,
+        annotations: hasAnnotationMap ? snap.annotations.map(mapAnnotation) : snap.annotations,
+        sourcePageIndices: snap.sourcePageIndices,
+      });
+      result = {
+        ...state,
+        fields: hasFieldMap ? state.fields.map(mapField) : state.fields,
+        annotations: hasAnnotationMap ? state.annotations.map(mapAnnotation) : state.annotations,
+        selectedFieldId: state.selectedFieldId != null
+          ? (fieldIdMap[state.selectedFieldId] ?? state.selectedFieldId)
+          : null,
+        undoStack: state.undoStack.map(mapSnapshot),
+        redoStack: state.redoStack.map(mapSnapshot),
+      };
       nextState = result;
       break;
     }
@@ -859,7 +1154,8 @@ export function editorReducer(
       nextState = state;
       break;
   }
-  return nextState as EditorState;
+  return (nextState ?? state) as EditorState;
 }
 
-export { clampToPage, clampResizeToPage, MIN_FIELD_SIZE, MIN_FIELD_WIDTH, MIN_FIELD_HEIGHT };
+export { clampToPage, clampResizeToPage };
+export { MIN_FIELD_SIZE, MIN_FIELD_WIDTH, MIN_FIELD_HEIGHT, MIN_CHECKBOX_WIDTH, MIN_CHECKBOX_HEIGHT } from './fieldConstraints';

@@ -5,8 +5,7 @@ import {
   type PdfExerciseAnswerResult,
 } from '../api/pdfExerciseDocument.api';
 import type { PdfExerciseField } from '../../../pdf-form/model/types';
-import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
-import { dtoFieldTypeToFormType } from '../../../pdf-form/model/pdfFieldDisplay';
+import { fromStudentFieldDto } from '../../../pdf-form/model/pdfFieldMapper';
 import { normalizeTrueFalse } from '../../../pdf-form/model/trueFalse';
 import type { FillValuesMap } from '../../../pdf-form/model/fillTypes';
 
@@ -19,19 +18,7 @@ export const studentSolveKeys = {
 export function mapStudentFieldToFormField(
   f: StudentPdfExerciseDocumentDto['fields'][number],
 ): PdfExerciseField {
-  const type = dtoFieldTypeToFormType(f.fieldType);
-  return {
-    id: f.id,
-    name: f.name,
-    type,
-    pageIndex: f.pageIndex,
-    rect: { x: f.x, y: f.y, width: f.width, height: f.height },
-    value: type === 'CHECKBOX' ? false : '',
-    required: f.required,
-    readOnly: f.readOnly,
-    fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-    textColor: f.textColor ?? '#000000',
-  };
+  return fromStudentFieldDto(f);
 }
 
 export function mapStudentDocumentToFormFields(doc: StudentPdfExerciseDocumentDto): PdfExerciseField[] {

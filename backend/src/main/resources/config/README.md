@@ -15,6 +15,7 @@ application.yml
       ├── logging.yml        — Log levels, patterns
       ├── actuator.yml       — Health probes, metrics, prometheus, info
       ├── outbox.yml         — Outbox retry/recovery
+      ├── detector.yml       — PDF detector proxy URL/key/timeouts/limits
       └── resilience.yml     — Circuit breaker + retry
 ```
 
@@ -55,3 +56,7 @@ application.yml
 ### `resilience.yml`
 - **Prefix**: `resilience4j.circuitbreaker`, `resilience4j.retry`
 - **ENV**: `CB_RESEND_*`, `CB_SMTP_*`, `RETRY_RESEND_*`, `RETRY_SMTP_*`
+
+### `detector.yml`
+- **Prefix**: `app.detector`
+- **ENV**: `DETECTOR_BASE_URL` (server-side detector origin), `DETECTOR_API_KEY` (server-side `X-API-Key`, never sent to browser), `DETECTOR_CONNECT_TIMEOUT_MS` (default 3000), `DETECTOR_READ_TIMEOUT_MS` (default 40000), `DETECTOR_MAX_FILE_BYTES` (default 52428800 / 50 MB), `DETECTOR_RATE_LIMIT_PER_MINUTE` (default 30 per IP)

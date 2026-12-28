@@ -5,16 +5,15 @@ import { createLocalPreference, type LocalPreference } from './localPreference';
  * PDF page night mode (Phase 3 — page content only).
  *
  * Tri-state preference:
- * - `auto` — night mode follows the app theme (dark app → night on,
- *   light app → night off). This is the default for users who never toggled
- *   night mode, so a dark shell never ships with a white page out of the box.
- * - `on` / `off` — explicit manual choice from the toolbar toggle; the app
- *   theme no longer affects the page.
+ * - `auto` — default: PDF page content is always shown in its original
+ *   colours, regardless of the UI (shell) theme. Switching the interface
+ *   light/dark must never invert the document.
+ * - `on` / `off` — explicit manual choice from the PDF toolbar toggle; kept
+ *   as PDF-only preference and never driven by the UI theme.
  *
  * The first manual toggle pins an explicit choice (legacy stored booleans
- * `'true'`/`'false'` migrate to `on`/`off`). Applies exclusively to the
- * pdf.js page raster (`.react-pdf__Page__canvas` CSS filter) — DOM/SVG layers
- * (text, fields, annotations, highlights, widgets) are never touched.
+ * `'true'`/`'false'` migrate to `on`/`off`). PDF presentation state only —
+ * UI theme is a separate concern (`data-sp-theme` / MUI palette).
  *
  * Display-only setting like the shell theme: `localStorage`-only, never
  * `PdfBlockData`, `LessonDocument`, fill values, the backend, coordinates
@@ -47,11 +46,16 @@ export function isPdfNightModePreference(value: unknown): value is PdfNightModeP
 }
 
 /**
- * Resolve the effective presentation. `auto` delegates to the live app theme,
- * so app-theme switches propagate until the user pins an explicit choice.
+ * Resolve the effective presentation. `auto` no longer follows the app theme:
+ * PDF pages always render in their original colours regardless of the shell
+ * theme. The shell theme (light/dark) only recolors the UI (toolbar, panels,
+ * buttons, scrollbars, letterbox background) and must never invert the PDF
+ * page raster. `on` / `off` remain explicit manual choices from the toolbar
+ * toggle and are still honoured here.
  */
-export function resolvePdfNightEnabled(preference: PdfNightModePreference, appDark: boolean): boolean {
+export function resolvePdfNightEnabled(preference: PdfNightModePreference, _appDark: boolean): boolean {
+  void _appDark; // app theme intentionally ignored: PDF presentation is independent
   if (preference === 'on') return true;
   if (preference === 'off') return false;
-  return appDark;
+  return false;
 }

@@ -49,6 +49,25 @@ public class LessonAccessGuard {
     }
 
     /**
+     * Requires the lesson to exist and be accessible from the user's current
+     * school context. Use when the route identifies a lesson directly and has
+     * no separate topic path variable.
+     *
+     * @param lessonId      the lesson ID
+     * @param currentUserId the authenticated user ID
+     * @return the readable lesson entity
+     */
+    @Transactional(readOnly = true)
+    public Lesson requireLessonReadableByLessonId(Long lessonId, Long currentUserId) {
+        Lesson lesson = lessonRepository.findByIdAndIsDeletedFalse(lessonId)
+                .orElseThrow(() -> new NotFoundException("Lesson not found: " + lessonId));
+
+        verifySchoolAccess(lesson, currentUserId);
+
+        return lesson;
+    }
+
+    /**
      * Requires the lesson to exist and belong to the given topic.
      * No school-scoped access check (use only when school context is irrelevant).
      *
