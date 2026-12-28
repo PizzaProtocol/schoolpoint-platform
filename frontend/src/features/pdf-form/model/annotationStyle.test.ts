@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { editorReducer } from './editorReducer';
 import { INITIAL_STATE } from './types';
-import { ANNOTATION_WIDTH_PRESETS, ERASER_SIZE_PRESETS, DEFAULT_ANNOTATION_STYLES, ANNOTATION_COLORS } from './annotationTypes';
+import { ANNOTATION_WIDTH_PRESETS, ERASER_SIZE_PRESETS, DEFAULT_ANNOTATION_STYLES, ANNOTATION_COLORS, PRESET_COLOR_COUNT } from './annotationTypes';
 import { createPencilAnnotation, createBrushAnnotation } from './pencilLogic';
 
 describe('Phase 7 — style state', () => {
@@ -108,8 +108,9 @@ describe('Phase 7 — style state', () => {
     s = editorReducer(s, { type: 'SET_ERASER_SIZE', radiusPx: 20 });
     expect(s.eraserRadiusPx).toBe(20);
   });
-  it('18. palette contains 8 preset colors', () => {
-    expect(ANNOTATION_COLORS).toHaveLength(8);
+  it('18. palette contains 9 preset colors', () => {
+    expect(PRESET_COLOR_COUNT).toBe(9);
+    expect(ANNOTATION_COLORS).toHaveLength(PRESET_COLOR_COUNT);
   });
   it('19-23 toolbar visibility logic (tool controls rendering)', () => {
     const showForPencil = (tool: string) => tool === 'PENCIL' || tool === 'BRUSH';

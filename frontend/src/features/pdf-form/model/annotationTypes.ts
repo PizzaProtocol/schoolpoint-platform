@@ -69,6 +69,8 @@ export const ANNOTATION_DEFAULTS = {
   TEXT_BOX: { color: '#000000', opacity: 1, fontSize: 16 } as const,
 } as const;
 
+export const PRESET_COLOR_COUNT = 9;
+
 export const ANNOTATION_COLORS: { value: string; label: string }[] = [
   { value: '#000000', label: 'Black' },
   { value: '#374151', label: 'Dark gray' },
