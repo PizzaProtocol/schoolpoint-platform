@@ -1,32 +1,35 @@
 package ru.ildar.schoolpoint.common.ratelimit;
 
-import jakarta.servlet.*;
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import ru.ildar.schoolpoint.common.exception.RateLimitExceededException;
 
 import java.io.IOException;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * Servlet filter applying rate limits to invitation endpoints.
+ * Servlet filter applying in-memory sliding-window rate limits.
  *
- * <p>This is a <b>single-instance</b> rate limiter using in-memory sliding windows.
- * For horizontally-scaled deployments, replace with a Redis-backed implementation
- * (Bucket4j + Redis) and remove this class.
+ * <p>This is a <b>single-instance</b> rate limiter. For horizontally-scaled
+ * deployments replace it with a Redis-backed implementation.
  *
  * <p>Rate-limited paths:
  * <ul>
- *   <li>{@code GET /{token}} — 30 requests/minute per IP</li>
- *   <li>{@code POST /{token}/accept} — 10 requests/minute per IP</li>
- *   <li>{@code POST /{token}/decline} — 10 requests/minute per IP</li>
+ *   <li>Invitation token endpoints (existing limits)</li>
+ *   <li>Detector proxy {@code /api/detect-fields} and {@code /api/detect-text}
+ *       — configurable per IP via {@code app.detector.rate-limit-per-minute}</li>
  * </ul>
- *
- * <p>When exceeded, throws {@link RateLimitExceededException} which is handled
- * by {@link ru.ildar.schoolpoint.common.exception.GlobalExceptionHandler} and
- * returns HTTP 429 with a {@code Retry-After} header.
+ * When exceeded, HTTP 429 is written directly with a {@code Retry-After} header.
  */
 @Component
 @Order(1)
@@ -39,16 +42,40 @@ public class RateLimitingFilter implements Filter {
     private static final String PATH_PREFIX = "/api/v1/onboarding/invitations/";
     private static final String ACCEPT_SUFFIX = "/accept";
     private static final String DECLINE_SUFFIX = "/decline";
+    private static final Set<String> DETECTOR_PATHS = Set.of(
+            "/api/detect-fields",
+            "/api/detect-text"
+    );
 
     private final ConcurrentMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private final int detectorRateLimitPerMinute;
+
+    public RateLimitingFilter(
+            @Value("${app.detector.rate-limit-per-minute:30}") int detectorRateLimitPerMinute) {
+        this.detectorRateLimitPerMinute = Math.max(1, detectorRateLimitPerMinute);
+    }
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {
 
         HttpServletRequest req = (HttpServletRequest) request;
+        HttpServletResponse res = (HttpServletResponse) response;
         String path = req.getRequestURI();
         String method = req.getMethod();
+
+        if (DETECTOR_PATHS.contains(path)) {
+            String key = "detector:" + clientIp(req);
+            Bucket bucket = buckets.computeIfAbsent(
+                    key, k -> new Bucket(detectorRateLimitPerMinute, WINDOW_SECONDS * 1000L));
+            if (!bucket.tryConsume()) {
+                writeRateLimitResponse(res, bucket.retryAfterSeconds(),
+                        "Too many document recognition requests. Please try again later.");
+                return;
+            }
+            chain.doFilter(request, response);
+            return;
+        }
 
         if (!path.startsWith(PATH_PREFIX)) {
             chain.doFilter(request, response);
@@ -68,13 +95,20 @@ public class RateLimitingFilter implements Filter {
         Bucket bucket = buckets.computeIfAbsent(key, k -> new Bucket(limit, WINDOW_SECONDS * 1000L));
 
         if (!bucket.tryConsume()) {
-            throw new RateLimitExceededException(
-                "Too many requests. Try again in " + bucket.retryAfterSeconds() + " seconds.",
-                bucket.retryAfterSeconds()
-            );
+            writeRateLimitResponse(res, bucket.retryAfterSeconds(),
+                    "Too many requests. Please try again later.");
+            return;
         }
 
         chain.doFilter(request, response);
+    }
+
+    private static void writeRateLimitResponse(HttpServletResponse response, long retryAfterSeconds,
+                                               String message) throws IOException {
+        response.setStatus(429);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setHeader("Retry-After", String.valueOf(retryAfterSeconds));
+        response.getWriter().write("{\"message\":\"" + message + "\",\"code\":\"RATE_LIMITED\"}");
     }
 
     private static String clientIp(HttpServletRequest request) {

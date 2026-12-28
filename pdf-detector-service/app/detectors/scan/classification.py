@@ -41,9 +41,11 @@ INK_CONTENT_MIN = 0.005
 
 # Image-coverage gates (fraction of the page area covered by embedded
 # images). A RASTER page is dominated by one scan image; a MIXED page
-# combines real native text with a large image region.
+# combines real native text with a large image region (a half-page worksheet
+# screenshot still counts as a large image, while a small decorative photo
+# stays DIGITAL).
 RASTER_MIN_IMAGE_RATIO = 0.25
-MIXED_MIN_IMAGE_RATIO = 0.45
+MIXED_MIN_IMAGE_RATIO = 0.40
 
 
 @dataclass(frozen=True)

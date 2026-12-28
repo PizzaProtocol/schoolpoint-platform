@@ -1,12 +1,17 @@
-import React, { useRef, useState, useCallback, useMemo, useEffect } from 'react';
+import React, { memo, useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import { Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/TextLayer.css';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-import type { EditorMode, PdfExerciseField } from '../model/types';
-import type { PdfAnnotation, AnnotationTool, AnnotationStyle } from '../model/annotationTypes';
+import type { EditorMode, PdfExerciseField, PdfPageBounds, PdfSuggestedLine } from '../model/types';
+import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
+import type { PdfAnnotation, AnnotationTool, AnnotationStyle, PdfPoint } from '../model/annotationTypes';
 import { DEFAULT_ANNOTATION_STYLES } from '../model/annotationTypes';
 import type { FillValuesMap, FieldValue } from '../model/fillTypes';
-import { domRectToPdfRect, clampRectToPage, pdfPageDimensions } from '../pdf/pdfCoordinates';
+import { domRectToPdfRect, clampRectToPage, pdfPageDimensions, viewportPointToPdfPoint, getFieldVisualDomRect } from '../pdf/pdfCoordinates';
+import { MIN_FIELD_WIDTH, MIN_FIELD_HEIGHT, isMultilineTextField } from '../model/fieldConstraints';
+import { fillTextFontPx } from '../model/fillTextSize';
+import { normalizeTrueFalse, TRUE_FALSE_COLORS } from '../model/trueFalse';
+import { resolveFillTextColor } from './PdfFormFillLayer';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -20,6 +25,7 @@ import { PdfEraserInteractionLayer } from './PdfEraserInteractionLayer';
 import { PdfTextAnnotationLayer } from './PdfTextAnnotationLayer';
 import type { TextBoxPlacementRequest } from './PdfTextAnnotationLayer';
 import { TextLayerOverlay } from './TextLayerOverlay';
+import { PdfSuggestionOverlay } from './PdfSuggestionOverlay';
 import type { TextPage as TextLayerPage } from '../api/textLayerClient';
 
 interface PdfPageProps {
@@ -48,7 +54,7 @@ interface PdfPageProps {
   width?: number;
   /** Zoom multiplier (1 = fit width). Multiplies measured/container width. */
   zoom?: number;
-  onPageDimensionsChange?: (pageIndex: number, width: number, height: number) => void;
+  onPageDimensionsChange?: (pageIndex: number, width: number, height: number, bounds?: PdfPageBounds) => void;
   /** Annotation tool state (Phase 4) */
   annotationTool?: AnnotationTool;
   onAnnotationAdd?: (annotation: PdfAnnotation) => void;
@@ -66,15 +72,32 @@ interface PdfPageProps {
   onPlacementCancel?: () => void;
   /** Fired whenever the selected TEXT_BOX changes on this page. */
   onTextBoxSelectionChange?: (annotationId: string | null) => void;
+  /** Esc/empty-area disarm request from the 1-click text tool. */
+  onTextToolDisarm?: () => void;
+  /** 1-click TEXT field placement tool (works in VIEW/FILL/DESIGN). */
+  fieldPlacementActive?: boolean;
+  onFieldPlaceAtPoint?: (pageIndex: number, point: PdfPoint) => void;
+  /** Author FILL interaction: click select/drag, double-click edit. */
+  authorInteractiveFields?: boolean;
   /**
    * Page-content night mode (Phase 3). Consumed only as a
    * `data-pdf-night` DOM attribute driving a canvas-scoped CSS filter —
    * never a React `key`, never a PDF.js option, DOM/SVG layers untouched.
    */
   nightMode?: boolean;
+  /** E5.1 transient detection suggestions (ghost layer). */
+  suggestedFields?: PdfExerciseField[];
+  suggestedLines?: PdfSuggestedLine[];
+  onSuggestionFieldAccept?: (fieldId: string) => void;
+  onSuggestionFieldReject?: (fieldId: string) => void;
+  onSuggestionLineAccept?: (lineId: string) => void;
 }
 
 const DEFAULT_PDF_SCALE = 1.5;
+const EMPTY_ANNOTATIONS: PdfAnnotation[] = [];
+const EMPTY_SEARCH_HIGHLIGHTS: PdfAnnotation[] = [];
+const EMPTY_SUGGESTED_FIELDS: PdfExerciseField[] = [];
+const EMPTY_SUGGESTED_LINES: PdfSuggestedLine[] = [];
 
 /**
  * Background-deselect decision for DESIGN clicks reaching the page container.
@@ -105,11 +128,11 @@ export function isBackgroundDeselectTarget(target: EventTarget | null, currentTa
   return true;
 }
 
-export function PdfPage({
+function PdfPageInner({
   pdf,
   pageIndex,
   fields,
-  annotations = [],
+  annotations = EMPTY_ANNOTATIONS,
   mode,
   selectedFieldId,
   onFieldSelect,
@@ -139,11 +162,20 @@ export function PdfPage({
   isStudentPreview = false,
   onOpenAnswerSettings,
   textLayerPage = null,
-  searchHighlights = [],
+  searchHighlights = EMPTY_SEARCH_HIGHLIGHTS,
   placementRequest = null,
   onPlacementCancel,
   onTextBoxSelectionChange,
+  onTextToolDisarm,
+  fieldPlacementActive = false,
+  onFieldPlaceAtPoint,
+  authorInteractiveFields = false,
   nightMode = false,
+  suggestedFields = EMPTY_SUGGESTED_FIELDS,
+  suggestedLines = EMPTY_SUGGESTED_LINES,
+  onSuggestionFieldAccept,
+  onSuggestionFieldReject,
+  onSuggestionLineAccept,
 }: PdfPageProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -166,10 +198,14 @@ export function PdfPage({
 
   const isStrokeActive = (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && mode === 'DESIGN';
   const isEraserActive = annotationTool === 'ERASER' && mode === 'DESIGN';
-  const isTextActive = annotationTool === 'TEXT_BOX' && mode === 'DESIGN' && !isStudentPreview;
-  const isAnnotationActive = isStrokeActive || isEraserActive || isTextActive;
+  const isTextActive = annotationTool === 'TEXT_BOX' && !isStudentPreview && !fieldPlacementActive;
+  // Existing TEXT_BOX blocks stay interactive for authors in every mode,
+  // independent of whether the one-shot creation tool is currently armed.
+  const isTextBoxAuthorEditable = !isStudentPreview && !fieldPlacementActive;
+  const isAnnotationActive = isStrokeActive || isEraserActive || isTextActive || fieldPlacementActive;
   const strokeTool = annotationTool === 'BRUSH' ? 'BRUSH' : 'PENCIL';
   const [activeStroke, setActiveStroke] = useState<{ points: { x: number; y: number }[]; color: string; width: number; opacity: number } | null>(null);
+  const fieldPlacementClickSuppressRef = useRef(0);
 
   const nextSortOrder = useMemo(() => {
     if (!annotations || annotations.length === 0) return 0;
@@ -206,8 +242,8 @@ export function PdfPage({
     const scale = responsiveWidth / base.width;
     const vp = page.getViewport({ scale });
     setViewport(vp);
-    const dims = pdfPageDimensions(vp);
-    onPageDimensionsChange?.(pageIndex, dims.width, dims.height);
+    const bounds = pdfPageDimensions(vp);
+    onPageDimensionsChange?.(pageIndex, bounds.width, bounds.height, bounds);
   }, [responsiveWidth, pageIndex, onPageDimensionsChange]);
 
   // Always enable pointer-events and text selection on the PDF.js native text layer
@@ -237,8 +273,8 @@ export function PdfPage({
         return page.getViewport({ scale: DEFAULT_PDF_SCALE });
       })();
       setViewport(vp);
-      const dims = pdfPageDimensions(vp);
-      onPageDimensionsChange?.(pageIndex, dims.width, dims.height);
+      const bounds = pdfPageDimensions(vp);
+      onPageDimensionsChange?.(pageIndex, bounds.width, bounds.height, bounds);
     },
     [pageIndex, responsiveWidth, onPageDimensionsChange]
   );
@@ -248,6 +284,9 @@ export function PdfPage({
       if (isStudentPreview) return;
       if (isAnnotationActive) return;
       if (mode !== 'DESIGN') return;
+      // Existing TEXT_BOX blocks stay interactive even when the one-shot Т
+      // tool is disarmed: a press on a box must never start field creation.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-text-box-id]')) return;
       const container = containerRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
@@ -297,10 +336,10 @@ export function PdfPage({
         viewport
       );
 
-      if (pdfRect.width < 20 || pdfRect.height < 20) return;
+      if (pdfRect.width < MIN_FIELD_WIDTH || pdfRect.height < MIN_FIELD_HEIGHT) return;
 
-      const pageDims = pdfPageDimensions(viewport);
-      const clamped = clampRectToPage(pdfRect, pageDims.width, pageDims.height, 20);
+      const pageBounds = pdfPageDimensions(viewport);
+      const clamped = clampRectToPage(pdfRect, pageBounds);
 
       onFieldAdd({
         id: crypto.randomUUID(),
@@ -351,6 +390,7 @@ export function PdfPage({
           cursor: isAnnotationActive ? (isEraserActive ? 'none' : isTextActive ? 'text' : 'crosshair') : mode === 'DESIGN' ? 'crosshair' : 'default',
           touchAction: isAnnotationActive ? 'none' : undefined,
           userSelect: isAnnotationActive ? 'none' : undefined,
+          colorScheme: 'light',
         }}
         onMouseDown={handleDragStart}
         onMouseMove={handleDragMove}
@@ -385,7 +425,7 @@ export function PdfPage({
           pageIndex={pageIndex}
           containerRef={containerRef}
           annotations={pageAnnotations}
-          enabled={isTextActive}
+          enabled={isTextBoxAuthorEditable}
           style={{ color: annotationStyles.TEXT_BOX.color, fontSize: annotationStyles.TEXT_BOX.width }}
           sortOrderBase={nextSortOrder}
           onCommit={onAnnotationAdd}
@@ -394,6 +434,45 @@ export function PdfPage({
           placementRequest={placementRequest}
           onPlacementCancel={onPlacementCancel}
           onSelectionChange={onTextBoxSelectionChange}
+          clickToCreate={isTextActive}
+          onRequestDisarm={onTextToolDisarm}
+          autoSelectSingleton={false}
+        />
+      )}
+      {viewport && mode !== 'VIEW' && fieldPlacementActive && onFieldPlaceAtPoint && (
+        <div
+          data-testid="pdf-field-placement-layer"
+          data-field-placement-layer
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            fieldPlacementClickSuppressRef.current = Date.now() + 400;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const point = viewportPointToPdfPoint(
+              { x: e.clientX - rect.left, y: e.clientY - rect.top },
+              viewport,
+            );
+            onFieldPlaceAtPoint(pageIndex, point);
+          }}
+          onClick={(e) => {
+            if (Date.now() <= fieldPlacementClickSuppressRef.current) return;
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const point = viewportPointToPdfPoint(
+              { x: e.clientX - rect.left, y: e.clientY - rect.top },
+              viewport,
+            );
+            onFieldPlaceAtPoint(pageIndex, point);
+          }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            cursor: 'crosshair',
+            touchAction: 'none',
+            zIndex: 4,
+          }}
         />
       )}
       {viewport && isStrokeActive && onAnnotationAdd && annotationStyles && (
@@ -434,8 +513,118 @@ export function PdfPage({
           onClearActiveField={onFillClearActiveField}
           selectedFieldId={selectedFieldId}
           onFieldSelect={onFieldSelect}
+          authorInteractiveFields={authorInteractiveFields}
+          onFieldMove={onFieldMove}
+          onFieldResize={onFieldResize}
+          onFieldDelete={onFieldDelete}
           nightMode={nightMode}
         />
+      )}
+      {viewport && mode === 'VIEW' && (
+        <div
+          data-testid="pdf-view-field-values"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: `${viewport.width}px`,
+            height: `${viewport.height}px`,
+            pointerEvents: 'none',
+            zIndex: 2,
+          }}
+        >
+          {pageFields.map((field) => {
+            if (field.type === 'TEXT') {
+              const textValue = typeof field.value === 'string' ? field.value : '';
+              const overrideValue = fillValues[field.id];
+              const displayValue = typeof overrideValue === 'string' ? overrideValue : textValue;
+              if (!displayValue) return null;
+              const visualRect = getFieldVisualDomRect(field.rect, viewport);
+              const scaledDefault = DEFAULT_PDF_FIELD_FONT_SIZE_PT * viewport.scale;
+              const scaledField = field.fontSize != null ? field.fontSize * viewport.scale : scaledDefault;
+              const fontSizePx = fillTextFontPx(visualRect.height, scaledField);
+              const previewColor = resolveFillTextColor(field.textColor, nightMode);
+              const multiline = isMultilineTextField(field);
+              return (
+                <div
+                  key={`view-value-${field.id}`}
+                  data-field-id={field.id}
+                  data-view-field-value
+                  aria-label={field.name}
+                  style={{
+                    position: 'absolute',
+                    left: `${visualRect.left}px`,
+                    top: `${visualRect.top}px`,
+                    width: `${visualRect.width}px`,
+                    height: `${visualRect.height}px`,
+                    boxSizing: 'border-box',
+                    pointerEvents: 'none',
+                    zIndex: 2,
+                    border: 'none',
+                    backgroundColor: 'transparent',
+                    color: previewColor,
+                    paddingTop: 2,
+                    paddingRight: 6,
+                    paddingBottom: 2,
+                    paddingLeft: 6,
+                    lineHeight: 1.2,
+                    fontSize: `${fontSizePx}px`,
+                    fontFamily: 'Helvetica, Arial, sans-serif',
+                    overflow: 'hidden',
+                    whiteSpace: multiline ? 'pre-wrap' : 'nowrap',
+                    overflowWrap: multiline ? 'break-word' : undefined,
+                    wordBreak: multiline ? 'break-word' : undefined,
+                    textOverflow: multiline ? 'clip' : 'ellipsis',
+                    display: 'flex',
+                    alignItems: multiline ? 'flex-start' : 'center',
+                    justifyContent: multiline ? 'flex-start' : undefined,
+                  }}
+                >
+                  {displayValue}
+                </div>
+              );
+            }
+            if (field.type === 'CHECKBOX' || field.type === 'TRUE_FALSE') {
+              const value = fillValues[field.id] ?? field.value;
+              const isChecked =
+                field.type === 'CHECKBOX'
+                  ? value === true
+                  : normalizeTrueFalse(value) === 'T';
+              if (!isChecked) return null;
+              const visualRect = getFieldVisualDomRect(field.rect, viewport);
+              const checkColor =
+                field.type === 'CHECKBOX' ? '#16a34a' : TRUE_FALSE_COLORS.T;
+              const boxSize = Math.min(visualRect.width, visualRect.height);
+              return (
+                <div
+                  key={`view-value-${field.id}`}
+                  data-field-id={field.id}
+                  data-view-field-value
+                  aria-label={field.name}
+                  style={{
+                    position: 'absolute',
+                    left: `${visualRect.left}px`,
+                    top: `${visualRect.top}px`,
+                    width: `${visualRect.width}px`,
+                    height: `${visualRect.height}px`,
+                    boxSizing: 'border-box',
+                    pointerEvents: 'none',
+                    zIndex: 2,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: `${Math.max(10, boxSize * 0.55)}px`,
+                    color: checkColor,
+                    fontFamily: 'Helvetica, Arial, sans-serif',
+                  }}
+                >
+                  ✓
+                </div>
+              );
+            }
+            return null;
+          })}
+        </div>
       )}
       {viewport && !isStudentPreview && mode === 'DESIGN' && (
         <PdfFieldOverlay
@@ -451,6 +640,18 @@ export function PdfPage({
           onTabNavigation={onTabNavigation}
           onOpenTextSettings={onOpenTextSettings}
           onOpenAnswerSettings={onOpenAnswerSettings}
+        />
+      )}
+      {viewport && mode !== 'VIEW' && (suggestedFields.length > 0 || suggestedLines.length > 0) && onSuggestionFieldAccept && onSuggestionFieldReject && onSuggestionLineAccept && (
+        <PdfSuggestionOverlay
+          pageIndex={pageIndex}
+          viewport={viewport}
+          fields={suggestedFields}
+          lines={suggestedLines}
+          onAcceptField={onSuggestionFieldAccept}
+          onRejectField={onSuggestionFieldReject}
+          onAcceptLine={onSuggestionLineAccept}
+          onFieldBodyClick={mode === 'FILL' ? onSuggestionFieldAccept : undefined}
         />
       )}
         {dragPreview && (
@@ -471,3 +672,5 @@ export function PdfPage({
     </div>
   );
 }
+
+export const PdfPage = memo(PdfPageInner);

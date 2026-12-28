@@ -1,5 +1,6 @@
-import type { PdfExerciseField } from '../model/types';
+import type { PdfDetectedLine, PdfExerciseField, PdfFieldBaseline } from '../model/types';
 import { sortDetectedFieldsInReadingOrder, DEFAULT_ROW_TOLERANCE_PT } from '../pdf/fieldOrdering';
+import { detectorFetch, toDetectorRequestError, type DetectorRequestOptions } from './detectorHttp';
 
 interface DetectedRect {
   x: number;
@@ -8,28 +9,139 @@ interface DetectedRect {
   height: number;
 }
 
-interface DetectedFieldResponse {
+export interface DetectedFieldResponse {
   page: number;
   rect: DetectedRect;
   confidence: number;
   type?: string;
   source?: string;
-  candidateType?: string;
+  candidateType?: string | null;
+  baseline?: PdfFieldBaseline | null;
 }
 
-interface DetectionApiResponse {
+export interface DetectedLineResponse {
+  page: number;
+  x0: number;
+  x1: number;
+  y: number;
+  thickness?: number | null;
+  source: string;
+  classifiedAsField?: boolean;
+}
+
+export interface DetectionApiResponse {
   fields: DetectedFieldResponse[];
   diagnostics: {
     total_candidates: number;
     processing_time_ms: number;
+    [key: string]: unknown;
+  };
+  /** Optional in older detector responses (backward compatible). */
+  lines?: DetectedLineResponse[];
+}
+
+export interface PdfDetectionResult {
+  fields: PdfExerciseField[];
+  lines: PdfDetectedLine[];
+  diagnostics: DetectionApiResponse['diagnostics'];
+}
+
+/** Array of fields with non-enumerable metadata attached for backward compat. */
+export type PdfDetectedFieldList = PdfExerciseField[] & {
+  readonly lines?: PdfDetectedLine[];
+};
+
+function normalizeDetectedLines(rawLines: DetectedLineResponse[] | undefined | null): PdfDetectedLine[] {
+  if (!Array.isArray(rawLines)) return [];
+  return rawLines
+    .filter((line): line is DetectedLineResponse => {
+      if (!line || typeof line !== 'object') return false;
+      return (
+        Number.isFinite(line.page)
+        && Number.isFinite(line.x0)
+        && Number.isFinite(line.x1)
+        && Number.isFinite(line.y)
+      );
+    })
+    .map((line) => ({
+      page: Number(line.page),
+      x0: Number(line.x0),
+      x1: Number(line.x1),
+      y: Number(line.y),
+      ...(Number.isFinite(line.thickness) ? { thickness: Number(line.thickness) } : {}),
+      source: typeof line.source === 'string' ? line.source : 'UNKNOWN',
+      classifiedAsField: Boolean(line.classifiedAsField),
+    }));
+}
+
+function attachLines(fields: PdfExerciseField[], lines: PdfDetectedLine[]): PdfDetectedFieldList {
+  const result = fields as PdfDetectedFieldList;
+  try {
+    Object.defineProperty(result, 'lines', {
+      value: lines,
+      enumerable: false,
+      configurable: true,
+      writable: false,
+    });
+  } catch {
+    // Non-extensible arrays still return fields; lines are available via the
+    // richer detectFieldsWithMetaFromPdfBytes result.
+  }
+  return result;
+}
+
+const DETECTOR_ENDPOINT_PATH = '/api/detect-fields';
+const LEGACY_PDF_ENDPOINT_PATH = '/api/pdf/detect-fields';
+const DETECT_TEXT_ENDPOINT_PATH = '/api/detect-text';
+
+export interface DetectorUrlEnv {
+  /** Raw value of VITE_PDF_DETECTOR_URL (full endpoint URL or base URL). */
+  url?: string;
+  /** @deprecated kept for backward compatibility; no longer changes the default. */
+  isDev?: boolean;
+}
+
+export interface DetectorUrls {
+  detectFieldsUrl: string;
+  legacyPdfUrl: string;
+  detectTextUrl: string;
+}
+
+function normalizeDetectorEndpoint(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed.endsWith(DETECTOR_ENDPOINT_PATH)) return trimmed;
+  if (trimmed.endsWith('/api')) return `${trimmed}/detect-fields`;
+  return `${trimmed}${DETECTOR_ENDPOINT_PATH}`;
+}
+
+/**
+ * Resolve detector endpoints from VITE_PDF_DETECTOR_URL.
+ *
+ * - Configured URL may be a full endpoint (`.../api/detect-fields`), an API
+ *   prefix ending in `/api`, or an origin; every derived URL keeps its origin
+ *   (explicit opt-in override only).
+ * - Without configuration, always use same-origin backend proxy paths
+ *   (`/api/detect-fields`, `/api/pdf/detect-fields`, `/api/detect-text`).
+ *   The browser never talks to localhost:8000 directly: in dev Vite proxies
+ *   `/api` to the backend, in production the reverse proxy does the same.
+ */
+export function resolveDetectorUrls(env: DetectorUrlEnv = {}): DetectorUrls {
+  const configured = normalizeDetectorEndpoint(
+    env.url ?? import.meta.env.VITE_PDF_DETECTOR_URL ?? '',
+  );
+  const detectFieldsUrl = configured || DETECTOR_ENDPOINT_PATH;
+  const base = detectFieldsUrl.slice(0, -DETECTOR_ENDPOINT_PATH.length);
+  return {
+    detectFieldsUrl,
+    legacyPdfUrl: `${base}${LEGACY_PDF_ENDPOINT_PATH}`,
+    detectTextUrl: `${base}${DETECT_TEXT_ENDPOINT_PATH}`,
   };
 }
 
-const DETECTOR_API_URL =
-  import.meta.env.VITE_PDF_DETECTOR_URL ||
-  'http://localhost:8000/api/detect-fields';
-
-const LEGACY_PDF_URL = 'http://localhost:8000/api/pdf/detect-fields';
+const DETECTOR_URLS = resolveDetectorUrls();
+const DETECTOR_API_URL = DETECTOR_URLS.detectFieldsUrl;
+const LEGACY_PDF_URL = DETECTOR_URLS.legacyPdfUrl;
 
 export function mapDetectedFieldsToExerciseFields(
   rawFields: DetectedFieldResponse[],
@@ -68,6 +180,16 @@ export function mapDetectedFieldsToExerciseFields(
       const rawSource = (f as DetectedFieldResponse).source ?? (f as DetectedFieldResponse).candidateType ?? (f as DetectedFieldResponse).type;
       const detectionSource = rawSource != null ? String(rawSource).toUpperCase() : undefined;
       const detectionConfidence = Number.isFinite(f.confidence) ? Number(f.confidence) : undefined;
+      const detectionCandidateType = typeof f.candidateType === 'string' && f.candidateType.trim()
+        ? f.candidateType.toUpperCase()
+        : undefined;
+      const bas = f.baseline;
+      const detectionBaseline = bas
+        && Number.isFinite(bas.x0)
+        && Number.isFinite(bas.x1)
+        && Number.isFinite(bas.y)
+        ? { x0: Number(bas.x0), x1: Number(bas.x1), y: Number(bas.y) }
+        : undefined;
       return {
         id: crypto.randomUUID(),
         name: `field_${index + 1}`,
@@ -79,34 +201,45 @@ export function mapDetectedFieldsToExerciseFields(
         value: isCheckbox ? false : '',
         ...(detectionSource != null ? { detectionSource } : {}),
         ...(detectionConfidence !== undefined ? { detectionConfidence } : {}),
+        ...(detectionCandidateType !== undefined ? { detectionCandidateType } : {}),
+        ...(detectionBaseline !== undefined ? { detectionBaseline } : {}),
       } as PdfExerciseField;
     })
     .filter((v): v is PdfExerciseField => v !== null);
 }
 
-export async function detectFieldsFromPdfBytes(
-  pdfBytes: Uint8Array
-): Promise<PdfExerciseField[]> {
+export async function detectFieldsWithMetaFromPdfBytes(
+  pdfBytes: Uint8Array,
+  requestOptions?: DetectorRequestOptions,
+): Promise<PdfDetectionResult> {
   const formData = new FormData();
   const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
   formData.append('file', blob, 'document.pdf');
 
-  // Try unified endpoint first, fallback to legacy for backward compat
-  let response = await fetch(DETECTOR_API_URL, {
-    method: 'POST',
-    body: formData,
-  });
+  // Try unified backend proxy endpoint first, fallback to legacy alias on 404.
+  let response = await detectorFetch(DETECTOR_API_URL, { method: 'POST', body: formData }, requestOptions);
   if (response.status === 404) {
-    response = await fetch(LEGACY_PDF_URL, { method: 'POST', body: formData });
+    response = await detectorFetch(LEGACY_PDF_URL, { method: 'POST', body: formData }, requestOptions);
   }
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Detector error (${response.status}): ${errorText}`);
+    throw await toDetectorRequestError(response);
   }
 
   const data: DetectionApiResponse = await response.json();
-  return mapDetectedFieldsToExerciseFields(data.fields);
+  return {
+    fields: mapDetectedFieldsToExerciseFields(data.fields),
+    lines: normalizeDetectedLines(data.lines),
+    diagnostics: data.diagnostics,
+  };
+}
+
+export async function detectFieldsFromPdfBytes(
+  pdfBytes: Uint8Array,
+  requestOptions?: DetectorRequestOptions,
+): Promise<PdfDetectedFieldList> {
+  const result = await detectFieldsWithMetaFromPdfBytes(pdfBytes, requestOptions);
+  return attachLines(result.fields, result.lines);
 }
 
 export interface ImageDetectionResult {
@@ -150,21 +283,18 @@ function mimeForFilename(filename: string): string {
 
 export async function detectFieldsFromImageBytes(
   imageBytes: Uint8Array,
-  filename: string
+  filename: string,
+  requestOptions?: DetectorRequestOptions,
 ): Promise<ImageDetectionResult> {
   const mime = mimeForFilename(filename);
   const formData = new FormData();
   const blob = new Blob([new Uint8Array(imageBytes)], { type: mime });
   formData.append('file', blob, filename);
 
-  const response = await fetch(DETECTOR_API_URL, {
-    method: 'POST',
-    body: formData,
-  });
+  const response = await detectorFetch(DETECTOR_API_URL, { method: 'POST', body: formData }, requestOptions);
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Detector error (${response.status}): ${errorText}`);
+    throw await toDetectorRequestError(response);
   }
 
   const data = (await response.json()) as DetectionApiResponse & {
@@ -172,20 +302,6 @@ export async function detectFieldsFromImageBytes(
   };
   // TEMP-DIAG (runtime checkbox audit, remove after root-cause is fixed):
   // raw API counts before any frontend mapping. No PII — types/coords only.
-  if (import.meta.env.DEV || import.meta.env.VITE_DETECT_DIAG === '1') {
-    const rawByType = new Map<string, number>();
-    for (const f of data.fields) {
-      const t = String(f.type ?? f.candidateType ?? f.source ?? 'UNKNOWN').toUpperCase();
-      rawByType.set(t, (rawByType.get(t) ?? 0) + 1);
-    }
-    console.debug('[diag-detect] raw API response', {
-      total: data.fields.length,
-      byType: Object.fromEntries(rawByType),
-      checkboxes: data.fields
-        .filter((f) => String(f.type ?? '').toUpperCase() === 'CHECKBOX')
-        .map((f, i) => ({ index: i, rect: f.rect, confidence: f.confidence })),
-    });
-  }
   const fields = mapDetectedFieldsToExerciseFields(data.fields, { yOrigin: 'top' });
   const pages = data.diagnostics.pages ?? [];
   const imgDims = data.diagnostics.image_dimensions;
@@ -201,13 +317,14 @@ export async function detectFieldsFromImageBytes(
 
 export async function detectFieldsFromDocumentBytes(
   bytes: Uint8Array,
-  filename: string
-): Promise<{ fields: PdfExerciseField[]; width?: number; height?: number; sourceType: string }> {
+  filename: string,
+  requestOptions?: DetectorRequestOptions,
+): Promise<{ fields: PdfExerciseField[]; lines: PdfDetectedLine[]; width?: number; height?: number; sourceType: string }> {
   const lower = filename.toLowerCase();
   if (lower.endsWith('.pdf')) {
-    const fields = await detectFieldsFromPdfBytes(bytes);
-    return { fields, sourceType: 'PDF' };
+    const result = await detectFieldsWithMetaFromPdfBytes(bytes, requestOptions);
+    return { fields: result.fields, lines: result.lines, sourceType: 'PDF' };
   }
-  const res = await detectFieldsFromImageBytes(bytes, filename);
-  return { fields: res.fields, width: res.imageWidth, height: res.imageHeight, sourceType: res.sourceType };
+  const res = await detectFieldsFromImageBytes(bytes, filename, requestOptions);
+  return { fields: res.fields, lines: [], width: res.imageWidth, height: res.imageHeight, sourceType: res.sourceType };
 }

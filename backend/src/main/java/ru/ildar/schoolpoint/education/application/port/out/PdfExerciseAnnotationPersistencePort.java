@@ -13,5 +13,7 @@ public interface PdfExerciseAnnotationPersistencePort {
 
     void deleteByPdfDocumentIdAndPageIndexIn(UUID pdfDocumentId, List<Integer> pageIndices);
 
+    void deleteByIds(Iterable<UUID> ids);
+
     <S extends PdfExerciseAnnotationEntity> List<S> saveAll(Iterable<S> annotations);
 }

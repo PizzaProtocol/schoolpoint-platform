@@ -1,0 +1,60 @@
+{
+  "fixture": "e0_3_table_cells.pdf",
+  "page_size": [
+    595.0,
+    842.0
+  ],
+  "coordinate_space": "PDF_POINTS_BOTTOM_LEFT",
+  "type": "TABLE_CELL",
+  "notes": "Two empty cells in a partially filled table; fully filled table and decorative grid are negatives.",
+  "expected": [
+    {
+      "id": "tc_empty_1",
+      "type": "TABLE_CELL",
+      "page": 0,
+      "rect": {
+        "x": 204.0,
+        "y": 667.0,
+        "width": 122.0,
+        "height": 34.0
+      }
+    },
+    {
+      "id": "tc_empty_2",
+      "type": "TABLE_CELL",
+      "page": 0,
+      "rect": {
+        "x": 334.0,
+        "y": 667.0,
+        "width": 122.0,
+        "height": 34.0
+      }
+    }
+  ],
+  "negatives": [
+    {
+      "id": "tc_filled_table",
+      "type": "TABLE_CELL",
+      "page": 0,
+      "rect": {
+        "x": 74.0,
+        "y": 489.0,
+        "width": 122.0,
+        "height": 34.0
+      },
+      "reason": "fully filled table cells"
+    },
+    {
+      "id": "tc_decorative_grid",
+      "type": "TABLE_CELL",
+      "page": 0,
+      "rect": {
+        "x": 74.0,
+        "y": 489.0,
+        "width": 122.0,
+        "height": 34.0
+      },
+      "reason": "decorative grid"
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 package ru.ildar.schoolpoint.education.domain;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,11 +10,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import ru.ildar.schoolpoint.support.container.PostgresSchemaBaseline;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -35,9 +31,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  *   <li>{@code topic.target_lessons_count} (V229)</li>
  * </ul>
  *
- * <p>Uses bare Testcontainers + JDBC + Flyway API intentionally: the Spring
- * {@code testcontainers} profile context currently cannot start due to an empty
- * {@code schoolpoint.invitation.token.secret}, which is a separate task.
+ * <p>Uses bare Testcontainers + JDBC intentionally; the shared PostgreSQL test-schema
+ * bootstrap lives in {@link PostgresSchemaBaseline} and is reused by
+ * {@code AbstractPostgresIntegrationTest}.
  */
 @Testcontainers
 @DisplayName("DB constraints: default_lessons_per_topic and target_lessons_count (BE-1.4)")
@@ -56,193 +52,13 @@ class DbConstraintsIntegrationTest {
     private Connection connection;
 
     @BeforeAll
-    static void migrateAndSeed() throws SQLException, IOException {
-        // The repository's historical migrations (V1..V2024_12_03_01) cannot be
-        // applied one-by-one on a clean database due to pre-existing drift:
-        //   - V122 inserts permissions.id = 1499 without advancing permissions_id_seq (V125 fails);
-        //   - V205 uses permission_domain value 'MEDIA_ASSET' never added to the enum;
-        //   - V224 references invitation_mode before V2024_12_03_01 creates it;
-        //   - the bundled schema_baseline.sql header is not SQL-comment-prefixed.
-        // db/bootstrap/schema_baseline.sql is the project's canonical clean-install
-        // baseline artifact (state at 2024.12.3.1). Load it, applying the minimal
-        // compatibility fixes above, then let Flyway apply the post-baseline
-        // migrations, including V228 and V229.
-        Path baseline = Path.of("db/bootstrap/schema_baseline.sql");
-        if (!Files.exists(baseline)) {
-            baseline = Path.of("backend/db/bootstrap/schema_baseline.sql");
-        }
-        try (Connection conn = DriverManager.getConnection(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
-            String baselineSql = Files.readString(baseline);
-            baselineSql = baselineSql.substring(baselineSql.indexOf("-- V1__"))
-                    .replace("-- V125__",
-                            "SELECT setval('permissions_id_seq', (SELECT MAX(id) FROM permissions));\n-- V125__")
-                    .replace("-- V205__",
-                            "ALTER TYPE permission_domain ADD VALUE IF NOT EXISTS 'MEDIA_ASSET';\n-- V205__");
-            int v2024Start = baselineSql.indexOf("-- V2024_12_03_01__update_invitation_model.sql");
-            String v2024Section = baselineSql.substring(v2024Start);
-            baselineSql = baselineSql.substring(0, v2024Start);
-            int v224Start = baselineSql.indexOf("-- V224__");
-            baselineSql = baselineSql.substring(0, v224Start)
-                    + v2024Section + "\n" + baselineSql.substring(v224Start);
-            try (Statement stmt = conn.createStatement()) {
-                stmt.execute("SET session_replication_role = replica");
-            }
-            executeSqlScript(conn, baselineSql);
-            try (Statement stmt = conn.createStatement()) {
-                stmt.execute("SET session_replication_role = origin");
-            }
-        }
-
-        Path migrations = stagePostBaselineMigrations();
-        try {
-            Flyway.configure()
-                    .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .locations("filesystem:" + migrations)
-                    .outOfOrder(true)
-                    .baselineOnMigrate(true)
-                    .baselineVersion("1")
-                    .load()
-                    .migrate();
-        } finally {
-            deleteDirectory(migrations);
-        }
-
+    static void migrateAndSeed() throws SQLException {
+        // Apply the canonical clean-install baseline (state at 2024.12.3.1) plus the
+        // post-baseline migrations (V228, V229, V2024_12_04_*). Historical migrations
+        // V125/V205/V224 are not replayed one-by-one on a clean database.
+        PostgresSchemaBaseline.bootstrapFreshDatabase(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         seedFixture();
-    }
-
-    private static Path stagePostBaselineMigrations() throws IOException {
-        Path dir = Files.createTempDirectory("be14-migrations");
-        String[] files = {
-                "V228__add_default_lessons_per_topic_to_users.sql",
-                "V229__add_target_lessons_count_to_topics.sql",
-                "V2024_12_04_01__fix_invitation_data_after_v224.sql",
-                "V2024_12_04_02__align_invitation_constraints.sql",
-                "V2024_12_04_03__invalidate_legacy_invitations.sql"
-        };
-        for (String file : files) {
-            try (InputStream in = DbConstraintsIntegrationTest.class.getClassLoader()
-                    .getResourceAsStream("db/migration/" + file)) {
-                if (in == null) {
-                    throw new IOException("Missing migration resource: " + file);
-                }
-                Files.copy(in, dir.resolve(file));
-            }
-        }
-        return dir;
-    }
-
-    private static void deleteDirectory(Path dir) throws IOException {
-        if (dir != null && Files.exists(dir)) {
-            try (var files = Files.list(dir)) {
-                for (Path file : files.toList()) {
-                    Files.deleteIfExists(file);
-                }
-            }
-            Files.deleteIfExists(dir);
-        }
-    }
-
-    private static void executeSqlScript(Connection conn, String sql) throws SQLException {
-        StringBuilder current = new StringBuilder();
-        boolean inSingleQuote = false;
-        boolean inLineComment = false;
-        boolean inBlockComment = false;
-        String dollarTag = null;
-
-        for (int i = 0; i < sql.length(); i++) {
-            char c = sql.charAt(i);
-            char next = i + 1 < sql.length() ? sql.charAt(i + 1) : '\0';
-
-            if (inLineComment) {
-                current.append(c);
-                if (c == '\n') {
-                    inLineComment = false;
-                }
-                continue;
-            }
-            if (inBlockComment) {
-                current.append(c);
-                if (c == '*' && next == '/') {
-                    current.append(next);
-                    i++;
-                    inBlockComment = false;
-                }
-                continue;
-            }
-            if (dollarTag != null) {
-                if (sql.startsWith(dollarTag, i)) {
-                    current.append(dollarTag);
-                    i += dollarTag.length() - 1;
-                    dollarTag = null;
-                } else {
-                    current.append(c);
-                }
-                continue;
-            }
-            if (inSingleQuote) {
-                current.append(c);
-                if (c == '\'') {
-                    if (next == '\'') {
-                        current.append(next);
-                        i++;
-                    } else {
-                        inSingleQuote = false;
-                    }
-                }
-                continue;
-            }
-            if (c == '-' && next == '-') {
-                inLineComment = true;
-                current.append(c).append(next);
-                i++;
-                continue;
-            }
-            if (c == '/' && next == '*') {
-                inBlockComment = true;
-                current.append(c).append(next);
-                i++;
-                continue;
-            }
-            if (c == '\'') {
-                inSingleQuote = true;
-                current.append(c);
-                continue;
-            }
-            if (c == '$') {
-                int tagEnd = i + 1;
-                while (tagEnd < sql.length()
-                        && (Character.isLetterOrDigit(sql.charAt(tagEnd)) || sql.charAt(tagEnd) == '_')) {
-                    tagEnd++;
-                }
-                if (tagEnd < sql.length() && sql.charAt(tagEnd) == '$') {
-                    dollarTag = sql.substring(i, tagEnd + 1);
-                    current.append(dollarTag);
-                    i = tagEnd;
-                    continue;
-                }
-            }
-            if (c == ';') {
-                current.append(c);
-                executeStatement(conn, current.toString());
-                current.setLength(0);
-                continue;
-            }
-            current.append(c);
-        }
-
-        if (!current.toString().isBlank()) {
-            executeStatement(conn, current.toString());
-        }
-    }
-
-    private static void executeStatement(Connection conn, String sql) throws SQLException {
-        if (sql.isBlank()) {
-            return;
-        }
-        try (Statement stmt = conn.createStatement()) {
-            stmt.execute(sql);
-        }
     }
 
     private static void seedFixture() throws SQLException {

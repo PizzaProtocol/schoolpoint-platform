@@ -1,9 +1,9 @@
 import React, { useRef, useEffect, useCallback, useMemo, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { EditorMode, PdfExerciseField } from '../model/types';
+import type { EditorMode, PdfExerciseField, PdfPageBounds, PdfSuggestedLine } from '../model/types';
 import type { FillValuesMap, FieldValue } from '../model/fillTypes';
 import type { TextLayerResponse } from '../api/textLayerClient';
-import type { PdfAnnotation } from '../model/annotationTypes';
+import type { PdfAnnotation, PdfPoint } from '../model/annotationTypes';
 import { ANNOTATION_DEFAULTS } from '../model/annotationTypes';
 import { usePdfTextSelection } from '../hooks/usePdfTextSelection';
 import { usePdfSearch } from '../hooks/usePdfSearch';
@@ -41,7 +41,7 @@ interface PdfViewerProps {
   textLayer?: TextLayerResponse | null;
   isStudentPreview?: boolean;
   onOpenAnswerSettings?: (fieldId: string) => void;
-  onPageDimensionsChange?: (pageIndex: number, width: number, height: number) => void;
+  onPageDimensionsChange?: (pageIndex: number, width: number, height: number, bounds?: PdfPageBounds) => void;
   annotationTool?: import('../model/annotationTypes').AnnotationTool;
   onAnnotationAdd?: (annotation: PdfAnnotation) => void;
   onAnnotationUpdate?: (annotation: PdfAnnotation) => void;
@@ -54,11 +54,23 @@ interface PdfViewerProps {
   onPlacementCancel?: () => void;
   /** Fired whenever the selected TEXT_BOX changes on any page. */
   onTextBoxSelectionChange?: (annotationId: string | null) => void;
+  /** Esc/toggle disarm request from the 1-click text tool. */
+  onTextToolDisarm?: () => void;
+  /** 1-click TEXT field placement tool. */
+  fieldPlacementActive?: boolean;
+  onFieldPlaceAtPoint?: (pageIndex: number, point: PdfPoint) => void;
+  /** Author FILL: click selects/drags fields, double-click opens text input. */
+  authorInteractiveFields?: boolean;
   /**
    * Page-content night mode (Phase 3, canvas-only). Optional for backward
    * compatibility; forwarded to every `PdfPage`.
    */
   nightMode?: boolean;
+  suggestedFields?: PdfExerciseField[];
+  suggestedLines?: PdfSuggestedLine[];
+  onSuggestionFieldAccept?: (fieldId: string) => void;
+  onSuggestionFieldReject?: (fieldId: string) => void;
+  onSuggestionLineAccept?: (lineId: string) => void;
 }
 
 export function PdfViewer({
@@ -98,7 +110,16 @@ export function PdfViewer({
   placementRequest = null,
   onPlacementCancel,
   onTextBoxSelectionChange,
+  onTextToolDisarm,
+  fieldPlacementActive = false,
+  onFieldPlaceAtPoint,
+  authorInteractiveFields = false,
   nightMode = false,
+  suggestedFields = [],
+  suggestedLines = [],
+  onSuggestionFieldAccept,
+  onSuggestionFieldReject,
+  onSuggestionLineAccept,
 }: PdfViewerProps): React.JSX.Element {
   const effectiveSourcePageIndices =
     sourcePageIndices ?? Array.from({ length: pdf.numPages }, (_, i) => i);
@@ -195,18 +216,50 @@ export function PdfViewer({
     }
   }, []);
 
-  // Scroll to currentPageIndex when it changes via arrows
+  // Scroll to currentPageIndex when it changes via arrows / pagination.
+  // Continuous VIEW: scroll ONLY the PDF container (never the outer lesson
+  // canvas). Per-page FILL/DESIGN: each page starts at the top.
   useEffect(() => {
-    if (!isViewMode) return;
-    const target = pageRefs.current.get(currentPageIndex);
-    if (target && containerRef.current) {
-      isProgrammaticScrollRef.current = true;
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (programmaticTimeoutRef.current) window.clearTimeout(programmaticTimeoutRef.current);
-      programmaticTimeoutRef.current = window.setTimeout(() => {
-        isProgrammaticScrollRef.current = false;
-      }, 600);
+    const container = containerRef.current;
+    if (!container) return;
+    if (programmaticTimeoutRef.current) {
+      window.clearTimeout(programmaticTimeoutRef.current);
+      programmaticTimeoutRef.current = null;
     }
+    if (!isViewMode) {
+      isProgrammaticScrollRef.current = false;
+      try {
+        if (typeof container.scrollTo === 'function') container.scrollTo({ top: 0 });
+        else container.scrollTop = 0;
+      } catch {
+        container.scrollTop = 0;
+      }
+      return;
+    }
+    const target = pageRefs.current.get(currentPageIndex);
+    if (!target) return;
+    isProgrammaticScrollRef.current = true;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const top = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top));
+    try {
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top, behavior: 'smooth' });
+      } else {
+        container.scrollTop = top;
+      }
+    } catch {
+      container.scrollTop = top;
+    }
+    programmaticTimeoutRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 800);
+    return () => {
+      if (programmaticTimeoutRef.current) {
+        window.clearTimeout(programmaticTimeoutRef.current);
+        programmaticTimeoutRef.current = null;
+      }
+    };
   }, [currentPageIndex, isViewMode]);
 
   // IntersectionObserver to sync scroll -> currentPageIndex
@@ -361,7 +414,16 @@ export function PdfViewer({
               placementRequest={placementRequest}
               onPlacementCancel={onPlacementCancel}
               onTextBoxSelectionChange={onTextBoxSelectionChange}
+              onTextToolDisarm={onTextToolDisarm}
+              fieldPlacementActive={fieldPlacementActive}
+              onFieldPlaceAtPoint={onFieldPlaceAtPoint}
+              authorInteractiveFields={authorInteractiveFields}
               nightMode={nightMode}
+              suggestedFields={suggestedFields}
+              suggestedLines={suggestedLines}
+              onSuggestionFieldAccept={onSuggestionFieldAccept}
+              onSuggestionFieldReject={onSuggestionFieldReject}
+              onSuggestionLineAccept={onSuggestionLineAccept}
             />
           </div>
         );

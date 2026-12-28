@@ -28,6 +28,11 @@ export interface UseHistoryResult<T> {
   beginTransaction: () => void;
   /** Commit a transaction as a single history step. */
   commitTransaction: () => void;
+  /**
+   * Apply an ID-map/transform to every stored snapshot (current, past, future)
+   * without changing stack structure — used after server ID reconciliation.
+   */
+  transform?: (transform: (document: T) => T) => void;
 }
 
 /**
@@ -91,6 +96,11 @@ export function useHistory<T>(initialDocument: T, options?: UseHistoryOptions<T>
     sync();
   }, [sync]);
 
+  const transform = useCallback((transformFn: (document: T) => T) => {
+    managerRef.current.transformSnapshots(transformFn);
+    sync();
+  }, [sync]);
+
   return {
     state,
     canUndo: state.past.length > 0,
@@ -102,5 +112,6 @@ export function useHistory<T>(initialDocument: T, options?: UseHistoryOptions<T>
     resetTo,
     beginTransaction,
     commitTransaction,
+    transform,
   };
 }

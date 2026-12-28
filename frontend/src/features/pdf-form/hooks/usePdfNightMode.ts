@@ -4,19 +4,20 @@ import { pdfNightPreference, resolvePdfNightEnabled, type PdfNightModePreference
 import { useLocalPreference } from './useLocalPreference';
 
 export interface PdfNightMode {
-  /** Resolved presentation. Follows the app theme while `mode` is `auto`. */
+  /** Resolved PDF-only presentation. `auto` stays off (original colours). */
   enabled: boolean;
-  /** Stored choice. `auto` = follow the app theme (default, until overridden). */
+  /** Stored choice. `auto` = original colours (default, until overridden). */
   mode: PdfNightModePreference;
-  /** Manual toggle — pins an explicit `on`/`off` choice (no longer follows). */
+  /** Manual explicit toggle — pins `on`/`off` (never follows the UI theme). */
   setEnabled: (next: boolean) => void;
 }
 
 /**
- * Local PDF page night-mode state.
+ * Local PDF page night-mode state (PDF layer only).
  *
- * The app theme is read from the ambient MUI theme (`palette.mode`), so this
- * hook needs no `app/providers` import. Same shared `useLocalPreference`
+ * The app theme is read from the ambient MUI theme (`palette.mode`) only to
+ * satisfy the resolver signature; `auto` ignores it so switching the shell
+ * theme never changes PDF presentation. Same shared `useLocalPreference`
  * mechanism as the shell theme (own storage key and event, no second store
  * design): instances across Lesson, Exercise, fullscreen, solver and card
  * converge on the stored value. Toggling only flips a DOM data-attribute

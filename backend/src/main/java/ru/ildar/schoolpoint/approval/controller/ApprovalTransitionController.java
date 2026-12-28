@@ -17,10 +17,8 @@ import ru.ildar.schoolpoint.approval.dto.ApprovalHistoryResponse;
 import ru.ildar.schoolpoint.approval.dto.ApprovalRequestResponse;
 import ru.ildar.schoolpoint.approval.dto.CreateCommentRequest;
 import ru.ildar.schoolpoint.approval.dto.TransitionRequest;
-import ru.ildar.schoolpoint.approval.mapper.ApprovalHistoryMapper;
-import ru.ildar.schoolpoint.approval.repository.ApprovalHistoryRepository;
-import ru.ildar.schoolpoint.approval.repository.ApprovalRequestRepository;
 import ru.ildar.schoolpoint.approval.service.ApprovalHistoryRecorder;
+import ru.ildar.schoolpoint.approval.service.ApprovalRequestService;
 import ru.ildar.schoolpoint.approval.service.ApprovalWorkflowService;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
 import ru.ildar.schoolpoint.common.exception.NotFoundException;
@@ -34,9 +32,7 @@ import java.util.List;
 public class ApprovalTransitionController {
 
     private final ApprovalWorkflowService approvalWorkflowService;
-    private final ApprovalRequestRepository approvalRequestRepository;
-    private final ApprovalHistoryRepository approvalHistoryRepository;
-    private final ApprovalHistoryMapper approvalHistoryMapper;
+    private final ApprovalRequestService approvalRequestService;
     private final ApprovalHistoryRecorder historyRecorder;
 
     @PostMapping("/{id}/transitions")
@@ -54,8 +50,7 @@ public class ApprovalTransitionController {
     @Operation(summary = "Get approval request history", description = "Returns the history of all transitions for a request")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).APPROVAL_REQUEST_VIEW_ALL)")
     public List<ApprovalHistoryResponse> history(@PathVariable Long id) {
-        var entities = approvalHistoryRepository.findByRequestIdOrderByCreatedAtAsc(id);
-        return approvalHistoryMapper.toResponseList(entities);
+        return approvalRequestService.getHistory(id);
     }
 
     @PostMapping("/{id}/comments")
@@ -67,7 +62,7 @@ public class ApprovalTransitionController {
             @Valid @RequestBody CreateCommentRequest request,
             CurrentUser currentUser
     ) {
-        if (!approvalRequestRepository.existsById(id)) {
+        if (!approvalRequestService.existsById(id)) {
             throw new NotFoundException("Approval request not found: " + id);
         }
 

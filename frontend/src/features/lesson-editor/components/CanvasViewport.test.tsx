@@ -1099,6 +1099,45 @@ describe('CanvasViewport — TEXT content height measurement & reflow', () => {
     expect(loadBlockLayouts(5).get(textId)?.width).toBe(300);
     expect(loadBlockLayouts(5).get(textId)?.height).toBeUndefined();
   });
+
+  it('does not shift saved positions when a pane/width reflow changes TEXT height without a resize gesture', () => {
+    const { textId, headingId } = textAndHeading();
+    renderCanvas();
+
+    act(() => {
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 200 } },
+      ]);
+    });
+    const revisionBefore = useEditorStore.getState().revision;
+    expect(yOf(headingId)).toBe(200);
+
+    act(() => {
+      // Panel/sidebar resize changes the rendered width → text re-wraps.
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 500, height: 254 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200);
+    expect(useEditorStore.getState().revision).toBe(revisionBefore);
+
+    act(() => {
+      // Returning to the old width must not shift the heading back either.
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 200 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200);
+    expect(useEditorStore.getState().revision).toBe(revisionBefore);
+
+    act(() => {
+      // Same width, new content height → real reflow still works.
+      rfState.onNodesChange?.([
+        { id: textId, type: 'dimensions', dimensions: { width: 600, height: 260 } },
+      ]);
+    });
+    expect(yOf(headingId)).toBe(200 + 60);
+  });
 });
 
 describe('CanvasViewport — MATH position independence (TEXT edits never move MATH)', () => {

@@ -74,6 +74,14 @@ public class ActivityQueryService {
         return enrichWithData(requireActivity(lessonId, id));
     }
 
+    /**
+     * Resolves the linked exercise ID within the lesson scope without enriching
+     * the full activity response. Used by question endpoints.
+     */
+    public Long findExerciseId(Long lessonId, Long id) {
+        return requireActivity(lessonId, id).getExerciseId();
+    }
+
     public ActivityResponse toResponse(Activity activity) {
         return enrichWithData(activity);
     }

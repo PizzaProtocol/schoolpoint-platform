@@ -151,8 +151,8 @@ beforeEach(() => {
     error: null,
   } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
   vi.spyOn(pdfExerciseDocumentApi, 'downloadFile').mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
-  vi.spyOn(pdfExerciseDocumentApi, 'replaceFields').mockResolvedValue([]);
-  vi.spyOn(pdfExerciseDocumentApi, 'replaceAnnotations').mockResolvedValue([]);
+  vi.spyOn(pdfExerciseDocumentApi, 'replaceFields').mockResolvedValue({ fields: [], version: 1 } as never);
+  vi.spyOn(pdfExerciseDocumentApi, 'replaceAnnotations').mockResolvedValue({ annotations: [], version: 1 } as never);
   mockedDetect.mockResolvedValue({ fields: [], imageWidth: 800, imageHeight: 600, sourceType: 'IMAGE' });
 });
 

@@ -241,20 +241,11 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
   useEffect(() => {
     if (!containerRef.current) return;
     if (isUserEditRef.current) {
-      if (import.meta.env.DEV) {
-        console.log('[FillGaps RECONCILE] SKIP — isUserEditRef true');
-      }
       isUserEditRef.current = false;
       return;
     }
     if (prevStructureRef.current === structureKey) return;
     prevStructureRef.current = structureKey;
-
-    if (import.meta.env.DEV) {
-      console.log('[FillGaps RECONCILE] structureKey changed, rebuilding DOM', {
-        blocks: contentBlocks.map(b => b.type === 'text' ? `TEXT(${b.value.substring(0,20)}...)` : b.type === 'answer_placeholder' ? `GAP(${b.id.substring(0,8)})` : b.type),
-      });
-    }
 
     const container = containerRef.current;
     const selection = window.getSelection();
@@ -400,9 +391,6 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
         });
 
       if (!isSameStructure) {
-        if (import.meta.env.DEV) {
-          console.log('[FillGaps INPUT] newBlocks:', newBlocks.map(b => b.type === 'text' ? `TEXT(${b.value.substring(0,20)}...)` : b.type === 'answer_placeholder' ? `GAP(${b.id.substring(0,8)})` : b.type));
-        }
         isUserEditRef.current = true;
         onBlocksChange(newBlocks);
       }
@@ -444,25 +432,16 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
     const sel = window.getSelection();
     const container = containerRef.current;
     if (!sel || sel.isCollapsed || !container || !sel.rangeCount) {
-      if (import.meta.env.DEV) {
-        console.log('[FILL_GAPS computeSelection] null — sel:', !!sel, 'collapsed:', sel?.isCollapsed, 'container:', !!container, 'rangeCount:', sel?.rangeCount);
-      }
       return null;
     }
 
     const range = sel.getRangeAt(0);
     if (!container.contains(range.commonAncestorContainer)) {
-      if (import.meta.env.DEV) {
-        console.log('[FILL_GAPS computeSelection] null — selection outside container');
-      }
       return null;
     }
 
     const selectedText = range.toString().trim();
     if (!selectedText) {
-      if (import.meta.env.DEV) {
-        console.log('[FILL_GAPS computeSelection] null — empty selection text');
-      }
       return null;
     }
 
@@ -498,9 +477,6 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
 
       if (startOffset >= 0 && endOffset >= 0 && startOffset < endOffset) {
         const rect = range.getBoundingClientRect();
-        if (import.meta.env.DEV) {
-          console.log('[FILL_GAPS computeSelection] FOUND via data-block-id:', { blockId, start: startOffset, end: endOffset, selectedText: range.toString() });
-        }
         return { blockId, start: startOffset, end: endOffset, rect };
       }
     }
@@ -531,16 +507,10 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
 
       if (start < end && end <= targetBlock.value.length) {
         const rect = range.getBoundingClientRect();
-        if (import.meta.env.DEV) {
-          console.log('[FILL_GAPS computeSelection] FOUND via fallback:', { blockId: targetBlock.id, start, end, selectedText: fullSelectionText });
-        }
         return { blockId: targetBlock.id, start, end, rect };
       }
     }
 
-    if (import.meta.env.DEV) {
-      console.log('[FILL_GAPS computeSelection] null — no matching block found');
-    }
     return null;
   }, []);
 
@@ -552,9 +522,6 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
         savedRangeRef.current = immediate;
         setFloatingRect(immediate.rect ?? null);
         onSelectionSaved?.(immediate);
-        if (import.meta.env.DEV) {
-          console.log('[FILL_GAPS selectionchange] immediate saved:', immediate);
-        }
       }
 
       if (timerId !== null) clearTimeout(timerId);
@@ -564,9 +531,6 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
         if (deferred) {
           setFloatingRect(deferred.rect ?? null);
           onTextSelection(deferred);
-          if (import.meta.env.DEV) {
-            console.log('[FILL_GAPS selectionchange] deferred onTextSelection:', deferred);
-          }
         } else {
           setFloatingRect(null);
           onTextSelection(null);
@@ -585,19 +549,12 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
     if (!container) return;
     const handleMouseDown = (e: MouseEvent) => {
       setFloatingRect(null);
-      if (import.meta.env.DEV) {
-        const sel = window.getSelection();
-        console.log('[FILL_GAPS mousedown] target:', (e.target as HTMLElement)?.tagName, (e.target as HTMLElement)?.dataset?.blockId, 'sel text:', sel?.toString()?.substring(0, 30), 'detail:', e.detail);
-      }
     };
     const handleMouseUp = () => {
       requestAnimationFrame(() => {
         const sel = computeSelection();
         if (sel) {
           onTextSelection(sel);
-          if (import.meta.env.DEV) {
-            console.log('[FILL_GAPS mouseup] forced onTextSelection:', sel);
-          }
         } else {
           onTextSelection(null);
         }
@@ -617,19 +574,10 @@ export const FillGapsInlineEditor = forwardRef<FillGapsInlineEditorHandle, FillG
       if (!containerRef.current) return;
       const active = document.activeElement;
       const isInsideParent = active && containerRef.current.parentElement?.contains(active);
-      if (import.meta.env.DEV) {
-        console.log('[FILL_GAPS blur] activeElement:', active?.tagName, active?.className?.substring(0, 40), 'isInsideParent:', isInsideParent);
-      }
       if (isInsideParent) return;
       const domElementCount = containerRef.current.querySelectorAll('[data-block-id], [data-gap-id]').length;
       if (domElementCount !== contentBlocksRef.current.length) {
-        if (import.meta.env.DEV) {
-          console.log('[FILL_GAPS blur] SKIP — domCount:', domElementCount, 'refCount:', contentBlocksRef.current.length);
-        }
         return;
-      }
-      if (import.meta.env.DEV) {
-        console.log('[FILL_GAPS blur] running handleInput, domCount:', domElementCount);
       }
       handleInput();
     }, 0);

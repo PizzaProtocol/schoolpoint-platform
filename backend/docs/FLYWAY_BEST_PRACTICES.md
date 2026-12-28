@@ -154,6 +154,32 @@ spring:
 - [x] `selected_option_label` (varchar(255), NOT NULL)
 - [x] `xp_reward_applied` (integer, NOT NULL)
 
+### PostgreSQL-интеграционные тесты
+
+PostgreSQL-тесты (`AbstractPostgresIntegrationTest`, `PdfFieldUpsertIntegrationTest`,
+`DbConstraintsIntegrationTest`) не воспроизводят историческую цепочку V1..V229/V2024_*
+на пустой БД (она падает на V125/V205/V224 drift). Вместо этого
+`PostgresSchemaBaseline` применяет `backend/db/bootstrap/schema_baseline.sql`,
+затем пост-baseline миграции (`POST_BASELINE_MIGRATIONS`), а Spring Boot Flyway в
+профиле `testcontainers` отключён (`spring.flyway.enabled=false`).
+
+Порядок при добавлении новой миграции после baseline:
+
+1. добавить файл миграции в `POST_BASELINE_MIGRATIONS` в
+   `PostgresSchemaBaseline`, либо
+2. перегенерировать `schema_baseline.sql` на БД со всеми историческими миграциями
+   и обновить версию baseline в этом README.
+
+Уже применённые исторические миграции (включая V125, V205, V224) не изменяются.
+
+### Текущее состояние схемы
+
+В локальной БД разработки (`schoolpoint`) применены миграции до `V229` и
+`V2024_12_04_03`, включая `V228`/`V229` (out-of-order после датированных миграций).
+`schema_baseline.sql` содержит таблицы PDF-упражнений (`pdf_exercise_documents`,
+`pdf_exercise_fields`, `pdf_exercise_annotations`, `pdf_exercise_attempt`) из
+V178–V188 и исправления V226/V227 (`token_hash`, nullable `token`).
+
 ## Заключение
 
 Соблюдение этих правил гарантирует:

@@ -14,6 +14,7 @@ import numpy as np
 
 from app.detector.config import DetectorConfig
 from app.exceptions import InvalidPdfError
+from app.services.pdf_renderer import assert_pdf_page_count, check_page_render_limits
 from app.schemas.detection import PdfRect
 from app.services.image_preprocessing import DecodedImage, PhotoTransform
 from app.text.coords import pdf_top_left_bbox_to_canonical
@@ -384,6 +385,7 @@ class OcrTextExtractor:
             raise InvalidPdfError(f"Unable to parse PDF: {e}") from e
 
         try:
+            assert_pdf_page_count(len(doc))
             cfg_dpi = dpi if dpi is not None else self._cfg.dpi
             scale = cfg_dpi / 72.0
             lang = language if language is not None else self._cfg.ocr_language
@@ -395,6 +397,7 @@ class OcrTextExtractor:
                 page = doc[page_idx]
                 pw = float(page.rect.width)
                 ph = float(page.rect.height)
+                check_page_render_limits(pw, ph, cfg_dpi)
                 # Render page to pixmap
                 try:
                     pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)

@@ -1,0 +1,14 @@
+####################################################
+# PDF DETECTOR SERVICE PROXY (E3)
+####################################################
+# Backend is the only component that talks to pdf-detector-service.
+# The API key is server-side only and is never exposed to the browser.
+
+app:
+  detector:
+    base-url: ${DETECTOR_BASE_URL:http://localhost:8000}
+    api-key: ${DETECTOR_API_KEY:}
+    connect-timeout-ms: ${DETECTOR_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${DETECTOR_READ_TIMEOUT_MS:40000}
+    max-file-bytes: ${DETECTOR_MAX_FILE_BYTES:52428800}
+    rate-limit-per-minute: ${DETECTOR_RATE_LIMIT_PER_MINUTE:30}

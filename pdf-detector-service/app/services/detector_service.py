@@ -15,6 +15,15 @@ from app.detectors.text.text_context_detector import TextContextDetector
 from app.detectors.visual.opencv_adapter import OpenCvFieldDetector
 from app.detectors.visual.pdf_vector_detector import PdfVectorFieldDetector
 from app.detectors.checkbox_detector import CheckboxDetector
+from app.detectors.bracket_blank_detector import BracketBlankDetector
+from app.detectors.insertion_point_detector import InsertionPointDetector
+from app.detectors.long_line_filter import filter_decorative_long_lines
+from app.detectors.raster_guard import (
+    build_page_rasters,
+    filter_graphic_fields,
+    filter_raw_lines,
+)
+from app.detectors.table_cell_detector import TableCellDetector
 from app.detectors.scan import ScanAwarePdfDetector
 from app.exceptions import InvalidPdfError
 from app.schemas.detection import DetectionDiagnostics, DetectedField
@@ -347,11 +356,71 @@ _SOURCE_PRIORITY: dict[str, int] = {
     "TEXT_CONTEXT": 5,
     "OCR": 6,
     "CHECKBOX": 7,
+    # E4 informal-field heuristics: below existing detector provenance so
+    # any overlap keeps the established line/underline/checkbox candidate.
+    "TABLE_CELL": 20,
+    "BRACKET_BLANK": 21,
+    "INSERTION_POINT": 22,
     # Scan-aware raster TEXT blanks (Phase 10): lowest priority so they
     # add recall where existing detectors miss on scanned pages but never
     # displace an existing candidate from a digital/vector pipeline.
     "LINEBLANK": 99,
 }
+
+_E4_HEURISTIC_SOURCES = frozenset({"TABLE_CELL", "BRACKET_BLANK", "INSERTION_POINT"})
+_E4_HEURISTIC_TYPES = frozenset({"TABLE_CELL", "BRACKET_BLANK", "INSERTION_POINT"})
+
+
+def _is_e4_heuristic(field: dict[str, Any]) -> bool:
+    return (
+        str(field.get("source") or "").upper() in _E4_HEURISTIC_SOURCES
+        or str(field.get("candidateType") or "").upper() in _E4_HEURISTIC_TYPES
+    )
+
+
+def _candidates_to_field_dicts(candidates: list[PdfFieldCandidate]) -> list[dict[str, Any]]:
+    """Convert E4 PdfFieldCandidate objects to API field dicts."""
+    out: list[dict[str, Any]] = []
+    for c in candidates:
+        try:
+            source = c.sources[0] if len(c.sources) == 1 else "+".join(sorted(c.sources))
+            d: dict[str, Any] = {
+                "page": c.pageIndex,
+                "rect": {
+                    "x": c.rect.x,
+                    "y": c.rect.y,
+                    "width": c.rect.width,
+                    "height": c.rect.height,
+                },
+                "confidence": c.confidence,
+                "source": source or "UNKNOWN",
+                "type": "TEXT",
+                "candidateType": c.candidateType,
+            }
+            if c.baseline is not None:
+                d["baseline"] = c.baseline
+            out.append(d)
+        except Exception:
+            continue
+    return out
+
+
+def _rect_min_overlap_ratio(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> float:
+    """Intersection area divided by the smaller rectangle area."""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    ix0 = max(ax, bx)
+    iy0 = max(ay, by)
+    ix1 = min(ax + aw, bx + bw)
+    iy1 = min(ay + ah, by + bh)
+    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+    if inter <= 0.0:
+        return 0.0
+    min_area = min(aw * ah, bw * bh)
+    return inter / min_area if min_area > 0 else 0.0
 
 
 def _is_same_logical_field(
@@ -551,6 +620,33 @@ def _deduplicate_fields(
             e_source = existing.get("source", "")
             e_priority = _SOURCE_PRIORITY.get(e_source, 99)
 
+            # E4: new informal heuristics must never duplicate an existing
+            # line/underline/checkbox candidate (established detector wins).
+            c_is_e4 = _is_e4_heuristic(candidate)
+            e_is_e4 = _is_e4_heuristic(existing)
+            if c_is_e4 != e_is_e4:
+                overlap_ratio = _rect_min_overlap_ratio(c_rect, e_rect)
+                if overlap_ratio >= 0.5:
+                    if c_is_e4:
+                        removals.append({
+                            "source": c_source,
+                            "rect": c_rect_raw,
+                            "reason": "E4_OVERLAP_EXISTING",
+                            "kept_source": e_source,
+                        })
+                        dominated = True
+                        break
+                    kept[i] = candidate
+                    removals.append({
+                        "source": e_source,
+                        "rect": e_rect_raw,
+                        "reason": "E4_OVERLAP_EXISTING",
+                        "kept_source": c_source,
+                    })
+                    dominated = True
+                    break
+                continue
+
             # Phase 8: CHECKBOX is isolated — only dedup CHECKBOX↔CHECKBOX via IoU, never with line blanks
             if c_source == "CHECKBOX" or e_source == "CHECKBOX":
                 iou = _rect_iou(c_rect, e_rect)
@@ -648,6 +744,10 @@ class DetectorService:
         self._checkbox_detector = CheckboxDetector(self.cfg)
         # Phase 10 — Scan-aware detection (per-page RASTER/MIXED composition)
         self._scan_detector = ScanAwarePdfDetector(self.cfg)
+        # E4 — independent informal-field heuristics
+        self._table_cell_detector = TableCellDetector(self.cfg)
+        self._bracket_blank_detector = BracketBlankDetector(self.cfg)
+        self._insertion_point_detector = InsertionPointDetector(self.cfg)
 
     def detect_fields(
         self, pdf_bytes: bytes,
@@ -754,16 +854,24 @@ class DetectorService:
         all_cands.extend(self.detect_candidates(pdf_bytes))
         all_cands.extend(self.detect_vector_candidates(pdf_bytes))
         all_cands.extend(self.detect_text_candidates(pdf_bytes))
+        if self.cfg.table_cell_detection_enabled:
+            all_cands.extend(self._table_cell_detector.detect(pdf_bytes))
+        if self.cfg.bracket_blank_detection_enabled:
+            all_cands.extend(self._bracket_blank_detector.detect(pdf_bytes))
+        if self.cfg.insertion_point_detection_enabled:
+            all_cands.extend(self._insertion_point_detector.detect(pdf_bytes))
         # Legacy OcrFieldDetector removed from production fusion; TextLayer already covers OCR
         # all_cands.extend(self.detect_ocr_candidates(pdf_bytes))  # legacy, not in canonical pipeline
 
         # Page dimensions for clamping/validation
         try:
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-            page_dims: dict[int, tuple[float, float]] | None = {
-                i: (float(doc[i].rect.width), float(doc[i].rect.height)) for i in range(len(doc))
-            }
-            doc.close()
+            try:
+                page_dims: dict[int, tuple[float, float]] | None = {
+                    i: (float(doc[i].rect.width), float(doc[i].rect.height)) for i in range(len(doc))
+                }
+            finally:
+                doc.close()
         except Exception:
             page_dims = None
 
@@ -856,6 +964,22 @@ class DetectorService:
         """
         opencv_fields, opencv_diagnostics = self.detect_fields(pdf_bytes)
 
+        raw_lines: list[dict[str, Any]] = []
+        for _cand in getattr(opencv_diagnostics, "candidates", []) or []:
+            try:
+                _cr = _cand.rect
+                raw_lines.append({
+                    "page": int(_cand.page),
+                    "x0": round(float(_cr.x), 2),
+                    "x1": round(float(_cr.x + _cr.width), 2),
+                    "y": round(float(_cr.y), 2),
+                    "thickness": round(float(_cr.height), 2),
+                    "source": "OPENCV",
+                    "classifiedAsField": False,
+                })
+            except Exception:
+                continue
+
         opencv_as_dicts: list[dict[str, Any]] = []
         for f in opencv_fields:
             opencv_as_dicts.append({
@@ -876,7 +1000,12 @@ class DetectorService:
         # Phase 4.6.1: OCR now via TextLayer (DocumentTextService), legacy OcrFieldDetector not in production pipeline
         # Keep ocr_as_dicts empty for diagnostics legacy, not in combined
         ocr_as_dicts: list[dict[str, Any]] = []
-        vector_candidates = self.detect_vector_candidates(pdf_bytes)
+        vector_candidates, vector_raw_lines = self._vector_detector.detect_with_raw_lines(pdf_bytes)
+        for _line in vector_raw_lines:
+            try:
+                raw_lines.append({**_line, "classifiedAsField": False})
+            except Exception:
+                continue
         vector_as_dicts: list[dict[str, Any]] = []
         for c in vector_candidates:
             vector_as_dicts.append({
@@ -904,6 +1033,25 @@ class DetectorService:
             scan_result = self._scan_detector.detect(pdf_bytes, text_layer=text_layer)
             scan_aware_fields = scan_result.fields
             scan_diagnostics = scan_result.diagnostics
+            for _sf in scan_aware_fields:
+                try:
+                    _is_scan_line = (
+                        _sf.get("source") == "LINEBLANK"
+                        and _sf.get("candidateType") == "HORIZONTAL_LINE"
+                    )
+                    if _is_scan_line:
+                        _sr = _sf.get("rect") or {}
+                        raw_lines.append({
+                            "page": int(_sf.get("page", 0)),
+                            "x0": round(float(_sr.get("x", 0.0)), 2),
+                            "x1": round(float(_sr.get("x", 0.0)) + float(_sr.get("width", 0.0)), 2),
+                            "y": round(float(_sr.get("y", 0.0)), 2),
+                            "thickness": round(float(_sr.get("height", 0.0)), 2),
+                            "source": "LINEBLANK",
+                            "classifiedAsField": False,
+                        })
+                except Exception:
+                    continue
         else:
             text_candidates = self.detect_text_candidates(pdf_bytes)
         text_as_dicts: list[dict[str, Any]] = []
@@ -920,6 +1068,23 @@ class DetectorService:
                 "source": "TEXT_CONTEXT",
                 "candidateType": c.candidateType,
             })
+
+        # E4.2–E4.4 — independent informal-field heuristics.
+        table_cell_fields: list[dict[str, Any]] = []
+        if self.cfg.table_cell_detection_enabled:
+            table_cell_fields = _candidates_to_field_dicts(
+                self._table_cell_detector.detect(pdf_bytes, text_layer=text_layer)
+            )
+        bracket_fields: list[dict[str, Any]] = []
+        if self.cfg.bracket_blank_detection_enabled:
+            bracket_fields = _candidates_to_field_dicts(
+                self._bracket_blank_detector.detect(pdf_bytes, text_layer=text_layer)
+            )
+        insertion_fields: list[dict[str, Any]] = []
+        if self.cfg.insertion_point_detection_enabled:
+            insertion_fields = _candidates_to_field_dicts(
+                self._insertion_point_detector.detect(pdf_bytes, text_layer=text_layer)
+            )
 
         # Phase 8: Checkbox detector — vector on all pages, raster ONLY on
         # RASTER/MIXED pages. On DIGITAL pages interactive fields come solely
@@ -1021,7 +1186,18 @@ class DetectorService:
             d["type"] = "TEXT"
             # keep candidateType from text candidate (INLINE_BLANK)
 
-        combined = opencv_as_dicts + dotted_fields + underscore_fields + vector_as_dicts + text_as_dicts + checkbox_as_dicts + scan_aware_fields
+        combined = (
+            opencv_as_dicts
+            + dotted_fields
+            + underscore_fields
+            + vector_as_dicts
+            + text_as_dicts
+            + table_cell_fields
+            + bracket_fields
+            + insertion_fields
+            + checkbox_as_dicts
+            + scan_aware_fields
+        )
         # ocr_as_dicts intentionally excluded — legacy OCR not in canonical pipeline (now via TextLayer)
         dedup_diagnostics: dict[str, Any] = {}
         deduplicated = _deduplicate_fields(
@@ -1033,11 +1209,40 @@ class DetectorService:
         # Phase 6 — Logical Field Grouping: merge vertically stacked physical lines
         # that are one multi-line answer area. This is after dedup/fusion, not inside detectors.
         # Keep raw dedup count for diagnostics, then produce logical fields for API.
-        # Phase 8: CHECKBOX fields are excluded from grouping — they are distinct fields.
         after_dedup_count = len(deduplicated)
-        # Separate checkbox from line blanks before grouping
+
+        # Raster guards (photo/colour background + glyph/text contact) for all
+        # pixel-derived line candidates.  Applied BEFORE grouping/geometry
+        # override so the physical line thickness is still available.
+        raster_contexts = build_page_rasters(
+            pdf_bytes,
+            self.cfg,
+            {
+                int(f.get("page", -1))
+                for f in deduplicated
+                if isinstance(f, dict) and f.get("page") is not None
+            }
+            | {
+                int(line.get("page", -1))
+                for line in raw_lines
+                if isinstance(line, dict) and line.get("page") is not None
+            },
+        )
+        deduplicated, field_guard_stats = filter_graphic_fields(
+            deduplicated, raster_contexts
+        )
+
+        # Phase 8: CHECKBOX fields are excluded from grouping — they are distinct fields.
+        # Separate checkbox and E4 heuristics from line blanks before grouping
         checkbox_fields_for_grouping = [f for f in deduplicated if f.get("source") == "CHECKBOX" or f.get("type") == "CHECKBOX" or f.get("candidateType") == "CHECKBOX"]
-        line_fields_for_grouping = [f for f in deduplicated if f not in checkbox_fields_for_grouping]
+        e4_fields_untouched = [
+            f for f in deduplicated
+            if f not in checkbox_fields_for_grouping and _is_e4_heuristic(f)
+        ]
+        line_fields_for_grouping = [
+            f for f in deduplicated
+            if f not in checkbox_fields_for_grouping and not _is_e4_heuristic(f)
+        ]
         logical_fields = deduplicated
         grouping_diagnostics: dict[str, Any] = {}
         if self.cfg.logical_grouping_enabled and line_fields_for_grouping:
@@ -1047,10 +1252,12 @@ class DetectorService:
             # need page dims for clamping
             try:
                 doc2 = fitz.open(stream=pdf_bytes, filetype="pdf")
-                page_dims2: dict[int, tuple[float, float]] | None = {
-                    i: (float(doc2[i].rect.width), float(doc2[i].rect.height)) for i in range(len(doc2))
-                }
-                doc2.close()
+                try:
+                    page_dims2: dict[int, tuple[float, float]] | None = {
+                        i: (float(doc2[i].rect.width), float(doc2[i].rect.height)) for i in range(len(doc2))
+                    }
+                finally:
+                    doc2.close()
             except Exception:
                 page_dims2 = None
             candidates_for_grouping: list[PdfFieldCandidate] = []
@@ -1090,10 +1297,13 @@ class DetectorService:
                 "logical_grouping_enabled": True,
                 "logical_groups": sum(1 for c in grouped if c.metadata.get("logical_group")),
                 "logical_grouped_fields": sum(c.metadata.get("group_size", 1) for c in grouped if c.metadata.get("logical_group")),
-                "logical_result_count": len(grouped_line_dicts) + len(checkbox_fields_for_grouping),
+                "logical_result_count": len(grouped_line_dicts) + len(e4_fields_untouched) + len(checkbox_fields_for_grouping),
             }
-            # Recombine: grouped lines + untouched checkboxes, sorted deterministically
-            logical_fields = sorted(grouped_line_dicts + checkbox_fields_for_grouping, key=lambda f: (f.get("page", 0), f.get("rect", {}).get("y", 0), f.get("rect", {}).get("x", 0)))
+            # Recombine: grouped lines + untouched E4 fields + checkboxes, sorted deterministically
+            logical_fields = sorted(
+                grouped_line_dicts + e4_fields_untouched + checkbox_fields_for_grouping,
+                key=lambda f: (f.get("page", 0), f.get("rect", {}).get("y", 0), f.get("rect", {}).get("x", 0)),
+            )
         else:
             grouping_diagnostics = {"logical_grouping_enabled": bool(self.cfg.logical_grouping_enabled), "logical_groups": 0, "logical_result_count": len(logical_fields)}
 
@@ -1157,6 +1367,97 @@ class DetectorService:
         except Exception:
             pass
 
+        # --- E4.5 LONG_LINE precision filter (decorative separators/headings) ---
+        long_line_filtered = 0
+        if self.cfg.long_line_decorative_filter_enabled:
+            try:
+                _before_long = len(logical_fields)
+                logical_fields = filter_decorative_long_lines(
+                    logical_fields, pdf_bytes, self.cfg
+                )
+                long_line_filtered = max(0, _before_long - len(logical_fields))
+            except Exception:
+                long_line_filtered = 0
+
+        # --- E4.1 contract enrichment: candidateType + baseline metadata ---
+        # Additive only: field filtering/geometry rules above are untouched.
+        for _f in logical_fields:
+            if not isinstance(_f, dict):
+                continue
+            _rect = _f.get("rect") if isinstance(_f.get("rect"), dict) else None
+            _is_checkbox = (
+                _f.get("source") == "CHECKBOX"
+                or _f.get("type") == "CHECKBOX"
+                or _f.get("candidateType") == "CHECKBOX"
+            )
+            if not _f.get("candidateType"):
+                _f["candidateType"] = str(_f.get("type") or _f.get("source") or "UNKNOWN")
+            if _is_checkbox:
+                _f["baseline"] = None
+                continue
+            if _rect is not None:
+                try:
+                    _rx = float(_rect.get("x", 0.0))
+                    _rw = float(_rect.get("width", 0.0))
+                    _ry = float(_rect.get("y", 0.0))
+                    _f["baseline"] = {
+                        "x0": round(_rx, 2),
+                        "x1": round(_rx + _rw, 2),
+                        "y": round(_ry, 2),
+                    }
+                except Exception:
+                    _f["baseline"] = None
+            else:
+                _f["baseline"] = None
+
+        # Apply the same raster guards to missed raw-line suggestions so photo
+        # edges and lines drawn through glyphs never become green suggestions.
+        raw_lines, raw_guard_stats = filter_raw_lines(raw_lines, raster_contexts)
+
+        # Classify raw lines against the final logical fields (best-effort).
+        for _line in raw_lines:
+            try:
+                _p = int(_line.get("page", -1))
+                _lx0 = float(_line.get("x0", 0.0))
+                _lx1 = float(_line.get("x1", 0.0))
+                _ly = float(_line.get("y", 0.0))
+            except Exception:
+                continue
+            _matched = False
+            for _f in logical_fields:
+                if not isinstance(_f, dict):
+                    continue
+                if int(_f.get("page", -1)) != _p:
+                    continue
+                if (
+                    _f.get("source") == "CHECKBOX"
+                    or _f.get("type") == "CHECKBOX"
+                    or _f.get("candidateType") == "CHECKBOX"
+                ):
+                    continue
+                _fr = _f.get("rect") if isinstance(_f.get("rect"), dict) else None
+                if not _fr:
+                    continue
+                try:
+                    _fx0 = float(_fr.get("x", 0.0))
+                    _fx1 = _fx0 + float(_fr.get("width", 0.0))
+                    _fy = float(_fr.get("y", 0.0))
+                    _fh = float(_fr.get("height", 0.0))
+                except Exception:
+                    continue
+                _min_w = min(max(0.0, _lx1 - _lx0), max(0.0, _fx1 - _fx0))
+                if _min_w <= 0:
+                    continue
+                _inter = max(0.0, min(_lx1, _fx1) - max(_lx0, _fx0))
+                if (_inter / _min_w) < 0.5:
+                    continue
+                if (_fy - 4.0) <= _ly <= (_fy + _fh + 4.0):
+                    _matched = True
+                    break
+            _line["classifiedAsField"] = bool(_matched)
+
+        raw_lines.sort(key=lambda l: (int(l.get("page", 0)), float(l.get("y", 0.0)), float(l.get("x0", 0.0)), str(l.get("source", ""))))
+
         # Merge diagnostics (include new pipelines for observability)
         diagnostics: dict[str, Any] = {
             "opencv_raw": len(opencv_as_dicts),
@@ -1164,6 +1465,17 @@ class DetectorService:
             "underscore_raw": len(underscore_fields),
             "vector_raw": len(vector_as_dicts),
             "text_context_raw": len(text_as_dicts),
+            "table_cell_raw": len(table_cell_fields),
+            "bracket_blank_raw": len(bracket_fields),
+            "insertion_point_raw": len(insertion_fields),
+            "long_line_filtered": int(long_line_filtered),
+            "raster_guard_background_dropped": int(
+                field_guard_stats.background_dropped
+                + raw_guard_stats.background_dropped
+            ),
+            "raster_guard_glyph_dropped": int(
+                field_guard_stats.glyph_dropped + raw_guard_stats.glyph_dropped
+            ),
             "ocr_raw": len(ocr_as_dicts),
             "checkbox_raw": len(checkbox_as_dicts),
             "combined_raw": len(combined),
@@ -1182,6 +1494,10 @@ class DetectorService:
             **dedup_diagnostics,
             **grouping_diagnostics,
             **scan_diagnostics,
+            # Internal side-channel consumed (and popped) by API endpoints to
+            # populate DetectionResponse.lines without changing detect_all's
+            # public (fields, diagnostics) return contract.
+            "_raw_lines": raw_lines,
         }
 
         return logical_fields, diagnostics

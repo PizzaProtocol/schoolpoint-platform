@@ -212,4 +212,68 @@ describe('usePdfDocument generation guard (Phase 7, GAP-1)', () => {
       createSpy.mockRestore();
     }
   });
+
+  it('E1.2: extracts pageGeometry from loaded pdf.js document proxy', async () => {
+    const doc = {
+      ...stubDoc(2, 'fp-geom'),
+      getPage: vi.fn(async (pageNumber: number) => (
+        pageNumber === 1
+          ? { view: [50, 50, 550, 750], rotate: 90 }
+          : { view: [0, 0, 612, 792], rotate: 270 }
+      )),
+    };
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(doc), destroy: vi.fn() });
+    const { result } = renderHook(() => usePdfDocument());
+    await act(async () => {
+      await result.current.loadDocument(pdfBytes());
+    });
+    expect(result.current.pageGeometry).toEqual([
+      {
+        pageIndex: 0, widthPt: 500, heightPt: 700, rotation: 90,
+        cropBoxX: 50, cropBoxY: 50, cropBoxWidth: 500, cropBoxHeight: 700,
+      },
+      {
+        pageIndex: 1, widthPt: 612, heightPt: 792, rotation: 270,
+        cropBoxX: 0, cropBoxY: 0, cropBoxWidth: 612, cropBoxHeight: 792,
+      },
+    ]);
+  });
+
+
+  it('E1.5: exposes extractionError when AcroForm extractor rejects without blocking PDF load', async () => {
+    const doc = stubDoc(2, 'fp-extract-err');
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(doc), destroy: vi.fn() });
+    vi.mocked(extractAcroFieldsRobust).mockRejectedValueOnce(new Error('Broken AcroForm structure'));
+
+    const { result } = renderHook(() => usePdfDocument());
+    await act(async () => {
+      await result.current.loadDocument(pdfBytes());
+    });
+
+    expect(result.current.pdf).toBe(doc);
+    expect(result.current.numPages).toBe(2);
+    expect(result.current.fields).toEqual([]);
+    expect(result.current.extractionError).toBe('Broken AcroForm structure');
+    expect(result.current.extractionDiagnostics).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('E1.5: empty AcroForm is not an extraction error (extractionError null, diagnostics present)', async () => {
+    const doc = stubDoc(1, 'fp-empty-form');
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(doc), destroy: vi.fn() });
+    vi.mocked(extractAcroFieldsRobust).mockResolvedValueOnce({
+      fields: [],
+      diagnostics: { unsupportedFields: [] },
+    });
+
+    const { result } = renderHook(() => usePdfDocument());
+    await act(async () => {
+      await result.current.loadDocument(pdfBytes());
+    });
+
+    expect(result.current.extractionError).toBeNull();
+    expect(result.current.extractionDiagnostics).toEqual({ unsupportedFields: [] });
+    expect(result.current.fields).toEqual([]);
+  });
 });

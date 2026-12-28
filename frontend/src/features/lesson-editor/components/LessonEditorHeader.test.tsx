@@ -1,10 +1,11 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LessonEditorHeader } from './LessonEditorHeader';
 import type { SaveState } from '../hooks/useLessonAutosave';
 import type { LessonStatus } from '../../content-studio/lessons/types/Lesson';
+import { ApiError } from '@/shared/api/errors/ApiError';
 
 const navigate = vi.fn();
 
@@ -20,7 +21,21 @@ vi.mock('@/shared/context/academic/useAcademicContext', () => ({
   }),
 }));
 
+const notifier = vi.hoisted(() => ({
+  notify: vi.fn(),
+  notifyError: vi.fn(),
+}));
+
+vi.mock('@/app/providers/NotifierProvider', () => ({
+  useNotifier: () => ({ notify: notifier.notify, notifyError: notifier.notifyError }),
+}));
+
 const editorContext = vi.hoisted(() => ({ readOnly: false }));
+
+const headerCallbacks = vi.hoisted(() => ({
+  onFlush: vi.fn().mockResolvedValue(true),
+  onRunAction: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('./LessonEditorContext', () => ({
   useLessonEditorContext: () => ({ lessonId: 7, topicId: 5, readOnly: editorContext.readOnly }),
@@ -78,8 +93,11 @@ const BASE_PROPS = {
   saveState: 'saved' as SaveState,
   saveError: null,
   onRetrySave: vi.fn(),
-  onFlush: vi.fn().mockResolvedValue(true),
-  onRunAction: vi.fn().mockResolvedValue(undefined),
+  onFlush: headerCallbacks.onFlush,
+  onRunAction: headerCallbacks.onRunAction,
+  isDirty: false,
+  draftDocumentVersion: null,
+  publishedVersion: null,
   titleValue: 'Урок 1',
   onTitleChange: vi.fn(),
   onTitleCommit: vi.fn(),
@@ -173,6 +191,139 @@ describe('LessonEditorHeader lifecycle status (server lesson.status)', () => {
     expect(screen.queryByText('В архиве')).toBeNull();
     expect(screen.queryByRole('button', { name: /Опубликовать/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Дополнительные действия' })).toBeNull();
+  });
+});
+
+describe('LessonEditorHeader — публикация (нет изменений / flush / ошибки)', () => {
+  beforeEach(() => {
+    navigate.mockReset();
+    editorContext.readOnly = false;
+    notifier.notify.mockClear();
+    notifier.notifyError.mockClear();
+    headerCallbacks.onFlush.mockClear();
+    headerCallbacks.onRunAction.mockClear();
+  });
+
+  it('опубликованный урок без изменений: кнопка дизейблена с tooltip', async () => {
+    renderHeader({
+      status: 'PUBLISHED',
+      isDirty: false,
+      draftDocumentVersion: 3,
+      publishedVersion: 3,
+    });
+    const btn = screen.getByRole('button', { name: /Опубликовать/ });
+    expect(btn).toBeDisabled();
+    // Tooltip с сообщением об отсутствии изменений — текст 팝овера рендерится при наведении на обёртку Tooltip.
+    const tooltipWrapper = btn.closest('[role="tooltip"]')?.parentElement ?? btn.parentElement;
+    fireEvent.mouseOver(tooltipWrapper);
+    expect(await screen.findByText('Нет изменений для публикации')).toBeInTheDocument();
+  });
+
+  it('опубликованный урок с неопубликованными изменениями: кнопка активна', () => {
+    renderHeader({
+      status: 'PUBLISHED',
+      isDirty: true,
+      draftDocumentVersion: 3,
+      publishedVersion: 3,
+    });
+    const btn = screen.getByRole('button', { name: /Опубликовать/ });
+    expect(btn).not.toBeDisabled();
+  });
+
+  it('опубликованный урок, draftVersion !== publishedVersion: кнопка активна', () => {
+    renderHeader({
+      status: 'PUBLISHED',
+      isDirty: false,
+      draftDocumentVersion: 4,
+      publishedVersion: 3,
+    });
+    const btn = screen.getByRole('button', { name: /Опубликовать/ });
+    expect(btn).not.toBeDisabled();
+  });
+
+  it('черновик (publishedVersion === null): кнопка активна', () => {
+    renderHeader({
+      status: 'DRAFT',
+      isDirty: false,
+      draftDocumentVersion: null,
+      publishedVersion: null,
+    });
+    const btn = screen.getByRole('button', { name: /Опубликовать/ });
+    expect(btn).not.toBeDisabled();
+  });
+
+  it('при клике на Опубликовать сначала выполняется flush, затем onRunAction', async () => {
+    const user = userEvent.setup();
+    renderHeader({
+      status: 'DRAFT',
+      isDirty: true,
+      draftDocumentVersion: 1,
+      publishedVersion: null,
+    });
+    await user.click(screen.getByRole('button', { name: /Опубликовать/ }));
+    // Подтверждаем в диалоге
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Опубликовать/ }));
+    expect(headerCallbacks.onFlush).toHaveBeenCalled();
+    expect(headerCallbacks.onRunAction).toHaveBeenCalledWith('publish');
+    // flush должен быть вызван до onRunAction
+    expect(headerCallbacks.onFlush.mock.invocationCallOrder[0]).toBeLessThan(
+      headerCallbacks.onRunAction.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('если onFlush() вернул false: onRunAction не вызывается, ошибка сохранения', async () => {
+    headerCallbacks.onFlush.mockResolvedValueOnce(false);
+    const user = userEvent.setup();
+    renderHeader({
+      status: 'DRAFT',
+      isDirty: true,
+      draftDocumentVersion: 1,
+      publishedVersion: null,
+    });
+    await user.click(screen.getByRole('button', { name: /Опубликовать/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Опубликовать/ }));
+    await waitFor(() => {
+      expect(headerCallbacks.onRunAction).not.toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(notifier.notifyError).toHaveBeenCalledWith('Не удалось сохранить изменения перед публикацией');
+    });
+  });
+
+  it('400 «No changes to publish»: info toast, без Uncaught', async () => {
+    const error = new ApiError({ status: 400, code: 'HTTP_400', message: 'No changes to publish: draft v2993 matches the published version', timestamp: '2026-01-01T00:00:00Z' });
+    headerCallbacks.onRunAction.mockRejectedValueOnce(error);
+    const user = userEvent.setup();
+    renderHeader({
+      status: 'DRAFT',
+      isDirty: false,
+      draftDocumentVersion: null,
+      publishedVersion: null,
+    });
+    await user.click(screen.getByRole('button', { name: /Опубликовать/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Опубликовать/ }));
+    await waitFor(() => {
+      expect(notifier.notify).toHaveBeenCalledWith('Нет изменений для публикации', 'info');
+    });
+    expect(notifier.notifyError).not.toHaveBeenCalled();
+  });
+
+  it('другая ошибка публикации: error toast', async () => {
+    const error = new ApiError({ status: 500, code: 'HTTP_500', message: 'Внутренняя ошибка сервера', timestamp: '2026-01-01T00:00:00Z' });
+    headerCallbacks.onRunAction.mockRejectedValueOnce(error);
+    const user = userEvent.setup();
+    renderHeader({
+      status: 'DRAFT',
+      isDirty: false,
+      draftDocumentVersion: null,
+      publishedVersion: null,
+    });
+    await user.click(screen.getByRole('button', { name: /Опубликовать/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Опубликовать/ }));
+    await waitFor(() => {
+      expect(notifier.notifyError).toHaveBeenCalledWith('Внутренняя ошибка сервера');
+    });
+    expect(notifier.notify).not.toHaveBeenCalled();
   });
 });
 

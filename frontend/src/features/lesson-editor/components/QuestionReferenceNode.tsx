@@ -7,7 +7,6 @@ import type { Node, NodeProps } from '@xyflow/react';
 import {
   useEditorBlock,
   useEditorReadOnly,
-  useEditorSelectionIds,
   useEditorStore,
 } from '../model/editorStore';
 import { useCanvasTool, useCanvasTemporaryPan } from '../model/canvasTool';
@@ -36,13 +35,12 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
   // (an archived lesson hides the delete button immediately).
   const lessonEditorCtx = useContext(LessonEditorContext);
   const readOnly = lessonEditorCtx ? lessonEditorCtx.readOnly || storeReadOnly : storeReadOnly;
-  const selectedBlockIds = useEditorSelectionIds();
   const tool = useCanvasTool();
   const temporaryPan = useCanvasTemporaryPan();
   const [hovered, setHovered] = useState(false);
   const { data: question } = useQuestion(block?.data.questionId ?? null);
   const pdfState = usePdfCardStateOptional(block?.id ?? '');
-  const selected = blockId != null && selectedBlockIds.includes(blockId);
+  const selected = useEditorStore((s) => blockId != null && s.selectedBlockIds.includes(blockId));
 
   if (block == null || block.type !== 'QUESTION_REFERENCE') return null;
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { memo, useContext, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Box, IconButton, Typography, CircularProgress, Alert, Button, Skeleton, Divider, Tooltip, ToggleButton, ToggleButtonGroup, Chip, Dialog } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -17,22 +17,41 @@ import { PdfShellThemeProvider } from '../../../pdf-form/components/PdfShellThem
 import { usePdfNightMode } from '../../../pdf-form/hooks/usePdfNightMode';
 import { usePdfExerciseDocuments, pdfDocumentKeys } from '../../../content-studio/exercises/hooks/usePdfExerciseDocuments';
 import { pdfExerciseDocumentApi } from '../../../content-studio/exercises/api/pdfExerciseDocument.api';
+import type { PdfExerciseDocumentDto } from '../../../content-studio/exercises/api/pdfExerciseDocument.api';
 import { fetchTextLayer } from '../../../pdf-form/api/textLayerClient';
 import type { TextLayerResponse } from '../../../pdf-form/api/textLayerClient';
+import { canFetchTextLayer } from '../../../pdf-form/api/textLayerPermissions';
+import { useOptionalAuthState } from '../../../../app/providers/AuthProvider';
 import { detectFieldsFromPdfBytes } from '../../../pdf-form/api/detectorClient';
 import type { EditorMode, PdfExerciseField } from '../../../pdf-form/model/types';
 import { usePdfFormFill } from '../../../pdf-form/hooks/usePdfFormFill';
 import { usePdfFullscreenStore } from '../../model/pdfFullscreenStore';
 import { ExerciseAudioSessionHost } from '../../../content-studio/exercises/components/ExerciseAudioSessionHost';
+import { LessonEditorContext } from '../../components/LessonEditorContext';
 import { PdfFieldAnswersSidebar } from './PdfFieldAnswersSidebar';
 import { FormEditorToolbar } from './FormEditorToolbar';
+import { PdfQuickCreateTools } from '../../../pdf-form/components/PdfQuickCreateTools';
+import { PdfPageNavigation } from '../../../pdf-form/components/PdfPageNavigation';
 import { useEditorHistory } from '../../../pdf-form/hooks/useEditorHistory';
 import type { EditorDocumentSnapshot } from '../../../pdf-form/hooks/useEditorHistory';
 import type { TextBoxPlacementRequest } from '../../../pdf-form/components/PdfTextAnnotationLayer';
 import type { ImageDesignTool } from './ImageDesignToolbar';
-import type { PdfAnnotation, AnnotationTool, AnnotationStyle } from '../../../pdf-form/model/annotationTypes';
+import type { PdfAnnotation, AnnotationTool, AnnotationStyle, PdfPoint } from '../../../pdf-form/model/annotationTypes';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
-import { dtoFieldTypeToFormType, formTypeToDtoFieldType } from '../../../pdf-form/model/pdfFieldDisplay';
+import { clampRectToPage } from '../../../pdf-form/pdf/pdfCoordinates';
+import { getMostVisiblePageIndex } from '../../../pdf-form/model/visiblePage';
+import { arePdfFieldsSemanticallyEqual } from '../../../pdf-form/model/arePdfFieldsEqual';
+import { annotationsToDtos, dtoToPdfAnnotations } from '../../../pdf-form/model/annotationMappers';
+import { extractPdfPageGeometry, type PdfPageGeometry } from '../../../pdf-form/model/pdfPageGeometry';
+import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
+import {
+  buildFieldSaveDtos,
+  buildIdReconciliationMap,
+  fromEditorFieldDto,
+  remapAnnotationIdsInPlace,
+  remapFieldIdsInPlace,
+  serverIdSetFromResponse,
+} from '../../../pdf-form/model/pdfFieldMapper';
 import {
   DEFAULT_ANNOTATION_STYLES,
   ANNOTATION_COLORS,
@@ -65,91 +84,8 @@ interface InteractivePdfCardProps {
   };
   /** When true, header shows grab cursor. */
   draggable?: boolean;
-}
-
-function parseCorrectAnswers(raw?: string | null): string[] | undefined {
-  if (raw == null || raw.trim() === '') return undefined;
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) return parsed.map(String);
-    } catch {
-      // fall through to single value
-    }
-  }
-  // Non-JSON input (including comma-containing single answers) is one answer.
-  return [trimmed];
-}
-
-function serializeCorrectAnswers(answers?: string[] | null): string | null {
-  if (!answers || answers.length === 0) return null;
-  // Filter out empty strings only at serialization boundary? Keep placeholders as empty for editing, but persist filtered
-  const filtered = answers.filter((a) => a != null);
-  if (filtered.length === 0) return null;
-  return JSON.stringify(filtered);
-}
-
-function toPdfFields(dtoFields: import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseFieldDto[]): PdfExerciseField[] {
-  return dtoFields.map((f) => ({
-    id: f.id,
-    name: f.name,
-    type: dtoFieldTypeToFormType(f.fieldType),
-    pageIndex: f.pageIndex,
-    rect: { x: f.x, y: f.y, width: f.width, height: f.height },
-    value: f.value ?? '',
-    required: f.required,
-    readOnly: f.readOnly,
-    fontSize: f.fontSize ?? undefined,
-    textColor: f.textColor ?? undefined,
-    correctAnswers: parseCorrectAnswers(f.correctAnswers ?? null),
-    caseSensitive: f.caseSensitive ?? false,
-    exactMatch: f.exactMatch ?? false,
-  }));
-}
-
-function toPdfAnnotations(dtoAnns: import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseAnnotationDto[]): PdfAnnotation[] {
-  if (!dtoAnns || dtoAnns.length === 0) return [];
-  const result: PdfAnnotation[] = [];
-  for (const a of dtoAnns) {
-    try {
-      const points = a.points ? (JSON.parse(a.points) as PdfAnnotation['points']) : undefined;
-      const rects = a.rects ? (JSON.parse(a.rects) as PdfAnnotation['rects']) : undefined;
-      result.push({
-        id: a.id,
-        pageIndex: a.pageIndex,
-        type: a.type as PdfAnnotation['type'],
-        color: a.color,
-        opacity: a.opacity,
-        width: a.width ?? undefined,
-        points: points as PdfAnnotation['points'],
-        rects: rects as PdfAnnotation['rects'],
-        text: a.textContent ?? undefined,
-        fontSize: a.fontSize ?? undefined,
-        sortOrder: a.sortOrder,
-        createdAt: Date.now(),
-      });
-    } catch {
-      // ignore malformed annotation
-    }
-  }
-  return result.sort((x, y) => x.sortOrder - y.sortOrder || x.id.localeCompare(y.id));
-}
-
-function annotationToDto(a: PdfAnnotation, sortOrder: number): import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseAnnotationDto {
-  return {
-    id: a.id,
-    pageIndex: a.pageIndex,
-    sortOrder,
-    type: a.type,
-    color: a.color,
-    opacity: a.opacity,
-    width: a.width ?? null,
-    points: a.points ? JSON.stringify(a.points) : null,
-    rects: a.rects ? JSON.stringify(a.rects) : null,
-    textContent: a.text ?? null,
-    fontSize: a.fontSize ?? null,
-  };
+  /** Lesson editor read-only flag (archived / no edit permission). Hides authoring quick tools. */
+  readOnly?: boolean;
 }
 
 const STABLE_NOOP: (...args: unknown[]) => void = () => {};
@@ -168,7 +104,7 @@ export function getCachedPdf(exerciseId: number, documentId: string | number): P
   return pdfCache.get(pdfCacheKey(exerciseId, documentId));
 }
 
-export function InteractivePdfCard({
+function InteractivePdfCardInner({
   block,
   exerciseId,
   points,
@@ -180,8 +116,11 @@ export function InteractivePdfCard({
   onDelete,
   dragHandleProps,
   draggable = false,
+  readOnly = false,
 }: InteractivePdfCardProps): ReactNode {
   const theme = useTheme();
+  const authState = useOptionalAuthState();
+  const [previewRole, setPreviewRole] = useState<PdfPreviewRole>('CONTENT_MANAGER');
   const [zoom, setZoom] = useState(1);
   const handleZoomIn = useCallback(() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10)), []);
   const handleZoomOut = useCallback(() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10)), []);
@@ -210,15 +149,19 @@ export function InteractivePdfCard({
     refetchOnWindowFocus: false,
   });
 
+  // `/api/detect-text` requires EXERCISE_EDIT. Never request it for users
+  // without edit permission or in STUDENT/preview role simulation.
+  const canFetchTextLayerNow = canFetchTextLayer({ auth: authState, previewRole });
   const { data: textLayer } = useQuery<TextLayerResponse | null>({
     queryKey: ['pdf-text-layer', exerciseId, document?.id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!canFetchTextLayerNow) return null;
       if (!arrayBuffer || !document?.id) return null;
       const bytes = new Uint8Array(arrayBuffer as ArrayBuffer);
       const filename = `${document.id}.pdf`;
-      return fetchTextLayer(bytes, filename);
+      return fetchTextLayer(bytes, filename, { signal });
     },
-    enabled: !!exerciseId && !!document?.id && !!arrayBuffer,
+    enabled: canFetchTextLayerNow && !!exerciseId && !!document?.id && !!arrayBuffer,
     staleTime: Infinity,
     gcTime: Infinity,
     retry: 1,
@@ -332,17 +275,88 @@ export function InteractivePdfCard({
   // instance until its replacement arrives.
   const currentPdfKey = exerciseId && document?.id ? pdfCacheKey(exerciseId, document.id) : null;
   const visiblePdf = pdf != null && pdfKey != null && pdfKey === currentPdfKey ? pdf : null;
+  const queryClient = useQueryClient();
+  const [persistError, setPersistError] = useState<string | null>(null);
+
+  // Write-through cache sync: the document list query uses staleTime: Infinity
+  // and refetchOnMount: false, so a successful save must patch the cached
+  // document immediately (in addition to invalidation) for the counter /
+  // Exercise editor to see the new fields/annotations without waiting for a refetch.
+  const updateCachedDocument = useCallback((docId: string, patch: Partial<PdfExerciseDocumentDto>) => {
+    queryClient.setQueryData<PdfExerciseDocumentDto[]>(pdfDocumentKeys.list(exerciseId), (old) => {
+      if (!old) return old;
+      let changed = false;
+      const next = old.map((d) => {
+        if (d.id !== docId) return d;
+        changed = true;
+        return { ...d, ...patch };
+      });
+      return changed ? next : old;
+    });
+    queryClient.setQueryData<PdfExerciseDocumentDto>(pdfDocumentKeys.detail(exerciseId, docId), (old) => (
+      old ? { ...old, ...patch } : old
+    ));
+  }, [queryClient, exerciseId]);
+
+  const documentVersionRef = useRef<number>(0);
+  const pageGeometryRef = useRef<PdfPageGeometry[] | null>(null);
+  const geometryBackfillDocRef = useRef<string | null>(null);
+  // Serialize versioned mutations (backfill, fields, annotations) so a queued
+  // coalesced save always reads the version produced by the previous request.
+  const persistQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueuePersist = useCallback(
+    <T,>(task: () => Promise<T>): Promise<T> => {
+      const run = persistQueueRef.current.catch(() => {}).then(task);
+      persistQueueRef.current = run.then(() => undefined, () => undefined);
+      return run;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!document) return;
+    documentVersionRef.current = document.version ?? 0;
+    pageGeometryRef.current = document.pageGeometry ?? null;
+  }, [document]);
+
+  // E1.2: legacy document (pageGeometry == null) → extract from visible PDF and backfill.
+  useEffect(() => {
+    if (!document || document.pageGeometry != null) return;
+    if (!visiblePdf) return;
+    if (geometryBackfillDocRef.current === document.id) return;
+    const docId = document.id;
+    let cancelled = false;
+    geometryBackfillDocRef.current = docId;
+    (async () => {
+      try {
+        const geometry = await extractPdfPageGeometry(visiblePdf);
+        if (cancelled) return;
+        pageGeometryRef.current = geometry;
+        const updated = await enqueuePersist(() =>
+          pdfExerciseDocumentApi.updatePageGeometry(exerciseId, docId, geometry),
+        );
+        if (cancelled) return;
+        pageGeometryRef.current = updated.pageGeometry ?? geometry;
+        documentVersionRef.current = updated.version;
+        queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
+        queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, docId) });
+      } catch (err) {
+        if (cancelled) return;
+        if (geometryBackfillDocRef.current === docId) geometryBackfillDocRef.current = null;
+        setPersistError(getPdfSaveErrorMessage(err, 'Ошибка сохранения геометрии страниц'));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [document, visiblePdf, exerciseId, queryClient, enqueuePersist]);
 
   const openFullscreen = usePdfFullscreenStore((s) => s.open);
   const fsIsOpen = usePdfFullscreenStore((s) => s.isOpen);
   const fsExerciseId = usePdfFullscreenStore((s) => s.exerciseId);
   const fsPdfDocumentId = usePdfFullscreenStore((s) => s.pdfDocument?.id ?? null);
 
-  const baseFields = useMemo(() => (document ? toPdfFields(document.fields) : EMPTY_FIELDS), [document]);
+  const baseFields = useMemo(() => (document ? document.fields.map(fromEditorFieldDto) : EMPTY_FIELDS), [document]);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [localFields, setLocalFields] = useState<PdfExerciseField[]>(() => baseFields);
-  const queryClient = useQueryClient();
-  const [persistError, setPersistError] = useState<string | null>(null);
 
   // Ref mirrors for history commits (same pattern as the image card/composers).
   const fieldsRef = useRef(localFields);
@@ -358,6 +372,23 @@ export function InteractivePdfCard({
   const applyFieldsRef = useRef<(next: PdfExerciseField[]) => void>(() => {});
   const applyAnnotationsRef = useRef<(next: PdfAnnotation[]) => void>(() => {});
   const historyResetRef = useRef<(doc: EditorDocumentSnapshot) => void>(() => {});
+  // E1.1: server-known IDs; overwritten (never append-only) on save responses / document snapshots.
+  const knownServerFieldIdsRef = useRef<Set<string>>(new Set());
+  const knownServerAnnotationIdsRef = useRef<Set<string>>(new Set());
+  const historyTransformRef = useRef<(transform: (doc: EditorDocumentSnapshot) => EditorDocumentSnapshot) => void>(() => {});
+  const fillReconcileRef = useRef<(map: Record<string, string>) => void>(() => {});
+
+  useEffect(() => {
+    if (!document) {
+      knownServerFieldIdsRef.current = new Set();
+      knownServerAnnotationIdsRef.current = new Set();
+      return;
+    }
+    knownServerFieldIdsRef.current = new Set((document.fields ?? []).map((f) => f.id));
+    knownServerAnnotationIdsRef.current = new Set(
+      ((document as unknown as { annotations?: import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseAnnotationDto[] }).annotations ?? []).map((a) => a.id),
+    );
+  }, [document]);
 
   // Sync local fields when document identity changes (switching question) — also clear selection
   useEffect(() => {
@@ -368,29 +399,24 @@ export function InteractivePdfCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document?.id]);
 
-  // When baseFields content changes externally (e.g. initial load or after invalidation), sync if ids differ
-  // Keep selection — do not clear on save-triggered refetch.
-  // NOTE: no `else` branch — it would require equal lengths while
-  // local is empty and base is not, which is self-contradictory.
-  // (Empty-vs-non-empty always lands in the branch above: sizes differ,
-  // so the id sets cannot match and the sync runs.)
+  // When baseFields server snapshot changes externally (load / refetch / save in
+  // the fullscreen editor), adopt it only when no local save is pending and the
+  // server state actually differs semantically. This keeps local edits safe
+  // while letting external changes (same IDs, moved/resized fields) sync back.
+  const adoptedBaseFieldsRef = useRef<PdfExerciseField[] | null>(null);
   useEffect(() => {
     if (!document) return;
-    if (localFields.length !== baseFields.length) {
-      const localIds = new Set(localFields.map((f) => f.id));
-      const baseIds = new Set(baseFields.map((f) => f.id));
-      let sameIds = localIds.size === baseIds.size;
-      if (sameIds) {
-        for (const id of localIds) if (!baseIds.has(id)) { sameIds = false; break; }
-      }
-      if (!sameIds) setLocalFields(baseFields);
-    }
-  }, [baseFields, document, localFields]);
+    if (adoptedBaseFieldsRef.current === baseFields) return;
+    adoptedBaseFieldsRef.current = baseFields;
+    if (arePdfFieldsSemanticallyEqual(fieldsRef.current, baseFields)) return;
+    fieldsRef.current = baseFields;
+    setLocalFields(baseFields);
+  }, [baseFields, document]);
 
   const fields = localFields;
 
   // ── Annotations (reuses existing pdf-form infrastructure) ──
-  const baseAnnotations = useMemo(() => (document ? toPdfAnnotations((document as unknown as { annotations?: import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseAnnotationDto[] }).annotations ?? []) : []), [document]);
+  const baseAnnotations = useMemo(() => (document ? dtoToPdfAnnotations((document as unknown as { annotations?: import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseAnnotationDto[] }).annotations ?? []) : []), [document]);
   const [localAnnotations, setLocalAnnotations] = useState<PdfAnnotation[]>(() => baseAnnotations);
   const annotationsRef = useRef(localAnnotations);
   useEffect(() => {
@@ -410,7 +436,15 @@ export function InteractivePdfCard({
   // or mode change, so repeated Тт clicks keep working.
   const [textBoxRequest, setTextBoxRequest] = useState<TextBoxPlacementRequest | null>(null);
   const textBoxNonceRef = useRef(0);
+  const [fieldPlacementActive, setFieldPlacementActive] = useState(false);
+  const pendingFillFocusRef = useRef<string | null>(null);
+  const pageDimensionsRef = useRef<Record<number, { x?: number; y?: number; width: number; height: number }>>({});
+  const viewerHostRef = useRef<HTMLDivElement | null>(null);
   const [eraserRadiusPx, setEraserRadiusPx] = useState<number>(ERASER_SIZE_PRESETS.MEDIUM);
+
+  const lessonEditorCtx = useContext(LessonEditorContext);
+  const effectiveReadOnly = readOnly || lessonEditorCtx?.readOnly === true;
+  const canAuthorPdf = previewRole === 'CONTENT_MANAGER' && !effectiveReadOnly;
 
   // Last server snapshot adopted into local state. Local commits (annotations
   // added/updated/deleted here, persisted debounced) must NEVER be reverted by
@@ -437,15 +471,18 @@ export function InteractivePdfCard({
 
   // ── Mode (VIEW|FILL|DESIGN) — UI state, not persisted, reuses EditorMode
   const [mode, setMode] = useState<import('../../../pdf-form/model/types').EditorMode>('VIEW');
+  const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const handleModeChange = useCallback((m: import('../../../pdf-form/model/types').EditorMode) => {
     setMode(m);
-    if (m !== 'FILL' && (annotationTool === 'PENCIL' || annotationTool === 'BRUSH' || annotationTool === 'ERASER' || annotationTool === 'TEXT_BOX')) {
+    // Parity with Exercise PdfEditorCore: switching mode disarms stroke tools
+    // but keeps the TEXT_BOX tool armed (T works in VIEW / FILL / DESIGN).
+    if (m !== 'FILL' && (annotationTool === 'PENCIL' || annotationTool === 'BRUSH' || annotationTool === 'ERASER')) {
       setAnnotationTool('SELECT');
     }
+    if (m === 'VIEW') setFieldPlacementActive(false);
   }, [annotationTool]);
 
   // ── Preview Role — local simulation, not real RBAC/JWT, reuses ExportAudience concept but adds CONTENT_MANAGER
-  const [previewRole, setPreviewRole] = useState<PdfPreviewRole>('CONTENT_MANAGER');
   const [roleTransients, setRoleTransients] = useState<Record<Exclude<PdfPreviewRole,'CONTENT_MANAGER'>, PdfAnnotation[]>>({ STUDENT: [], TEACHER: [] });
   const transientAnnotations = useMemo(
     () => (previewRole === 'STUDENT' ? roleTransients.STUDENT : previewRole === 'TEACHER' ? roleTransients.TEACHER : []),
@@ -453,30 +490,95 @@ export function InteractivePdfCard({
   );
   const handlePreviewRoleChange = useCallback((newRole: PdfPreviewRole) => {
     setPreviewRole(newRole);
-    if (newRole !== 'CONTENT_MANAGER' && mode === 'DESIGN') {
-      setMode('FILL');
+    if (newRole !== 'CONTENT_MANAGER') {
+      if (mode === 'DESIGN') setMode('FILL');
+      setAnnotationTool('SELECT');
+      setTextBoxRequest(null);
+      setFieldPlacementActive(false);
     }
   }, [mode]);
 
   const annotationPersistTimeoutRef = useRef<number | null>(null);
+  const pendingAnnotationsRef = useRef<PdfAnnotation[] | null>(null);
+  const annotationsPersistInFlightRef = useRef(false);
+  const annotationsPersistDirtyRef = useRef(false);
+  const annotationsPersistFlushRef = useRef<() => void>(() => {});
+
+  const flushPersistAnnotations = useCallback(async () => {
+    if (previewRole !== 'CONTENT_MANAGER') return; // transient preview — no authoring persist
+    if (!document?.id || !exerciseId) return;
+    if (annotationsPersistInFlightRef.current) {
+      annotationsPersistDirtyRef.current = true;
+      return;
+    }
+    const nextAnns = pendingAnnotationsRef.current;
+    if (!nextAnns) return;
+    pendingAnnotationsRef.current = null;
+    annotationsPersistInFlightRef.current = true;
+    annotationsPersistDirtyRef.current = false;
+    try {
+      const dtos = annotationsToDtos(nextAnns, knownServerAnnotationIdsRef.current);
+      const { annotations: saved, version } = await enqueuePersist(() =>
+        pdfExerciseDocumentApi.replaceAnnotations(
+          exerciseId, document.id, dtos, documentVersionRef.current,
+        ),
+      );
+      if (version != null) documentVersionRef.current = version;
+      const annotationIdMap = buildIdReconciliationMap(dtos, saved);
+      knownServerAnnotationIdsRef.current = serverIdSetFromResponse(saved);
+      if (Object.keys(annotationIdMap).length > 0) {
+        const mapped = remapAnnotationIdsInPlace(annotationsRef.current, annotationIdMap);
+        annotationsRef.current = mapped;
+        setLocalAnnotations(mapped);
+        if (pendingAnnotationsRef.current) {
+          pendingAnnotationsRef.current = remapAnnotationIdsInPlace(pendingAnnotationsRef.current, annotationIdMap);
+        }
+        historyTransformRef.current((snapshot) => ({
+          fields: snapshot.fields,
+          annotations: remapAnnotationIdsInPlace(snapshot.annotations, annotationIdMap),
+        }));
+      }
+      // Only publish this response when no newer local edit is already queued;
+      // otherwise the next flush will write the fresher snapshot and update
+      // the cache, avoiding clobbering pending local edits via baseAnnotations.
+      if (pendingAnnotationsRef.current == null) {
+        updateCachedDocument(document.id, {
+          annotations: saved,
+          ...(version != null ? { version } : {}),
+        });
+        queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
+        if (document.id) queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, document.id) });
+      }
+      setPersistError(null);
+    } catch (err) {
+      setPersistError(getPdfSaveErrorMessage(err, 'Ошибка сохранения аннотаций'));
+    } finally {
+      annotationsPersistInFlightRef.current = false;
+      if (pendingAnnotationsRef.current || annotationsPersistDirtyRef.current) {
+        const pending = pendingAnnotationsRef.current;
+        annotationsPersistDirtyRef.current = false;
+        if (!pending) {
+          // changed while in-flight but pending was already waiting → flush it next
+        }
+        annotationsPersistFlushRef.current();
+      }
+    }
+  }, [document, exerciseId, queryClient, previewRole, enqueuePersist, updateCachedDocument]);
+
+  useEffect(() => {
+    annotationsPersistFlushRef.current = () => { void flushPersistAnnotations(); };
+  }, [flushPersistAnnotations]);
+
   const schedulePersistAnnotations = useCallback((nextAnns: PdfAnnotation[]) => {
     if (previewRole !== 'CONTENT_MANAGER') return; // transient preview — no authoring persist
     if (!document?.id || !exerciseId) return;
+    pendingAnnotationsRef.current = nextAnns;
     if (annotationPersistTimeoutRef.current) window.clearTimeout(annotationPersistTimeoutRef.current);
     annotationPersistTimeoutRef.current = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const dtos = nextAnns.map((a, idx) => annotationToDto(a, idx));
-          await pdfExerciseDocumentApi.replaceAnnotations(exerciseId, document.id, dtos);
-          queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
-          if (document.id) queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, document.id) });
-          setPersistError(null);
-        } catch (err) {
-          setPersistError(err instanceof Error ? err.message : 'Ошибка сохранения аннотаций');
-        }
-      })();
+      annotationPersistTimeoutRef.current = null;
+      annotationsPersistFlushRef.current();
     }, 450);
-  }, [document, exerciseId, queryClient, previewRole]);
+  }, [document, exerciseId, previewRole]);
 
   useEffect(() => () => { if (annotationPersistTimeoutRef.current) window.clearTimeout(annotationPersistTimeoutRef.current); }, []);
 
@@ -488,26 +590,38 @@ export function InteractivePdfCard({
   }, [previewRole, localAnnotations, transientAnnotations]);
 
   const handleAnnotationAdd = useCallback((ann: PdfAnnotation) => {
-    if (mode !== 'FILL') return;
     if (previewRole === 'CONTENT_MANAGER') {
+      if (!canAuthorPdf) return;
+      // Parity with editorReducer.ADD_ANNOTATION: DESIGN/FILL allow authoring;
+      // VIEW only accepts the TEXT_BOX created by the one-click Т tool.
+      const allowed = mode === 'DESIGN' || mode === 'FILL'
+        || (mode === 'VIEW' && ann.type === 'TEXT_BOX' && annotationTool === 'TEXT_BOX');
+      if (!allowed) return;
       const prev = annotationsRef.current;
       if (prev.some((a) => a.id === ann.id)) return;
       applyAnnotationsRef.current([...prev, ann].sort((x, y) => x.sortOrder - y.sortOrder || x.id.localeCompare(y.id)));
     } else {
+      if (mode !== 'FILL') return;
       setRoleTransients((prev) => ({
         ...prev,
         [previewRole]: [...prev[previewRole as Exclude<PdfPreviewRole,'CONTENT_MANAGER'>], ann].sort((x, y) => x.sortOrder - y.sortOrder || x.id.localeCompare(y.id)),
       }));
     }
-  }, [mode, previewRole]);
+  }, [mode, previewRole, canAuthorPdf, annotationTool]);
 
   const handleAnnotationDelete = useCallback((annId: string) => {
-    if (mode !== 'FILL') return;
     if (previewRole === 'CONTENT_MANAGER') {
+      if (!canAuthorPdf) return;
       const prev = annotationsRef.current;
-      if (!prev.some((a) => a.id === annId)) return;
+      const existing = prev.find((a) => a.id === annId);
+      if (!existing) return;
+      // Parity with editorReducer.DELETE_ANNOTATION: TEXT_BOX can be deleted
+      // in any mode; other annotations only outside VIEW.
+      const allowed = mode !== 'VIEW' || existing.type === 'TEXT_BOX';
+      if (!allowed) return;
       applyAnnotationsRef.current(prev.filter((a) => a.id !== annId));
     } else {
+      if (mode !== 'FILL') return;
       setRoleTransients((prev) => {
         const key = previewRole as Exclude<PdfPreviewRole,'CONTENT_MANAGER'>;
         const cur = prev[key];
@@ -515,16 +629,22 @@ export function InteractivePdfCard({
         return { ...prev, [key]: cur.filter((a) => a.id !== annId) };
       });
     }
-  }, [mode, previewRole]);
+  }, [mode, previewRole, canAuthorPdf]);
 
   const handleAnnotationUpdate = useCallback((updated: PdfAnnotation) => {
-    if (mode !== 'FILL') return;
     if (!isValidPdfAnnotation(updated)) return;
     if (previewRole === 'CONTENT_MANAGER') {
+      if (!canAuthorPdf) return;
       const prev = annotationsRef.current;
-      if (!prev.some((a) => a.id === updated.id)) return;
+      const existing = prev.find((a) => a.id === updated.id);
+      if (!existing) return;
+      // Parity with editorReducer.UPDATE_ANNOTATION: TEXT_BOX stays editable
+      // in any mode; other annotations only outside VIEW.
+      const allowed = mode !== 'VIEW' || (existing.type === 'TEXT_BOX' && updated.type === 'TEXT_BOX');
+      if (!allowed) return;
       applyAnnotationsRef.current(prev.map((a) => (a.id === updated.id ? { ...updated } : a)));
     } else {
+      if (mode !== 'FILL') return;
       setRoleTransients((prev) => {
         const key = previewRole as Exclude<PdfPreviewRole,'CONTENT_MANAGER'>;
         const cur = prev[key];
@@ -532,13 +652,78 @@ export function InteractivePdfCard({
         return { ...prev, [key]: cur.map((a) => (a.id === updated.id ? { ...updated } : a)) };
       });
     }
-  }, [mode, previewRole]);
+  }, [mode, previewRole, canAuthorPdf]);
 
   const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
+    if (!canAuthorPdf) return;
     if ((tool === 'PENCIL' || tool === 'BRUSH' || tool === 'ERASER' || tool === 'TEXT_BOX') && mode !== 'FILL') return;
     setAnnotationTool(tool);
     if (tool !== 'TEXT_BOX') setTextBoxRequest(null);
-  }, [mode]);
+  }, [mode, canAuthorPdf]);
+
+  // Quick-create parity with PdfEditorCore/PdfFullscreen: Т toggles the 1-click
+  // text tool in VIEW / FILL / DESIGN; + Поле toggles one-shot field placement
+  // in FILL / DESIGN. Both are CONTENT_MANAGER + non-readOnly only.
+  const handleTextToolToggle = useCallback(() => {
+    if (!canAuthorPdf) return;
+    const nextTool: AnnotationTool = annotationTool === 'TEXT_BOX' ? 'SELECT' : 'TEXT_BOX';
+    setTextBoxRequest(null);
+    setFieldPlacementActive(false);
+    setAnnotationTool(nextTool);
+  }, [canAuthorPdf, annotationTool]);
+
+  const handleTextToolDisarm = useCallback(() => {
+    if (annotationTool !== 'TEXT_BOX') return;
+    setTextBoxRequest(null);
+    setAnnotationTool('SELECT');
+  }, [annotationTool]);
+
+  const handleFieldPlacementToggle = useCallback(() => {
+    if (!canAuthorPdf || mode === 'VIEW') return;
+    if (fieldPlacementActive) {
+      setFieldPlacementActive(false);
+      return;
+    }
+    const visible = getMostVisiblePageIndex(viewerHostRef.current);
+    if (visible != null) setCurrentPageIndex(visible);
+    setFieldPlacementActive(true);
+    setTextBoxRequest(null);
+    if (annotationTool !== 'SELECT') setAnnotationTool('SELECT');
+  }, [canAuthorPdf, mode, fieldPlacementActive, annotationTool]);
+
+  // Escape disarms the armed 1-click field/text tools (same as Exercise core).
+  useEffect(() => {
+    if (!canAuthorPdf || !fieldPlacementActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFieldPlacementActive(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canAuthorPdf, fieldPlacementActive]);
+
+  useEffect(() => {
+    if (!canAuthorPdf || annotationTool !== 'TEXT_BOX') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"], [data-slate-editor]')) return;
+      handleTextToolDisarm();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canAuthorPdf, annotationTool, handleTextToolDisarm]);
+
+  // VIEW is text-only: never leave the field-placement layer armed there, and
+  // disarm authoring tools when the card becomes read-only / preview role changes.
+  useEffect(() => {
+    if (mode === 'VIEW' && fieldPlacementActive) setFieldPlacementActive(false);
+  }, [mode, fieldPlacementActive]);
+
+  useEffect(() => {
+    if (canAuthorPdf) return;
+    setFieldPlacementActive(false);
+    setAnnotationTool((prev) => (prev === 'TEXT_BOX' ? 'SELECT' : prev));
+  }, [canAuthorPdf]);
 
   const handleAnnotationStyleChange = useCallback((tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>, style: Partial<AnnotationStyle>) => {
     setAnnotationStyles((prev) => ({
@@ -552,42 +737,83 @@ export function InteractivePdfCard({
   }, []);
 
   const persistTimeoutRef = useRef<number | null>(null);
+  const pendingFieldsRef = useRef<PdfExerciseField[] | null>(null);
+  const fieldsPersistInFlightRef = useRef(false);
+  const fieldsPersistDirtyRef = useRef(false);
+  const fieldsPersistFlushRef = useRef<() => void>(() => {});
+
+  const flushPersistFields = useCallback(async () => {
+    if (previewRole !== 'CONTENT_MANAGER') return; // transient preview
+    if (!document?.id || !exerciseId) return;
+    if (fieldsPersistInFlightRef.current) {
+      fieldsPersistDirtyRef.current = true;
+      return;
+    }
+    const nextFields = pendingFieldsRef.current;
+    if (!nextFields) return;
+    pendingFieldsRef.current = null;
+    fieldsPersistInFlightRef.current = true;
+    fieldsPersistDirtyRef.current = false;
+    try {
+      const sentDtos = buildFieldSaveDtos(nextFields, knownServerFieldIdsRef.current);
+      const { fields: saved, version } = await enqueuePersist(() =>
+        pdfExerciseDocumentApi.replaceFields(
+          exerciseId, document.id, sentDtos, documentVersionRef.current,
+        ),
+      );
+      if (version != null) documentVersionRef.current = version;
+      const fieldIdMap = buildIdReconciliationMap(sentDtos, saved);
+      knownServerFieldIdsRef.current = serverIdSetFromResponse(saved);
+      if (Object.keys(fieldIdMap).length > 0) {
+        const mapped = remapFieldIdsInPlace(fieldsRef.current, fieldIdMap);
+        fieldsRef.current = mapped;
+        setLocalFields(mapped);
+        if (pendingFieldsRef.current) {
+          pendingFieldsRef.current = remapFieldIdsInPlace(pendingFieldsRef.current, fieldIdMap);
+        }
+        setSelectedFieldId((prev) => (prev ? (fieldIdMap[prev] ?? prev) : prev));
+        fillReconcileRef.current(fieldIdMap);
+        historyTransformRef.current((snapshot) => ({
+          fields: remapFieldIdsInPlace(snapshot.fields, fieldIdMap),
+          annotations: snapshot.annotations,
+        }));
+      }
+      // Only publish this response when no newer local edit is already queued
+      // (see annotations flush above for the cache-sync contract).
+      if (pendingFieldsRef.current == null) {
+        updateCachedDocument(document.id, {
+          fields: saved,
+          ...(version != null ? { version } : {}),
+        });
+        queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
+        if (document.id) queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, document.id) });
+      }
+      setPersistError(null);
+    } catch (err) {
+      setPersistError(getPdfSaveErrorMessage(err, 'Ошибка сохранения'));
+    } finally {
+      fieldsPersistInFlightRef.current = false;
+      if (pendingFieldsRef.current || fieldsPersistDirtyRef.current) {
+        fieldsPersistDirtyRef.current = false;
+        fieldsPersistFlushRef.current();
+      }
+    }
+  }, [document, exerciseId, queryClient, previewRole, enqueuePersist, updateCachedDocument]);
+
+  useEffect(() => {
+    fieldsPersistFlushRef.current = () => { void flushPersistFields(); };
+  }, [flushPersistFields]);
+
   const schedulePersist = useCallback((nextFields: PdfExerciseField[]) => {
     if (previewRole !== 'CONTENT_MANAGER') return; // transient preview
     if (!document?.id || !exerciseId) return;
+    pendingFieldsRef.current = nextFields;
     if (persistTimeoutRef.current) window.clearTimeout(persistTimeoutRef.current);
     persistTimeoutRef.current = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const fieldDtos = nextFields.map((f, idx) => ({
-            id: f.id,
-            pageIndex: f.pageIndex,
-            sortOrder: idx,
-            x: f.rect.x,
-            y: f.rect.y,
-            width: f.rect.width,
-            height: f.rect.height,
-            fieldType: formTypeToDtoFieldType(f.type),
-            name: f.name,
-            required: f.required,
-            readOnly: f.readOnly,
-            value: f.value == null || f.value === '' ? null : String(f.value),
-            fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-            textColor: f.textColor ?? '#000000',
-            correctAnswers: serializeCorrectAnswers(f.correctAnswers),
-            caseSensitive: !!f.caseSensitive,
-            exactMatch: !!f.exactMatch,
-          }));
-          await pdfExerciseDocumentApi.replaceFields(exerciseId, document.id, fieldDtos as unknown as import('../../../content-studio/exercises/api/pdfExerciseDocument.api').PdfExerciseFieldDto[]);
-          queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.list(exerciseId) });
-          if (document.id) queryClient.invalidateQueries({ queryKey: pdfDocumentKeys.detail(exerciseId, document.id) });
-          setPersistError(null);
-        } catch (err) {
-          setPersistError(err instanceof Error ? err.message : 'Ошибка сохранения');
-        }
-      })();
+      persistTimeoutRef.current = null;
+      fieldsPersistFlushRef.current();
     }, 450);
-  }, [document, exerciseId, queryClient, previewRole]);
+  }, [document, exerciseId, previewRole]);
 
   useEffect(() => () => { if (persistTimeoutRef.current) window.clearTimeout(persistTimeoutRef.current); }, []);
 
@@ -634,6 +860,7 @@ export function InteractivePdfCard({
     applyFieldsRef.current = applyFields;
     applyAnnotationsRef.current = applyAnnotations;
     historyResetRef.current = historyResetEntry;
+    historyTransformRef.current = editorHistory.transformSnapshots;
   });
 
   const handleSelectField = useCallback((fieldId: string | null) => {
@@ -641,30 +868,45 @@ export function InteractivePdfCard({
     setSelectedFieldId(fieldId);
   }, [previewRole]);
 
-  // ── DESIGN field editing (reuses same semantics as editorReducer: only in DESIGN, only CONTENT_MANAGER)
+  // ── Field editing (same semantics as editorReducer: CONTENT_MANAGER only;
+  // DESIGN creation/move/resize/delete + author-interactive FILL move/resize/delete)
   const handleFieldAdd = useCallback((field: import('../../../pdf-form/model/types').PdfExerciseField) => {
-    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (!canAuthorPdf || mode !== 'DESIGN') return;
     const prev = fieldsRef.current;
     if (prev.some((f) => f.id === field.id)) return;
     applyFieldsRef.current([...prev, field]);
     setSelectedFieldId(field.id);
-  }, [previewRole, mode]);
+  }, [canAuthorPdf, mode]);
 
   const handleFieldDelete = useCallback((fieldId: string) => {
-    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (!canAuthorPdf || mode === 'VIEW') return;
     applyFieldsRef.current(fieldsRef.current.filter((f) => f.id !== fieldId));
     setSelectedFieldId((prev) => (prev === fieldId ? null : prev));
-  }, [previewRole, mode]);
+  }, [canAuthorPdf, mode]);
 
   const handleFieldMove = useCallback((fieldId: string, rect: import('../../../pdf-form/model/types').PdfRect) => {
-    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (!canAuthorPdf || mode === 'VIEW') return;
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, rect } : f)));
-  }, [previewRole, mode]);
+  }, [canAuthorPdf, mode]);
 
   const handleFieldResize = useCallback((fieldId: string, rect: import('../../../pdf-form/model/types').PdfRect) => {
-    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (!canAuthorPdf || mode === 'VIEW') return;
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, rect } : f)));
-  }, [previewRole, mode]);
+  }, [canAuthorPdf, mode]);
+
+  const handlePageDimensionsChange = useCallback((
+    pageIndex: number,
+    width: number,
+    height: number,
+    bounds?: import('../../../pdf-form/model/types').PdfPageBounds,
+  ) => {
+    pageDimensionsRef.current[pageIndex] = {
+      x: bounds?.x ?? 0,
+      y: bounds?.y ?? 0,
+      width: bounds?.width ?? width,
+      height: bounds?.height ?? height,
+    };
+  }, []);
 
   // ── DESIGN auto-detect (same surface contract as InteractiveImageCard) ──
   // Candidates await explicit confirmation (non-null = dialog open). The user
@@ -791,33 +1033,112 @@ export function InteractivePdfCard({
 
   // Fill support for expanded mode — reuse existing engine
   const fill = usePdfFormFill({ fields });
-  const [currentPageIndex, setCurrentPageIndex] = useState(0);
+  useEffect(() => {
+    fillReconcileRef.current = fill.reconcileFieldIds;
+  }, [fill.reconcileFieldIds]);
   useEffect(() => { setCurrentPageIndex(0); }, [document?.id]);
   const effectivePageCount = effectivePageIndices.length > 0 ? effectivePageIndices.length : (visiblePdf?.numPages ?? 0);
   useEffect(() => {
     if (currentPageIndex >= effectivePageCount && effectivePageCount > 0) setCurrentPageIndex(effectivePageCount - 1);
   }, [effectivePageCount, currentPageIndex]);
+  const handlePageChange = useCallback((nextPage: number) => {
+    if (effectivePageCount <= 0) return;
+    const clamped = Math.max(0, Math.min(nextPage, effectivePageCount - 1));
+    setCurrentPageIndex(clamped);
+  }, [effectivePageCount]);
 
+  const fillSetFieldValue = fill.setFieldValue;
   const handleFillValueChange = useCallback((fieldId: string, value: string | boolean) => {
-    fill.setFieldValue(fieldId, value as unknown as import('../../../pdf-form/model/fillTypes').FieldValue);
-  }, [fill]);
+    fillSetFieldValue(fieldId, value as unknown as import('../../../pdf-form/model/fillTypes').FieldValue);
+  }, [fillSetFieldValue]);
+  const fillSetActiveFieldId = fill.setActiveFieldId;
+  const fillFocusField = fill.focusField;
+  const handleClearActiveField = useCallback(() => {
+    fillSetActiveFieldId(null);
+  }, [fillSetActiveFieldId]);
+
+  // Target page for programmatic placement in the scrollable embed: prefer the
+  // page with the largest visible area in the actual scroll container, then a
+  // selected field's page, then the logical currentPageIndex (never blindly 0).
+  const resolveTargetSourcePageIndex = useCallback((): number => {
+    const clampLogical = (index: number): number => {
+      if (effectivePageIndices.length === 0) return 0;
+      return Math.max(0, Math.min(index, effectivePageIndices.length - 1));
+    };
+    const visible = getMostVisiblePageIndex(viewerHostRef.current);
+    if (visible != null) {
+      const logical = clampLogical(visible);
+      return effectivePageIndices[logical] ?? 0;
+    }
+    if (selectedFieldId) {
+      const selected = fieldsRef.current.find((f) => f.id === selectedFieldId);
+      if (selected) {
+        const relative = effectivePageIndices.indexOf(selected.pageIndex);
+        if (relative >= 0) return effectivePageIndices[relative] ?? 0;
+      }
+    }
+    const logical = clampLogical(currentPageIndex);
+    return effectivePageIndices[logical] ?? effectivePageIndices[0] ?? 0;
+  }, [effectivePageIndices, selectedFieldId, currentPageIndex]);
+
+  // Focus a newly placed field in FILL mode once its input is mounted.
+  useEffect(() => {
+    const id = pendingFillFocusRef.current;
+    if (!id || mode !== 'FILL') return;
+    if (!fields.some((f) => f.id === id)) return;
+    pendingFillFocusRef.current = null;
+    fillSetActiveFieldId(id);
+    fillFocusField(id);
+  }, [fields, mode, fillSetActiveFieldId, fillFocusField]);
+
+  // + Поле one-click placement (parity with PdfEditorCore.handleFieldPlaceAtPoint)
+  const handleFieldPlaceAtPoint = useCallback((pageIndex: number, point: PdfPoint) => {
+    if (!canAuthorPdf || mode === 'VIEW' || !fieldPlacementActive) return;
+    const width = 160;
+    const height = 18;
+    const dims = pageDimensionsRef.current[pageIndex];
+    const bounds = dims && dims.width > 0 && dims.height > 0
+      ? { x: dims.x ?? 0, y: dims.y ?? 0, width: dims.width, height: dims.height }
+      : null;
+    const rawRect = { x: point.x, y: point.y - height / 2, width, height };
+    const rect = bounds ? clampRectToPage(rawRect, bounds, 0) : rawRect;
+    const field: PdfExerciseField = {
+      id: crypto.randomUUID(),
+      name: `field_${crypto.randomUUID().slice(0, 8)}`,
+      type: 'TEXT',
+      pageIndex,
+      rect,
+      value: '',
+      required: false,
+      readOnly: false,
+      fontSize: DEFAULT_PDF_FIELD_FONT_SIZE_PT,
+      textColor: '#000000',
+    };
+    const prev = fieldsRef.current;
+    if (prev.some((f) => f.id === field.id)) return;
+    applyFieldsRef.current([...prev, field]);
+    setSelectedFieldId(field.id);
+    // + Поле is strictly one-shot: place once, then disarm.
+    setFieldPlacementActive(false);
+    if (mode === 'FILL') {
+      pendingFillFocusRef.current = field.id;
+      fillSetActiveFieldId(field.id);
+    }
+  }, [canAuthorPdf, mode, fieldPlacementActive, fillSetActiveFieldId]);
 
   // Instant TEXT_BOX creation: every toolbar click is a new command identity
   // (fresh nonce) that appends an independent draft — never a singleton.
-  // The tool stays armed like PENCIL/BRUSH (commit only clears the transient
-  // request); disarm happens on explicit tool switch, last-draft Escape, or
-  // mode change, so repeated Тт clicks keep working.
+  // Target page comes from the live scroll viewport so the box is visible.
   const handleTextBoxInstantCreate = useCallback(() => {
-    if (mode !== 'FILL') return;
-    // Fall back to the first page while the PDF is still loading: the draft
-    // then appears as soon as the page viewport mounts (no silent dead click).
-    const sourcePageIndex = effectivePageIndices[currentPageIndex] ?? effectivePageIndices[0] ?? 0;
+    if (!canAuthorPdf || mode === 'VIEW') return;
+    const sourcePageIndex = resolveTargetSourcePageIndex();
+    setFieldPlacementActive(false);
     setTextBoxRequest({
       nonce: (textBoxNonceRef.current += 1),
       pageIndex: sourcePageIndex,
     });
     setAnnotationTool('TEXT_BOX');
-  }, [mode, effectivePageIndices, currentPageIndex]);
+  }, [canAuthorPdf, mode, resolveTargetSourcePageIndex]);
 
   const handleAnnotationCommit = useCallback((ann: PdfAnnotation) => {
     handleAnnotationAdd(ann);
@@ -959,6 +1280,25 @@ export function InteractivePdfCard({
               onZoomReset={handleZoomReset}
               meta={
                 <>
+                  {canAuthorPdf && (
+                    <PdfQuickCreateTools
+                      mode={mode}
+                      annotationTool={annotationTool}
+                      onAnnotationToolChange={handleTextToolToggle}
+                      onFieldPlacementToggle={handleFieldPlacementToggle}
+                      fieldPlacementActive={fieldPlacementActive}
+                    />
+                  )}
+                  {effectivePageCount > 1 && (
+                    <PdfPageNavigation
+                      pageCount={effectivePageCount}
+                      currentPage={currentPageIndex}
+                      onPageChange={handlePageChange}
+                    />
+                  )}
+                  {(canAuthorPdf || effectivePageCount > 1) && (
+                    <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+                  )}
                   {mode === 'DESIGN' && (
                     <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>Перетащите для создания поля</Typography>
                   )}
@@ -1022,7 +1362,7 @@ export function InteractivePdfCard({
             </Alert>
           )}
           <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', bgcolor: 'background.paper', display: 'flex' }}>
-            <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', display: 'flex' }}>
+            <Box ref={viewerHostRef} className="nodrag nopan" sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', display: 'flex' }}>
               <PdfViewer
                 pdf={visiblePdf}
                 fields={fields}
@@ -1035,10 +1375,10 @@ export function InteractivePdfCard({
                 onPageChange={setCurrentPageIndex}
                 onFieldSelect={handleSelectField}
                 onFieldValueChange={STABLE_NOOP}
-                onFieldAdd={mode === 'DESIGN' && previewRole === 'CONTENT_MANAGER' ? handleFieldAdd : STABLE_NOOP}
-                onFieldDelete={mode === 'DESIGN' && previewRole === 'CONTENT_MANAGER' ? handleFieldDelete : STABLE_NOOP}
-                onFieldMove={mode === 'DESIGN' && previewRole === 'CONTENT_MANAGER' ? handleFieldMove : STABLE_NOOP}
-                onFieldResize={mode === 'DESIGN' && previewRole === 'CONTENT_MANAGER' ? handleFieldResize : STABLE_NOOP}
+                onFieldAdd={canAuthorPdf && mode === 'DESIGN' ? handleFieldAdd : STABLE_NOOP}
+                onFieldDelete={canAuthorPdf && mode !== 'VIEW' ? handleFieldDelete : STABLE_NOOP}
+                onFieldMove={canAuthorPdf && mode !== 'VIEW' ? handleFieldMove : STABLE_NOOP}
+                onFieldResize={canAuthorPdf && mode !== 'VIEW' ? handleFieldResize : STABLE_NOOP}
                 onOpenAnswerSettings={handleOpenAnswerSettings}
                 onTabNavigation={STABLE_NOOP}
                 fillValues={fill.values}
@@ -1047,9 +1387,11 @@ export function InteractivePdfCard({
                 onFillFieldFocus={fill.setActiveFieldId}
                 onFillTabKey={fill.handleTabKey}
                 onFillSetFieldRef={fill.setFieldRef}
-                onFillClearActiveField={() => { fill.setActiveFieldId(null); }}
+                onFillClearActiveField={handleClearActiveField}
+                onPageDimensionsChange={handlePageDimensionsChange}
+                authorInteractiveFields={canAuthorPdf && mode === 'FILL'}
                 zoom={zoom}
-                textLayer={textLayer}
+                textLayer={canFetchTextLayerNow ? textLayer : null}
                 annotationTool={annotationTool}
                 onAnnotationAdd={handleAnnotationCommit}
                 onAnnotationUpdate={handleAnnotationUpdate}
@@ -1058,6 +1400,9 @@ export function InteractivePdfCard({
                 eraserRadiusPx={eraserRadiusPx}
                 placementRequest={textBoxRequest}
                 onPlacementCancel={handleTextBoxCancel}
+                onTextToolDisarm={canAuthorPdf ? handleTextToolDisarm : undefined}
+                fieldPlacementActive={canAuthorPdf && mode !== 'VIEW' && fieldPlacementActive}
+                onFieldPlaceAtPoint={canAuthorPdf && mode !== 'VIEW' ? handleFieldPlaceAtPoint : undefined}
                 nightMode={pdfNight.enabled}
               />
             </Box>
@@ -1197,11 +1542,23 @@ export function InteractivePdfCard({
       : { width: '100%', height: 'calc(100vh - 124px)', minHeight: 480, maxHeight: 'calc(100vh - 124px)', maxWidth: 'none' as const }
     : {};
   const collapsedOverrides = !pinned && collapsed ? { height: 56, minHeight: 56, maxHeight: 56 } : {};
+  const focusCardForNonControlPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Keep lesson-editor hotkeys aimed at the PDF surface, not the canvas:
+    // capture phase runs even when a PDF widget stops propagation. Native
+    // controls (inputs/buttons/contenteditable) keep their own focus.
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.('input, textarea, select, button, [contenteditable="true"], [role="button"], [role="menuitem"], a')) return;
+    e.currentTarget.focus({ preventScroll: true });
+  };
 
   return (
     <Box
       data-interactive-pdf-card={block.id}
-      sx={{ ...outerCardSx, ...pinnedOverrides, ...collapsedOverrides }}
+      className="nodrag nopan nowheel"
+      tabIndex={-1}
+      onPointerDownCapture={focusCardForNonControlPointer}
+      onPointerUpCapture={focusCardForNonControlPointer}
+      sx={{ ...outerCardSx, ...pinnedOverrides, ...collapsedOverrides, outline: 'none' }}
     >
       {/* Header — integrated, no dark panel */}
       <Box
@@ -1357,3 +1714,5 @@ export function InteractivePdfCard({
     </Box>
   );
 }
+
+export const InteractivePdfCard = memo(InteractivePdfCardInner);

@@ -52,7 +52,7 @@ export function useEditorHistory(
   });
   // Destructure stable callbacks: the useHistory result object is a fresh
   // literal every render, so depending on it would destabilize our callbacks.
-  const { push, undo: historyUndo, redo: historyRedo, resetTo, canUndo, canRedo } = history;
+  const { push, undo: historyUndo, redo: historyRedo, resetTo, canUndo, canRedo, transform } = history;
 
   // Last committed/restored snapshot: identical commits (e.g. a field click
   // without movement) are skipped so undo never hits a no-op step.
@@ -119,6 +119,14 @@ export function useEditorHistory(
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [historyUndo, historyRedo, applyRestore]);
 
+  const transformSnapshots = useCallback(
+    (transformFn: (document: EditorDocumentSnapshot) => EditorDocumentSnapshot) => {
+      lastRef.current = transformFn(lastRef.current);
+      transform?.(transformFn);
+    },
+    [transform],
+  );
+
   return {
     canUndo,
     canRedo,
@@ -126,5 +134,6 @@ export function useEditorHistory(
     undo,
     redo,
     reset,
+    transformSnapshots,
   };
 }

@@ -32,6 +32,7 @@ export type PdfAnnotationColor =
   | '#22c55e'
   | '#3b82f6'
   | '#a855f7'
+  | '#FFFFFF'
   | string;
 
 export interface PdfAnnotation {
@@ -77,6 +78,7 @@ export const ANNOTATION_COLORS: { value: string; label: string }[] = [
   { value: '#22c55e', label: 'Green' },
   { value: '#3b82f6', label: 'Blue' },
   { value: '#a855f7', label: 'Purple' },
+  { value: '#FFFFFF', label: 'White (#FFFFFF)' },
 ];
 
 export const ANNOTATION_WIDTHS = {

@@ -20,11 +20,21 @@ import ru.ildar.schoolpoint.user.repository.UserRepository;
  * <ul>
  *   <li>PostgreSQL (Testcontainers 16-alpine, singleton per test suite, or
  *       fallback to localhost:5432/schoolpoint_test when Docker is unavailable)</li>
- *   <li>Flyway migrations executed automatically</li>
+ *   <li>Database schema initialized from the canonical
+ *       {@code backend/db/bootstrap/schema_baseline.sql} followed by the
+ *       post-baseline Flyway migrations via
+ *       {@link ru.ildar.schoolpoint.support.container.PostgresSchemaBaseline}</li>
  *   <li>{@code @SpringBootTest} + MockMvc + JSON {@code ObjectMapper}</li>
  *   <li>{@code @Transactional} rollback between tests</li>
  *   <li>Shared helpers ({@link TestUserFactory}, {@link IdentityTestHelper})</li>
  * </ul>
+ *
+ * <p>The historical Flyway chain V1..V229/V2024_12_* cannot be replayed on a clean
+ * database (V125, V205, V224/V2024_12_03_01 drift); therefore PostgreSQL tests must
+ * use the baseline artifact. When a new migration is added after the baseline,
+ * register it in {@code PostgresSchemaBaseline.POST_BASELINE_MIGRATIONS} (or
+ * regenerate the baseline artifact as documented in
+ * {@code backend/db/bootstrap/README.md}). Never edit applied historical migrations.
  *
  * <p>Extend this class for any integration test that needs real PostgreSQL,
  * real JWT authentication, and real RBAC enforcement.

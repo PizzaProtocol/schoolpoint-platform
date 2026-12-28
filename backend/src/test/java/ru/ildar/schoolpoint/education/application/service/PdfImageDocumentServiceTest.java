@@ -158,7 +158,7 @@ class PdfImageDocumentServiceTest {
                 UUID.randomUUID(), 1, 0, 10, 10, 50, 20, "TEXT", "f1",
                 false, false, null, null, null, null, null, null);
 
-        assertThatThrownBy(() -> service.bulkReplaceFields(EXERCISE_ID, docId, List.of(field), USER_ID))
+        assertThatThrownBy(() -> service.bulkReplaceFields(EXERCISE_ID, docId, List.of(field), USER_ID, null))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("pageIndex");
     }

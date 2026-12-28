@@ -198,3 +198,56 @@ describe('RESIZE_FIELD regression (spec 15 tests)', () => {
     expect(next).toBe(s);
   });
 });
+
+// ── E1.7: drag-create vs resize minimum equality ──
+
+const E17_PAGE_W = 612;
+const E17_PAGE_H = 792;
+
+it('E1.7: drag-create and resize produce identical minimum (20×8)', () => {
+  // drag-create equivalent: a 5×5 field added via ADD_FIELD gets clamped to MIN_FIELD_WIDTH × MIN_FIELD_HEIGHT
+  const dragRect = { x: 50, y: 50, width: 5, height: 5 };
+  let dragState = { ...INITIAL_STATE, mode: 'DESIGN', fields: [], selectedFieldId: null, pageDimensions: { 0: { width: E17_PAGE_W, height: E17_PAGE_H } } } as unknown as EditorState;
+  dragState = editorReducer(dragState, { type: 'ADD_FIELD', field: { ...makeField({ id: 'drag' }), rect: dragRect } });
+
+  // resize equivalent: same field resized down to 5×5
+  const resizeField = makeField({ id: 'resize', rect: { x: 50, y: 50, width: 100, height: 40 } });
+  let resizeState = { ...INITIAL_STATE, mode: 'DESIGN', fields: [resizeField], selectedFieldId: 'resize', pageDimensions: { 0: { width: E17_PAGE_W, height: E17_PAGE_H } } } as unknown as EditorState;
+  resizeState = editorReducer(resizeState, { type: 'RESIZE_FIELD', fieldId: 'resize', rect: { x: 50, y: 50, width: 5, height: 5 } });
+
+  const created = dragState.fields.find(f => f.id === 'drag')!.rect;
+  const resized = resizeState.fields.find(f => f.id === 'resize')!.rect;
+
+  // Both clamp to the same minimum
+  expect(created.width).toBe(MIN_FIELD_WIDTH);
+  expect(created.height).toBe(MIN_FIELD_HEIGHT);
+  expect(resized.width).toBe(MIN_FIELD_WIDTH);
+  expect(resized.height).toBe(MIN_FIELD_HEIGHT);
+
+  // Key AC: drag-create and resize give identical dimensions
+  expect(created).toMatchObject({ width: resized.width, height: resized.height });
+});
+
+it('E1.7: boundary — exactly MIN_FIELD_WIDTH × MIN_FIELD_HEIGHT passes unchanged', () => {
+  const field = makeField({ id: 'boundary', rect: { x: 50, y: 50, width: MIN_FIELD_WIDTH, height: MIN_FIELD_HEIGHT } });
+  let state = { ...INITIAL_STATE, mode: 'DESIGN', fields: [field], selectedFieldId: 'boundary', pageDimensions: { 0: { width: E17_PAGE_W, height: E17_PAGE_H } } } as unknown as EditorState;
+  state = editorReducer(state, { type: 'RESIZE_FIELD', fieldId: 'boundary', rect: { x: 50, y: 50, width: MIN_FIELD_WIDTH, height: MIN_FIELD_HEIGHT } });
+  expect(state.fields[0].rect.width).toBe(MIN_FIELD_WIDTH);
+  expect(state.fields[0].rect.height).toBe(MIN_FIELD_HEIGHT);
+});
+
+it('E1.7: boundary — MIN_FIELD_WIDTH - 1 clamps up to MIN_FIELD_WIDTH', () => {
+  const field = makeField({ id: 'minus1', rect: { x: 50, y: 50, width: 100, height: 40 } });
+  let state = { ...INITIAL_STATE, mode: 'DESIGN', fields: [field], selectedFieldId: 'minus1', pageDimensions: { 0: { width: E17_PAGE_W, height: E17_PAGE_H } } } as unknown as EditorState;
+  state = editorReducer(state, { type: 'RESIZE_FIELD', fieldId: 'minus1', rect: { x: 50, y: 50, width: MIN_FIELD_WIDTH - 1, height: MIN_FIELD_HEIGHT } });
+  expect(state.fields[0].rect.width).toBe(MIN_FIELD_WIDTH);
+  expect(state.fields[0].rect.height).toBe(MIN_FIELD_HEIGHT);
+});
+
+it('E1.7: boundary — MIN_FIELD_HEIGHT - 1 clamps up to MIN_FIELD_HEIGHT', () => {
+  const field = makeField({ id: 'h-minus1', rect: { x: 50, y: 50, width: 100, height: 40 } });
+  let state = { ...INITIAL_STATE, mode: 'DESIGN', fields: [field], selectedFieldId: 'h-minus1', pageDimensions: { 0: { width: E17_PAGE_W, height: E17_PAGE_H } } } as unknown as EditorState;
+  state = editorReducer(state, { type: 'RESIZE_FIELD', fieldId: 'h-minus1', rect: { x: 50, y: 50, width: MIN_FIELD_WIDTH, height: MIN_FIELD_HEIGHT - 1 } });
+  expect(state.fields[0].rect.width).toBe(MIN_FIELD_WIDTH);
+  expect(state.fields[0].rect.height).toBe(MIN_FIELD_HEIGHT);
+});

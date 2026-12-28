@@ -135,6 +135,33 @@ public class PdfExerciseFieldEntity {
         this(pdfDocument, pageIndex, sortOrder, x, y, width, height, fieldType, name, required, readOnly, null, null, null);
     }
 
+    /**
+     * Applies field attributes to this entity in place, preserving {@code id} and {@code pdfDocument}.
+     * Used by diff-based upsert so existing records keep their server-generated UUID.
+     */
+    public void applyFrom(Integer pageIndex, Integer sortOrder,
+                          Double x, Double y, Double width, Double height,
+                          String fieldType, String name, Boolean required, Boolean readOnly,
+                          String value, Integer fontSize, String textColor,
+                          String correctAnswers, Boolean caseSensitive, Boolean exactMatch) {
+        this.pageIndex = Objects.requireNonNull(pageIndex, "pageIndex must not be null");
+        this.sortOrder = Objects.requireNonNull(sortOrder, "sortOrder must not be null");
+        this.x = Objects.requireNonNull(x, "x must not be null");
+        this.y = Objects.requireNonNull(y, "y must not be null");
+        this.width = Objects.requireNonNull(width, "width must not be null");
+        this.height = Objects.requireNonNull(height, "height must not be null");
+        this.fieldType = Objects.requireNonNull(fieldType, "fieldType must not be null");
+        this.name = name;
+        this.required = required;
+        this.readOnly = readOnly;
+        this.value = value;
+        this.fontSize = fontSize;
+        this.textColor = textColor;
+        this.correctAnswers = correctAnswers;
+        this.caseSensitive = caseSensitive != null ? caseSensitive : false;
+        this.exactMatch = exactMatch != null ? exactMatch : false;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();

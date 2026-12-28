@@ -6,8 +6,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.lang.NonNull;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.lifecycle.Startables;
 
 /**
  * PostgreSQL test database configuration with automatic fallback.
@@ -22,6 +20,12 @@ import org.testcontainers.lifecycle.Startables;
  * database {@code schoolpoint_test} instead. The fallback location can be
  * overridden with the system properties {@code test.datasource.url},
  * {@code test.datasource.username} and {@code test.datasource.password}.
+ *
+ * <p>Before the Spring context starts, the target database is initialized from
+ * {@code backend/db/bootstrap/schema_baseline.sql} plus the post-baseline
+ * migrations (see {@link PostgresSchemaBaseline}). Spring Boot's own Flyway
+ * auto-configuration is disabled in the {@code testcontainers} test profile so
+ * that the non-reproducible historical V1..V229 chain is not replayed.
  *
  * <p>Usage in integration test:
  * <pre>{@code
@@ -59,20 +63,28 @@ public class PostgreSqlContainerConfiguration {
 
         @Override
         public void initialize(@NonNull ConfigurableApplicationContext context) {
+            String jdbcUrl;
+            String username;
+            String password;
             if (POSTGRES != null) {
-                TestPropertyValues.of(
-                    "spring.datasource.url=" + POSTGRES.getJdbcUrl(),
-                    "spring.datasource.username=" + POSTGRES.getUsername(),
-                    "spring.datasource.password=" + POSTGRES.getPassword()
-                ).applyTo(context.getEnvironment());
+                jdbcUrl = POSTGRES.getJdbcUrl();
+                username = POSTGRES.getUsername();
+                password = POSTGRES.getPassword();
             } else {
-                TestPropertyValues.of(
-                    "spring.datasource.url=" + localProperty("test.datasource.url",
-                        "jdbc:postgresql://localhost:5432/schoolpoint_test"),
-                    "spring.datasource.username=" + localProperty("test.datasource.username", "postgres"),
-                    "spring.datasource.password=" + localProperty("test.datasource.password", "")
-                ).applyTo(context.getEnvironment());
+                jdbcUrl = localProperty("test.datasource.url",
+                        "jdbc:postgresql://localhost:5432/schoolpoint_test");
+                username = localProperty("test.datasource.username", "postgres");
+                password = localProperty("test.datasource.password", "");
             }
+
+            PostgresSchemaBaseline.initializeIfNeeded(jdbcUrl, username, password);
+
+            TestPropertyValues.of(
+                    "spring.datasource.url=" + jdbcUrl,
+                    "spring.datasource.username=" + username,
+                    "spring.datasource.password=" + password,
+                    "spring.flyway.enabled=false"
+            ).applyTo(context.getEnvironment());
         }
 
         private static String localProperty(String key, String defaultValue) {

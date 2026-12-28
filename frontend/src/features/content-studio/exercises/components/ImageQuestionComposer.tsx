@@ -27,6 +27,7 @@ import {
   isValidPdfAnnotation,
 } from '../../../pdf-form/model/annotationTypes';
 import { arePdfFieldsSemanticallyEqual } from '../../../pdf-form/model/arePdfFieldsEqual';
+import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
 import { withTextBoxColor, withTextBoxFontSize } from '../../../pdf-form/model/textBoxLogic';
 import { TextBoxStyleControls } from '../../../pdf-form/components/TextBoxStyleControls';
 import { detectFieldsFromImageBytes, clampImageRect } from '../../../pdf-form/api/detectorClient';
@@ -126,7 +127,7 @@ export interface ImageQuestionComposerProps {
   exerciseId: number;
   existingDocument?: PdfExerciseDocumentDto | null;
   onSaveDraft: (draft: ImageExerciseDraft) => Promise<void>;
-  onSaveExisting?: (documentId: string, fields: PdfExerciseField[], annotations: PdfAnnotation[]) => Promise<void>;
+  onSaveExisting?: (documentId: string, fields: PdfExerciseField[], annotations: PdfAnnotation[], expectedVersion?: number | null) => Promise<void>;
 }
 
 export function ImageQuestionComposer({
@@ -193,6 +194,10 @@ export function ImageQuestionComposer({
   const objectUrlRef = useRef<string | null>(null);
 
   const isEditingExisting = existingDocument != null;
+  const currentVersionRef = useRef<number | null>(existingDocument?.version ?? null);
+  useEffect(() => {
+    if (existingDocument) currentVersionRef.current = existingDocument.version ?? null;
+  }, [existingDocument]);
 
   const currentFieldsRef = useRef(currentFields);
   useEffect(() => {
@@ -506,6 +511,7 @@ export function ImageQuestionComposer({
     setDetectError(null);
     setSaveError(null);
     setDetectCandidates(null);
+    currentVersionRef.current = null;
     historyReset({ fields: [], annotations: [] });
     setIsSaving(false);
     setComposerMode('DESIGN');
@@ -549,6 +555,7 @@ export function ImageQuestionComposer({
         setImageWidth(fetched.imageWidth ?? decoded.width);
         setImageHeight(fetched.imageHeight ?? decoded.height);
         setFileName(fetched.title || docId);
+        currentVersionRef.current = fetched.version ?? currentVersionRef.current;
         setCurrentFields((fetched.fields ?? []).map(mapDtoToField));
         setCurrentAnnotations(toImageAnnotations(fetched.annotations ?? []));
         historyReset({
@@ -573,23 +580,27 @@ export function ImageQuestionComposer({
   useEffect(() => {
     if (!open || !imageBuffer || !fileName) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       setIsLoadingText(true);
       setTextError(null);
       try {
-        const layer = await fetchTextLayer(new Uint8Array(imageBuffer), fileName);
+        const layer = await fetchTextLayer(new Uint8Array(imageBuffer), fileName, {
+          signal: controller.signal,
+        });
         if (!cancelled) setTextLayer(layer);
       } catch (err) {
-        if (!cancelled) {
-          setTextLayer(null);
-          setTextError(err instanceof Error ? err.message : 'Не удалось распознать текст');
-        }
+        if (cancelled) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setTextLayer(null);
+        setTextError(err instanceof Error ? err.message : 'Не удалось распознать текст');
       } finally {
         if (!cancelled) setIsLoadingText(false);
       }
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [open, imageBuffer, fileName]);
 
@@ -743,14 +754,20 @@ export function ImageQuestionComposer({
       try {
         if (bufferChanged && imageBuffer) {
           const file = new File([imageBuffer], fileName ?? 'image.png', { type: mimeType });
-          await pdfExerciseDocumentApi.updateDocumentFile(
+          const updatedDoc = await pdfExerciseDocumentApi.updateDocumentFile(
             exerciseId, existingDocument.id, file, 1, null, 'IMAGE',
           );
+          if (updatedDoc?.version != null) currentVersionRef.current = updatedDoc.version;
         }
-        await onSaveExisting(existingDocument.id, fieldsToSave, annotationsToSave);
+        await onSaveExisting(
+          existingDocument.id, fieldsToSave, annotationsToSave, currentVersionRef.current,
+        );
         handleClose();
       } catch (err) {
-        setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения');
+        if (err && typeof err === 'object' && typeof (err as { currentVersion?: unknown }).currentVersion === 'number') {
+          currentVersionRef.current = (err as { currentVersion: number }).currentVersion;
+        }
+        setSaveError(getPdfSaveErrorMessage(err, 'Ошибка сохранения'));
       } finally {
         setIsSaving(false);
       }
@@ -775,7 +792,7 @@ export function ImageQuestionComposer({
       await onSaveDraft(draft);
       handleClose();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения изображения');
+      setSaveError(getPdfSaveErrorMessage(err, 'Ошибка сохранения изображения'));
     } finally {
       setIsSaving(false);
     }

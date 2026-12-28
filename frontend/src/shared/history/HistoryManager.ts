@@ -134,6 +134,30 @@ export class HistoryManager<T> {
     return this.getState();
   }
 
+  transformSnapshots(transform: (document: T) => T): void {
+    this.current = transform(this.current);
+    this.past = this.past.map((entry) => ({
+      ...entry,
+      before: transform(entry.before),
+      after: transform(entry.after),
+    }));
+    this.future = this.future.map((entry) => ({
+      ...entry,
+      before: transform(entry.before),
+      after: transform(entry.after),
+    }));
+    if (this.pendingDebounceEntry) {
+      this.pendingDebounceEntry = {
+        ...this.pendingDebounceEntry,
+        before: transform(this.pendingDebounceEntry.before),
+        after: transform(this.pendingDebounceEntry.after),
+      };
+    }
+    if (this.transactionStart != null) {
+      this.transactionStart = transform(this.transactionStart);
+    }
+  }
+
   /** Drop all history. Safe to call on lesson/question switch. */
   clear(): HistoryState<T> {
     this.clearDebounceTimer();

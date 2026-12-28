@@ -1,30 +1,32 @@
 import React, { useReducer, useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { EditorMode, EditorState, PdfExerciseField, PdfExerciseFieldType } from '../model/types';
+import type { EditorMode, EditorState, PdfExerciseField, PdfExerciseFieldType, PdfIdReconciliationRequest } from '../model/types';
 import type { TextLayerResponse } from '../api/textLayerClient';
-import type { AnnotationStyle, AnnotationTool, PdfAnnotation } from '../model/annotationTypes';
-import { INITIAL_STATE } from '../model/types';
+import type { AnnotationStyle, AnnotationTool, PdfAnnotation, PdfPoint } from '../model/annotationTypes';
+import { INITIAL_STATE, DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 import { editorReducer } from '../model/editorReducer';
 import { usePdfHistory } from '../hooks/usePdfHistory';
 import { usePdfFormFill } from '../hooks/usePdfFormFill';
 import { arePdfFieldsSemanticallyEqual } from '../model/arePdfFieldsEqual';
 import { arePdfAnnotationsEqual } from '../model/arePdfAnnotationsEqual';
-import { detectFieldsFromPdfBytes } from '../api/detectorClient';
 import { serializePdf, createDownloadBlob } from '../pdf/pdfSerializer';
 import { mergePdfBuffersSelected } from '../pdf/pdfMerger';
 import { getNextTabTarget } from '../model/tabNavigation';
 import { PdfToolbar } from './PdfToolbar';
 import { PdfViewer } from './PdfViewer';
 import type { TextBoxPlacementRequest } from './PdfTextAnnotationLayer';
-import { withTextBoxFontSize, withTextBoxColor } from '../model/textBoxLogic';
+import { withTextBoxFontSize, withTextBoxColor, textBoxFramePdf, textBoxExtentPdf } from '../model/textBoxLogic';
+import { clampRectToPage } from '../pdf/pdfCoordinates';
 import { PdfFieldProperties } from './PdfFieldProperties';
 import { PdfPreviewDialog } from './PdfPreviewDialog';
 import { AddPagesDialog } from './AddPagesDialog';
-import { Box, Alert, Snackbar } from '@mui/material';
+import { PdfSuggestionActionsBar } from './PdfSuggestionOverlay';
+import { Box, Alert, Button, Snackbar } from '@mui/material';
 import { ThemeProvider as MuiThemeProvider, useTheme } from '@mui/material/styles';
 import { buildPdfShellTheme } from '../model/pdfShellTheme';
 import { usePdfTheme } from '../hooks/usePdfTheme';
 import { usePdfNightMode } from '../hooks/usePdfNightMode';
+import { usePdfDetectionSuggestions } from '../hooks/usePdfDetectionSuggestions';
 import { ConfirmDialog } from '../../../shared/design-system/components/ConfirmDialog';
 
 /**
@@ -90,8 +92,13 @@ export interface PdfEditorCoreProps {
   /** Called when PDF bytes change due to add pages merge. Parent should reload pdf proxy. */
   onPdfBytesChange?: (buffer: ArrayBuffer, pageCount: number) => void | Promise<void>;
   onFieldsChange?: (fields: PdfExerciseField[]) => void;
+  onAnnotationsChange?: (annotations: PdfAnnotation[]) => void;
+  /** Non-blocking warning from AcroForm extraction (E1.5). */
+  extractionError?: string | null;
   onSourcePageIndicesChange?: (indices: number[] | null) => void;
   onRuntimeSliceChange?: (slice: PdfEditorRuntimeSlice) => void;
+  /** One-shot server-id reconciliation (RECONCILE_IDS + fill values remap). */
+  idReconciliation?: PdfIdReconciliationRequest | null;
   /**
    * External state adoption (Lesson conflict-reload path): when defined, the
    * core dispatches `SET_FIELDS` / `SET_ANNOTATIONS` iff the value differs
@@ -139,8 +146,11 @@ export function PdfEditorCore({
   textLayer,
   onPdfBytesChange,
   onFieldsChange,
+  onAnnotationsChange,
+  extractionError,
   onSourcePageIndicesChange,
   onRuntimeSliceChange,
+  idReconciliation,
   externalFields,
   externalAnnotations,
   toolbarHidden = false,
@@ -187,7 +197,7 @@ export function PdfEditorCore({
   );
 
   const [exportError, setExportError] = useState<string | null>(null);
-  const [isDetecting, setIsDetecting] = useState(false);
+  const [replaceSuggestionsConfirmOpen, setReplaceSuggestionsConfirmOpen] = useState(false);
   const [deletePageConfirmOpen, setDeletePageConfirmOpen] = useState(false);
   const [pendingDeletePageIndex, setPendingDeletePageIndex] = useState<number | null>(null);
   const [isAddingPages, setIsAddingPages] = useState(false);
@@ -245,6 +255,10 @@ export function PdfEditorCore({
   }, [state.fields, onFieldsChange]);
 
   useEffect(() => {
+    onAnnotationsChange?.(state.annotations);
+  }, [state.annotations, onAnnotationsChange]);
+
+  useEffect(() => {
     onSourcePageIndicesChange?.(state.sourcePageIndices);
   }, [state.sourcePageIndices, onSourcePageIndicesChange]);
 
@@ -282,6 +296,48 @@ export function PdfEditorCore({
   });
 
   const fill = usePdfFormFill({ fields: state.fields });
+  const { reconcileFieldIds } = fill;
+
+  const detection = usePdfDetectionSuggestions({
+    pdf,
+    existingFields: state.fields,
+    dispatch,
+    onError: setExportError,
+  });
+  const {
+    isDetecting,
+    suggestedFields,
+    suggestedLines,
+    detectMessage,
+    applyNotice,
+    hasSuggestions,
+    detect,
+    acceptField,
+    rejectField,
+    acceptAll,
+    acceptPage,
+    acceptLine,
+    clearSuggestions,
+    replaceNonAcroForm,
+    dismissApplyNotice,
+    clearDetectMessage,
+  } = detection;
+
+  // Apply server-generated IDs after persistence (fields + annotations + undo/redo snapshots + fill values).
+  useEffect(() => {
+    if (!idReconciliation) return;
+    const fieldIdMap = idReconciliation.fieldIdMap ?? {};
+    const annotationIdMap = idReconciliation.annotationIdMap ?? {};
+    const hasFieldMap = Object.keys(fieldIdMap).length > 0;
+    const hasAnnotationMap = Object.keys(annotationIdMap).length > 0;
+    if (!hasFieldMap && !hasAnnotationMap) return;
+    if (hasFieldMap) reconcileFieldIds(fieldIdMap);
+    dispatch({
+      type: 'RECONCILE_IDS',
+      fieldIdMap: hasFieldMap ? fieldIdMap : undefined,
+      annotationIdMap: hasAnnotationMap ? annotationIdMap : undefined,
+    });
+  }, [idReconciliation, reconcileFieldIds]);
 
   const handleFillValueChange = useCallback(
     (fieldId: string, value: string | boolean) => {
@@ -296,7 +352,9 @@ export function PdfEditorCore({
   const handleModeChange = useCallback((nextMode: EditorMode) => {
     if (readOnly) return;
     dispatch({ type: 'SET_MODE', mode: nextMode });
-  }, [readOnly]);
+    dismissApplyNotice();
+    if (nextMode === 'FILL') clearDetectMessage();
+  }, [readOnly, dismissApplyNotice, clearDetectMessage]);
 
   const handleFieldSelect = useCallback((fieldId: string | null) => {
     dispatch({ type: 'SELECT_FIELD', fieldId });
@@ -323,8 +381,10 @@ export function PdfEditorCore({
   }, []);
 
   const handleFieldResize = useCallback((fieldId: string, rect: { x: number; y: number; width: number; height: number }) => {
-    dispatch({ type: 'RESIZE_FIELD', fieldId, rect });
-  }, []);
+    // Author FILL resize uses UPDATE_FIELD_RECT (allowed outside DESIGN);
+    // DESIGN keeps the historical RESIZE_FIELD contract.
+    dispatch({ type: mode === 'FILL' ? 'UPDATE_FIELD_RECT' : 'RESIZE_FIELD', fieldId, rect });
+  }, [mode]);
 
   const handleFieldRename = useCallback((fieldId: string, name: string) => {
     dispatch({ type: 'RENAME_FIELD', fieldId, name });
@@ -348,7 +408,8 @@ export function PdfEditorCore({
   // request); disarm happens on explicit tool switch, last-draft Escape, or
   // mode change, so repeated Тт clicks keep working.
   const [textBoxRequest, setTextBoxRequest] = useState<TextBoxPlacementRequest | null>(null);
-  const textBoxNonceRef = useRef(0);
+  const [fieldPlacementActive, setFieldPlacementActive] = useState(false);
+  const pendingFillFocusRef = useRef<string | null>(null);
 
   const handleAnnotationCommit = useCallback((annotation: PdfAnnotation) => {
     dispatch({ type: 'ADD_ANNOTATION', annotation });
@@ -416,22 +477,147 @@ export function PdfEditorCore({
   }, [state.annotations, selectedTextBoxId]);
 
   const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
+    if (readOnly) return;
     if (tool === 'TEXT_BOX') {
-      if (mode !== 'DESIGN') return;
-      const effective = state.sourcePageIndices ?? Array.from({ length: Math.max(state.totalPages, 1) }, (_, i) => i);
-      // Fall back to the first page while the PDF is still loading: the draft
-      // then appears as soon as the page viewport mounts (no silent dead click).
-      const sourcePageIndex = effective[state.currentPageIndex] ?? effective[0] ?? 0;
-      setTextBoxRequest({
-        nonce: (textBoxNonceRef.current += 1),
-        pageIndex: sourcePageIndex,
-      });
-      dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'TEXT_BOX' });
+      // Toggle the 1-click text tool (works in VIEW / FILL / DESIGN). A second
+      // click on «Т» turns it off and returns normal field input.
+      const nextTool: AnnotationTool = state.annotationTool === 'TEXT_BOX' ? 'SELECT' : 'TEXT_BOX';
+      setTextBoxRequest(null);
+      setFieldPlacementActive(false);
+      dispatch({ type: 'SET_ANNOTATION_TOOL', tool: nextTool });
       return;
     }
     if (tool !== 'SELECT') setTextBoxRequest(null);
+    if (tool === 'SELECT') setFieldPlacementActive(false);
     dispatch({ type: 'SET_ANNOTATION_TOOL', tool });
-  }, [mode, state.sourcePageIndices, state.totalPages, state.currentPageIndex]);
+  }, [state.annotationTool, readOnly]);
+
+  const handleTextToolDisarm = useCallback(() => {
+    if (state.annotationTool !== 'TEXT_BOX') return;
+    setTextBoxRequest(null);
+    dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
+  }, [state.annotationTool]);
+
+  const handleFieldPlacementToggle = useCallback(() => {
+    if (readOnly) return;
+    if (fieldPlacementActive) {
+      setFieldPlacementActive(false);
+      return;
+    }
+    setFieldPlacementActive(true);
+    setTextBoxRequest(null);
+    if (state.annotationTool !== 'SELECT') {
+      dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
+    }
+  }, [readOnly, fieldPlacementActive, state.annotationTool]);
+
+  useEffect(() => {
+    if (!fieldPlacementActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setFieldPlacementActive(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fieldPlacementActive]);
+
+  // VIEW is text-only: never leave the field-placement layer armed there.
+  useEffect(() => {
+    if (mode === 'VIEW' && fieldPlacementActive) setFieldPlacementActive(false);
+  }, [mode, fieldPlacementActive]);
+
+  // Escape disarms the armed 1-click text tool when no inline editor owns the key.
+  useEffect(() => {
+    if (readOnly || state.annotationTool !== 'TEXT_BOX') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"], [data-slate-editor]')) return;
+      handleTextToolDisarm();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [readOnly, state.annotationTool, handleTextToolDisarm]);
+
+  // Focus a newly accepted suggestion field in FILL mode as soon as it exists.
+  const focusFillField = useCallback((fieldId: string) => {
+    fill.setActiveFieldId(fieldId);
+    fill.focusField(fieldId);
+    const input = document.querySelector<HTMLInputElement>(`input[data-field-id="${fieldId}"], [data-field-id="${fieldId}"] input`);
+    if (input && document.activeElement !== input) input.focus();
+  }, [fill.setActiveFieldId, fill.focusField]);
+
+  useEffect(() => {
+    const id = pendingFillFocusRef.current;
+    if (!id || mode !== 'FILL') return;
+    if (!state.fields.some((f) => f.id === id)) return;
+    pendingFillFocusRef.current = null;
+    focusFillField(id);
+  }, [state.fields, mode, focusFillField]);
+
+  const handleFieldPlaceAtPoint = useCallback((pageIndex: number, point: PdfPoint) => {
+    if (readOnly || !fieldPlacementActive) return;
+    const width = 160;
+    const height = 18;
+    const dims = state.pageDimensions[pageIndex];
+    const bounds = dims && dims.width > 0 && dims.height > 0
+      ? { x: dims.x ?? 0, y: dims.y ?? 0, width: dims.width, height: dims.height }
+      : null;
+    const rawRect = { x: point.x, y: point.y - height / 2, width, height };
+    const rect = bounds ? clampRectToPage(rawRect, bounds, 0) : rawRect;
+    const field: PdfExerciseField = {
+      id: crypto.randomUUID(),
+      name: `field_${crypto.randomUUID().slice(0, 8)}`,
+      type: 'TEXT',
+      pageIndex,
+      rect,
+      value: '',
+      required: false,
+      readOnly: false,
+      fontSize: DEFAULT_PDF_FIELD_FONT_SIZE_PT,
+      textColor: '#000000',
+    };
+    dispatch({ type: 'ADD_FIELD', field, allowInAnyMode: true });
+    // + Поле is strictly one-shot: place once, then disarm.
+    setFieldPlacementActive(false);
+    if (mode === 'FILL') {
+      pendingFillFocusRef.current = field.id;
+      fill.setActiveFieldId(field.id);
+    }
+  }, [readOnly, fieldPlacementActive, state.pageDimensions, mode, fill.setActiveFieldId]);
+
+  const handleMakeFieldFromText = useCallback(() => {
+    if (readOnly || !selectedTextBox) return;
+    const anchor = selectedTextBox.points?.[0];
+    if (!anchor) return;
+    const fontSize = selectedTextBox.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT;
+    const extent = textBoxExtentPdf(selectedTextBox.text ?? '', fontSize);
+    const frame = textBoxFramePdf(selectedTextBox);
+    const height = Math.max(frame?.height ?? extent.height, 16);
+    const width = Math.max(frame?.width ?? extent.width, 40);
+    const rectRaw = frame
+      ? { x: frame.x, y: frame.y - frame.height, width: frame.width, height: frame.height }
+      : { x: anchor.x, y: anchor.y - height, width, height };
+    const dims = state.pageDimensions[selectedTextBox.pageIndex];
+    const bounds = dims && dims.width > 0 && dims.height > 0
+      ? { x: dims.x ?? 0, y: dims.y ?? 0, width: dims.width, height: dims.height }
+      : null;
+    const rect = bounds ? clampRectToPage(rectRaw, bounds, 0) : rectRaw;
+    const field: PdfExerciseField = {
+      id: crypto.randomUUID(),
+      name: `field_${crypto.randomUUID().slice(0, 8)}`,
+      type: 'TEXT',
+      pageIndex: selectedTextBox.pageIndex,
+      rect,
+      value: '',
+      required: false,
+      readOnly: false,
+      fontSize,
+      textColor: selectedTextBox.color,
+    };
+    dispatch({ type: 'CONVERT_TEXT_BOX_TO_FIELD', annotationId: selectedTextBox.id, field });
+    setSelectedTextBoxId(null);
+  }, [readOnly, selectedTextBox, state.pageDimensions]);
 
   const handleAnnotationStyleChange = useCallback((tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>, style: Partial<AnnotationStyle>) => {
     dispatch({ type: 'SET_ANNOTATION_STYLE', tool, style });
@@ -441,8 +627,20 @@ export function PdfEditorCore({
     dispatch({ type: 'SET_ERASER_SIZE', radiusPx });
   }, []);
 
-  const handlePageDimensionsChange = useCallback((pageIndex: number, width: number, height: number) => {
-    dispatch({ type: 'SET_PAGE_DIMENSIONS', pageIndex, width, height });
+  const handlePageDimensionsChange = useCallback((
+    pageIndex: number,
+    width: number,
+    height: number,
+    bounds?: import('../model/types').PdfPageBounds,
+  ) => {
+    dispatch({
+      type: 'SET_PAGE_DIMENSIONS',
+      pageIndex,
+      width: bounds?.width ?? width,
+      height: bounds?.height ?? height,
+      x: bounds?.x ?? 0,
+      y: bounds?.y ?? 0,
+    });
   }, []);
 
   const handleTabNavigation = useCallback((currentFieldId: string | null, shiftKey: boolean) => {
@@ -456,34 +654,22 @@ export function PdfEditorCore({
     }
   }, [state.fields]);
 
-  const handleDetectFields = useCallback(async () => {
-    try {
-      setIsDetecting(true);
-      setExportError(null);
-
-      const pdfBytes = await pdf.getData();
-      const detectedFields = await detectFieldsFromPdfBytes(pdfBytes);
-
-      if (detectedFields.length === 0) {
-        setExportError('No fillable fields detected in this document.');
-        return;
-      }
-
-      dispatch({ type: 'SET_FIELDS', fields: detectedFields });
-      dispatch({ type: 'SET_MODE', mode: 'DESIGN' });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Detection failed';
-      setExportError(msg);
-    } finally {
-      setIsDetecting(false);
+  const handleSuggestionFieldAccept = useCallback((fieldId: string) => {
+    acceptField(fieldId);
+    if (mode === 'FILL') {
+      pendingFillFocusRef.current = fieldId;
+      focusFillField(fieldId);
     }
-  }, [pdf]);
+  }, [acceptField, mode, focusFillField]);
+
+  const handleDetectFields = detect;
 
   const handleSaveFillable = useCallback(async () => {
     try {
       setExportError(null);
       const snapshot = {
         fields: structuredClone(state.fields),
+        annotations: structuredClone(state.annotations),
         sourcePageIndices: state.sourcePageIndices,
       };
       const data = await serializePdf(
@@ -496,13 +682,14 @@ export function PdfEditorCore({
       const msg = err instanceof Error ? err.message : 'Export failed';
       setExportError(msg);
     }
-  }, [pdf, state.fields, state.sourcePageIndices]);
+  }, [pdf, state.fields, state.annotations, state.sourcePageIndices]);
 
   const handleSaveFlatten = useCallback(async () => {
     try {
       setExportError(null);
       const snapshot = {
         fields: structuredClone(state.fields),
+        annotations: structuredClone(state.annotations),
         sourcePageIndices: state.sourcePageIndices,
       };
       const data = await serializePdf(
@@ -515,7 +702,7 @@ export function PdfEditorCore({
       const msg = err instanceof Error ? err.message : 'Flatten failed';
       setExportError(msg);
     }
-  }, [pdf, state.fields, state.sourcePageIndices]);
+  }, [pdf, state.fields, state.annotations, state.sourcePageIndices]);
 
   const handleDeletePageRequest = useCallback((sourcePageIndex: number) => {
     // Structural lock: no parallel delete while pages are being added.
@@ -657,6 +844,7 @@ export function PdfEditorCore({
     try {
       const snapshot = {
         fields: structuredClone(state.fields),
+        annotations: structuredClone(state.annotations),
         sourcePageIndices: state.sourcePageIndices,
       };
       const data = await serializePdf(
@@ -678,7 +866,7 @@ export function PdfEditorCore({
         setIsPreviewGenerating(false);
       }
     }
-  }, [pdf, state.fields, state.sourcePageIndices]);
+  }, [pdf, state.fields, state.annotations, state.sourcePageIndices]);
 
   const handlePreviewClose = useCallback(() => {
     // Increment generation to invalidate any in-flight preview generation
@@ -737,8 +925,8 @@ export function PdfEditorCore({
         currentPage={state.currentPageIndex}
         onPageChange={(p) => dispatch({ type: 'SET_CURRENT_PAGE', pageIndex: p })}
         fieldsCount={state.fields.length}
-        isDetecting={surfaceActions ? isDetecting : undefined}
-        onDetectFields={surfaceActions ? handleDetectFields : undefined}
+        isDetecting={mode !== 'VIEW' && surfaceActions && !readOnly ? isDetecting : undefined}
+        onDetectFields={mode !== 'VIEW' && surfaceActions && !readOnly ? handleDetectFields : undefined}
         sourcePageIndices={state.sourcePageIndices}
         onDeletePage={surfaceActions && !isAddingPages ? handleDeletePageRequest : undefined}
         onAddPages={surfaceActions ? handleAddPagesTrigger : undefined}
@@ -749,7 +937,7 @@ export function PdfEditorCore({
         onZoomOut={handleZoomOut}
         onZoomReset={handleZoomReset}
         annotationTool={state.annotationTool}
-        onAnnotationToolChange={handleAnnotationToolChange}
+        onAnnotationToolChange={readOnly ? undefined : handleAnnotationToolChange}
         annotationStyles={state.annotationStyles}
         onAnnotationStyleChange={handleAnnotationStyleChange}
         eraserRadiusPx={state.eraserRadiusPx}
@@ -758,6 +946,12 @@ export function PdfEditorCore({
         onTextBoxFontSizeChange={handleTextBoxFontSizeChange}
         textBoxColor={effectiveTextBoxColor}
         onTextBoxColorChange={handleTextBoxColorChange}
+        onFieldPlacementToggle={readOnly || mode === 'VIEW' ? undefined : handleFieldPlacementToggle}
+        fieldPlacementActive={!readOnly && mode !== 'VIEW' && fieldPlacementActive}
+        showTextTool={!readOnly}
+        canMakeFieldFromText={!readOnly && mode !== 'VIEW' && selectedTextBox != null}
+        onMakeFieldFromText={readOnly || mode === 'VIEW' ? undefined : handleMakeFieldFromText}
+        hasSelectedTextBox={selectedTextBox != null}
         pdfThemePreference={pdfTheme.preference}
         onPdfThemePreferenceChange={pdfTheme.setPreference}
         pdfNightMode={pdfNight.enabled}
@@ -773,8 +967,61 @@ export function PdfEditorCore({
           onChange={handleAddPagesFileSelected}
         />
       )}
+      {extractionError && (
+        <Alert severity="warning" sx={{ m: 2 }}>
+          Не удалось автоматически извлечь поля AcroForm: {extractionError}. Можно создать поля вручную или запустить автодетект.
+        </Alert>
+      )}
       {exportError && (
         <Alert severity="error" sx={{ m: 2 }}>{exportError}</Alert>
+      )}
+      {mode !== 'VIEW' && detectMessage && (
+        <Alert
+          severity="info"
+          data-testid="pdf-detect-message"
+          onClose={clearDetectMessage}
+          sx={{ mx: 2, mt: 1 }}
+        >
+          {detectMessage}
+        </Alert>
+      )}
+      {mode !== 'VIEW' && surfaceActions && !readOnly
+        && state.fields.length === 0
+        && !extractionError
+        && !hasSuggestions
+        && !detectMessage
+        && !isDetecting && (
+        <Alert severity="info" data-testid="pdf-detect-cta" sx={{ mx: 2, mt: 1 }}>
+          В документе нет готовых полей. Нажмите «Найти поля», чтобы обнаружить линии, ячейки таблиц, скобки и точки вставки.
+        </Alert>
+      )}
+      {mode !== 'VIEW' && applyNotice && (
+        <Alert
+          severity="success"
+          data-testid="pdf-detect-applied"
+          sx={{ mx: 2, mt: 1 }}
+          action={mode !== 'FILL' ? (
+            <Button size="small" color="inherit" onClick={() => handleModeChange('FILL')}>
+              Перейти к заполнению
+            </Button>
+          ) : undefined}
+        >
+          Поля добавлены в документ.
+        </Alert>
+      )}
+      {mode !== 'VIEW' && hasSuggestions && (
+        <PdfSuggestionActionsBar
+          fieldCount={suggestedFields.length}
+          lineCount={suggestedLines.length}
+          pageFieldCount={suggestedFields.filter((f) => f.pageIndex === state.currentPageIndex).length}
+          pageLineCount={suggestedLines.filter((line) => line.page === state.currentPageIndex).length}
+          currentPageIndex={state.currentPageIndex}
+          onAddPage={() => acceptPage(state.currentPageIndex)}
+          onAddAll={acceptAll}
+          onClear={clearSuggestions}
+          onReplaceNonAcroForm={() => setReplaceSuggestionsConfirmOpen(true)}
+          onGoToFill={mode !== 'FILL' ? () => handleModeChange('FILL') : undefined}
+        />
       )}
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         <Box
@@ -812,7 +1059,7 @@ export function PdfEditorCore({
             onFillClearActiveField={() => fill.setActiveFieldId(null)}
             zoom={zoom}
             onPageDimensionsChange={handlePageDimensionsChange}
-            annotationTool={state.annotationTool}
+            annotationTool={readOnly ? 'SELECT' : state.annotationTool}
             onAnnotationAdd={handleAnnotationCommit}
             onAnnotationUpdate={handleAnnotationUpdate}
             onAnnotationDelete={handleAnnotationDelete}
@@ -821,8 +1068,17 @@ export function PdfEditorCore({
             placementRequest={textBoxRequest}
             onPlacementCancel={handleTextBoxCancel}
             onTextBoxSelectionChange={handleTextBoxSelectionChange}
+            onTextToolDisarm={readOnly ? undefined : handleTextToolDisarm}
+            fieldPlacementActive={!readOnly && mode !== 'VIEW' && fieldPlacementActive}
+            onFieldPlaceAtPoint={readOnly ? undefined : handleFieldPlaceAtPoint}
+            authorInteractiveFields={mode === 'FILL' && !readOnly}
             nightMode={pdfNight.enabled}
             textLayer={textLayer ?? null}
+            suggestedFields={mode === 'VIEW' ? [] : suggestedFields}
+            suggestedLines={mode === 'VIEW' ? [] : suggestedLines}
+            onSuggestionFieldAccept={handleSuggestionFieldAccept}
+            onSuggestionFieldReject={rejectField}
+            onSuggestionLineAccept={acceptLine}
           />
         </Box>
 
@@ -861,6 +1117,20 @@ export function PdfEditorCore({
         );
       })()}
 
+      {surfaceActions && (
+        <ConfirmDialog
+          open={replaceSuggestionsConfirmOpen}
+          title="Заменить автонайденные поля?"
+          message={`Все поля, кроме импортированных из AcroForm, будут заменены на ${suggestedFields.length} найденных. Действие можно отменить через Undo.`}
+          confirmLabel="Заменить"
+          confirmColor="primary"
+          onConfirm={() => {
+            replaceNonAcroForm();
+            setReplaceSuggestionsConfirmOpen(false);
+          }}
+          onCancel={() => setReplaceSuggestionsConfirmOpen(false)}
+        />
+      )}
       {surfaceActions && (
         <PdfPreviewDialog
           open={previewOpen}

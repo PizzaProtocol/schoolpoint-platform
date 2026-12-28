@@ -1,46 +1,56 @@
-import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '@xyflow/react';
-import { Box } from '@mui/material';
+import { Box, Skeleton } from '@mui/material';
 import { useEditorBlocks, useEditorStore } from '../model/editorStore';
 import { useQuestion } from '../../content-studio/questions/hooks/useQuestions';
 import { InteractivePdfCard } from '../blocks/question-reference/InteractivePdfCard';
 import { InteractiveImageCard } from '../blocks/question-reference/InteractiveImageCard';
 import { QuestionReferenceCard } from '../blocks/question-reference/QuestionReferenceBlock';
 import { usePdfCardState, usePdfCardStateOptional } from './PdfCardStateContext';
+import { LessonEditorContext } from './LessonEditorContext';
 import type { QuestionReferenceBlock } from '../model/types';
 import type { ReactFlowState } from '@xyflow/react';
 
-function useViewportTrigger(enabled: boolean) {
-  // Subscribe to viewport changes only for anchor-mode & unpinned cards.
-  // Pinned cards return stable null so they never rerender on pan/zoom/resize.
-  return useStore((s: ReactFlowState) =>
-    enabled ? (s as unknown as { viewport: { x: number; y: number; zoom: number } }).viewport : null,
-  );
+interface AnchorRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
-function PdfCardWrapper({
+function useViewportTransform(enabled: boolean): readonly [number, number, number] | null {
+  // React Flow v12 stores the viewport as `transform: [x, y, zoom]`.
+  // `useStore` with a primitive/tuple selector re-renders on every pan/zoom;
+  // pinned cards return stable `null` so they never subscribe to the viewport.
+  return useStore((s: ReactFlowState) => (enabled ? s.transform : null));
+}
+
+function anchorAttrForKind(kind: 'pdf' | 'image'): string {
+  return kind === 'image' ? 'data-interactive-image-anchor' : 'data-interactive-pdf-anchor';
+}
+
+const PdfCardWrapper = memo(function PdfCardWrapper({
   block,
+  kind,
+  exerciseId,
+  points,
   pinnedAreaEl,
   overlayEl,
 }: {
   block: QuestionReferenceBlock;
+  kind: 'pdf' | 'image';
+  exerciseId: number;
+  points: number | null;
   pinnedAreaEl: HTMLDivElement | null;
   overlayEl: HTMLDivElement | null;
 }): ReactNode {
-  const { data: question } = useQuestion(block.data.questionId);
-  const version = question?.currentVersion ?? question?.publishedVersion;
-  const points = version?.points ?? null;
-  const exerciseId = question?.exerciseId ?? null;
-  const isInteractivePdf = version?.questionType === 'INTERACTIVE_PDF' && exerciseId != null;
-  // Phase 9 M4: same overlay slot for interactive images (shared pin/collapse/drag state).
-  const isInteractiveImage = version?.questionType === 'INTERACTIVE_IMAGE' && exerciseId != null;
-  const interactiveKind = isInteractivePdf ? 'pdf' : isInteractiveImage ? 'image' : null;
-  const anchorAttr = interactiveKind === 'image' ? 'data-interactive-image-anchor' : 'data-interactive-pdf-anchor';
-
   const { pinned, collapsed, togglePinned, toggleCollapsed, position, positionMode, setPosition } = usePdfCardState(block.id);
   const deleteBlock = useEditorStore((s) => s.deleteBlock);
+  const editorCtx = useContext(LessonEditorContext);
+  const storeReadOnly = useEditorStore((s) => s.readOnly);
+  const readOnly = editorCtx ? editorCtx.readOnly : storeReadOnly;
   // Canonical canvas position (editorStore.document.blocks[].position). Overlay
   // cards are NOT React Flow nodes — a pure x/y commit («Переместить наверх»)
   // never resizes the anchor, so ResizeObserver never fires and the card would
@@ -53,17 +63,15 @@ function PdfCardWrapper({
     deleteBlock(block.id);
   }, [deleteBlock, block.id]);
   // Pinned cards must not subscribe to viewport — their flex layout is outside ReactFlow
-  const viewport = useViewportTrigger(!pinned);
-  const viewportRef = useRef(viewport);
-  useEffect(() => {
-    viewportRef.current = viewport;
-  }, [viewport]);
+  const transform = useViewportTransform(!pinned);
+  const viewport = transform
+    ? { x: transform[0], y: transform[1], zoom: transform[2] }
+    : null;
+  const anchorAttr = anchorAttrForKind(kind);
   const cardRef = useRef<HTMLDivElement>(null);
-  const [anchorRect, setAnchorRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-  const anchorRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
-  useEffect(() => {
-    anchorRectRef.current = anchorRect;
-  }, [anchorRect]);
+  const [anchorRect, setAnchorRect] = useState<AnchorRect | null>(null);
+  const anchorRectRef = useRef<AnchorRect | null>(null);
+  const anchorRafRef = useRef<number | null>(null);
   const isFree = positionMode === 'free' && position != null;
   const [isDragging, setIsDragging] = useState(false);
   const dragStateRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
@@ -77,62 +85,110 @@ function PdfCardWrapper({
     const next = { left: rect.left - overlayRect.left, top: rect.top - overlayRect.top, width: rect.width, height: rect.height };
     const prev = anchorRectRef.current;
     if (prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.height === next.height) return;
+    anchorRectRef.current = next;
     setAnchorRect(next);
   }, [block.id, overlayEl, anchorAttr]);
 
-  // Track anchor only when in anchor mode and not pinned — observer setup (not recreated on viewport pan/zoom)
+  // Measure after the browser has applied the React Flow viewport transform /
+  // scroll layout for the current frame (measuring synchronously in an effect
+  // can read the previous transform and leave the overlay stale).
+  const scheduleAnchorUpdate = useCallback(() => {
+    if (anchorRafRef.current != null) return;
+    anchorRafRef.current = window.requestAnimationFrame(() => {
+      anchorRafRef.current = null;
+      updateAnchorRect();
+    });
+  }, [updateAnchorRect]);
+
+  const cancelScheduledAnchorUpdate = useCallback(() => {
+    if (anchorRafRef.current != null) {
+      window.cancelAnimationFrame(anchorRafRef.current);
+      anchorRafRef.current = null;
+    }
+  }, []);
+
+  // Track anchor only when in anchor mode and not pinned.
   useEffect(() => {
     if (pinned || isFree) {
+      cancelScheduledAnchorUpdate();
+      anchorRectRef.current = null;
       setAnchorRect(null);
       return;
     }
     if (!overlayEl) return;
     let ro: ResizeObserver | null = null;
     let rafId: number | null = null;
-    let onResize: (() => void) | null = null;
     let attempts = 0;
+    let mutationObserver: MutationObserver | null = null;
     const MAX_ATTEMPTS = 60; // ~1s at 60fps
+    const cleanupListeners = () => {
+      if (ro) {
+        ro.disconnect();
+        ro = null;
+      }
+      window.removeEventListener('resize', scheduleAnchorUpdate);
+      window.removeEventListener('scroll', scheduleAnchorUpdate, true);
+      if (mutationObserver) {
+        mutationObserver.disconnect();
+        mutationObserver = null;
+      }
+    };
+    const attachToAnchor = (anchor: HTMLElement) => {
+      if (rafId != null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      scheduleAnchorUpdate();
+      ro = new ResizeObserver(() => scheduleAnchorUpdate());
+      ro.observe(anchor);
+      ro.observe(overlayEl);
+      window.addEventListener('resize', scheduleAnchorUpdate);
+      window.addEventListener('scroll', scheduleAnchorUpdate, true);
+    };
     const tryAttach = () => {
       const anchor = document.querySelector(`[${anchorAttr}="${block.id}"]`) as HTMLElement | null;
       if (!anchor) {
-        if (attempts++ < MAX_ATTEMPTS) rafId = window.requestAnimationFrame(tryAttach);
+        if (attempts++ < MAX_ATTEMPTS) {
+          rafId = window.requestAnimationFrame(tryAttach);
+        } else {
+          rafId = null;
+          // Anchor may mount late (node projection / question cache race):
+          // keep watching the canvas subtree instead of giving up forever.
+          const root = overlayEl.parentElement ?? document.body;
+          if (root && typeof MutationObserver !== 'undefined') {
+            mutationObserver = new MutationObserver(() => {
+              const lateAnchor = document.querySelector(`[${anchorAttr}="${block.id}"]`) as HTMLElement | null;
+              if (lateAnchor) {
+                cleanupListeners();
+                attachToAnchor(lateAnchor);
+              }
+            });
+            mutationObserver.observe(root, { childList: true, subtree: true });
+          }
+        }
         return;
       }
-      onResize = updateAnchorRect;
-      onResize();
-      ro = new ResizeObserver(onResize);
-      ro.observe(anchor);
-      ro.observe(overlayEl);
-      window.addEventListener('resize', onResize);
+      attachToAnchor(anchor);
     };
     tryAttach();
     return () => {
       if (rafId != null) window.cancelAnimationFrame(rafId);
-      if (ro) ro.disconnect();
-      if (onResize) window.removeEventListener('resize', onResize);
+      cleanupListeners();
+      cancelScheduledAnchorUpdate();
     };
-  }, [block.id, pinned, isFree, overlayEl, updateAnchorRect, anchorAttr]);
+  }, [block.id, pinned, isFree, overlayEl, anchorAttr, scheduleAnchorUpdate, cancelScheduledAnchorUpdate]);
 
-  // Viewport pan/zoom — recalc anchor offset without recreating observer
+  // Viewport pan/zoom — recalc anchor offset after the viewport transform lands.
   useEffect(() => {
     if (pinned || isFree || !overlayEl) return;
-    updateAnchorRect();
-  }, [viewport, pinned, isFree, overlayEl, updateAnchorRect]);
+    scheduleAnchorUpdate();
+  }, [transform, pinned, isFree, overlayEl, scheduleAnchorUpdate]);
 
   // Follow canonical block.position (commitMoveToTop / setBlockPositions).
-  // rAF: React Flow applies node.position on the next paint after the store
-  // commit — measuring in the same tick would read the old DOM rect.
   useEffect(() => {
-    if (pinned || isFree || !overlayEl) return;
-    if (blockPos == null) return;
-    let raf = 0;
-    raf = window.requestAnimationFrame(() => {
-      updateAnchorRect();
-    });
-    return () => {
-      if (raf != null) window.cancelAnimationFrame(raf);
-    };
-  }, [blockPos?.x, blockPos?.y, pinned, isFree, overlayEl, updateAnchorRect]);
+    if (pinned || isFree || !overlayEl || !blockPos) return;
+    scheduleAnchorUpdate();
+  }, [blockPos, pinned, isFree, overlayEl, scheduleAnchorUpdate]);
 
   // Clamp helper — header must remain accessible (uses overlayEl ref, no query)
   const clampPosition = useCallback((x: number, y: number): { x: number; y: number } => {
@@ -171,9 +227,9 @@ function PdfCardWrapper({
     if (isFree && position) {
       originX = position.x;
       originY = position.y;
-    } else if (anchorRect) {
-      originX = anchorRect.left;
-      originY = anchorRect.top;
+    } else if (anchorRectRef.current) {
+      originX = anchorRectRef.current.left;
+      originY = anchorRectRef.current.top;
     } else {
       // fallback to current card position if measurable
       const cardRect = cardRef.current?.getBoundingClientRect();
@@ -188,9 +244,9 @@ function PdfCardWrapper({
     }
     dragStateRef.current = { startX: e.clientX, startY: e.clientY, originX, originY };
     setIsDragging(true);
-    // Capture pointer so we continue receiving moves even outside header
+    // Capture pointer so we continue receiving moves outside header
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
-  }, [pinned, isFree, position, anchorRect, overlayEl]);
+  }, [pinned, isFree, position, overlayEl]);
 
   useEffect(() => {
     if (!isDragging) return;
@@ -231,7 +287,18 @@ function PdfCardWrapper({
     return () => ro.disconnect();
   }, [isFree, position, clampPosition, setPosition, overlayEl]);
 
-  if (!interactiveKind || exerciseId == null) return null;
+  // Stable drag-handle props so memoized InteractivePdfCard does not re-render
+  // on scroll / anchorRect updates.
+  const dragHandleProps = useMemo(
+    () =>
+      pinned
+        ? undefined
+        : {
+            onPointerDown: handleHeaderPointerDown,
+            style: isDragging ? { cursor: 'grabbing' } : { cursor: 'grab' },
+          },
+    [pinned, handleHeaderPointerDown, isDragging],
+  );
 
   // Presentation pin for BOTH interactive cards. For the exercise-embedded
   // Interactive PDF this is NOT the standalone Lesson PDF «Переместить наверх»
@@ -242,7 +309,7 @@ function PdfCardWrapper({
   // that placement; it never writes block.position / blockLayout.
   const cardCommonProps = {
     block,
-    exerciseId: exerciseId as number,
+    exerciseId,
     points,
     collapsed,
     pinned,
@@ -250,23 +317,18 @@ function PdfCardWrapper({
     onTogglePinned: togglePinned,
     onDelete: handleDelete,
     draggable: !pinned,
-    dragHandleProps: pinned
-      ? undefined
-      : {
-          onPointerDown: handleHeaderPointerDown,
-          style: isDragging ? { cursor: 'grabbing' } : { cursor: 'grab' },
-        },
+    dragHandleProps,
   };
 
   // Stable element — same React node identity across pinned/unpinned so React preserves state.
   // Portal container switch then becomes a DOM move, not a remount (prevents destroy() on pin toggle).
-  const cardElement = interactiveKind === 'image' ? (
+  const cardElement = kind === 'image' ? (
     <InteractiveImageCard key={block.id} {...cardCommonProps} />
   ) : (
     <InteractivePdfCard
       key={block.id}
       block={block}
-      exerciseId={exerciseId as number}
+      exerciseId={exerciseId}
       points={points}
       collapsed={collapsed}
       pinned={pinned}
@@ -274,14 +336,8 @@ function PdfCardWrapper({
       onTogglePinned={togglePinned}
       onDelete={handleDelete}
       draggable={!pinned}
-      dragHandleProps={
-        pinned
-          ? undefined
-          : {
-              onPointerDown: handleHeaderPointerDown,
-              style: isDragging ? { cursor: 'grabbing' } : { cursor: 'grab' },
-            }
-      }
+      dragHandleProps={dragHandleProps}
+      readOnly={readOnly}
     />
   );
 
@@ -324,48 +380,79 @@ function PdfCardWrapper({
     );
   }
 
-  // Unpinned: floating compact card — hidden until anchor is found, retry will attach
-  let left: number;
-  let top: number;
-  let visibility: 'visible' | 'hidden' = 'visible';
+  // Unpinned: floating compact card.
+  const resolvedPosition = (isFree && position != null) || anchorRect != null;
+
+  // While the anchor is not attached yet (new node / late mount), show a
+  // lightweight skeleton at the canonical block coordinates so the canvas is
+  // never visually empty during question/PDF loading.
+  const fallbackLeft = viewport != null
+    ? block.position.x * viewport.zoom + viewport.x
+    : 16;
+  const fallbackTop = viewport != null
+    ? block.position.y * viewport.zoom + viewport.y
+    : 16;
+  let left = fallbackLeft;
+  let top = fallbackTop;
   if (isFree && position) {
     left = position.x;
     top = position.y;
   } else if (anchorRect) {
     left = anchorRect.left;
     top = anchorRect.top;
-  } else {
-    left = 0;
-    top = 0;
-    visibility = 'hidden';
   }
 
   const unpinnedContent = (
-    <Box
-      // The canvas measurement channel identifies the PAINTED card by this
-      // attribute (`CanvasViewport.measureBlock`) — the React Flow node for
-      // an interactive card is only a transparent anchor. Keep both ends in
-      // sync with the `[data-interactive-card-id="…"]` query.
-      data-interactive-card-id={block.id}
-      sx={{
-        position: 'absolute',
-        left,
-        top,
-        pointerEvents: 'none',
-        visibility,
-        zIndex: 1,
-      }}
-    >
-      <Box ref={cardRef as unknown as React.RefObject<HTMLDivElement>} sx={{ pointerEvents: 'auto' }}>
-        {cardElement}
+    <>
+      {!resolvedPosition && (
+        <Box
+          data-interactive-card-placeholder={block.id}
+          sx={{
+            position: 'absolute',
+            left: fallbackLeft,
+            top: fallbackTop,
+            width: 'min(640px, 92vw)',
+            maxWidth: '100%',
+            p: '24px',
+            boxSizing: 'border-box',
+            borderRadius: '12px',
+            border: '1px solid',
+            borderColor: 'rgba(255,255,255,0.14)',
+            pointerEvents: 'none',
+            zIndex: 1,
+          }}
+        >
+          <Skeleton variant="text" width="45%" height={28} />
+          <Skeleton variant="text" width="30%" height={18} sx={{ mb: 1.5 }} />
+          <Skeleton variant="rectangular" height={160} sx={{ borderRadius: 1 }} />
+        </Box>
+      )}
+      <Box
+        // The canvas measurement channel identifies the PAINTED card by this
+        // attribute (`CanvasViewport.measureBlock`) — the React Flow node for
+        // an interactive card is only a transparent anchor. Keep both ends in
+        // sync with the `[data-interactive-card-id="…"]` query.
+        data-interactive-card-id={block.id}
+        sx={{
+          position: 'absolute',
+          left,
+          top,
+          pointerEvents: 'none',
+          visibility: resolvedPosition ? 'visible' : 'hidden',
+          zIndex: 1,
+        }}
+      >
+        <Box ref={cardRef as unknown as React.RefObject<HTMLDivElement>} sx={{ pointerEvents: 'auto' }}>
+          {cardElement}
+        </Box>
       </Box>
-    </Box>
+    </>
   );
 
   // Portal to overlayEl so pinned <-> unpinned is just a container change, not a remount
   if (overlayEl) return createPortal(unpinnedContent, overlayEl);
   return unpinnedContent;
-}
+});
 
 function SentenceBuilderPinnedWrapper({
   block,
@@ -374,13 +461,10 @@ function SentenceBuilderPinnedWrapper({
   block: QuestionReferenceBlock;
   pinnedAreaEl: HTMLDivElement | null;
 }): ReactNode {
-  const { data: question } = useQuestion(block.data.questionId);
-  const version = question?.currentVersion ?? question?.publishedVersion;
-  const isSentenceBuilder = version?.questionType === 'SENTENCE_BUILDER';
   const pinState = usePdfCardStateOptional(block.id);
   const pinned = pinState?.pinned ?? false;
 
-  if (!isSentenceBuilder || !pinned) return null;
+  if (!pinned) return null;
 
   // Pinned SENTENCE_BUILDER: centered top y:24, width min(640px,92vw), drag blocked (portal outside ReactFlow)
   const cardElement = <QuestionReferenceCard block={block} />;
@@ -429,7 +513,51 @@ function SentenceBuilderPinnedWrapper({
   );
 }
 
-export function InteractivePdfOverlayLayer({
+const QuestionReferenceOverlayGate = memo(function QuestionReferenceOverlayGate({
+  block,
+  pinnedAreaEl,
+  overlayEl,
+}: {
+  block: QuestionReferenceBlock;
+  pinnedAreaEl: HTMLDivElement | null;
+  overlayEl: HTMLDivElement | null;
+}): ReactNode {
+  const { data: question } = useQuestion(block.data.questionId);
+  const version = question?.currentVersion ?? question?.publishedVersion;
+  const exerciseId = question?.exerciseId ?? null;
+  const questionType = version?.questionType;
+
+  if (questionType === 'INTERACTIVE_PDF' && exerciseId != null) {
+    return (
+      <PdfCardWrapper
+        block={block}
+        kind="pdf"
+        exerciseId={exerciseId}
+        points={version?.points ?? null}
+        pinnedAreaEl={pinnedAreaEl}
+        overlayEl={overlayEl}
+      />
+    );
+  }
+  if (questionType === 'INTERACTIVE_IMAGE' && exerciseId != null) {
+    return (
+      <PdfCardWrapper
+        block={block}
+        kind="image"
+        exerciseId={exerciseId}
+        points={version?.points ?? null}
+        pinnedAreaEl={pinnedAreaEl}
+        overlayEl={overlayEl}
+      />
+    );
+  }
+  if (questionType === 'SENTENCE_BUILDER') {
+    return <SentenceBuilderPinnedWrapper block={block} pinnedAreaEl={pinnedAreaEl} />;
+  }
+  return null;
+});
+
+export const InteractivePdfOverlayLayer = memo(function InteractivePdfOverlayLayer({
   pinnedAreaEl,
   overlayEl,
 }: {
@@ -442,22 +570,21 @@ export function InteractivePdfOverlayLayer({
   // shared list would also restack unpinned overlay cards (DOM order = z).
   // Pinned-area visual order is driven separately via CSS `order` on the
   // portal children (flex column), keyed by canonical position.y.
-  const pdfBlocks = useMemo(
+  const questionReferenceBlocks = useMemo(
     () => blocks.filter((b): b is QuestionReferenceBlock => b.type === 'QUESTION_REFERENCE'),
     [blocks],
   );
 
-  // Subscribe to nodeLookup size so anchor tracking re-runs when blocks appear; viewport subscription handled per-wrapper
-  useStore((s) => (s as unknown as { nodeLookup: Map<string, unknown> }).nodeLookup.size);
-
   return (
     <>
-      {pdfBlocks.map((block) => (
-        <PdfCardWrapper key={block.id} block={block} pinnedAreaEl={pinnedAreaEl} overlayEl={overlayEl} />
-      ))}
-      {pdfBlocks.map((block) => (
-        <SentenceBuilderPinnedWrapper key={`sb-${block.id}`} block={block} pinnedAreaEl={pinnedAreaEl} />
+      {questionReferenceBlocks.map((block) => (
+        <QuestionReferenceOverlayGate
+          key={block.id}
+          block={block}
+          pinnedAreaEl={pinnedAreaEl}
+          overlayEl={overlayEl}
+        />
       ))}
     </>
   );
-}
+});

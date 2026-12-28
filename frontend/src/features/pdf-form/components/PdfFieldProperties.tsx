@@ -3,6 +3,7 @@ import type { PdfExerciseField, PdfExerciseFieldType } from '../model/types';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 import { getPdfFieldTypeLabel } from '../model/pdfFieldDisplay';
 import { tokens } from '../../../shared/design-system/tokens';
+import { MIN_FONT_SIZE_PT, MAX_FONT_SIZE_PT, clampFontSizePt } from '../model/pdfFieldConstraints';
 
 interface PdfFieldPropertiesProps {
   field: PdfExerciseField;
@@ -95,7 +96,7 @@ export function PdfFieldProperties({
   }, [name, field.name, onRename]);
 
   /**
-   * Deferred font-size commit (8–48 pt): typing only edits the local
+   * Deferred font-size commit (6–72 pt): typing only edits the local
    * string, so the value can be freely cleared/retyped. Invalid or empty
    * input resyncs from `field.fontSize` without notifying the editor.
    */
@@ -107,7 +108,7 @@ export function PdfFieldProperties({
       setFontSizeInput(String(current));
       return;
     }
-    const clamped = Math.max(8, Math.min(48, Math.round(parsed)));
+    const clamped = clampFontSizePt(parsed);
     setFontSizeInput(String(clamped));
     if (clamped !== current) {
       onFontSizeChange(clamped);
@@ -260,8 +261,8 @@ export function PdfFieldProperties({
                 onBlur={commitFontSizeInput}
                 onKeyDown={handleFontSizeKeyDown}
                 aria-label="Размер шрифта"
-                min={8}
-                max={48}
+                min={MIN_FONT_SIZE_PT}
+                max={MAX_FONT_SIZE_PT}
                 style={{
                   flex: 1,
                   padding: '4px 6px',

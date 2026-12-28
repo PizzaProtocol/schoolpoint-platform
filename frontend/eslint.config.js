@@ -36,6 +36,22 @@ export default defineConfig([
     },
   },
   {
+    files: [
+      'src/features/pdf-form/**/*.{ts,tsx}',
+      'src/features/content-studio/exercises/components/PdfQuestionComposer.tsx',
+    ],
+    rules: {
+      // E1.6.2 — запрет отладочного вывода в зоне pdf-form и в PdfQuestionComposer.
+      // console.log/console.info/console.debug запрещены ('error').
+      // console.warn/console.error разрешены, т.к. в зоне есть легитимные предупреждения
+      // (например, editorReducer.ts — отбраковка некорректных полей/аннотаций,
+      // detectorClient.ts — отбраковка некорректных rect). Предупреждения в editorReducer
+      // могут попадать данные поля (включая `value`), но они закрыты за `import.meta.env.DEV`.
+      'no-console': ['error', { allow: ['warn', 'error'] }],
+    },
+  },
+
+  {
     files: ['src/features/content-studio/**'],
     rules: {
       'no-restricted-imports': ['error', {

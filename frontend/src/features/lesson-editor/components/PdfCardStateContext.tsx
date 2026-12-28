@@ -219,16 +219,35 @@ export function usePdfCardState(blockId: string): PdfCardState & {
   setPosition: (pos: PdfCardPosition) => void;
 } {
   const ctx = useContext(PdfCardStateContext);
+  const togglePinnedRaw = ctx?.togglePinned;
+  const toggleCollapsedRaw = ctx?.toggleCollapsed;
+  const setPositionRaw = ctx?.setPosition;
+  const togglePinned = useCallback(() => {
+    togglePinnedRaw?.(blockId);
+  }, [togglePinnedRaw, blockId]);
+  const toggleCollapsed = useCallback(() => {
+    toggleCollapsedRaw?.(blockId);
+  }, [toggleCollapsedRaw, blockId]);
+  const setPosition = useCallback(
+    (pos: PdfCardPosition) => {
+      setPositionRaw?.(blockId, pos);
+    },
+    [setPositionRaw, blockId],
+  );
+  const state = ctx?.getState(blockId) ?? DEFAULT_PDF_CARD_STATE;
+  const value = useMemo(
+    () => ({
+      ...state,
+      togglePinned,
+      toggleCollapsed,
+      setPosition,
+    }),
+    [state, togglePinned, toggleCollapsed, setPosition],
+  );
   if (!ctx) {
     throw new Error('usePdfCardState must be used within PdfCardStateProvider');
   }
-  const state = ctx.getState(blockId);
-  return {
-    ...state,
-    togglePinned: () => ctx.togglePinned(blockId),
-    toggleCollapsed: () => ctx.toggleCollapsed(blockId),
-    setPosition: (pos: PdfCardPosition) => ctx.setPosition(blockId, pos),
-  };
+  return value;
 }
 
 export function usePdfCardStateOptional(blockId: string): PdfCardState | undefined {
@@ -250,9 +269,17 @@ export function usePdfCardStateLookup(): ((blockId: string) => PdfCardState) | u
 
 export function usePdfCardPinState(blockId: string): { pinned: boolean; togglePinned: () => void } | undefined {
   const ctx = useContext(PdfCardStateContext);
+  const togglePinnedRaw = ctx?.togglePinned;
+  const togglePinned = useCallback(() => {
+    togglePinnedRaw?.(blockId);
+  }, [togglePinnedRaw, blockId]);
+  const state = ctx?.getState(blockId);
+  const value = useMemo(
+    () => (state ? { pinned: state.pinned, togglePinned } : undefined),
+    [state, togglePinned],
+  );
   if (!ctx) return undefined;
-  const state = ctx.getState(blockId);
-  return { pinned: state.pinned, togglePinned: () => ctx.togglePinned(blockId) };
+  return value;
 }
 
 // Generic alias — pinned state is now shared for any canvas card (PDF, SENTENCE_BUILDER, …)

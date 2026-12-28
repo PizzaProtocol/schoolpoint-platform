@@ -11,6 +11,7 @@ from typing import Any
 import fitz
 
 from app.exceptions import InvalidPdfError
+from app.services.pdf_renderer import assert_pdf_page_count
 from app.schemas.detection import PdfRect
 from app.text.coords import pdf_top_left_bbox_to_canonical
 from app.text.types import CoordinateSpace, TextLayer, TextLine, TextPage, TextSource, TextWord
@@ -47,6 +48,7 @@ class PdfNativeTextExtractor:
             raise InvalidPdfError(f"Unable to parse PDF: {e}") from e
 
         try:
+            assert_pdf_page_count(len(doc))
             pages: list[TextPage] = []
             total_words = 0
             total_lines = 0

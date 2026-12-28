@@ -1,0 +1,86 @@
+{
+  "fixture": "e0_3_brackets.pdf",
+  "page_size": [
+    595.0,
+    842.0
+  ],
+  "coordinate_space": "PDF_POINTS_BOTTOM_LEFT",
+  "type": "BRACKET_BLANK",
+  "notes": "Blank ( )/[ ] positives; ordinary references, years, letters and citations are negatives.",
+  "expected": [
+    {
+      "id": "br_pos_paren",
+      "type": "BRACKET_BLANK",
+      "kind": "parentheses",
+      "page": 0,
+      "rect": {
+        "x": 120,
+        "y": 736.0,
+        "width": 75,
+        "height": 18
+      }
+    },
+    {
+      "id": "br_pos_square",
+      "type": "BRACKET_BLANK",
+      "kind": "square_brackets",
+      "page": 0,
+      "rect": {
+        "x": 115,
+        "y": 686.0,
+        "width": 80,
+        "height": 18
+      }
+    }
+  ],
+  "negatives": [
+    {
+      "id": "br_neg_text_ref",
+      "type": "BRACKET_BLANK",
+      "page": 0,
+      "rect": {
+        "x": 180,
+        "y": 606.0,
+        "width": 120,
+        "height": 18
+      },
+      "reason": "(see fig. 1)"
+    },
+    {
+      "id": "br_neg_year",
+      "type": "BRACKET_BLANK",
+      "page": 0,
+      "rect": {
+        "x": 115,
+        "y": 566.0,
+        "width": 50,
+        "height": 18
+      },
+      "reason": "(2026)"
+    },
+    {
+      "id": "br_neg_letter",
+      "type": "BRACKET_BLANK",
+      "page": 0,
+      "rect": {
+        "x": 150,
+        "y": 526.0,
+        "width": 25,
+        "height": 18
+      },
+      "reason": "(a)/(b)"
+    },
+    {
+      "id": "br_neg_citation",
+      "type": "BRACKET_BLANK",
+      "page": 0,
+      "rect": {
+        "x": 145,
+        "y": 486.0,
+        "width": 25,
+        "height": 18
+      },
+      "reason": "[1]"
+    }
+  ]
+}

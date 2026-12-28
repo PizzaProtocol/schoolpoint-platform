@@ -18,7 +18,9 @@ import fitz
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.detector.config import DetectorConfig
-from app.exceptions import InvalidPdfError
+from app.exceptions import InvalidPdfError, PdfLimitExceededError
+from app.services.async_runner import DetectionTimeoutError, run_blocking_with_timeout
+from app.services.pdf_renderer import validate_pdf_limits
 from app.schemas.detection import DetectionResponse
 from app.services.detector_service import DetectorService, _deduplicate_fields
 from app.services.image_detection import ImageDetectionEngine
@@ -100,17 +102,20 @@ async def detect_fields_unified(file: UploadFile = File(...)) -> DetectionRespon
 
     try:
         if is_pdf:
+            validate_pdf_limits(data)
             try:
-                all_fields, dedup_diag = await asyncio.wait_for(
-                    asyncio.to_thread(_detector_service.detect_all, data),
-                    timeout=DETECTION_TIMEOUT_MS / 1000,
+                all_fields, dedup_diag = await run_blocking_with_timeout(
+                    _detector_service.detect_all,
+                    data,
+                    timeout_ms=DETECTION_TIMEOUT_MS,
                 )
-            except asyncio.TimeoutError:
+            except DetectionTimeoutError:
                 logger.warning("PDF detection timeout after %dms", DETECTION_TIMEOUT_MS)
                 raise HTTPException(status_code=504, detail={"code": "DETECTION_TIMEOUT", "message": f"Detection exceeded {DETECTION_TIMEOUT_MS}ms"})
             # PDF path — reuse existing DetectorService for full pipeline (includes vector/text/ocr + dedup + grouping)
             # This ensures PDF regression remains identical
             # (already obtained above)
+            raw_lines = dedup_diag.pop("_raw_lines", []) if isinstance(dedup_diag, dict) else []
             # Apply geometric clipping as in pdf.py (preserve geometry)
             from app.api.pdf import apply_geometric_clipping
             final_fields = apply_geometric_clipping(all_fields, data)
@@ -147,8 +152,10 @@ async def detect_fields_unified(file: UploadFile = File(...)) -> DetectionRespon
             # Page dimensions for PDF
             try:
                 doc = fitz.open(stream=data, filetype="pdf")
-                pages_info = [{"pageIndex": i, "width": float(doc[i].rect.width), "height": float(doc[i].rect.height)} for i in range(len(doc))]
-                doc.close()
+                try:
+                    pages_info = [{"pageIndex": i, "width": float(doc[i].rect.width), "height": float(doc[i].rect.height)} for i in range(len(doc))]
+                finally:
+                    doc.close()
             except Exception:
                 pages_info = []
 
@@ -174,8 +181,8 @@ async def detect_fields_unified(file: UploadFile = File(...)) -> DetectionRespon
                 **dedup_diag,
             }
             # Add logging without image data
-            logger.info("detect pdf sourceType=PDF pages=%d fields=%d time=%.1fms", len(pages_info), len(final_fields), diagnostics["processing_time_ms"])
-            return DetectionResponse(fields=final_fields, diagnostics=diagnostics)
+            logger.info("detect pdf sourceType=PDF pages=%d fields=%d lines=%d time=%.1fms", len(pages_info), len(final_fields), len(raw_lines), diagnostics["processing_time_ms"])
+            return DetectionResponse(fields=final_fields, diagnostics=diagnostics, lines=raw_lines)
 
         else:
             # IMAGE path — unified raster engine, request-local DecodedImage (no globals)
@@ -228,11 +235,12 @@ async def detect_fields_unified(file: UploadFile = File(...)) -> DetectionRespon
 
             # Run raster detectors with timeout guard (same 30s limit as PDF)
             try:
-                fields_pt, raster_diag = await asyncio.wait_for(
-                    asyncio.to_thread(_image_engine.detect_on_pages, pages),
-                    timeout=DETECTION_TIMEOUT_MS / 1000,
+                fields_pt, raster_diag = await run_blocking_with_timeout(
+                    _image_engine.detect_on_pages,
+                    pages,
+                    timeout_ms=DETECTION_TIMEOUT_MS,
                 )
-            except asyncio.TimeoutError:
+            except DetectionTimeoutError:
                 logger.warning("IMAGE detection timeout after %dms mime=%s dims=%dx%d", DETECTION_TIMEOUT_MS, mime, orig_w, orig_h)
                 raise HTTPException(status_code=504, detail={"code": "DETECTION_TIMEOUT", "message": f"Detection exceeded {DETECTION_TIMEOUT_MS}ms"})
 
@@ -377,6 +385,8 @@ async def detect_fields_unified(file: UploadFile = File(...)) -> DetectionRespon
 
     except HTTPException:
         raise
+    except PdfLimitExceededError as e:
+        raise HTTPException(status_code=413, detail={"code": e.code, "message": str(e)}) from e
     except InvalidPdfError as e:
         raise HTTPException(status_code=422, detail={"code": "INVALID_PDF", "message": str(e)}) from e
     except Exception:

@@ -35,4 +35,9 @@ interface PdfExerciseFieldRepository extends JpaRepository<PdfExerciseFieldEntit
     void deleteByPdfDocumentIdAndPageIndexIn(
             @Param("pdfDocumentId") UUID pdfDocumentId,
             @Param("pageIndices") List<Integer> pageIndices);
+
+    @Override
+    @Modifying
+    @Query("DELETE FROM PdfExerciseFieldEntity f WHERE f.id IN :ids")
+    void deleteByIds(@Param("ids") Iterable<UUID> ids);
 }

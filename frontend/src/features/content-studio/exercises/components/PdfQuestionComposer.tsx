@@ -16,14 +16,27 @@ import GraphicEqIcon from '@mui/icons-material/GraphicEq';
 
 import { usePdfDocument } from '../../../pdf-form/hooks/usePdfDocument';
 import { PdfFormEditor } from '../../../pdf-form/components/PdfFormEditor';
-import type { PdfExerciseField } from '../../../pdf-form/model/types';
+import type { PdfExerciseField, PdfIdReconciliationRequest } from '../../../pdf-form/model/types';
+import type { PdfAnnotation } from '../../../pdf-form/model/annotationTypes';
+import type { PdfPageGeometry } from '../../../pdf-form/model/pdfPageGeometry';
 import { arePdfFieldsSemanticallyEqual } from '../../../pdf-form/model/arePdfFieldsEqual';
+import { arePdfAnnotationsEqual } from '../../../pdf-form/model/arePdfAnnotationsEqual';
+import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
+import { dtoToPdfAnnotations, serializeAnnotationsForComparison } from '../../../pdf-form/model/annotationMappers';
 import { ExerciseComposerHeader } from './ExerciseComposerHeader';
 import { ComposerOverflowMenu } from './ComposerOverflowMenu';
-import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
-import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
-import { dtoFieldTypeToFormType } from '../../../pdf-form/model/pdfFieldDisplay';
-import { normalizeTrueFalse } from '../../../pdf-form/model/trueFalse';
+import {
+  pdfExerciseDocumentApi,
+  type PdfExerciseAnnotationDto,
+  type PdfExerciseDocumentDto,
+  type PdfExerciseFieldDto,
+} from '../api/pdfExerciseDocument.api';
+import {
+  fromEditorFieldDto,
+  remapAnnotationIdsInPlace,
+  remapFieldIdsInPlace,
+  serverIdSetFromResponse,
+} from '../../../pdf-form/model/pdfFieldMapper';
 import { usePermissions, PermissionCode } from '../../../../shared/rbac';
 import { ExerciseAudioSection } from './ExerciseAudioSection';
 import { PdfComposerAudioStrip } from './PdfComposerAudioStrip';
@@ -37,34 +50,21 @@ export interface PdfExerciseDraft {
   fields: PdfExerciseField[];
   /** Source PDF page indices included in this exercise. null = all pages. */
   sourcePageIndices: number[] | null;
+  /** Authored annotations (Pencil/Brush/Highlight/TEXT_BOX). */
+  annotations: PdfAnnotation[];
   /** Raw PDF binary buffer for upload to backend. */
   pdfBuffer: ArrayBuffer;
+  /** Extracted per-page PDF geometry (E1.2); null/undefined legacy fallback. */
+  pageGeometry?: PdfPageGeometry[] | null;
   createdAt: string;
 }
 
-function mapDtoToField(dto: PdfExerciseDocumentDto['fields'][number]): PdfExerciseField {
-  const rawValue = (dto as unknown as { value?: string | null }).value;
-  const type = dtoFieldTypeToFormType(dto.fieldType);
-  const value: string | boolean = rawValue == null
-    ? ''
-    : type === 'CHECKBOX'
-      ? rawValue === 'true'
-      : type === 'TRUE_FALSE'
-        ? (normalizeTrueFalse(rawValue) ?? '')
-        : rawValue;
-  const dtoWithStyle = dto as unknown as { fontSize?: number | null; textColor?: string | null };
-  return {
-    id: dto.id,
-    name: dto.name,
-    type,
-    pageIndex: dto.pageIndex,
-    rect: { x: dto.x, y: dto.y, width: dto.width, height: dto.height },
-    value,
-    required: dto.required,
-    readOnly: dto.readOnly,
-    fontSize: dtoWithStyle.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-    textColor: dtoWithStyle.textColor ?? '#000000',
-  };
+export interface PdfExistingSaveResult {
+  version?: number;
+  fieldIdMap?: Record<string, string>;
+  annotationIdMap?: Record<string, string>;
+  savedFields?: PdfExerciseFieldDto[];
+  savedAnnotations?: PdfExerciseAnnotationDto[];
 }
 
 export interface PdfQuestionComposerProps {
@@ -73,7 +73,13 @@ export interface PdfQuestionComposerProps {
   exerciseId: number;
   existingDocument?: PdfExerciseDocumentDto | null;
   onSaveDraft: (draft: PdfExerciseDraft) => Promise<void>;
-  onSaveExisting?: (documentId: string, fields: PdfExerciseField[], sourcePageIndices: number[] | null) => Promise<void>;
+  onSaveExisting?: (
+    documentId: string,
+    fields: PdfExerciseField[],
+    sourcePageIndices: number[] | null,
+    expectedVersion?: number | null,
+    annotations?: PdfAnnotation[],
+  ) => Promise<PdfExistingSaveResult | void>;
 }
 
 export function PdfQuestionComposer({
@@ -88,15 +94,19 @@ export function PdfQuestionComposer({
     pdf,
     fields: initialExtractedFields,
     diagnostics,
+    extractionError,
     isLoading,
     error,
     numPages,
+    pageGeometry,
     loadDocument,
     resetDocument,
   } = usePdfDocument();
 
   const [fileName, setFileName] = useState<string | null>(null);
   const [currentFields, setCurrentFields] = useState<PdfExerciseField[] | null>(null);
+  const [currentAnnotations, setCurrentAnnotations] = useState<PdfAnnotation[] | null>(null);
+  const [editorInitialAnnotations, setEditorInitialAnnotations] = useState<PdfAnnotation[]>([]);
   const [currentSourcePageIndices, setCurrentSourcePageIndices] = useState<number[] | null>(null);
   const [pdfBuffer, setPdfBuffer] = useState<ArrayBuffer | null>(null);
   const [pdfBufferChanged, setPdfBufferChanged] = useState(false);
@@ -122,6 +132,7 @@ export function PdfQuestionComposer({
   const isEditingExisting = existingDocument != null;
 
   const currentFieldsRef = useRef(currentFields);
+  const currentAnnotationsRef = useRef<PdfAnnotation[] | null>(null);
   const currentSourceRef = useRef(currentSourcePageIndices);
   useEffect(() => {
     currentFieldsRef.current = currentFields;
@@ -130,11 +141,62 @@ export function PdfQuestionComposer({
     currentSourceRef.current = currentSourcePageIndices;
   }, [currentSourcePageIndices]);
 
+  const knownServerFieldIdsRef = useRef<Set<string>>(new Set());
+  const knownServerAnnotationIdsRef = useRef<Set<string>>(new Set());
+  const lastSavedAnnotationsKeyRef = useRef<string | null>(null);
+  const reconcileTokenRef = useRef(0);
+  const [idReconciliation, setIdReconciliation] = useState<PdfIdReconciliationRequest | null>(null);
+
+  const pageGeometryRef = useRef<PdfPageGeometry[] | null>(pageGeometry ?? null);
+  useEffect(() => {
+    pageGeometryRef.current = pageGeometry ?? null;
+  }, [pageGeometry]);
+  const currentVersionRef = useRef<number | null>(existingDocument?.version ?? null);
+  useEffect(() => {
+    if (existingDocument) currentVersionRef.current = existingDocument.version;
+  }, [existingDocument]);
+  const geometryBackfillRef = useRef<Promise<void> | null>(null);
+  const backfilledDocIdRef = useRef<string | null>(null);
+
+  // E1.2: legacy documents (pageGeometry == null) are backfilled via PUT /page-geometry.
+  // Local version is updated from the returned DTO so the next save cannot hit a stale version.
+  useEffect(() => {
+    if (!open || !isEditingExisting || !existingDocument || existingDocument.isDeleted) return;
+    if (existingDocument.pageGeometry != null) return;
+    if (!pageGeometry || pageGeometry.length === 0) return;
+    if (backfilledDocIdRef.current === existingDocument.id) return;
+    const docId = existingDocument.id;
+    backfilledDocIdRef.current = docId;
+    let cancelled = false;
+    const promise = (async () => {
+      try {
+        const updated = await pdfExerciseDocumentApi.updatePageGeometry(exerciseId, docId, pageGeometry);
+        if (cancelled) return;
+        currentVersionRef.current = updated.version;
+        if (updated.pageGeometry) pageGeometryRef.current = updated.pageGeometry;
+      } catch (err) {
+        if (!cancelled) {
+          if (backfilledDocIdRef.current === docId) backfilledDocIdRef.current = null;
+          setSaveError(getPdfSaveErrorMessage(err, 'Ошибка сохранения геометрии страниц'));
+        }
+      }
+    })();
+    geometryBackfillRef.current = promise;
+    return () => { cancelled = true; };
+  }, [open, isEditingExisting, existingDocument, pageGeometry, exerciseId]);
+
   const wrappedSetCurrentFields = useCallback((nextFields: PdfExerciseField[]) => {
     const prev = currentFieldsRef.current;
     if (prev && arePdfFieldsSemanticallyEqual(prev, nextFields)) return;
     currentFieldsRef.current = nextFields;
     setCurrentFields(nextFields);
+  }, []);
+
+  const wrappedSetCurrentAnnotations = useCallback((nextAnnotations: PdfAnnotation[]) => {
+    const prev = currentAnnotationsRef.current;
+    if (prev && arePdfAnnotationsEqual(prev, nextAnnotations)) return;
+    currentAnnotationsRef.current = nextAnnotations;
+    setCurrentAnnotations(nextAnnotations);
   }, []);
 
   const wrappedSetSourceIndices = useCallback((next: number[] | null) => {
@@ -156,7 +218,7 @@ export function PdfQuestionComposer({
       return;
     }
     if (pdf && currentFields && existingDocument && !isLoadingExisting) {
-      const mappedExisting = existingDocument.fields.map(mapDtoToField);
+      const mappedExisting = existingDocument.fields.map(fromEditorFieldDto);
       if (arePdfFieldsSemanticallyEqual(currentFields, mappedExisting)) {
         return;
       }
@@ -190,8 +252,14 @@ export function PdfQuestionComposer({
         setFileName(docId);
         await loadDocument(arrayBuffer);
         if (cancelled) return;
-        const mappedFields = (existingDocument.fields ?? []).map(mapDtoToField);
+        const mappedFields = (existingDocument.fields ?? []).map(fromEditorFieldDto);
+        const mappedAnnotations = dtoToPdfAnnotations(existingDocument.annotations ?? []);
+        knownServerFieldIdsRef.current = new Set((existingDocument.fields ?? []).map((f) => f.id));
+        knownServerAnnotationIdsRef.current = new Set((existingDocument.annotations ?? []).map((a) => a.id));
+        setEditorInitialAnnotations(mappedAnnotations);
         wrappedSetCurrentFields(mappedFields);
+        wrappedSetCurrentAnnotations(mappedAnnotations);
+        lastSavedAnnotationsKeyRef.current = serializeAnnotationsForComparison(mappedAnnotations);
         wrappedSetSourceIndices(existingDocument.sourcePageIndices ?? null);
       } catch (err) {
         if (!cancelled) {
@@ -212,12 +280,21 @@ export function PdfQuestionComposer({
     resetDocument();
     setFileName(null);
     setCurrentFields(null);
+    setCurrentAnnotations(null);
+    setEditorInitialAnnotations([]);
     setCurrentSourcePageIndices(null);
     setPdfBufferChanged(false);
     setIsLoadingExisting(false);
     setExistingLoadError(null);
     setSaveError(null);
     setIsSaving(false);
+    geometryBackfillRef.current = null;
+    backfilledDocIdRef.current = null;
+    currentVersionRef.current = null;
+    knownServerFieldIdsRef.current = new Set();
+    knownServerAnnotationIdsRef.current = new Set();
+    lastSavedAnnotationsKeyRef.current = null;
+    setIdReconciliation(null);
     onClose();
   }, [resetDocument, onClose]);
 
@@ -233,9 +310,15 @@ export function PdfQuestionComposer({
     resetDocument();
     setFileName(null);
     setCurrentFields(null);
+    setCurrentAnnotations(null);
+    setEditorInitialAnnotations([]);
     setCurrentSourcePageIndices(null);
     setPdfBuffer(null);
     setPdfBufferChanged(false);
+    knownServerFieldIdsRef.current = new Set();
+    knownServerAnnotationIdsRef.current = new Set();
+    lastSavedAnnotationsKeyRef.current = null;
+    setIdReconciliation(null);
     requestAnimationFrame(() => {
       const target = headerFileInputRef.current ?? fileInputRef.current;
       target?.click();
@@ -270,32 +353,88 @@ export function PdfQuestionComposer({
   const handleSave = useCallback(async () => {
     // Use ref to avoid stale closure when Save clicked immediately after typing
     const fieldsToSave = structuredClone(currentFieldsRef.current ?? currentFields ?? initialExtractedFields);
-    console.log('[PDF SAVE VALUES] ' + JSON.stringify({ fieldCount: fieldsToSave.length, textValuesCount: fieldsToSave.filter((f) => f.type === 'TEXT' && typeof f.value === 'string' && f.value.trim() !== '').length, checkedCount: fieldsToSave.filter((f) => f.type === 'CHECKBOX' && f.value === true).length, sample: fieldsToSave[0] ? { id: fieldsToSave[0].id, type: fieldsToSave[0].type, value: fieldsToSave[0].value } : null, sampleWithTest: fieldsToSave.find((f) => f.value === 'Test') ? { id: fieldsToSave.find((f) => f.value === 'Test')!.id, value: 'Test' } : null, isEditingExisting, existingDocumentId: existingDocument?.id ?? null, hasOnSaveExisting: !!onSaveExisting, isSaving, isLoadingExisting }));
+    const annotationsToSave = structuredClone(
+      currentAnnotationsRef.current ?? currentAnnotations ?? editorInitialAnnotations,
+    );
     setSaveError(null);
 
     if (isEditingExisting && existingDocument && onSaveExisting) {
       setIsSaving(true);
       try {
-        // If PDF was merged (new pages added), upload new file before saving fields/indices
+        // Wait for legacy pageGeometry backfill (if it was started) before saving.
+        if (geometryBackfillRef.current) {
+          await geometryBackfillRef.current.catch(() => undefined);
+        }
+        // Structural step 1: if PDF was merged (new pages added), upload new file before fields.
         if (pdfBufferChanged && pdfBuffer) {
           const file = new File([pdfBuffer], fileName ?? 'document.pdf', { type: 'application/pdf' });
           // pageCount is current effective numPages after merge
           const currentPageCount = numPages;
-          await pdfExerciseDocumentApi.updateDocumentFile(
+          const updatedDoc = await pdfExerciseDocumentApi.updateDocumentFile(
             exerciseId,
             existingDocument.id,
             file,
             currentPageCount,
             currentSourceRef.current ?? currentSourcePageIndices,
+            undefined,
+            pageGeometryRef.current,
           );
+          currentVersionRef.current = updatedDoc.version;
+          if (updatedDoc.pageGeometry) pageGeometryRef.current = updatedDoc.pageGeometry;
         }
-        console.log('[PDF SAVE API START] ' + JSON.stringify({ documentId: existingDocument.id, fieldCount: fieldsToSave.length, fieldsWithValue: fieldsToSave.filter((f) => f.value != null && f.value !== '' && f.value !== false).length, sampleValues: fieldsToSave.slice(0, 3).map((f) => ({ id: f.id, value: f.value })) }));
-        await onSaveExisting(existingDocument.id, fieldsToSave, currentSourceRef.current ?? currentSourcePageIndices);
-        console.log('[PDF SAVE API SUCCESS] ' + JSON.stringify({ documentId: existingDocument.id }));
-        handleClose();
+        const saveResult = await onSaveExisting(
+          existingDocument.id,
+          fieldsToSave,
+          currentSourceRef.current ?? currentSourcePageIndices,
+          currentVersionRef.current,
+          annotationsToSave,
+        );
+        if (saveResult) {
+          if (saveResult.version != null) currentVersionRef.current = saveResult.version;
+          if (saveResult.savedFields) {
+            knownServerFieldIdsRef.current = serverIdSetFromResponse(saveResult.savedFields);
+          }
+          if (saveResult.savedAnnotations) {
+            knownServerAnnotationIdsRef.current = serverIdSetFromResponse(saveResult.savedAnnotations);
+          }
+          const fieldIdMap = saveResult.fieldIdMap ?? {};
+          const annotationIdMap = saveResult.annotationIdMap ?? {};
+          const hasFieldMap = Object.keys(fieldIdMap).length > 0;
+          const hasAnnotationMap = Object.keys(annotationIdMap).length > 0;
+          if (hasFieldMap) {
+            const mappedFields = remapFieldIdsInPlace(currentFieldsRef.current ?? fieldsToSave, fieldIdMap);
+            currentFieldsRef.current = mappedFields;
+            setCurrentFields(mappedFields);
+          }
+          if (hasAnnotationMap) {
+            const mappedAnnotations = remapAnnotationIdsInPlace(
+              currentAnnotationsRef.current ?? annotationsToSave,
+              annotationIdMap,
+            );
+            currentAnnotationsRef.current = mappedAnnotations;
+            setCurrentAnnotations(mappedAnnotations);
+          }
+          if (hasFieldMap || hasAnnotationMap) {
+            reconcileTokenRef.current += 1;
+            setIdReconciliation({
+              token: reconcileTokenRef.current,
+              fieldIdMap: hasFieldMap ? fieldIdMap : undefined,
+              annotationIdMap: hasAnnotationMap ? annotationIdMap : undefined,
+            });
+          }
+          const baselineAnnotations = hasAnnotationMap
+            ? remapAnnotationIdsInPlace(annotationsToSave, annotationIdMap)
+            : annotationsToSave;
+          lastSavedAnnotationsKeyRef.current = serializeAnnotationsForComparison(baselineAnnotations);
+        } else {
+          lastSavedAnnotationsKeyRef.current = serializeAnnotationsForComparison(annotationsToSave);
+        }
       } catch (err) {
-        console.log('[PDF SAVE API ERROR] ' + JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
-        setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения');
+        const errVersion = err && typeof err === 'object'
+          ? (err as { currentVersion?: unknown }).currentVersion
+          : undefined;
+        if (typeof errVersion === 'number') currentVersionRef.current = errVersion;
+        setSaveError(getPdfSaveErrorMessage(err, 'Ошибка сохранения'));
       } finally {
         setIsSaving(false);
       }
@@ -310,8 +449,10 @@ export function PdfQuestionComposer({
       fileName,
       pageCount: numPages,
       fields: fieldsToSave,
+      annotations: annotationsToSave,
       sourcePageIndices: currentSourceRef.current ?? currentSourcePageIndices,
       pdfBuffer,
+      pageGeometry: pageGeometryRef.current ?? pageGeometry ?? null,
       createdAt: new Date().toISOString(),
     };
 
@@ -320,11 +461,11 @@ export function PdfQuestionComposer({
       await onSaveDraft(draft);
       handleClose();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Ошибка сохранения PDF');
+      setSaveError(getPdfSaveErrorMessage(err, 'Ошибка сохранения PDF'));
     } finally {
       setIsSaving(false);
     }
-  }, [exerciseId, fileName, numPages, currentFields, initialExtractedFields, currentSourcePageIndices, pdfBuffer, pdfBufferChanged, onSaveDraft, onSaveExisting, isEditingExisting, existingDocument, handleClose]);
+  }, [exerciseId, fileName, numPages, currentFields, initialExtractedFields, currentAnnotations, editorInitialAnnotations, currentSourcePageIndices, pdfBuffer, pdfBufferChanged, pageGeometry, onSaveDraft, onSaveExisting, isEditingExisting, existingDocument, handleClose]);
 
   const editorInitialFields = useMemo(() => {
     if (isEditingExisting) {
@@ -383,6 +524,13 @@ export function PdfQuestionComposer({
         {(error || existingLoadError || saveError) && (
           <Alert severity="error" sx={{ m: 2 }}>
             {error ?? existingLoadError ?? saveError}
+          </Alert>
+        )}
+
+        {extractionError && (
+          <Alert severity="warning" sx={{ mx: 2, mt: 2 }}>
+            Не удалось автоматически извлечь поля AcroForm: {extractionError}.
+            Можно создать поля вручную или запустить автодетект.
           </Alert>
         )}
 
@@ -538,11 +686,14 @@ export function PdfQuestionComposer({
               key={editorKey}
               pdf={pdf}
               initialFields={editorInitialFields}
+              initialAnnotations={editorInitialAnnotations}
               numPages={effectiveNumPages}
               initialSourcePageIndices={currentSourcePageIndices ?? existingDocument?.sourcePageIndices ?? null}
               onChange={wrappedSetCurrentFields}
+              onAnnotationsChange={wrappedSetCurrentAnnotations}
               onSourcePageIndicesChange={wrappedSetSourceIndices}
               onPdfBytesChange={handlePdfBytesChange}
+              idReconciliation={idReconciliation}
             />
           </Box>
         )}

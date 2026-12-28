@@ -137,6 +137,7 @@ The application uses a centralized Axios client with:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `VITE_API_BASE_URL` | Backend API base URL | `http://localhost:8080` |
+| `VITE_PDF_DETECTOR_URL` | Optional explicit detector endpoint override. Empty = same-origin backend proxy paths `/api/detect-fields` / `/api/detect-text` in all modes (browser never calls detector directly) | empty |
 
 ## Browser Support
 
