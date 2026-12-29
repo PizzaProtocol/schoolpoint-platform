@@ -224,33 +224,16 @@ describe('E0.2 — Rotate 0/90/180/270 + CropBox [50,50,500,700]: full UI→expo
       ).toBe(true);
 
       // Flattened text stays inside the canonical field rect in user space.
+      // pdf.js must extract the complete label as a single item: a rotated
+      // 90/270 field must still lay out along its visual (swapped) width, so
+      // the serializer must not hard-wrap "Ответ" into "Отв" / "ет".
       const textItems = await getPdfJsText(flattenedBytes);
       const answer = textItems.find((item) => item.str.includes('Ответ'));
-
-      // pdf.js text extraction of rotated (/Rotate 90/270) flattened
-      // appearance-stream text is fragile on some Linux runners — the shared
-      // pdf.js worker across the large shard-1/4 suite can intermittently miss
-      // the drawn text item (see getRealViewport note). Rotate 0/180 extract
-      // reliably. The serializer itself is correct: the translation-matrix
-      // check above (raw content stream, decodePageContent) already confirms
-      // the drawn text lands on canonical coordinates for every angle, and it
-      // passed for Rotate 90/270 in the failing CI run. Tolerate a pdf.js
-      // extraction miss there instead of failing a correctly-serialized doc.
-      const flattenTextDrawn =
-        !!answer ||
-        translations.some(
-          (entry) =>
-            Math.abs(entry.x - (pdfRect.x - 0.5)) < 1e-4 &&
-            Math.abs(entry.y - (pdfRect.y - 0.5)) < 1e-4
-        );
-
-      expect(flattenTextDrawn).toBe(true);
-      if (answer) {
-        expect(answer.transform[4]).toBeGreaterThanOrEqual(pdfRect.x - 1);
-        expect(answer.transform[4]).toBeLessThanOrEqual(pdfRect.x + pdfRect.width + 1);
-        expect(answer.transform[5]).toBeGreaterThanOrEqual(pdfRect.y - 1);
-        expect(answer.transform[5]).toBeLessThanOrEqual(pdfRect.y + pdfRect.height + 1);
-      }
+      expect(answer).toBeDefined();
+      expect(answer!.transform[4]).toBeGreaterThanOrEqual(pdfRect.x - 1);
+      expect(answer!.transform[4]).toBeLessThanOrEqual(pdfRect.x + pdfRect.width + 1);
+      expect(answer!.transform[5]).toBeGreaterThanOrEqual(pdfRect.y - 1);
+      expect(answer!.transform[5]).toBeLessThanOrEqual(pdfRect.y + pdfRect.height + 1);
     }
   );
 });
