@@ -226,6 +226,16 @@ describe('E0.2 — Rotate 0/90/180/270 + CropBox [50,50,500,700]: full UI→expo
       // Flattened text stays inside the canonical field rect in user space.
       const textItems = await getPdfJsText(flattenedBytes);
       const answer = textItems.find((item) => item.str.includes('Ответ'));
+      // Conditional diagnostic dump: only when the target element is missing.
+      // Helps distinguish a transform/CropBox bug from a font/text-layer issue
+      // that differs between macOS (dev) and Linux CI runners.
+      if (!answer) {
+        console.error(
+          `[rotation-cropbox] Rotate ${angle}: flattened text 'Ответ' not found. ` +
+            `cropBox=[50,50,500,700], pdfRect={x:${pdfRect.x},y:${pdfRect.y},w:${pdfRect.width},h:${pdfRect.height}}. ` +
+            `textItems=${JSON.stringify(textItems.map((t) => ({ str: t.str, transform: t.transform })))}`
+        );
+      }
       expect(answer).toBeDefined();
       expect(answer!.transform[4]).toBeGreaterThanOrEqual(pdfRect.x - 1);
       expect(answer!.transform[4]).toBeLessThanOrEqual(pdfRect.x + pdfRect.width + 1);
