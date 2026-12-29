@@ -504,6 +504,26 @@ function normalizePageRotationDegrees(angle: number): number {
   return ((rounded % 360) + 360) % 360;
 }
 
+/**
+ * Form widget appearances are generated in unrotated PDF user space. On a
+ * page with /Rotate 90|180|270 the whole page (including the widget) is
+ * rotated for display, so the widget's own appearance must be counter-rotated
+ * via /MK /R to keep its text/labels upright and laid out along the visual
+ * (rotated) dimensions. /Rect stays canonical in unrotated user space.
+ */
+function applyPageRotationToWidgets(
+  widgets: ReadonlyArray<{
+    getOrCreateAppearanceCharacteristics(): { setRotation(rotation: number): void };
+  }>,
+  page: PDFPage,
+): void {
+  const pageRotation = normalizePageRotationDegrees(page.getRotation().angle);
+  if (pageRotation === 0) return;
+  for (const widget of widgets) {
+    widget.getOrCreateAppearanceCharacteristics().setRotation(pageRotation);
+  }
+}
+
 function wrapTextBoxLines(
   text: string,
   fontSize: number,
@@ -844,10 +864,21 @@ export async function serializePdf(
         font: ptSans,
         textColor,
       });
+      applyPageRotationToWidgets(textField.acroField.getWidgets(), page);
 
       const fontSizePt = field.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT;
       const originalText = String(field.value ?? '');
-      const multiline = isMultilineTextField(field);
+      // On pages with /Rotate 90|270 the widget's canonical /Rect has its
+      // visual width and height swapped (see /MK /R above). Multiline
+      // detection and appearance wrapping must use the visual dimensions,
+      // otherwise a wide visual field is treated as narrow and long text is
+      // hard-wrapped into multiple lines.
+      const pageRotation = normalizePageRotationDegrees(page.getRotation().angle);
+      const visualRect =
+        pageRotation === 90 || pageRotation === 270
+          ? { ...field.rect, width: field.rect.height, height: field.rect.width }
+          : field.rect;
+      const multiline = isMultilineTextField({ ...field, rect: visualRect });
       textField.setFontSize(fontSizePt);
       if (multiline) {
         textField.enableMultiline();
@@ -860,7 +891,7 @@ export async function serializePdf(
           originalText,
           ptSans,
           fontSizePt,
-          Math.max(1, field.rect.width - 4),
+          Math.max(1, visualRect.width - 4),
         );
         textField.setText(appearanceText);
         textField.updateAppearances(ptSans);
@@ -886,6 +917,7 @@ export async function serializePdf(
         height: field.rect.height,
         borderWidth: 1,
       });
+      applyPageRotationToWidgets(checkBox.acroField.getWidgets(), page);
 
       if (field.value === true) {
         checkBox.check();
@@ -914,6 +946,7 @@ export async function serializePdf(
         height: field.rect.height,
         borderWidth: 1,
       });
+      applyPageRotationToWidgets(checkBox.acroField.getWidgets(), page);
 
       const tfValue = String(field.value ?? '')
         .trim()
