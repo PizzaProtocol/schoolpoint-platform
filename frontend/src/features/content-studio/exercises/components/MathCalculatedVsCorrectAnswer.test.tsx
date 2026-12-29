@@ -131,6 +131,30 @@ function canvasPreview(): HTMLElement {
 }
 
 /**
+ * Atomically open/focus the math editor and commit a value through onChange.
+ *
+ * Under CI load the 150ms blur-collapse timer can unmount the input between an
+ * awaited `findByLabelText` and `fireEvent.change`; events dispatched on the
+ * detached node never reach React, leaving stale computed UI. Querying,
+ * cancelling a pending collapse via focus and applying the change in one
+ * synchronous helper removes that race.
+ */
+function setMathExpression(value: string): HTMLInputElement {
+  let input = screen.queryByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement | null;
+  if (input == null) {
+    const opener =
+      screen.queryByText('Нажмите, чтобы ввести пример') ??
+      screen.queryAllByTestId('equation-preview')[0];
+    if (opener == null) throw new Error('math editor opener not found');
+    fireEvent.mouseDown(opener);
+    input = screen.getByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
+  }
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  return input;
+}
+
+/**
  * Visual-explanation model: steps live in per-example accordions
  * (`MathExampleExplanations` + `ExplanationVisualEditor`), not in a single
  * textarea. Helpers below scope queries to the Example-1 / general editors.
@@ -163,7 +187,7 @@ const defaultProps = {
   onClose: vi.fn(),
 };
 
-describe('calculatedResult vs correctAnswer (NUMBER)', () => {
+describe('calculatedResult vs correctAnswer (NUMBER)', { timeout: 30000 }, () => {
   it('completed expression with = shows the FINAL result inline, with no duplicate panels', async () => {
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10 / 10 ='));
     renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
@@ -251,16 +275,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
 
     // 5/7. Change the expression: result updates to the new final, stored
     // answer does not; the answer field keeps showing the stale value.
-    // The editor auto-opens on mount (block-count effect focuses the math
-    // block), so click the canvas preview only when the input is closed:
-    // clicking the inline preview while open merely blurs the focused input
-    // and arms the 150ms blur-collapse timer, which unmounts it mid-scenario
-    // and silently drops the change below (stale `1` in CI).
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      fireEvent.mouseDown(canvasPreview());
-    }
-    const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    fireEvent.change(input, { target: { value: '' } });
+    setMathExpression('');
     // Let the `=`-gate commit `equals-absent` (anchor cleared, stale `1`
     // hidden per contract) before introducing the new expression — two
     // synchronous changes batch into one render and the intermediate state
@@ -271,18 +286,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       },
       { timeout: 10000 },
     );
-    // The blur-collapse timer may have unmounted the input while waiting:
-    // re-open if needed. A cleared value renders the canvas placeholder
-    // (no `equation-preview`), so prefer it over the KaTeX preview.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      const opener =
-        screen.queryByText('Нажмите, чтобы ввести пример') ?? canvasPreview();
-      fireEvent.mouseDown(opener);
-    }
-    const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    // Используем fireEvent.change вместо user.clear/type, так как таймер blur (150ms)
-    // может размонтировать инпут во время асинхронного userEvent, вызывая ошибку "element could not be focused".
-    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
+    setMathExpression('10 / 2 =');
     await waitFor(
       () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
@@ -297,7 +301,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('5');
     });
-  }, 10000);
+  }, 30000);
 
   it('existing correctAnswer is preserved and restored as assigned', async () => {
     mockGetQuestion.mockReturnValue(
@@ -371,15 +375,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
 
     // …survives expression edits (no auto-sync in either direction).
-    // The editor auto-opens on mount (see note above): click the canvas
-    // preview only when the input is closed, otherwise the click merely
-    // blurs the focused input and the 150ms blur-collapse timer unmounts it
-    // mid-scenario, silently dropping the change below.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      fireEvent.mouseDown(canvasPreview());
-    }
-    const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    fireEvent.change(input, { target: { value: '' } });
+    setMathExpression('');
     // Same deterministic transition as above: commit `equals-absent` first
     // so the new `=` re-anchors from a clean gate state instead of racing
     // the stale `10 / 10` anchor.
@@ -389,15 +385,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       },
       { timeout: 3000 },
     );
-    // The blur-collapse timer may have unmounted the input while waiting:
-    // re-open if needed (placeholder when the cleared canvas has no preview).
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      const opener =
-        screen.queryByText('Нажмите, чтобы ввести пример') ?? canvasPreview();
-      fireEvent.mouseDown(opener);
-    }
-    const reanchoredInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    fireEvent.change(reanchoredInput, { target: { value: '10 / 2 =' } });
+    setMathExpression('10 / 2 =');
     await waitFor(
       () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
@@ -406,7 +394,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
       { timeout: 10000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('42');
-  }, 10000);
+  }, 30000);
 
   it('invalid expression after = and division by zero offer no answer button and set nothing', async () => {
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10/5 + ='));
@@ -440,7 +428,7 @@ describe('calculatedResult vs correctAnswer (NUMBER)', () => {
   });
 });
 
-describe('calculatedResult vs correctAnswer (EXPRESSION placeholders)', () => {
+describe('calculatedResult vs correctAnswer (EXPRESSION placeholders)', { timeout: 30000 }, () => {
   it('explicit click fills the existing placeholder with the FINAL result', async () => {
     const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(
@@ -490,7 +478,7 @@ describe('calculatedResult vs correctAnswer (EXPRESSION placeholders)', () => {
   });
 });
 
-describe('calculation alone creates nothing (no auto-answer, no auto-placeholder)', () => {
+describe('calculation alone creates nothing (no auto-answer, no auto-placeholder)', { timeout: 30000 }, () => {
   it('result is shown while the answer side stays empty', async () => {
     mockGetQuestion.mockReturnValue(makeMathQuestion('EXPRESSION', '1/2 + 1/3 ='));
     renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
@@ -542,7 +530,7 @@ describe('calculation alone creates nothing (no auto-answer, no auto-placeholder
   });
 });
 
-describe('single explanation field integration (no duplicate step panel)', () => {
+describe('single explanation field integration (no duplicate step panel)', { timeout: 30000 }, () => {
   it('insert writes steps into the existing field; user text is appended to, never replaced', async () => {
     const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(
@@ -705,18 +693,8 @@ describe('explicit = gate (no = → formula only)', () => {
     });
     expect(screen.queryByTestId('math-computed-answer')).toBeNull();
 
-    // Add = → final result appears in the right column. Open the editor with
-    // a synchronous mousedown only when it is actually closed; clicking the
-    // preview of an already-open input used to arm the 150ms blur timer.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      fireEvent.mouseDown(canvasPreview());
-    }
-    const input = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    // Deterministic '=' insertion: real keystrokes race the blur-collapse
-    // timer under load (keystroke lands, then the pending recompute is
-    // dropped and the formula never appears). Route through a change event
-    // like the 5/7 transition above — same value transition, same assertions.
-    fireEvent.change(input, { target: { value: '10 / 10 =' } });
+    // Add = → final result appears in the right column.
+    setMathExpression('10 / 10 =');
     await waitFor(
       () => {
         const formulaElement = screen.getByTestId('math-computed-formula');
@@ -727,24 +705,14 @@ describe('explicit = gate (no = → formula only)', () => {
     expect(screen.getByRole('button', { name: 'Использовать как ответ' })).toBeInTheDocument();
 
     // Assign, then remove = → computed UI gone, stored answer kept.
-    // Refocus first: the assign-button click may have collapsed the editor
-    // via the blur timer.
     await user.click(screen.getByRole('button', { name: 'Использовать как ответ' }));
     await waitFor(() => {
       expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
     });
-    // The assign click blurred the formula and armed the 150ms collapse.
-    // Wait for that collapse before reopening, otherwise the timer can
-    // unmount the input between the click and the atomic change below.
-    await waitFor(() => {
-      expect(screen.queryByLabelText('Математическое выражение (LaTeX)')).toBeNull();
-    });
-    fireEvent.mouseDown(canvasPreview());
-    const liveInput = await screen.findByLabelText('Математическое выражение (LaTeX)');
-    // Atomic rewrite (not keystrokes): under load the blur-collapse timer
-    // can remount the input mid-typing and the tail keystrokes are lost,
-    // committing a partial prefix (e.g. '10' → stale final '10').
-    fireEvent.change(liveInput, { target: { value: '10 / 10' } });
+    // Atomic rewrite (not keystrokes) through the race-free helper: it either
+    // reuses the focused input (cancelling a pending blur-collapse timer) or
+    // reopens the editor before committing the change.
+    setMathExpression('10 / 10');
     await waitFor(
       () => {
         expect(screen.queryByTestId('math-computed-answer')).toBeNull();
@@ -756,16 +724,7 @@ describe('explicit = gate (no = → formula only)', () => {
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
 
     // Re-add = → final restored in the single answer field.
-    // Re-query: the element reference may be stale after re-renders.
-    // The blur-collapse timer (150ms) may have unmounted the input back
-    // into the KaTeX preview — re-open the editor if needed.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      fireEvent.mouseDown(canvasPreview());
-    }
-    const reliveInput =
-      (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
-    // Atomic rewrite for the same reason: re-add '=' to the known expression.
-    fireEvent.change(reliveInput, { target: { value: '10 / 10 =' } });
+    setMathExpression('10 / 10 =');
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('1');
@@ -773,7 +732,7 @@ describe('explicit = gate (no = → formula only)', () => {
       { timeout: 3000 },
     );
     expect(screen.getByPlaceholderText('Например: 42')).toHaveValue('1');
-  });
+  }, 30000);
 
   it('completed equality evaluates the left part; variable equation stays a hint', () => {
     const { unmount } = renderThemed(
@@ -798,7 +757,7 @@ describe('explicit = gate (no = → formula only)', () => {
   });
 });
 
-describe('QuestionComposer math — right column shows final, steps live in the explanation field', () => {
+describe('QuestionComposer math — right column shows final, steps live in the explanation field', { timeout: 30000 }, () => {
   it('first = reveals the FINAL result; the button assigns the final', async () => {
     const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10/2 + 10/2'));
@@ -811,15 +770,9 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     expect(screen.queryByTestId('math-steps')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Вставить шаги Примера 1' })).toBeNull();
 
-    await user.click(canvasPreview());
-    // The blur-collapse timer can swallow the open: re-open if needed.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
-    }
-    const input = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
     // First `=` inserts the character; the gate anchors and the answer
     // context shows the FINAL result (10) — never the first intermediate step.
-    await user.type(input, '=');
+    const input = setMathExpression('10/2 + 10/2=');
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
@@ -845,20 +798,13 @@ describe('QuestionComposer math — right column shows final, steps live in the 
   });
 
   it('repeated = keeps the final result and never accumulates = characters', async () => {
-    const user = userEvent.setup();
     mockGetQuestion.mockReturnValue(makeMathQuestion('NUMBER', '10/2 + 10/2'));
     renderInRouter(<QuestionComposer {...defaultProps} questionId="qm" />);
     await waitFor(() => {
       expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
     });
 
-    await user.click(canvasPreview());
-    // The blur-collapse timer can swallow the open: re-open if needed.
-    if (screen.queryByLabelText('Математическое выражение (LaTeX)') == null) {
-      await user.click(canvasPreview());
-    }
-    const input = await screen.findByLabelText('Математическое выражение (LaTeX)') as HTMLInputElement;
-    await user.type(input, '=');
+    const input = setMathExpression('10/2 + 10/2=');
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
@@ -867,16 +813,13 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     );
 
     // Repeated `=` is consumed by the shared stepping transition (no insert).
-    // Reuse the focused node: re-querying here races the blur-collapse timer
-    // (the input unmounts 150ms after blur), yielding a stale/detached lookup.
-    const live = (
-      screen.queryByLabelText('Математическое выражение (LaTeX)') ?? input
-    ) as HTMLInputElement;
-    fireEvent.keyDown(live, { key: '=' });
-    fireEvent.keyDown(live, { key: '=' });
-    fireEvent.keyDown(live, { key: '=' });
+    // Re-focus the atomically obtained node to cancel any pending collapse.
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: '=' });
+    fireEvent.keyDown(input, { key: '=' });
+    fireEvent.keyDown(input, { key: '=' });
     expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
-    expect(live.value).toBe('10/2 + 10/2=');
+    expect(input.value).toBe('10/2 + 10/2=');
     expect(canvasPreview().textContent?.match(/=/g)?.length).toBe(1);
   });
 
@@ -890,9 +833,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
 
     // FireEvent-driven: mount the editor, then drive the value through
     // onChange like a real keystroke would.
-    fireEvent.mouseDown(canvasPreview());
-    const input = (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '10/2 + 10/2=' } });
+    setMathExpression('10/2 + 10/2=');
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
@@ -905,7 +846,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
     // Both hide: `MathAnswerAssist` filters on `anchored`, and
     // `MathExampleExplanations.renderInsertButton` returns null when
     // `!example.anchored` — so the button-null assertion below is correct.
-    fireEvent.change(input, { target: { value: '10/2 + 11/2=' } });
+    const input = setMathExpression('10/2 + 11/2=');
     await waitFor(
       () => {
         expect(screen.queryByTestId('math-computed-answer')).toBeNull();
@@ -917,8 +858,8 @@ describe('QuestionComposer math — right column shows final, steps live in the 
 
     // Explicit `=` press is consumed as re-anchor (not inserted) and shows
     // the fresh final with its own insertable sequence.
-    const live = (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
-    fireEvent.keyDown(live, { key: '=' });
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: '=' });
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-answer')).toBeInTheDocument();
@@ -926,7 +867,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
       { timeout: 3000 },
     );
     expect(screen.getByRole('button', { name: 'Вставить шаги Примера 1' })).toBeInTheDocument();
-    expect(live.value).toBe('10/2 + 11/2=');
+    expect(input.value).toBe('10/2 + 11/2=');
   });
 
   it('blur → refocus inside the 150ms grace keeps the editor open', async () => {
@@ -959,9 +900,7 @@ describe('QuestionComposer math — right column shows final, steps live in the 
       expect(screen.getByText('Редактировать вопрос')).toBeInTheDocument();
     });
 
-    fireEvent.mouseDown(canvasPreview());
-    const input = (await screen.findByLabelText('Математическое выражение (LaTeX)')) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '10/2 + 10/2=' } });
+    const input = setMathExpression('10/2 + 10/2=');
     await waitFor(
       () => {
         expect(screen.getByTestId('math-computed-formula').textContent).toBe('10');
