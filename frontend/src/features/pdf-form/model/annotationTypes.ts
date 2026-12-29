@@ -60,7 +60,12 @@ export interface PdfAnnotation {
 }
 
 import type { PdfRect } from './types';
+
 export type { PdfRect };
+
+/** Shared font-size bounds for PDF TEXT_BOX annotations (synced with pdfFieldConstraints). */
+export const MIN_FONT_SIZE_PT = 6;
+export const MAX_FONT_SIZE_PT = 72;
 
 export const ANNOTATION_DEFAULTS = {
   PENCIL: { color: '#000000', opacity: 1, width: 1.5 } as const,
@@ -154,7 +159,7 @@ export function isValidPdfAnnotation(a: PdfAnnotation): boolean {
   }
   if (a.type === 'TEXT_BOX') {
     if (typeof a.text !== 'string' || a.text.trim().length === 0 || a.text.length > TEXT_BOX_MAX_LENGTH) return false;
-    if (typeof a.fontSize !== 'number' || !Number.isFinite(a.fontSize) || a.fontSize <= 0) return false;
+    if (typeof a.fontSize !== 'number' || !Number.isFinite(a.fontSize) || a.fontSize < MIN_FONT_SIZE_PT || a.fontSize > MAX_FONT_SIZE_PT) return false;
     if (!a.points || a.points.length < 1) return false;
     for (const p of a.points) if (!isValidPdfPoint(p)) return false;
   }
