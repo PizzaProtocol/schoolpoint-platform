@@ -244,18 +244,6 @@ describe('E0.2 — Rotate 0/90/180/270 + CropBox [50,50,500,700]: full UI→expo
             Math.abs(entry.y - (pdfRect.y - 0.5)) < 1e-4
         );
 
-      // Conditional diagnostic dump: only when pdf.js misses the element.
-      // Helps capture the intermittent Linux CI failure (run 52475128744,
-      // shard 1/4, line 229). Temporary — removed before final push.
-      if (!answer) {
-        console.error(
-          `[rotation-cropbox] Rotate ${angle}: pdf.js missed flattened text 'Ответ'. ` +
-            `cropBox=[50,50,500,700], pdfRect={x:${pdfRect.x},y:${pdfRect.y},w:${pdfRect.width},h:${pdfRect.height}}. ` +
-            `translations=${JSON.stringify(translations)} textItems=${JSON.stringify(
-              textItems.map((t) => ({ str: t.str, transform: t.transform }))
-            )}`
-        );
-      }
       expect(flattenTextDrawn).toBe(true);
       if (answer) {
         expect(answer.transform[4]).toBeGreaterThanOrEqual(pdfRect.x - 1);
