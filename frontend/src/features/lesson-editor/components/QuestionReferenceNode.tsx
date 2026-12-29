@@ -51,31 +51,10 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
 
   const idleHoverOutline = alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.35 : 0.25);
 
-  // Interactive PDF: node must NOT render InteractivePdfCard. Only anchor logic.
-  // Ensures collapsed pinned state does not spawn second card (single source = InteractivePdfOverlayLayer).
-  if (isInteractivePdf) {
-    const pinned = pdfState?.pinned ?? false;
-    if (pinned) {
-      // Pinned: no UI on canvas — minimal hidden placeholder keeps ReactFlow node identity but renders no card
-      return (
-        <Box
-          data-block-id={block.id}
-          data-canvas-block="question-reference"
-          data-interactive-pdf-anchor={block.id}
-          sx={{ width: 2, height: 2, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}
-        />
-      );
-    }
-    // Unpinned: invisible anchor only — overlay computes position and portals card to interactive-pdf-overlay
-    return (
-      <Box
-        data-block-id={block.id}
-        data-canvas-block="question-reference"
-        data-interactive-pdf-anchor={block.id}
-        sx={{ minWidth: 260, maxWidth: 420, minHeight: 32, pointerEvents: 'none' }}
-      />
-    );
-  }
+  // Interactive PDF is now a normal question-reference node: no overlay
+  // anchor, no portal — QuestionReferenceCard renders InteractivePdfCard
+  // inline so its height participates in the canvas/document flow and it
+  // cannot overlap neighbouring blocks.
 
   // Interactive Image (Phase 9 M4): same anchor pattern, own anchor attribute.
   if (isInteractiveImage) {
@@ -124,6 +103,10 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
       onMouseLeave={() => setHovered(false)}
       sx={{
         position: 'relative',
+        width: isInteractivePdf ? 'min(640px, 92vw)' : undefined,
+        maxWidth: 'none',
+        py: isInteractivePdf ? 1 : undefined,
+        boxSizing: 'border-box',
         borderRadius: 1,
         outline: '1px solid',
         outlineColor: selected ? theme.palette.primary.main : hovered ? idleHoverOutline : 'transparent',

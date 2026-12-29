@@ -1062,21 +1062,14 @@ function CanvasContent(): ReactNode {
    */
   const measureBlock = useCallback(
     (blockId: string): BlockSize | undefined => {
-      // Overlay-rendered interactive cards (INTERACTIVE_PDF / INTERACTIVE_IMAGE
-      // QUESTION_REFERENCE): the React Flow node is a transparent ANCHOR whose
-      // measured size (~260×32, or 2×2 pinned) describes only the marker — the
+      // Legacy overlay-rendered interactive image card (INTERACTIVE_IMAGE
+      // QUESTION_REFERENCE): the React Flow node is a transparent anchor; the
       // painted card lives in the canvas overlay plane OUTSIDE the transformed
       // viewport, so its flow-space footprint is the painted DOM size / live
-      // zoom. Trusting the anchor instead of the painted card made «Переместить
-      // наверх» plan collisions against a ~20× smaller rect than the card the
-      // user sees, and the moved (or neighbouring) painted card landed on top
-      // of a canvas block. Same in the pinned case: the 2×2 hidden anchor must
-      // never read as a canvas footprint either. When no painted card exists
-      // (not mounted / failed load) the size is UNKNOWN — `undefined` keeps the
-      // documented conservative contracts (move-to-top safe-below for the
-      // QUESTION_REFERENCE mover; floors for neighbours) instead of a ghost.
+      // zoom. INTERACTIVE_PDF now renders inline in its node and takes the
+      // normal DOM measurement path below.
       const anchorEl = document.querySelector(
-        `[data-interactive-pdf-anchor="${blockId}"], [data-interactive-image-anchor="${blockId}"]`,
+        `[data-interactive-image-anchor="${blockId}"]`,
       );
       if (anchorEl != null) {
         const paintedEl = (overlayEl ?? document).querySelector(
@@ -1214,10 +1207,12 @@ function CanvasContent(): ReactNode {
    * - The panel's expanded PDF/EPUB: its canvas node is `display: none` and
    *   the running viewer lives in the panel — the block occupies nothing in
    *   the working area.
-   * - A card pinned in the editor-level pinned band (an interactive PDF/Image
-   *   card or a SENTENCE_BUILDER): the band is a flex SIBLING of the canvas,
-   *   so the document position the block keeps describes nothing in the flow
-   *   space. Such a block must not push the moved card down.
+   * - A card pinned in the editor-level pinned band (legacy interactive image
+   *   overlay card or SENTENCE_BUILDER): the band is a flex SIBLING of the
+   *   canvas, so the document position the block keeps describes nothing in
+   *   the flow space. Such a block must not push the moved card down.
+   *   INTERACTIVE_PDF now renders inline in its node and always occupies flow
+   *   space (even if an old persisted pin flag exists).
    *
    * Shared by the Add flow and «Переместить наверх»: both reserve the same
    * obstacles.
@@ -1225,7 +1220,13 @@ function CanvasContent(): ReactNode {
   const isCanvasBlock = useCallback(
     (blockId: string): boolean => {
       if (lockBlockId != null && blockId === lockBlockId) return false;
-      if (getCardState?.(blockId).pinned === true) return false;
+      // Only cards that actually render in an overlay plane can be pinned out
+      // of canvas flow. INTERACTIVE_PDF now renders inline in its node, so a
+      // legacy `pinned: true` state for it must not hide it from placement.
+      const overlayAnchor = document.querySelector(
+        `[data-interactive-image-anchor="${blockId}"], [data-sentence-builder-anchor="${blockId}"]`,
+      );
+      if (overlayAnchor != null && getCardState?.(blockId).pinned === true) return false;
       return true;
     },
     [lockBlockId, getCardState],
@@ -1746,7 +1747,10 @@ function CanvasContent(): ReactNode {
         const block = store.document.blocks.find((candidate) => candidate.id === id);
         if (
           block == null ||
-          (block.type !== 'AUDIO' && block.type !== 'HEADING' && block.type !== 'TEXT')
+          (block.type !== 'AUDIO' &&
+            block.type !== 'HEADING' &&
+            block.type !== 'TEXT' &&
+            block.type !== 'QUESTION_REFERENCE')
         ) {
           return;
         }
@@ -1845,7 +1849,8 @@ function CanvasContent(): ReactNode {
               });
             }
           } else {
-            // Content-driven height (TEXT / AUDIO / HEADING): React Flow
+            // Content-driven height (TEXT / AUDIO / HEADING / inline
+            // QUESTION_REFERENCE incl. INTERACTIVE_PDF): React Flow
             // re-measures through its ResizeObserver and reports `dimensions`
             // with `resizing` UNSET. No overlay write here — a content node
             // keeps its natural size. Every real height change shifts the

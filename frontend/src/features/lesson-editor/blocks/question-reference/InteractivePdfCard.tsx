@@ -1454,12 +1454,32 @@ function InteractivePdfCardInner({
     const pageCount = effectivePageCount;
     const compactMode: EditorMode = 'VIEW';
     return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <Box sx={{ overflow: 'hidden', maxHeight: 380, display: 'flex', justifyContent: 'center', '& canvas': { maxWidth: '100%', height: 'auto', borderRadius: '8px', display: 'block' } }}>
+      <Box
+        data-testid="interactive-pdf-preview"
+        sx={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          width: '100%',
+          height: 'auto',
+          overflow: 'hidden',
+        }}
+      >
+        <Box
+          sx={{
+            position: 'relative',
+            width: '100%',
+            overflow: 'hidden',
+            maxHeight: 380,
+            display: 'flex',
+            justifyContent: 'center',
+            '& canvas': { maxWidth: '100%', height: 'auto', borderRadius: '8px', display: 'block' },
+          }}
+        >
           {effectivePageIndices.length === 0 ? (
             <Typography sx={{ py: 2, fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '14px', color: '#9CA3AF' }}>Нет страниц для отображения</Typography>
           ) : (
-            <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', overflow: 'hidden', borderRadius: '8px', bgcolor: '#fff' }}>
+            <Box sx={{ position: 'relative', width: '100%', display: 'flex', justifyContent: 'center', overflow: 'hidden', borderRadius: '8px', bgcolor: '#fff' }}>
               <PdfPage
                 pdf={visiblePdf}
                 pageIndex={firstPageIndex}
@@ -1501,6 +1521,7 @@ function InteractivePdfCardInner({
             size="small"
             variant="contained"
             color="primary"
+            className="nodrag nopan"
             onClick={() => { if (visiblePdf && document && exerciseId) openFullscreen({ pdf: visiblePdf, pdfDocument: document, exerciseId }); }}
             disabled={!visiblePdf}
             aria-label="Открыть PDF"
@@ -1518,11 +1539,15 @@ function InteractivePdfCardInner({
   // Visual language shared with "Соберите предложение" card:
   // transparent surface, 12px radius, 24px padding, thin neutral border, Inter typography.
   const outerCardSx = {
+    position: 'relative' as const,
+    zIndex: 'auto' as const,
     display: 'flex',
     flexDirection: 'column' as const,
+    width: '100%',
+    height: 'auto',
     minWidth: 260,
-    width: 'min(640px, 92vw)',
     maxWidth: 'none' as const,
+    boxSizing: 'border-box' as const,
     p: '24px',
     borderRadius: '12px',
     border: '1px solid',
@@ -1554,7 +1579,7 @@ function InteractivePdfCardInner({
   return (
     <Box
       data-interactive-pdf-card={block.id}
-      className="nodrag nopan nowheel"
+      className={pinned ? 'nodrag nopan nowheel' : 'nowheel'}
       tabIndex={-1}
       onPointerDownCapture={focusCardForNonControlPointer}
       onPointerUpCapture={focusCardForNonControlPointer}
