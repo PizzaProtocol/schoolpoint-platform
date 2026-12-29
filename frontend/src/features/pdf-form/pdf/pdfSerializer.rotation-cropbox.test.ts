@@ -224,6 +224,9 @@ describe('E0.2 — Rotate 0/90/180/270 + CropBox [50,50,500,700]: full UI→expo
       ).toBe(true);
 
       // Flattened text stays inside the canonical field rect in user space.
+      // pdf.js must extract the complete label as a single item: a rotated
+      // 90/270 field must still lay out along its visual (swapped) width, so
+      // the serializer must not hard-wrap "Ответ" into "Отв" / "ет".
       const textItems = await getPdfJsText(flattenedBytes);
       const answer = textItems.find((item) => item.str.includes('Ответ'));
       expect(answer).toBeDefined();
