@@ -642,8 +642,8 @@ export function editorReducer(
         nextState = state;
         break;
       }
-      // Разрешить удаление пользовательских полей в DESIGN и в авторском FILL
-      if (state.mode !== 'DESIGN' && state.mode !== 'FILL') {
+      // Разрешить удаление пользовательских полей только в DESIGN
+      if (state.mode !== 'DESIGN') {
         nextState = state;
         break;
       }
