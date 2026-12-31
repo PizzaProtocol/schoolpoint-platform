@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Box,
@@ -6,13 +6,14 @@ import {
   Card,
   Chip,
   CircularProgress,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
-  Radio,
   Skeleton,
+  Slider,
   TextField,
   Tooltip,
   Typography,
@@ -25,21 +26,27 @@ import {
   Delete as DeleteIcon,
   DragIndicator as DragIndicatorIcon,
   Edit as EditIcon,
+  ExpandLess as ExpandLessIcon,
+  ExpandMore as ExpandMoreIcon,
   Link as LinkIcon,
+  Pause as PauseIcon,
+  PlayArrow as PlayArrowIcon,
   Upload as UploadIcon,
 } from '@mui/icons-material';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { SchoolPointAudioPlayer } from '../../../../shared/audio';
+import { SchoolPointAudioPlayer, type AudioPlaybackHandle, type AudioPlaybackSnapshot } from '../../../../shared/audio';
+import { AvailableAudioAssetList } from '../../../../shared/audio/AvailableAudioAssetList';
 import { ConfirmDialog } from '../../../../shared/design-system/components/ConfirmDialog';
+import { tokens } from '../../../../shared/design-system/tokens';
 import {
   AUDIO_FILE_ACCEPT,
   audioValidationMessage,
   validateAudioFileMeta,
 } from '../../../lesson-editor/blocks/audio/audioValidation';
-import type { ExerciseAudioDocumentDto, AvailableAudioAssetDto } from '../api/exerciseAudioDocument.api';
+import type { ExerciseAudioDocumentDto } from '../api/exerciseAudioDocument.api';
 import {
   useCreateExerciseAudio,
   useDeleteExerciseAudio,
@@ -65,6 +72,36 @@ interface RowError {
   message: string;
 }
 
+/**
+ * Local no-handle snapshot for the mini-player. Mirrors the shape of
+ * `AudioPlaybackSnapshot` without a runtime import from `shared/audio`, so
+ * tests that mock only `SchoolPointAudioPlayer` keep working.
+ */
+const IDLE_PLAYBACK_SNAPSHOT: AudioPlaybackSnapshot = {
+  status: 'idle',
+  currentTime: 0,
+  duration: 0,
+  canPlay: false,
+  waveformLoading: false,
+  waveformReady: false,
+  failure: null,
+  volume: 1,
+  muted: false,
+  rate: 1,
+};
+
+function formatTime(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const total = Math.floor(safe);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
+  }
+  return `${minutes}:${String(rest).padStart(2, '0')}`;
+}
+
 function AudioRow({
   audio,
   index,
@@ -81,6 +118,8 @@ function AudioRow({
   onPickReplaceFile,
   onCopyKey,
   onDelete,
+  isCollapsed,
+  onToggleCollapse,
 }: {
   audio: ExerciseAudioDocumentDto;
   index: number;
@@ -97,12 +136,88 @@ function AudioRow({
   onPickReplaceFile: () => void;
   onCopyKey: () => void;
   onDelete: () => void;
+  isCollapsed: boolean;
+  onToggleCollapse: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: audio.id,
     disabled: !canEdit,
   });
   const busy = renamePending || replacePending || deletePending;
+  const fullPlayerPanelId = `exercise-audio-full-player-${audio.id}`;
+  const miniPlayerId = `exercise-audio-mini-player-${audio.id}`;
+  const collapseLabel = isCollapsed ? 'Развернуть плеер' : 'Свернуть плеер';
+
+  // The full player stays mounted across collapse/expand so transport
+  // position, playback rate and volume survive. The mini-player drives the
+  // SAME handle through the AudioPlaybackHandle contract (no second engine):
+  // snapshot subscription replaces polling, and seek uses seekToSeconds.
+  const playbackHandleRef = useRef<AudioPlaybackHandle | null>(null);
+  const [playbackHandle, setPlaybackHandle] = useState<AudioPlaybackHandle | null>(null);
+  const handlePlaybackHandleChange = useCallback((handle: AudioPlaybackHandle | null) => {
+    playbackHandleRef.current = handle;
+    setPlaybackHandle(handle);
+  }, []);
+
+  const subscribePlayback = useCallback(
+    (onStoreChange: () => void) => {
+      if (!playbackHandle) return () => undefined;
+      const unsubscribe = playbackHandle.subscribe?.(onStoreChange);
+      return typeof unsubscribe === 'function' ? unsubscribe : () => undefined;
+    },
+    [playbackHandle],
+  );
+  const getPlaybackSnapshot = useCallback(
+    () => playbackHandle?.getSnapshot?.() ?? IDLE_PLAYBACK_SNAPSHOT,
+    [playbackHandle],
+  );
+  const snapshot = useSyncExternalStore(
+    subscribePlayback,
+    getPlaybackSnapshot,
+    () => IDLE_PLAYBACK_SNAPSHOT,
+  );
+
+  const currentTime = Number.isFinite(snapshot.currentTime) ? Math.max(0, snapshot.currentTime) : 0;
+  const duration = Number.isFinite(snapshot.duration) && snapshot.duration > 0 ? snapshot.duration : 0;
+  const isPlaying = snapshot.status === 'playing' || snapshot.status === 'buffering';
+
+  // While the thumb is dragged, keep it under the pointer instead of letting
+  // the throttled snapshot (~10 Hz) pull it back. The draft clears as soon as
+  // the live snapshot catches up or the row expands.
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isCollapsed) {
+      setSeekDraft(null);
+    }
+  }, [isCollapsed]);
+  useEffect(() => {
+    if (seekDraft == null) return;
+    if (duration <= 0 || Math.abs(currentTime - seekDraft) < 0.5) setSeekDraft(null);
+  }, [currentTime, duration, seekDraft]);
+  useEffect(() => {
+    setSeekDraft(null);
+  }, [playbackHandle]);
+
+  const sliderMax = duration || 1;
+  const sliderValue = Math.min(Math.max(seekDraft ?? currentTime, 0), sliderMax);
+
+  const handleMiniPlayPause = useCallback(() => {
+    const handle = playbackHandleRef.current;
+    if (!handle) return;
+    if (isPlaying) {
+      handle.pause();
+    } else {
+      void handle.play();
+    }
+  }, [isPlaying]);
+
+  const handleMiniSeek = useCallback((_event: Event | React.SyntheticEvent, value: number | number[]) => {
+    if (typeof value !== 'number') return;
+    setSeekDraft(value);
+    playbackHandleRef.current?.seekToSeconds(value);
+  }, []);
+
+  const displayTitle = audio.title || 'Без названия';
 
   return (
     <Box
@@ -141,51 +256,161 @@ function AudioRow({
         {index + 1}
       </Typography>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        {editing ? (
-          <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>
-            <TextField
-              size="small"
-              value={draftTitle}
-              onChange={(e) => onDraftTitleChange(e.target.value.slice(0, 255))}
-              disabled={renamePending}
-              fullWidth
-              autoFocus
-              placeholder="Название записи"
-              inputProps={{ maxLength: 255 }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  onSaveRename();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  onCancelRename();
-                }
+        {/* Compact header stays visible in both states: audio identity on the
+            left, collapse/expand affordance on the right. */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+          {!editing && (
+            <Audiotrack
+              sx={{
+                fontSize: 18,
+                flexShrink: 0,
+                color: isCollapsed ? 'primary.main' : 'text.secondary',
+                transition: `color ${tokens.motion.fast}ms ease`,
               }}
             />
-            <Button size="small" variant="contained" onClick={onSaveRename} disabled={renamePending}>
-              {renamePending ? <CircularProgress size={18} /> : 'OK'}
-            </Button>
-            <Button size="small" onClick={onCancelRename} disabled={renamePending}>
-              Отмена
-            </Button>
+          )}
+          {editing ? (
+            <Box sx={{ display: 'flex', gap: 1, flex: 1, minWidth: 0 }}>
+              <TextField
+                size="small"
+                value={draftTitle}
+                onChange={(e) => onDraftTitleChange(e.target.value.slice(0, 255))}
+                disabled={renamePending}
+                fullWidth
+                autoFocus
+                placeholder="Название записи"
+                inputProps={{ maxLength: 255 }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    onSaveRename();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    onCancelRename();
+                  }
+                }}
+              />
+              <Button size="small" variant="contained" onClick={onSaveRename} disabled={renamePending}>
+                {renamePending ? <CircularProgress size={18} /> : 'OK'}
+              </Button>
+              <Button size="small" onClick={onCancelRename} disabled={renamePending}>
+                Отмена
+              </Button>
+            </Box>
+          ) : (
+            <Typography
+              variant="body2"
+              title={displayTitle}
+              sx={{
+                fontWeight: 500,
+                flex: 1,
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {displayTitle}
+            </Typography>
+          )}
+          <Tooltip title={collapseLabel}>
+            <IconButton
+              size="small"
+              aria-label={collapseLabel}
+              aria-expanded={!isCollapsed}
+              aria-controls={isCollapsed ? miniPlayerId : fullPlayerPanelId}
+              data-testid={`exercise-audio-collapse-${audio.id}`}
+              onClick={onToggleCollapse}
+              sx={{
+                flexShrink: 0,
+                color: isCollapsed ? 'primary.main' : 'text.secondary',
+                transition: `color ${tokens.motion.fast}ms ease, background-color ${tokens.motion.fast}ms ease`,
+                '&:hover': { color: 'primary.main', bgcolor: 'action.hover' },
+              }}
+            >
+              {isCollapsed ? <ExpandMoreIcon fontSize="small" /> : <ExpandLessIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+        </Box>
+
+        {/* Smooth height animation via MUI Collapse. The player stays mounted
+            (so transport position/rate/volume survive) while the wrapper is
+            inert and aria-hidden once collapsed. */}
+        <Collapse in={!isCollapsed} timeout={tokens.motion.base} easing="cubic-bezier(0.4, 0, 0.2, 1)">
+          <Box
+            id={fullPlayerPanelId}
+            data-testid={isCollapsed ? `exercise-audio-full-player-${audio.id}` : `exercise-audio-player-panel-${audio.id}`}
+            aria-hidden={isCollapsed || undefined}
+            inert={isCollapsed || undefined}
+            sx={{ pt: 1, pointerEvents: isCollapsed ? 'none' : 'auto' }}
+          >
+            {/* Key includes the storage identity: after replace the old player instance is
+                destroyed with its stream URL and a fresh one mounts for the new asset. */}
+            <SchoolPointAudioPlayer
+              key={`${audio.id}:${audio.assetStorageKey}`}
+              assetUuid={audio.assetStorageKey}
+              title={undefined}
+              onPlaybackHandleChange={handlePlaybackHandleChange}
+            />
+            {(replacePending || deletePending) && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+                <CircularProgress size={16} />
+                <Typography variant="caption" color="text.secondary">
+                  {replacePending ? 'Замена файла…' : 'Удаление…'}
+                </Typography>
+              </Box>
+            )}
           </Box>
-        ) : (
-          <Typography variant="body2" sx={{ fontWeight: 500, mb: 0.5 }}>
-            {audio.title || 'Без названия'}
-          </Typography>
-        )}
-        {/* Key includes the storage identity: after replace the old player instance is
-            destroyed with its stream URL and a fresh one mounts for the new asset. */}
-        <SchoolPointAudioPlayer
-          key={`${audio.id}:${audio.assetStorageKey}`}
-          assetUuid={audio.assetStorageKey}
-          title={undefined}
-        />
-        {(replacePending || deletePending) && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-            <CircularProgress size={16} />
-            <Typography variant="caption" color="text.secondary">
-              {replacePending ? 'Замена файла…' : 'Удаление…'}
+        </Collapse>
+
+        {/* Compact mini-player shown only while collapsed. It controls the same
+            transport as the full player via AudioPlaybackHandle, never a second
+            audio engine. Playback continues across collapse/expand. */}
+        {isCollapsed && (
+          <Box
+            id={miniPlayerId}
+            data-testid={`exercise-audio-player-panel-${audio.id}`}
+            sx={{ pt: 1, display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}
+          >
+            <IconButton
+              size="small"
+              aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+              title={isPlaying ? 'Пауза' : 'Воспроизвести'}
+              data-testid={`exercise-audio-mini-play-${audio.id}`}
+              onClick={handleMiniPlayPause}
+              sx={{
+                flexShrink: 0,
+                color: 'primary.main',
+                p: 0.75,
+                bgcolor: 'action.hover',
+                '&:hover': { bgcolor: 'action.selected' },
+              }}
+            >
+              {isPlaying ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+            </IconButton>
+
+            <Slider
+              size="small"
+              aria-label="Перемотка"
+              data-testid={`exercise-audio-mini-seek-${audio.id}`}
+              min={0}
+              max={sliderMax}
+              value={sliderValue}
+              onChange={handleMiniSeek}
+              sx={{
+                flex: 1,
+                minWidth: 60,
+                py: 0,
+                '& .MuiSlider-thumb': { width: 10, height: 10 },
+              }}
+            />
+
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ minWidth: 76, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+            >
+              {formatTime(sliderValue)} / {formatTime(duration)}
             </Typography>
           </Box>
         )}
@@ -356,147 +581,6 @@ function TombstoneAudioRow({
   );
 }
 
-function formatAudioSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '';
-  if (bytes < 1024) return `${bytes} Б`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} КБ`;
-  return `${(kb / 1024).toFixed(1)} МБ`;
-}
-
-/**
- * Список кандидатов на привязку: поиск + одиночный выбор (radiogroup).
- * Метаданные только из picker-DTO — байты аудио для списка не загружаются.
- */
-function AttachAssetList({
-  query,
-  selectedKey,
-  onSelect,
-  search,
-  onClearSearch,
-}: {
-  query: ReturnType<typeof useAvailableAudioAssets>;
-  selectedKey: string | null;
-  onSelect: (key: string) => void;
-  search: string;
-  onClearSearch: () => void;
-}): React.JSX.Element {
-  const { data, isLoading, isFetching, isError, error, refetch } = query;
-  const assets: AvailableAudioAssetDto[] = Array.isArray(data) ? data : [];
-
-  if (isLoading && assets.length === 0) {
-    return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Skeleton variant="rounded" height={56} />
-        <Skeleton variant="rounded" height={56} />
-      </Box>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Alert
-        severity="error"
-        action={
-          <Button size="small" onClick={() => refetch()}>
-            Повторить
-          </Button>
-        }
-      >
-        Не удалось загрузить доступные аудиоресурсы:{' '}
-        {error instanceof Error ? error.message : 'неизвестная ошибка'}
-      </Alert>
-    );
-  }
-
-  if (assets.length === 0) {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
-        <AudioIcon sx={{ fontSize: 24, color: 'text.disabled', flexShrink: 0 }} />
-        <Box sx={{ flex: 1 }}>
-          <Typography variant="body2" sx={{ fontWeight: 500 }}>
-            {search.trim() ? 'Ничего не найдено.' : 'Нет доступных аудиоресурсов.'}
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            {search.trim()
-              ? 'Попробуйте изменить запрос.'
-              : 'Загрузите запись кнопкой «Добавить аудио» — она появится здесь.'}
-          </Typography>
-        </Box>
-        {search.trim() && (
-          <Button size="small" variant="outlined" onClick={onClearSearch}>
-            Очистить поиск
-          </Button>
-        )}
-      </Box>
-    );
-  }
-
-  return (
-    <Box
-      role="radiogroup"
-      aria-label="Доступные аудиоресурсы"
-      sx={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 0.5,
-        maxHeight: 280,
-        overflowY: 'auto',
-        border: '1px solid',
-        borderColor: 'divider',
-        borderRadius: 1,
-        p: 0.5,
-        opacity: isFetching ? 0.7 : 1,
-      }}
-    >
-      {assets.map((asset) => {
-        const selected = selectedKey === asset.assetStorageKey;
-        return (
-          <Box
-            key={asset.assetStorageKey}
-            role="radio"
-            aria-checked={selected}
-            aria-label={asset.title}
-            tabIndex={0}
-            data-testid={`attach-asset-row-${asset.assetStorageKey}`}
-            onClick={() => onSelect(asset.assetStorageKey)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect(asset.assetStorageKey);
-              }
-            }}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1,
-              p: 1,
-              borderRadius: 1,
-              cursor: 'pointer',
-              bgcolor: selected ? 'action.selected' : 'transparent',
-              outline: selected ? '1px solid' : 'none',
-              outlineColor: 'primary.main',
-              '&:hover': { bgcolor: 'action.hover' },
-              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
-            }}
-          >
-            <Radio checked={selected} size="small" tabIndex={-1} sx={{ pointerEvents: 'none' }} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }} noWrap title={asset.title}>
-                {asset.title || 'Без названия'}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {[formatAudioSize(asset.sizeBytes), asset.mimeType].filter(Boolean).join(' · ')}
-              </Typography>
-            </Box>
-            {asset.alreadyAttached && <Chip label="Уже привязано" size="small" variant="outlined" />}
-          </Box>
-        );
-      })}
-    </Box>
-  );
-}
-
 export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseAudioSectionProps): React.JSX.Element | null {
   const { data: audios, isLoading, isError, error } = useExerciseAudioDocuments(canView ? exerciseId : null);
   const createMutation = useCreateExerciseAudio(exerciseId);
@@ -524,11 +608,21 @@ export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseA
   const [attachError, setAttachError] = useState<string | null>(null);
   const [showManualUuid, setShowManualUuid] = useState(false);
   const [attachKey, setAttachKey] = useState('');
+  // Per-audio collapse state: keyed by document id so every row toggles
+  // independently and keeps its state across reorder/rerender.
+  const [collapsedAudios, setCollapsedAudios] = useState<Record<string, boolean>>({});
 
   const addInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  const toggleAudioCollapse = useCallback((audioId: string) => {
+    setCollapsedAudios((prev) => ({
+      ...prev,
+      [audioId]: !prev[audioId],
+    }));
+  }, []);
 
   const resetAttachDialog = useCallback(() => {
     setAttachOpen(false);
@@ -576,6 +670,7 @@ export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseA
     setDeleteTargetId(null);
     setReplaceTargetId(null);
     setPendingRowId(null);
+    setCollapsedAudios({});
     resetAttachDialog();
   }, [exerciseId]);
 
@@ -884,6 +979,8 @@ export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseA
                           setRowError(null);
                           setDeleteTargetId(audio.id);
                         }}
+                        isCollapsed={!!collapsedAudios[audio.id]}
+                        onToggleCollapse={() => toggleAudioCollapse(audio.id)}
                       />
                       {rowError?.audioId === audio.id && (
                         <Alert severity="error" sx={{ mx: 1.5, mb: 1 }} onClose={() => setRowError(null)}>
@@ -946,7 +1043,7 @@ export function ExerciseAudioSection({ exerciseId, canView, canEdit }: ExerciseA
                 placeholder="Например: лекция"
                 inputProps={{ maxLength: 255 }}
               />
-              <AttachAssetList
+              <AvailableAudioAssetList
                 query={availableQuery}
                 selectedKey={selectedAssetKey}
                 onSelect={setSelectedAssetKey}

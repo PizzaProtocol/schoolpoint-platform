@@ -4,7 +4,7 @@ import { FormEditorToolbar } from './FormEditorToolbar';
 
 function baseProps(overrides: Partial<React.ComponentProps<typeof FormEditorToolbar>> = {}) {
   return {
-    mode: 'DESIGN' as const,
+    mode: 'FILL' as const,
     onModeChange: vi.fn(),
     canUndo: false,
     canRedo: false,
@@ -61,10 +61,33 @@ describe('FormEditorToolbar', () => {
     expect(screen.getByRole('button', { name: 'Карандаш' })).toBeInTheDocument();
   });
 
-  it('hides the whole tools section when activeTool is null (VIEW mode)', () => {
+  it('hides the whole tools section when activeTool is null', () => {
     render(<FormEditorToolbar {...baseProps({ activeTool: null })} />);
     expect(screen.queryByTestId('image-design-toolbar')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Отменить' })).toBeInTheDocument();
+  });
+
+  it('DESIGN and VIEW hide history, tools and detect entirely', () => {
+    for (const mode of ['DESIGN', 'VIEW'] as const) {
+      const { unmount } = render(
+        <FormEditorToolbar
+          {...baseProps({
+            mode,
+            showDetect: true,
+            onDetect: vi.fn(),
+            zoom: 1,
+            onZoomIn: vi.fn(),
+            onZoomOut: vi.fn(),
+          })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: 'Отменить' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('image-design-toolbar')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Автоматически найти поля' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Выбор' })).not.toBeInTheDocument();
+      expect(screen.getByText('100%')).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('shows detect and zoom sections when opted in', () => {

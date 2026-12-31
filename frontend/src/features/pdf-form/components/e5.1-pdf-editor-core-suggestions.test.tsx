@@ -57,7 +57,7 @@ function renderCore(props: Record<string, unknown> = {}) {
       pdf={pdfStub}
       initialFields={[manualField]}
       numPages={1}
-      initialMode="DESIGN"
+      initialMode="FILL"
       enableExerciseActions
       {...props}
     />,
@@ -176,13 +176,13 @@ describe('E5.1 PdfEditorCore — suggestions, single accept/reject, merge & raw 
     });
   });
 
-  it('flat PDF shows CTA in DESIGN when there are no fields and no extraction error', () => {
+  it('flat PDF shows CTA in FILL when there are no fields and no extraction error', () => {
     render(
       <PdfEditorCore
         pdf={pdfStub}
         initialFields={[]}
         numPages={1}
-        initialMode="DESIGN"
+        initialMode="FILL"
         enableExerciseActions
       />,
     );
@@ -191,7 +191,7 @@ describe('E5.1 PdfEditorCore — suggestions, single accept/reject, merge & raw 
     expect(cta).toHaveTextContent('Нажмите «Найти поля»');
   });
 
-  it('VIEW hides field/fill/autodetect UI; FILL can still detect, accept suggestions and keeps them across mode switch', async () => {
+  it('VIEW/DESIGN hide all authoring UI; FILL detects suggestions and preserves them across mode switches', async () => {
     mockDetect.mockResolvedValue({
       fields: [makeTestField({ id: 'from-view', rect: { x: 200, y: 667, width: 122, height: 34 } })],
       lines: [],
@@ -199,22 +199,25 @@ describe('E5.1 PdfEditorCore — suggestions, single accept/reject, merge & raw 
     });
     renderCore({ initialMode: 'VIEW' });
 
-    // VIEW: text tool present, no field/fill/autodetect chrome.
-    expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pdf-detect-cta')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pdf-view-mode-hint')).not.toBeInTheDocument();
-    expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
+    // VIEW and DESIGN are non-authoring: no Т, detect, + Поле, convert or CTA.
+    for (const modeButton of [null, 'Дизайн'] as const) {
+      if (modeButton) fireEvent.click(screen.getByRole('button', { name: modeButton }));
+      expect(screen.queryByTestId('pdf-text-tool-button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-detect-cta')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-view-mode-hint')).not.toBeInTheDocument();
+    }
 
-    // Switch to FILL: autodetect is available and works.
+    // FILL owns detection; suggestions appear in FILL.
     fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Найти поля' }));
     expect(await screen.findByTestId('pdf-suggestion-actions')).toBeInTheDocument();
     expect(screen.getByTestId('viewer-suggestion-from-view')).toBeInTheDocument();
 
-    // Back to VIEW: suggestions are hidden (data preserved), no action bar.
-    fireEvent.click(screen.getByRole('button', { name: 'Просмотр' }));
+    // Switching to DESIGN hides pending authoring suggestions (state preserved).
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
     expect(screen.queryByTestId('pdf-suggestion-actions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('viewer-suggestion-from-view')).not.toBeInTheDocument();
     expect(captured.viewer!.suggestedFields).toEqual([]);

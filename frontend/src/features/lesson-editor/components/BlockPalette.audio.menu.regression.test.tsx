@@ -7,14 +7,14 @@ import type { LessonEditorContextValue } from './LessonEditorContext';
 import { useEditorStore } from '../model/editorStore';
 
 // Mock external picker requests so we can assert isolated calls
-vi.mock('../blocks/audio/audioPickRequest', () => ({
+vi.mock('../../../shared/editor/audioPickRequest', () => ({
   requestAudioPick: vi.fn(),
   subscribeAudioSource: vi.fn((cb) => { cb('pending-id', 'upload'); return () => {}; }),
   consumeAudioPick: vi.fn(() => false),
   consumeExistingAudioPick: vi.fn(() => false),
 }));
 
-import { requestAudioPick } from '../blocks/audio/audioPickRequest';
+import { requestAudioPick } from '../../../shared/editor/audioPickRequest';
 
 const CONTEXT_VALUE: LessonEditorContextValue = {
   topicId: 1,

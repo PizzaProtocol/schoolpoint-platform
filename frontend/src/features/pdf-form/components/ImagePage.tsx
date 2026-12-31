@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import type { ReactNode } from 'react';
 import type { PageViewport } from 'pdfjs-dist';
 import type { EditorMode, PdfExerciseField, PdfRect } from '../model/types';
 import type { PdfAnnotation, AnnotationTool, AnnotationStyle } from '../model/annotationTypes';
@@ -239,8 +240,15 @@ export function ImagePage({
     return measuredWidth * zoom;
   }, [measuredWidth, zoom]);
 
-  // Single source of truth for layout: actual rendered image width wins over
-  // the desired width whenever it is known (ResizeObserver / img onLoad).
+  const desiredHeight = useMemo(() => {
+    if (desiredWidth == null || imageWidth <= 0) return null;
+    return desiredWidth * (imageHeight / imageWidth);
+  }, [desiredWidth, imageWidth, imageHeight]);
+
+  // The <img> follows the requested (container × zoom) width. Actual rendered
+  // width is measured separately so overlays follow CSS shrink if it happens;
+  // when zoom changes, the stale measured width is dropped immediately so the
+  // image and its overlays resize on the same frame.
   const displayWidth = renderedWidth ?? desiredWidth;
 
   const displayScale = useMemo(() => {
@@ -277,6 +285,12 @@ export function ImagePage({
     return () => ro.disconnect();
   }, [syncRenderedWidth, imageUrl]);
 
+  // A new zoom/image invalidates the previously measured width; the observer
+  // (or img onLoad) publishes the fresh actual width right after layout.
+  useEffect(() => {
+    setRenderedWidth(null);
+  }, [zoom, imageUrl]);
+
   // ── Viewport adapter for the shared annotation layers (Phase 9 M3) ──
   // Layers only use width/height/scale + convertToViewportPoint/convertToPdfPoint.
   // Image canonical coords are top-left origin image pixels, so the mapping is
@@ -302,13 +316,13 @@ export function ImagePage({
     [searchHighlights, pageIndex]
   );
 
-  // Mirror PdfPage gating: strokes/eraser live in FILL only, plus opt-in
-  // DESIGN annotations for the image card toolbar (Phase 9 M3.5).
-  const annotationUiMode = allowDesignAnnotations && mode === 'DESIGN' ? 'FILL' : mode;
-  const isStrokeActive = (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && annotationUiMode === 'FILL';
-  const isEraserActive = annotationTool === 'ERASER' && annotationUiMode === 'FILL';
-  const isHighlightActive = allowDesignAnnotations && mode === 'DESIGN' && annotationTool === 'HIGHLIGHT';
-  const isTextActive = annotationTool === 'TEXT_BOX' && annotationUiMode === 'FILL' && !isStudentPreview;
+  // Authoring lives only in FILL. DESIGN/VIEW never mutate fields or text.
+  const isAuthoringFill = mode === 'FILL' && allowDesignAnnotations && !isStudentPreview;
+  const annotationUiMode = isAuthoringFill ? 'FILL' : mode;
+  const isStrokeActive = (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && isAuthoringFill;
+  const isEraserActive = annotationTool === 'ERASER' && isAuthoringFill;
+  const isHighlightActive = isAuthoringFill && annotationTool === 'HIGHLIGHT';
+  const isTextActive = annotationTool === 'TEXT_BOX' && isAuthoringFill;
   // Effective DESIGN creation type (Phase 9 M3.5): SELECT disables creation.
   // It also decides whether a field-creation drag owns empty-area gestures;
   // boxes stay interactive only when it does not (see
@@ -379,7 +393,15 @@ export function ImagePage({
       setFieldMove((prev) => (prev ? { ...prev, curRect: { ...prev.startRect, x, y } } : prev));
     };
     const onUp = () => {
-      if (fieldMove) onFieldMove(fieldMove.fieldId, fieldMove.curRect);
+      if (
+        fieldMove
+        && (fieldMove.curRect.x !== fieldMove.startRect.x
+          || fieldMove.curRect.y !== fieldMove.startRect.y
+          || fieldMove.curRect.width !== fieldMove.startRect.width
+          || fieldMove.curRect.height !== fieldMove.startRect.height)
+      ) {
+        onFieldMove(fieldMove.fieldId, fieldMove.curRect);
+      }
       setFieldMove(null);
     };
     window.addEventListener('mousemove', onMove);
@@ -441,7 +463,9 @@ export function ImagePage({
   // Text selection is only meaningful when no authoring gesture owns the drag:
   // an armed creation tool (TEXT/CHECKBOX) or an active annotation tool must win
   // over OCR selection, otherwise a field-creation drag also raises the Copy/Search popup.
-  const isTextSelectable = mode === 'FILL' || (mode === 'DESIGN' && !isAnnotationActive && effectiveCreateType == null);
+  const isTextSelectable = mode === 'FILL'
+    ? (!isAuthoringFill || (!isAnnotationActive && effectiveCreateType == null))
+    : mode === 'DESIGN' && !isAnnotationActive && effectiveCreateType == null;
 
   // Fix 4: native copy (Ctrl+C / Cmd+C) must produce the same model text as the
   // Copy button. The overlay renders words as isolated absolutely-positioned
@@ -500,16 +524,15 @@ export function ImagePage({
     }
   }, [textLayerPage]);
 
-  // HIGHLIGHT drag state (rect-based, DESIGN only).
+  // HIGHLIGHT drag state (rect-based, FILL authoring only).
   const [hlStart, setHlStart] = useState<{ x: number; y: number } | null>(null);
   const [hlCurrent, setHlCurrent] = useState<{ x: number; y: number } | null>(null);
 
   const handleDragStart = useCallback(
     (e: React.PointerEvent) => {
-      if (isStudentPreview) return;
-      // Mirror PdfPage: creation drag lives in DESIGN only, never under an
-      // active annotation tool (strokes must not spawn fields).
-      if (mode !== 'DESIGN') return;
+      // Field/text creation lives only in FILL authoring, never in DESIGN/VIEW
+      // and never under an active annotation tool.
+      if (!isAuthoringFill) return;
       if (isStrokeActive || isEraserActive || isTextActive) return;
       const container = containerRef.current;
       if (!container) return;
@@ -526,7 +549,7 @@ export function ImagePage({
       setDragStart(pt);
       setDragCurrent(pt);
     },
-    [mode, isStudentPreview, isStrokeActive, isEraserActive, isTextActive, isHighlightActive, effectiveCreateType]
+    [isAuthoringFill, isStrokeActive, isEraserActive, isTextActive, isHighlightActive, effectiveCreateType]
   );
 
   /** Pointer position relative to the page container (screen px). Null when unmounted. */
@@ -679,28 +702,58 @@ export function ImagePage({
   // Claim: while this listener is armed, the page-level "delete question"
   // hotkey must stay silent (FIELD DELETE > QUESTION DELETE).
   useEffect(() => {
-    if (!selectedFieldId || mode !== 'DESIGN') return;
+    if (!selectedFieldId || !isAuthoringFill) return;
     const releaseClaim = claimFieldDelete();
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Backspace' && e.key !== 'Delete') return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target instanceof HTMLInputElement
-        || target instanceof HTMLTextAreaElement
-        || target instanceof HTMLSelectElement
-        || (target != null && target.isContentEditable)
-      ) {
-        return;
+      const fieldIds = fields.map((f) => f.id);
+      // Check the actual focused element (not e.target): Delete can be
+      // dispatched on window/body while an input still owns focus.
+      const active = document.activeElement;
+      const isEditableActive = Boolean(
+        active instanceof HTMLInputElement
+        || active instanceof HTMLTextAreaElement
+        || active instanceof HTMLSelectElement
+        || (active instanceof HTMLElement && active.isContentEditable),
+      );
+      const editableText =
+        active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+          ? active.value
+          : active instanceof HTMLElement && active.isContentEditable
+            ? (active.textContent ?? '')
+            : '';
+      const hasEditableText = editableText.length > 0;
+      // Inside a non-empty editable control plain Delete/Backspace edits text;
+      // an empty input and Ctrl/Cmd+Delete both delete the selected block.
+      const isForceDelete = (e.ctrlKey || e.metaKey) && e.key === 'Delete';
+      if (import.meta.env.DEV) {
+        console.warn('[field-delete] keydown', {
+          key: e.key,
+          selectedFieldId,
+          fieldIds,
+          activeElement: active instanceof HTMLElement ? active.tagName : null,
+          isEditableActive,
+          hasEditableText,
+          isForceDelete,
+        });
       }
+      if (isEditableActive && hasEditableText && !isForceDelete) return;
       e.preventDefault();
+      e.stopPropagation();
+      if (import.meta.env.DEV) {
+        console.warn('[field-delete] removeField', {
+          selectedFieldId,
+          found: fieldIds.includes(selectedFieldId),
+        });
+      }
       onFieldDelete(selectedFieldId);
     };
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
       releaseClaim();
     };
-  }, [selectedFieldId, mode, onFieldDelete]);
+  }, [selectedFieldId, isAuthoringFill, onFieldDelete, fields]);
 
   const dragPreview =
     isDragging && dragStart && dragCurrent
@@ -724,15 +777,87 @@ export function ImagePage({
 
   const pageFields = useMemo(() => fields.filter((f) => f.pageIndex === pageIndex), [fields, pageIndex]);
 
+  const blurActiveEditableElement = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+  }, []);
+
+  // The browser focuses the pressed input after pointerdown. Defer the blur
+  // to the next macrotask so selecting a block really releases text focus
+  // and Delete/Backspace act on the block.
+  const blurActiveElementDeferred = useCallback(() => {
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        active.blur();
+      }
+    }, 0);
+  }, []);
+
+  const handleAuthoringFieldPointerDown = useCallback((e: React.PointerEvent, field: PdfExerciseField) => {
+    e.stopPropagation();
+    if (!isAuthoringFill) return;
+    const wasSelected = selectedFieldId === field.id;
+    onFieldSelect(field.id);
+    // Selecting a block must release focus from any editable control so
+    // Delete/Backspace operates on the block, not inside the previous input.
+    blurActiveEditableElement();
+    // On a fresh selection also release the focus the browser is about to
+    // place into the pressed input. Clicking an already-selected field keeps
+    // focus so the user can still edit its text.
+    if (!wasSelected) blurActiveElementDeferred();
+    setFieldMove({
+      fieldId: field.id,
+      startRect: field.rect,
+      startX: e.clientX,
+      startY: e.clientY,
+      curRect: field.rect,
+    });
+  }, [isAuthoringFill, onFieldSelect, selectedFieldId, blurActiveEditableElement, blurActiveElementDeferred]);
+
+  const startAuthoringFieldResize = useCallback((e: React.PointerEvent, field: PdfExerciseField, handle: string) => {
+    e.stopPropagation();
+    if (!isAuthoringFill) return;
+    onFieldSelect(field.id);
+    blurActiveEditableElement();
+    setFieldResize({
+      fieldId: field.id,
+      startRect: field.rect,
+      handle,
+      startX: e.clientX,
+      startY: e.clientY,
+      curRect: field.rect,
+    });
+  }, [isAuthoringFill, onFieldSelect, blurActiveEditableElement]);
+
+  const handleAuthoringFieldDoubleClick = useCallback((e: React.MouseEvent, field: PdfExerciseField) => {
+    if (!isAuthoringFill || !onOpenAnswerSettings) return;
+    e.stopPropagation();
+    onOpenAnswerSettings(field.id);
+  }, [isAuthoringFill, onOpenAnswerSettings]);
+
+  const isWiderThanContainer =
+    displayWidth != null && measuredWidth != null && displayWidth > measuredWidth;
+
   return (
-    <div ref={measureRef} style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
+    <div
+      ref={measureRef}
+      style={{
+        width: '100%',
+        display: 'flex',
+        justifyContent: isWiderThanContainer ? 'flex-start' : 'center',
+      }}
+    >
       <div
         ref={containerRef}
         style={{
           position: 'relative',
           display: 'inline-block',
+          flexShrink: 0,
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-          cursor: isAnnotationActive ? (isEraserActive ? 'none' : isTextActive ? 'text' : 'crosshair') : mode === 'DESIGN' ? 'crosshair' : 'default',
+          cursor: isAnnotationActive ? (isEraserActive ? 'none' : isTextActive ? 'text' : 'crosshair') : isAuthoringFill ? 'crosshair' : 'default',
           lineHeight: 0,
         }}
         // Creation drag starts on pointerdown (not mousedown) so that the field divs'
@@ -743,7 +868,17 @@ export function ImagePage({
         onPointerDown={handleDragStart}
         onCopy={handleCopySelectionText}
         onClick={(e) => {
-          if (mode === 'DESIGN' && e.target === e.currentTarget) onFieldSelect(null);
+          if (!isAuthoringFill) return;
+          // A retargeted click from a field press lands on the container itself
+          // (same guard as PdfPage.isBackgroundDeselectTarget).
+          if (e.target === e.currentTarget) return;
+          if (
+            e.target instanceof HTMLElement
+            && e.target.closest('[data-field-id],[data-resize-handle],[data-text-box-id],[data-text-placement-layer]')
+          ) {
+            return;
+          }
+          onFieldSelect(null);
         }}
       >
         <img
@@ -754,9 +889,12 @@ export function ImagePage({
           onLoad={syncRenderedWidth}
           style={{
             display: 'block',
-            width: displayWidth != null ? `${displayWidth}px` : 'auto',
-            height: displayHeight != null ? `${displayHeight}px` : 'auto',
-            maxWidth: '100%',
+            width: desiredWidth != null ? `${desiredWidth}px` : 'auto',
+            height: desiredHeight != null ? `${desiredHeight}px` : 'auto',
+            // Zoom > 100% must be allowed to overflow the viewport so the
+            // scroll container can pan across the enlarged image. At <=100%
+            // the image still shrinks to fit narrow layouts.
+            maxWidth: zoom > 1 ? 'none' : '100%',
           }}
         />
         {/* Overlay container */}
@@ -891,7 +1029,10 @@ export function ImagePage({
                               fontSize: height,
                               lineHeight: `${height}px`,
                               color: 'transparent',
-                              pointerEvents: 'auto',
+                              // Text spans sit above the raster but below fields
+                              // (zIndex 2); only claim pointer input when text
+                              // selection is actually allowed.
+                              pointerEvents: isTextSelectable ? 'auto' : 'none',
                               userSelect: isTextSelectable ? 'text' : 'none',
                               whiteSpace: 'pre',
                               overflow: isLast ? 'visible' : 'hidden',
@@ -1025,6 +1166,112 @@ export function ImagePage({
             const height = field.rect.height * displayScale;
             const isCheckbox = field.type === 'CHECKBOX';
             const value = fillValues[field.id];
+            const hasEnteredText = field.type === 'TEXT' && typeof value === 'string' && value.length > 0;
+
+            // Once text is entered the field frame/overlay disappears so the
+            // answer reads as written directly onto the image. The delete
+            // button stays available for any selected authoring field.
+            const actionsTop = top >= 34 ? top - 34 : top + height + 4;
+            const actionsLeft = Math.max(0, left + width - 28);
+            const authoringOverlay = isAuthoringFill && isSelected ? (
+              <React.Fragment key={`${field.id}-authoring-overlay`}>
+                {!hasEnteredText && (
+                  <>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: `${left}px`,
+                        top: `${top}px`,
+                        width: `${width}px`,
+                        height: `${height}px`,
+                        border: '2px solid #1976d2',
+                        background: 'rgba(25,118,210,0.08)',
+                        boxSizing: 'border-box',
+                        pointerEvents: 'none',
+                        zIndex: 3,
+                      }}
+                    />
+                    {(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((h) => (
+                      <div
+                        key={h}
+                        data-resize-handle={h}
+                        onPointerDown={(e) => startAuthoringFieldResize(e, field, h)}
+                        style={{
+                          position: 'absolute',
+                          width: '8px',
+                          height: '8px',
+                          background: '#1976d2',
+                          border: '1px solid #fff',
+                          boxSizing: 'border-box',
+                          pointerEvents: 'auto',
+                          zIndex: 4,
+                          cursor: h === 'n' || h === 's' ? 'ns-resize'
+                            : h === 'e' || h === 'w' ? 'ew-resize'
+                            : h === 'nw' || h === 'se' ? 'nwse-resize' : 'nesw-resize',
+                          left: h.includes('w') ? left - 4 : h.includes('e') ? left + width - 4 : left + width / 2 - 4,
+                          top: h.includes('n') ? top - 4 : h.includes('s') ? top + height - 4 : top + height / 2 - 4,
+                        }}
+                      />
+                    ))}
+                  </>
+                )}
+                <div
+                  data-field-actions={field.id}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'absolute',
+                    left: `${actionsLeft}px`,
+                    top: `${actionsTop}px`,
+                    display: 'flex',
+                    gap: 4,
+                    pointerEvents: 'auto',
+                    zIndex: 6,
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-testid="image-field-delete"
+                    data-field-action="delete"
+                    title="Удалить поле"
+                    aria-label={`Удалить поле ${field.name}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onFieldDelete(field.id);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      background: '#fff',
+                      border: '1px solid #d32f2f',
+                      borderRadius: 4,
+                      fontSize: 14,
+                      lineHeight: 1,
+                      padding: 0,
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                    }}
+                  >
+                    <span aria-hidden="true">🗑️</span>
+                  </button>
+                </div>
+              </React.Fragment>
+            ) : null;
+            const wrapField = (node: ReactNode): ReactNode => (
+              <React.Fragment key={field.id}>
+                {node}
+                {authoringOverlay}
+              </React.Fragment>
+            );
 
             // Interaction handling per mode
             if (mode === 'FILL' || mode === 'VIEW') {
@@ -1034,7 +1281,7 @@ export function ImagePage({
               if (field.type === 'TRUE_FALSE' && mode === 'FILL') {
                 const tfValue: TrueFalseValue = normalizeTrueFalse(value) ?? '';
                 const letterSize = Math.max(10, Math.min(width, height) * 0.55);
-                return (
+                return wrapField(
                   <TrueFalseSelector
                     key={field.id}
                     ariaLabel={`${field.name}: ${tfValue === '' ? 'не отвечено' : tfValue}`}
@@ -1050,7 +1297,11 @@ export function ImagePage({
                         onFillTabKey(field.id, e.shiftKey);
                       }
                     }}
-                    onTriggerPointerDown={(e) => e.stopPropagation()}
+                    onTriggerPointerDown={(e) => (
+                      isAuthoringFill
+                        ? handleAuthoringFieldPointerDown(e, field)
+                        : e.stopPropagation()
+                    )}
                     triggerProps={{
                       ref: (el) => onFillSetFieldRef(field.id, el),
                       'data-field-id': field.id,
@@ -1061,15 +1312,16 @@ export function ImagePage({
                         width: `${width}px`,
                         height: `${height}px`,
                         zIndex: 2,
+                        pointerEvents: 'auto',
                       },
                     }}
-                  />
+                  />,
                 );
               }
               // VIEW: static letter display (non-interactive preview).
               if (field.type === 'TRUE_FALSE') {
                 const tfValue = normalizeTrueFalse(value) ?? '';
-                return (
+                return wrapField(
                   <div
                     key={field.id}
                     data-field-id={field.id}
@@ -1088,6 +1340,7 @@ export function ImagePage({
                       alignItems: 'center',
                       justifyContent: 'center',
                       pointerEvents: 'none',
+                      zIndex: 2,
                       opacity: field.readOnly ? 0.7 : 1,
                     }}
                   >
@@ -1105,18 +1358,22 @@ export function ImagePage({
                         {tfValue}
                       </span>
                     )}
-                  </div>
+                  </div>,
                 );
               }
               if (isCheckbox) {
                 const isChecked = value === true;
-                return (
+                return wrapField(
                   <div
                     key={field.id}
                     data-field-id={field.id}
                     onPointerDown={(e) => {
-                      if (field.readOnly) return;
                       e.stopPropagation();
+                      if (isAuthoringFill) {
+                        onFieldSelect(field.id);
+                        blurActiveEditableElement();
+                      }
+                      if (field.readOnly) return;
                       onFillFieldValueChange(field.id, !(value === true));
                     }}
                     style={{
@@ -1132,6 +1389,7 @@ export function ImagePage({
                       alignItems: 'center',
                       justifyContent: 'center',
                       cursor: field.readOnly ? 'default' : 'pointer',
+                      zIndex: 2,
                       opacity: field.readOnly ? 0.7 : 1,
                     }}
                   >
@@ -1140,7 +1398,7 @@ export function ImagePage({
                         <path d="M5 13l4 4L19 7" stroke="#1976d2" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
                     )}
-                  </div>
+                  </div>,
                 );
               }
               // FILL: every TEXT field is a directly editable control covering
@@ -1158,10 +1416,16 @@ export function ImagePage({
                   width: `${width}px`,
                   height: `${height}px`,
                   boxSizing: 'border-box',
-                  backgroundColor: isActiveText ? '#fff' : 'rgba(255,255,255,0.72)',
-                  border: isActiveText ? '1px solid #0066cc' : '1px solid rgba(25,118,210,0.45)',
+                  backgroundColor: hasEnteredText
+                    ? 'transparent'
+                    : isActiveText ? '#fff' : 'rgba(255,255,255,0.72)',
+                  border: hasEnteredText
+                    ? '1px solid transparent'
+                    : isActiveText ? '1px solid #0066cc' : '1px solid rgba(25,118,210,0.45)',
                   borderRadius: 2,
-                  outline: isActiveText ? '2px solid rgba(0,102,204,0.5)' : 'none',
+                  outline: hasEnteredText
+                    ? 'none'
+                    : isActiveText ? '2px solid rgba(0,102,204,0.5)' : 'none',
                   color: '#111',
                   fontSize: `${fillTextFontPx(height, field.fontSize ?? null)}px`,
                   fontFamily: 'inherit',
@@ -1178,7 +1442,7 @@ export function ImagePage({
                   }
                 };
                 if (tall) {
-                  return (
+                  return wrapField(
                     <textarea
                       key={field.id}
                       ref={(el) => onFillSetFieldRef(field.id, el)}
@@ -1187,15 +1451,16 @@ export function ImagePage({
                       placeholder={field.name}
                       aria-label={field.name}
                       data-field-id={field.id}
-                      onPointerDown={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => handleAuthoringFieldPointerDown(e, field)}
+                      onDoubleClick={(e) => handleAuthoringFieldDoubleClick(e, field)}
                       onChange={(e) => onFillFieldValueChange(field.id, e.target.value)}
                       onFocus={() => onFillFieldFocus(field.id)}
                       onKeyDown={handleControlKeyDown}
                       style={{ ...controlStyle, resize: 'none', overflow: 'auto', lineHeight: 1.35, padding: '6px 8px' }}
-                    />
+                    />,
                   );
                 }
-                return (
+                return wrapField(
                   <input
                     key={field.id}
                     ref={(el) => onFillSetFieldRef(field.id, el)}
@@ -1205,17 +1470,18 @@ export function ImagePage({
                     placeholder={field.name}
                     aria-label={field.name}
                     data-field-id={field.id}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => handleAuthoringFieldPointerDown(e, field)}
+                    onDoubleClick={(e) => handleAuthoringFieldDoubleClick(e, field)}
                     onChange={(e) => onFillFieldValueChange(field.id, e.target.value)}
                     onFocus={() => onFillFieldFocus(field.id)}
                     onKeyDown={handleControlKeyDown}
                     style={controlStyle}
-                  />
+                  />,
                 );
               }
               const isActiveText = isActive && field.type === 'TEXT';
               if (isActiveText) {
-                return (
+                return wrapField(
                   <input
                     key={field.id}
                     ref={(el) => onFillSetFieldRef(field.id, el)}
@@ -1223,7 +1489,8 @@ export function ImagePage({
                     value={typeof value === 'string' ? value : ''}
                     readOnly={field.readOnly}
                     data-field-id={field.id}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => handleAuthoringFieldPointerDown(e, field)}
+                    onDoubleClick={(e) => handleAuthoringFieldDoubleClick(e, field)}
                     onChange={(e) => onFillFieldValueChange(field.id, e.target.value)}
                     onFocus={() => onFillFieldFocus(field.id)}
                     style={{
@@ -1239,49 +1506,61 @@ export function ImagePage({
                       fontSize: `${fillTextFontPx(height, field.fontSize ?? null)}px`,
                       padding: '2px 6px',
                       lineHeight: 1.2,
+                      zIndex: 2,
+                      pointerEvents: 'auto',
                     }}
-                  />
+                  />,
                 );
               }
               const textValue = typeof value === 'string' ? value : '';
               if (field.type === 'TEXT' && textValue) {
-                return (
+                return wrapField(
                   <div
                     key={field.id}
                     data-field-id={field.id}
                     onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onFillFieldFocus(field.id);
+                      if (isAuthoringFill) handleAuthoringFieldPointerDown(e, field);
+                      else {
+                        e.stopPropagation();
+                        onFillFieldFocus(field.id);
+                      }
                     }}
+                    onDoubleClick={(e) => handleAuthoringFieldDoubleClick(e, field)}
                     style={{
                       position: 'absolute',
                       left: `${left}px`,
                       top: `${top}px`,
                       width: `${width}px`,
                       height: `${height}px`,
-                      backgroundColor: '#fff',
+                      backgroundColor: 'transparent',
                       border: '1px solid transparent',
                       fontSize: `${fillTextFontPx(height, field.fontSize ?? null)}px`,
                       display: 'flex',
                       alignItems: 'center',
                       padding: '0 6px',
                       overflow: 'hidden',
+                      zIndex: 2,
+                      pointerEvents: mode === 'FILL' ? 'auto' : 'none',
                     }}
                   >
                     {textValue}
-                  </div>
+                  </div>,
                 );
               }
               // Empty text in FILL shows hit area
               if (field.type === 'TEXT') {
-                return (
+                return wrapField(
                   <div
                     key={field.id}
                     data-field-id={field.id}
                     onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onFillFieldFocus(field.id);
+                      if (isAuthoringFill) handleAuthoringFieldPointerDown(e, field);
+                      else {
+                        e.stopPropagation();
+                        onFillFieldFocus(field.id);
+                      }
                     }}
+                    onDoubleClick={(e) => handleAuthoringFieldDoubleClick(e, field)}
                     style={{
                       position: 'absolute',
                       left: `${left}px`,
@@ -1289,55 +1568,37 @@ export function ImagePage({
                       width: `${width}px`,
                       height: `${height}px`,
                       border: '1px dashed rgba(0,0,0,0.2)',
-                      cursor: 'text',
+                      cursor: mode === 'FILL' ? 'text' : 'default',
+                      zIndex: 2,
+                      pointerEvents: mode === 'FILL' ? 'auto' : 'none',
                     }}
-                  />
+                  />,
                 );
               }
               return null;
             }
 
-            // DESIGN mode
+            // DESIGN mode — static outline only: no field/text authoring here.
             if (mode === 'DESIGN') {
-              // Use preview rect if this field is being dragged/resized
-              const activeMove = fieldMove?.fieldId === field.id ? fieldMove.curRect : null;
-              const activeResize = fieldResize?.fieldId === field.id ? fieldResize.curRect : null;
-              const effRect = activeResize ?? activeMove ?? field.rect;
-              const effLeft = effRect.x * displayScale;
-              const effTop = effRect.y * displayScale;
-              const effWidth = effRect.width * displayScale;
-              const effHeight = effRect.height * displayScale;
               const isBox = isCheckbox || field.type === 'TRUE_FALSE';
               return (
                 <div
                   key={field.id}
                   data-field-id={field.id}
-                  onPointerDown={(e) => {
-                    if (isStudentPreview) return;
-                    e.stopPropagation();
-                    onFieldSelect(field.id);
-                    // start move on field body drag (not on resize handle)
-                    if ((e.target as HTMLElement).dataset.resizeHandle) return;
-                    setFieldMove({ fieldId: field.id, startRect: field.rect, startX: e.clientX, startY: e.clientY, curRect: field.rect });
-                  }}
-                  onDoubleClick={(e) => {
-                    if (isStudentPreview || mode !== 'DESIGN') return;
-                    e.stopPropagation();
-                    onOpenAnswerSettings?.(field.id);
-                  }}
                   style={{
                     position: 'absolute',
-                    left: `${effLeft}px`,
-                    top: `${effTop}px`,
-                    width: `${effWidth}px`,
-                    height: `${effHeight}px`,
-                    border: isSelected ? '2px solid #1976d2' : isBox ? '1.5px solid #222' : '2px dashed #1976d2',
-                    background: isSelected ? 'rgba(25,118,210,0.12)' : isBox ? '#fff' : 'rgba(255,255,255,0.6)',
+                    left: `${left}px`,
+                    top: `${top}px`,
+                    width: `${width}px`,
+                    height: `${height}px`,
+                    border: isBox ? '1.5px solid #222' : '2px dashed #1976d2',
+                    background: isBox ? '#fff' : 'rgba(255,255,255,0.6)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    cursor: isStudentPreview ? 'default' : isSelected ? 'move' : 'pointer',
                     boxSizing: 'border-box',
+                    zIndex: 2,
+                    pointerEvents: 'none',
                   }}
                 >
                   {isCheckbox && (fillValues[field.id] === true) && (
@@ -1349,36 +1610,6 @@ export function ImagePage({
                     <span style={{ fontSize: '10px', fontWeight: 800, color: '#555', pointerEvents: 'none' }}>T/F</span>
                   )}
                   {!isBox && <span style={{ fontSize: '10px', color: '#1976d2', pointerEvents: 'none' }}>{field.name}</span>}
-                  {/* Resize handles (Phase 9 M3: 8 directions) */}
-                  {isSelected && !isStudentPreview && (
-                    <>
-                      {(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((h) => (
-                        <div
-                          key={h}
-                          data-resize-handle={h}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            setFieldResize({ fieldId: field.id, startRect: field.rect, handle: h, startX: e.clientX, startY: e.clientY, curRect: field.rect });
-                          }}
-                          style={{
-                            position: 'absolute',
-                            width: '8px',
-                            height: '8px',
-                            background: '#1976d2',
-                            border: '1px solid #fff',
-                            boxSizing: 'border-box',
-                            cursor: h === 'n' || h === 's' ? 'ns-resize'
-                              : h === 'e' || h === 'w' ? 'ew-resize'
-                              : h === 'nw' || h === 'se' ? 'nwse-resize' : 'nesw-resize',
-                            left: h.includes('w') ? '-4px' : h === 'n' || h === 's' ? 'calc(50% - 4px)' : undefined,
-                            right: h.includes('e') ? '-4px' : undefined,
-                            top: h.includes('n') ? '-4px' : h === 'e' || h === 'w' ? 'calc(50% - 4px)' : undefined,
-                            bottom: h.includes('s') ? '-4px' : undefined,
-                          }}
-                        />
-                      ))}
-                    </>
-                  )}
                 </div>
               );
             }
@@ -1396,6 +1627,7 @@ export function ImagePage({
               border: '2px dashed #1976d2',
               background: 'rgba(25, 118, 210, 0.1)',
               pointerEvents: 'none',
+              zIndex: 3,
             }}
           />
         )}
@@ -1410,6 +1642,7 @@ export function ImagePage({
               background: 'rgba(234, 179, 8, 0.35)',
               border: '1px solid rgba(234, 179, 8, 0.8)',
               pointerEvents: 'none',
+              zIndex: 3,
             }}
           />
         )}

@@ -29,8 +29,6 @@ import {
 } from '@mui/icons-material';
 import { DocumentPreview } from '../../../document-export/components/DocumentPreview';
 import { ExportPdfButton } from '../../../document-export/components/ExportPdfButton';
-import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
-import { formTypeToDtoFieldType } from '../../../pdf-form/model/pdfFieldDisplay';
 import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
 import {
   buildAnnotationSaveDtos,
@@ -208,8 +206,8 @@ export const ExerciseEditorPage: React.FC = () => {
   const [editingTitleDocId, setEditingTitleDocId] = useState<string | null>(null);
   const [editingTitleValue, setEditingTitleValue] = useState<string>('');
   const [titlePendingId, setTitlePendingId] = useState<string | null>(null);
-  const [editingQuestionTitleId, setEditingQuestionTitleId] = useState<string | null>(null);
-  const [editingQuestionTitleValue, setEditingQuestionTitleValue] = useState<string>('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState<string>('');
   const [questionTitlePendingId, setQuestionTitlePendingId] = useState<string | null>(null);
   const updateQuestionTitleMutation = useUpdateQuestion(exerciseId ?? 0);
   const editingPdfDocument = useMemo(() => {
@@ -584,46 +582,32 @@ export const ExerciseEditorPage: React.FC = () => {
       let currentVersion = doc.version;
 
       if (draft.fields.length > 0) {
-        const fieldDtos = draft.fields.map((f, idx) => ({
-          id: f.id,
-          pageIndex: 0,
-          sortOrder: idx,
-          x: f.rect.x,
-          y: f.rect.y,
-          width: f.rect.width,
-          height: f.rect.height,
-          fieldType: formTypeToDtoFieldType(f.type),
-          name: f.name,
-          required: f.required,
-          readOnly: f.readOnly,
-          value: f.value == null || f.value === '' ? null : String(f.value),
-          fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-          textColor: f.textColor ?? '#000000',
-          correctAnswers: f.correctAnswers && f.correctAnswers.length > 0 ? JSON.stringify(f.correctAnswers) : null,
-          caseSensitive: !!f.caseSensitive,
-          exactMatch: !!f.exactMatch,
-        }));
+        // New rows travel as id:null + clientKey (transport-only correlation);
+        // the backend rejects client UUIDs sent as existing ids with 409.
+        const fieldDtos = buildFieldSaveDtos(draft.fields, new Set());
         const fieldsResult = await pdfExerciseDocumentApi.replaceFields(
           exerciseIdNum, doc.id, fieldDtos, doc.version,
         );
         if (fieldsResult.version != null) currentVersion = fieldsResult.version;
+        knownServerFieldIdsByDocRef.current.set(doc.id, serverIdSetFromResponse(fieldsResult.fields ?? []));
       }
       if (draft.annotations.length > 0) {
-        const annotationDtos = draft.annotations.map((a, idx) => ({
-          id: a.id,
-          pageIndex: 0,
-          sortOrder: idx,
-          type: a.type,
-          color: a.color,
-          opacity: a.opacity,
-          width: a.width ?? null,
-          points: a.points ? JSON.stringify(a.points) : null,
-          rects: a.rects ? JSON.stringify(a.rects) : null,
-        }));
+        const annotationDtos = buildAnnotationSaveDtos(draft.annotations, new Set());
         const annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
           exerciseIdNum, doc.id, annotationDtos, currentVersion,
         );
         if (annotationsResult.version != null) currentVersion = annotationsResult.version;
+        const savedAnnotations = annotationsResult.annotations ?? [];
+        const annotationIdMap = buildIdReconciliationMap(annotationDtos, savedAnnotations);
+        knownServerAnnotationIdsByDocRef.current.set(
+          doc.id, serverIdSetFromResponse(savedAnnotations),
+        );
+        lastSavedAnnotationsByDocRef.current.set(
+          doc.id,
+          serializeAnnotationsForComparison(remapAnnotationIdsInPlace(draft.annotations, annotationIdMap)),
+        );
+      } else {
+        lastSavedAnnotationsByDocRef.current.set(doc.id, serializeAnnotationsForComparison([]));
       }
       documentVersionsRef.current.set(doc.id, currentVersion);
       setImageDrafts((prev) => prev.filter((d) => d.id !== draft.id));
@@ -773,25 +757,13 @@ export const ExerciseEditorPage: React.FC = () => {
       ?? persistedPdfDocuments?.find((d) => d.id === documentId)?.version
       ?? null;
     try {
-      const fieldDtos = fields.map((f, idx) => ({
-        id: f.id,
-        pageIndex: 0,
-        sortOrder: idx,
-        x: f.rect.x,
-        y: f.rect.y,
-        width: f.rect.width,
-        height: f.rect.height,
-        fieldType: formTypeToDtoFieldType(f.type),
-        name: f.name,
-        required: f.required,
-        readOnly: f.readOnly,
-        value: f.value == null || f.value === '' ? null : String(f.value),
-        fontSize: f.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT,
-        textColor: f.textColor ?? '#000000',
-        correctAnswers: f.correctAnswers && f.correctAnswers.length > 0 ? JSON.stringify(f.correctAnswers) : null,
-        caseSensitive: !!f.caseSensitive,
-        exactMatch: !!f.exactMatch,
-      }));
+      const currentDoc = persistedPdfDocuments?.find((d) => d.id === documentId);
+      let knownFieldIds = knownServerFieldIdsByDocRef.current.get(documentId);
+      if (!knownFieldIds) {
+        knownFieldIds = new Set((currentDoc?.fields ?? []).map((f) => f.id));
+        knownServerFieldIdsByDocRef.current.set(documentId, knownFieldIds);
+      }
+      const fieldDtos = buildFieldSaveDtos(fields, knownFieldIds);
       let fieldsResult;
       try {
         fieldsResult = await pdfExerciseDocumentApi.replaceFields(
@@ -807,17 +779,16 @@ export const ExerciseEditorPage: React.FC = () => {
         currentVersion = fieldsResult.version;
         documentVersionsRef.current.set(documentId, fieldsResult.version);
       }
-      const annotationDtos = annotations.map((a, idx) => ({
-        id: a.id,
-        pageIndex: 0,
-        sortOrder: idx,
-        type: a.type,
-        color: a.color,
-        opacity: a.opacity,
-        width: a.width ?? null,
-        points: a.points ? JSON.stringify(a.points) : null,
-        rects: a.rects ? JSON.stringify(a.rects) : null,
-      }));
+      knownServerFieldIdsByDocRef.current.set(
+        documentId, serverIdSetFromResponse(fieldsResult.fields ?? []),
+      );
+
+      let knownAnnotationIds = knownServerAnnotationIdsByDocRef.current.get(documentId);
+      if (!knownAnnotationIds) {
+        knownAnnotationIds = new Set((currentDoc?.annotations ?? []).map((a) => a.id));
+        knownServerAnnotationIdsByDocRef.current.set(documentId, knownAnnotationIds);
+      }
+      const annotationDtos = buildAnnotationSaveDtos(annotations, knownAnnotationIds);
       let annotationsResult;
       try {
         annotationsResult = await pdfExerciseDocumentApi.replaceAnnotations(
@@ -833,6 +804,15 @@ export const ExerciseEditorPage: React.FC = () => {
         currentVersion = annotationsResult.version;
         documentVersionsRef.current.set(documentId, annotationsResult.version);
       }
+      const savedAnnotations = annotationsResult.annotations ?? [];
+      const annotationIdMap = buildIdReconciliationMap(annotationDtos, savedAnnotations);
+      knownServerAnnotationIdsByDocRef.current.set(
+        documentId, serverIdSetFromResponse(savedAnnotations),
+      );
+      lastSavedAnnotationsByDocRef.current.set(
+        documentId,
+        serializeAnnotationsForComparison(remapAnnotationIdsInPlace(annotations, annotationIdMap)),
+      );
       queryClient.invalidateQueries({ queryKey: ['pdf-exercise-documents', exerciseId] });
     } catch (err) {
       const message = getPdfSaveErrorMessage(err, 'Не удалось сохранить изображение');
@@ -889,17 +869,17 @@ export const ExerciseEditorPage: React.FC = () => {
     if (selectionMode) return;
     const cv = question.currentVersion;
     if (!cv) return;
-    setEditingQuestionTitleId(question.id);
-    setEditingQuestionTitleValue(cv.title ?? '');
+    setEditingId(question.id);
+    setDraftTitle(cv.title ?? '');
   }, [selectionMode]);
 
   const handleCancelEditQuestionTitle = useCallback(() => {
-    setEditingQuestionTitleId(null);
-    setEditingQuestionTitleValue('');
+    setEditingId(null);
+    setDraftTitle('');
   }, []);
 
   const handleSaveQuestionTitle = useCallback(async (questionId: string) => {
-    const trimmed = editingQuestionTitleValue.trim();
+    const trimmed = draftTitle.trim();
     if (!trimmed) {
       setPdfSaveError('Название не может быть пустым');
       return;
@@ -912,7 +892,7 @@ export const ExerciseEditorPage: React.FC = () => {
     const cv = question?.currentVersion;
     if (!question || !cv) return;
     if (trimmed === cv.title) {
-      setEditingQuestionTitleId(null);
+      setEditingId(null);
       return;
     }
     if (questionTitlePendingId) return;
@@ -952,15 +932,15 @@ export const ExerciseEditorPage: React.FC = () => {
           expectedVersion: cv.version,
         },
       });
-      setEditingQuestionTitleId(null);
-      setEditingQuestionTitleValue('');
+      setEditingId(null);
+      setDraftTitle('');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setPdfSaveError(msg || 'Ошибка сохранения названия вопроса');
     } finally {
       setQuestionTitlePendingId(null);
     }
-  }, [editingQuestionTitleValue, questions, questionTitlePendingId, updateQuestionTitleMutation]);
+  }, [draftTitle, questions, questionTitlePendingId, updateQuestionTitleMutation]);
 
   const isExerciseFieldsDirty = useMemo(() => {
     if (isCreateMode) return false;
@@ -1694,56 +1674,54 @@ export const ExerciseEditorPage: React.FC = () => {
                             <ImageIcon color="primary" sx={{ fontSize: 20, flexShrink: 0 }} />
                           )}
                            <Box sx={{ flex: 1, minWidth: 0 }}>
-                             {isPdfQuestion ? (
-                              editingQuestionTitleId === q.id ? (
-                                <TextField
-                                  size="small"
-                                  value={editingQuestionTitleValue}
-                                  onChange={(e) => setEditingQuestionTitleValue(e.target.value)}
-                                  onClick={(e) => e.stopPropagation()}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      void handleSaveQuestionTitle(q.id);
-                                    } else if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      handleCancelEditQuestionTitle();
-                                    }
-                                  }}
-                                  onBlur={() => {
-                                    if (editingQuestionTitleId === q.id && !questionTitlePendingId) {
-                                      void handleSaveQuestionTitle(q.id);
-                                    }
-                                  }}
-                                  autoFocus
-                                  disabled={questionTitlePendingId === q.id}
-                                  fullWidth
-                                  variant="outlined"
-                                  placeholder="Название вопроса"
-                                  inputProps={{ maxLength: 255 }}
-                                  sx={{
-                                    '& .MuiInputBase-input': { py: 0.5, fontSize: '0.875rem', fontWeight: 500 },
-                                  }}
-                                />
-                              ) : (
-                                <Typography
-                                  variant="body2"
-                                  sx={{
-                                    fontWeight: 500,
-                                    cursor: selectionMode ? 'pointer' : 'text',
-                                    '&:hover': selectionMode ? {} : { bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5, mx: -0.5 },
-                                  }}
-                                  onClick={(e) => handleStartEditQuestionTitle(e, q)}
-                                  title="Нажмите чтобы редактировать название вопроса"
-                                >
-                                  {cv?.title || 'Без названия'}
-                                </Typography>
-                              )
-                            ) : (
-                              <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                                {cv?.title || 'Без названия'}
-                              </Typography>
-                            )}
+                             {editingId === q.id ? (
+                               <TextField
+                                 size="small"
+                                 value={draftTitle}
+                                 onChange={(e) => setDraftTitle(e.target.value)}
+                                 onClick={(e) => e.stopPropagation()}
+                                 onDoubleClick={(e) => e.stopPropagation()}
+                                 onKeyDown={(e) => {
+                                   if (e.key === 'Enter') {
+                                     e.preventDefault();
+                                     void handleSaveQuestionTitle(q.id);
+                                   } else if (e.key === 'Escape') {
+                                     e.preventDefault();
+                                     handleCancelEditQuestionTitle();
+                                   }
+                                 }}
+                                 onBlur={() => {
+                                   if (editingId === q.id && !questionTitlePendingId) {
+                                     void handleSaveQuestionTitle(q.id);
+                                   }
+                                 }}
+                                 autoFocus
+                                 disabled={questionTitlePendingId === q.id}
+                                 fullWidth
+                                 variant="outlined"
+                                 placeholder="Название вопроса"
+                                 inputProps={{ maxLength: 255 }}
+                                 sx={{
+                                   '& .MuiInputBase-input': { py: 0.5, fontSize: '0.875rem', fontWeight: 500 },
+                                 }}
+                               />
+                             ) : (
+                               <Typography
+                                 variant="body2"
+                                 sx={{
+                                   fontWeight: 500,
+                                   cursor: selectionMode ? 'pointer' : 'text',
+                                   '&:hover': selectionMode ? {} : { bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5, mx: -0.5 },
+                                 }}
+                                 onClick={(e) => {
+                                   if (!selectionMode) e.stopPropagation();
+                                 }}
+                                 onDoubleClick={(e) => handleStartEditQuestionTitle(e, q)}
+                                 title="Нажмите чтобы отредактировать название вопроса"
+                               >
+                                 {cv?.title || 'Без названия'}
+                               </Typography>
+                             )}
                             <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
                               {cv && (
                                 <Chip

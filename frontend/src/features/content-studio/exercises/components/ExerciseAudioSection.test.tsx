@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ExerciseAudioSection } from './ExerciseAudioSection';
 import type { ExerciseAudioDocumentDto } from '../api/exerciseAudioDocument.api';
+import type { AudioPlaybackHandle, AudioPlaybackSnapshot } from '../../../../shared/audio';
 
 /**
  * Phase 6.2 — ExerciseAudioSection contract.
@@ -50,6 +51,7 @@ const hooksHarness = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
   availableArgs: null as null | { exerciseId: number | null; search: string; enabled: boolean },
+  playbackHandles: new Map<string, AudioPlaybackHandle>(),
 }));
 
 vi.mock('../hooks/useExerciseAudioDocuments', () => ({
@@ -85,9 +87,19 @@ vi.mock('../hooks/useExerciseAudioDocuments', () => ({
 }));
 
 vi.mock('../../../../shared/audio', () => ({
-  SchoolPointAudioPlayer: ({ assetUuid }: { assetUuid: string }) => (
-    <div data-testid={`player-${assetUuid}`}>player {assetUuid}</div>
-  ),
+  SchoolPointAudioPlayer: ({
+    assetUuid,
+    onPlaybackHandleChange,
+  }: {
+    assetUuid: string;
+    onPlaybackHandleChange?: (handle: AudioPlaybackHandle | null) => void;
+  }) => {
+    React.useEffect(() => {
+      onPlaybackHandleChange?.(hooksHarness.playbackHandles.get(assetUuid) ?? null);
+      return () => onPlaybackHandleChange?.(null);
+    }, [assetUuid, onPlaybackHandleChange]);
+    return <div data-testid={`player-${assetUuid}`}>player {assetUuid}</div>;
+  },
 }));
 
 vi.mock('../../../../shared/i18n/useTranslation', () => ({
@@ -137,6 +149,66 @@ function audioDoc(overrides: Partial<ExerciseAudioDocumentDto> = {}): ExerciseAu
   };
 }
 
+function playbackSnapshot(overrides: Partial<AudioPlaybackSnapshot> = {}): AudioPlaybackSnapshot {
+  return {
+    status: 'ready',
+    currentTime: 0,
+    duration: 120,
+    canPlay: true,
+    waveformLoading: false,
+    waveformReady: false,
+    failure: null,
+    volume: 1,
+    muted: false,
+    rate: 1,
+    ...overrides,
+  };
+}
+
+/**
+ * In-memory AudioPlaybackHandle double with the real shared/audio contract:
+ * snapshot via getSnapshot()/subscribe(), transport via play/pause and
+ * absolute seeking via seekToSeconds().
+ */
+function createPlaybackHandle(initial: Partial<AudioPlaybackSnapshot> = {}) {
+  let snapshot = playbackSnapshot(initial);
+  const listeners = new Set<() => void>();
+  const emit = () => {
+    for (const listener of listeners) listener();
+  };
+
+  const handle = {
+    getSnapshot: vi.fn(() => snapshot),
+    subscribe: vi.fn((listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }),
+    play: vi.fn(() => {
+      snapshot = { ...snapshot, status: 'playing' };
+      emit();
+      return Promise.resolve();
+    }),
+    pause: vi.fn(() => {
+      snapshot = { ...snapshot, status: 'paused' };
+      emit();
+    }),
+    toggle: vi.fn(),
+    seekToRatio: vi.fn(),
+    seekToSeconds: vi.fn((seconds: number) => {
+      snapshot = { ...snapshot, currentTime: seconds };
+      emit();
+    }),
+    setVolume: vi.fn(),
+    setMuted: vi.fn(),
+    setRate: vi.fn(),
+    destroy: vi.fn(),
+  } satisfies AudioPlaybackHandle;
+
+  return handle;
+}
+
 function resetHarness() {
   hooksHarness.listResult.data = undefined;
   hooksHarness.listResult.isLoading = false;
@@ -163,6 +235,7 @@ function resetHarness() {
   hooksHarness.availableResult.error = null;
   hooksHarness.availableResult.refetch.mockReset();
   hooksHarness.availableArgs = null;
+  hooksHarness.playbackHandles.clear();
   dndHarness.onDragEnd = null;
 }
 
@@ -636,4 +709,135 @@ describe('ExerciseAudioSection — Phase 6.2', () => {
     );
     expect(hooksHarness.attachMutate).not.toHaveBeenCalled();
   });
+
+  it('collapses and expands an audio player while keeping the compact title row', () => {
+    hooksHarness.listResult.data = [audioDoc({ id: 'sen_001', title: 'sen_001.mp3' })];
+    renderSection();
+
+    const toggle = screen.getByTestId('exercise-audio-collapse-sen_001');
+    const expandedPanel = screen.getByTestId('exercise-audio-player-panel-sen_001');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-label', 'Свернуть плеер');
+    expect(expandedPanel).not.toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByTestId('exercise-audio-mini-play-sen_001')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-label', 'Развернуть плеер');
+    // The full player stays mounted but hidden; the compact mini-player is visible.
+    expect(screen.getByTestId('exercise-audio-full-player-sen_001')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('exercise-audio-player-panel-sen_001')).toBeVisible();
+    expect(screen.getByTestId('exercise-audio-mini-play-sen_001')).toBeTruthy();
+    expect(screen.getByText('sen_001.mp3')).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-label', 'Свернуть плеер');
+    expect(screen.getByTestId('exercise-audio-player-panel-sen_001')).not.toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByTestId('exercise-audio-mini-play-sen_001')).toBeNull();
+  });
+
+  it('keeps collapse state independent for each audio item', () => {
+    hooksHarness.listResult.data = [
+      audioDoc({ id: 'a', title: 'sen_001.mp3', sortOrder: 0, assetStorageKey: 'key-a' }),
+      audioDoc({ id: 'b', title: 'sen_002.mp3', sortOrder: 1, assetStorageKey: 'key-b' }),
+    ];
+    renderSection();
+
+    const toggleA = screen.getByTestId('exercise-audio-collapse-a');
+    const toggleB = screen.getByTestId('exercise-audio-collapse-b');
+
+    fireEvent.click(toggleA);
+    expect(toggleA).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('exercise-audio-full-player-a')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('exercise-audio-player-panel-a')).toBeVisible();
+    expect(screen.queryByTestId('exercise-audio-mini-play-a')).toBeTruthy();
+
+    expect(toggleB).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('exercise-audio-player-panel-b')).not.toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByTestId('exercise-audio-mini-play-b')).toBeNull();
+
+    fireEvent.click(toggleB);
+    fireEvent.click(toggleA);
+    expect(toggleA).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('exercise-audio-player-panel-a')).not.toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByTestId('exercise-audio-mini-play-a')).toBeNull();
+    expect(toggleB).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('exercise-audio-full-player-b')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('exercise-audio-player-panel-b')).toBeVisible();
+  });
+
+  it('shows a mini player whose play/pause and seek controls drive the shared handle', () => {
+    const handle = createPlaybackHandle({ currentTime: 30, duration: 120, status: 'paused' });
+    hooksHarness.playbackHandles.set('key-a', handle);
+    hooksHarness.listResult.data = [
+      audioDoc({ id: 'sen_001', title: 'sen_001.mp3', assetStorageKey: 'key-a' }),
+    ];
+    renderSection();
+
+    fireEvent.click(screen.getByTestId('exercise-audio-collapse-sen_001'));
+
+    // Visible compact controls with live snapshot values.
+    expect(screen.getByTestId('exercise-audio-player-panel-sen_001')).toBeVisible();
+    const playButton = screen.getByLabelText('Воспроизвести');
+    const slider = screen.getByRole('slider');
+    expect(playButton).toBeTruthy();
+    expect(slider).toBeTruthy();
+    expect(screen.getByText('0:30 / 2:00')).toBeTruthy();
+    expect((slider as HTMLInputElement).value).toBe('30');
+
+    // Play -> same handle; the mocked transport switches the snapshot to playing.
+    fireEvent.click(playButton);
+    expect(handle.play).toHaveBeenCalledTimes(1);
+    const pauseButton = screen.getByLabelText('Пауза');
+    fireEvent.click(pauseButton);
+    expect(handle.pause).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Воспроизвести')).toBeTruthy();
+
+    // Seek -> handle.seekToSeconds (absolute seconds from the actual interface).
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '75' } });
+    expect(handle.seekToSeconds).toHaveBeenCalledWith(75);
+    expect(screen.getByText('1:15 / 2:00')).toBeTruthy();
+  });
+
+  it('drives each mini player through its own handle when multiple audios exist', () => {
+    const handleA = createPlaybackHandle({ currentTime: 10, duration: 100, status: 'paused' });
+    const handleB = createPlaybackHandle({ currentTime: 20, duration: 200, status: 'paused' });
+    hooksHarness.playbackHandles.set('key-a', handleA);
+    hooksHarness.playbackHandles.set('key-b', handleB);
+    hooksHarness.listResult.data = [
+      audioDoc({ id: 'a', title: 'sen_001.mp3', sortOrder: 0, assetStorageKey: 'key-a' }),
+      audioDoc({ id: 'b', title: 'sen_002.mp3', sortOrder: 1, assetStorageKey: 'key-b' }),
+    ];
+    renderSection();
+
+    fireEvent.click(screen.getByTestId('exercise-audio-collapse-a'));
+    fireEvent.click(screen.getByTestId('exercise-audio-collapse-b'));
+
+    const miniA = screen.getByTestId('exercise-audio-player-panel-a');
+    const miniB = screen.getByTestId('exercise-audio-player-panel-b');
+    expect(within(miniA).getByText('0:10 / 1:40')).toBeTruthy();
+    expect(within(miniB).getByText('0:20 / 3:20')).toBeTruthy();
+
+    fireEvent.click(within(miniA).getByLabelText('Воспроизвести'));
+    expect(handleA.play).toHaveBeenCalledTimes(1);
+    expect(handleB.play).not.toHaveBeenCalled();
+
+    fireEvent.change(within(miniB).getByRole('slider'), { target: { value: '90' } });
+    expect(handleB.seekToSeconds).toHaveBeenCalledWith(90);
+    expect(handleA.seekToSeconds).not.toHaveBeenCalled();
+  });
+
+  it('resets collapse state when the exercise changes', () => {
+    hooksHarness.listResult.data = [audioDoc({ id: 'a' })];
+    const view = renderSection({ exerciseId: 7 });
+    fireEvent.click(screen.getByTestId('exercise-audio-collapse-a'));
+    expect(screen.getByTestId('exercise-audio-collapse-a')).toHaveAttribute('aria-expanded', 'false');
+
+    view.rerender(<ExerciseAudioSection exerciseId={8} canView canEdit />);
+    expect(screen.getByTestId('exercise-audio-collapse-a')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('exercise-audio-player-panel-a')).not.toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByTestId('exercise-audio-mini-play-a')).toBeNull();
+  });
+
 });

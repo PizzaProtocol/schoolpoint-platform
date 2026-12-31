@@ -2,11 +2,15 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   mapDetectedFieldsToExerciseFields,
   clampImageRect,
+  sanitizeImageDetectedFields,
+  validateImageDetectedRect,
   resolveDetectorUrls,
   detectFieldsFromPdfBytes,
   detectFieldsWithMetaFromPdfBytes,
   detectFieldsFromDocumentBytes,
 } from './detectorClient';
+import type { PdfExerciseField } from '../model/types';
+import { detectFallbackFieldsFromRgba } from './fallbackImageLineDetector';
 
 /**
  * Runtime-trace regression (Case B/C guard): a backend response with
@@ -76,6 +80,203 @@ describe('detectorClient IMAGE mapping (6 CHECKBOX runtime trace)', () => {
     expect(fields[1].detectionSource).toBe('OPENCV');
     // fallback to candidateType when source is absent
     expect(fields[2].detectionSource).toBe('VECTOR_LINE');
+  });
+});
+
+describe('IMAGE rect validation, filtering and clamping', () => {
+  const rawField = (
+    id: string,
+    rect: { x: number; y: number; width: number; height: number },
+    type: 'TEXT' | 'CHECKBOX' = 'TEXT',
+  ): DetectedFieldResponse => ({
+    page: 0, rect, confidence: 0.8, type,
+  }) as DetectedFieldResponse;
+
+  type DetectedFieldResponse = import('./detectorClient').DetectedFieldResponse;
+
+  it('drops page-wide header/instruction frames and keeps normal input lines', () => {
+    const fields = mapDetectedFieldsToExerciseFields([
+      rawField('header', { x: 0, y: 0, width: 950, height: 80 }),
+      rawField('instruction', { x: 20, y: 120, width: 600, height: 40 }),
+      rawField('answer', { x: 40, y: 300, width: 160, height: 28 }),
+    ], { yOrigin: 'top', imageWidth: 1000, imageHeight: 1200 });
+    expect(fields.map((f) => f.rect)).toEqual([{ x: 40, y: 300, width: 160, height: 28 }]);
+  });
+
+  it('rejects extreme aspect ratios and tiny noise, clamps out-of-bounds rects', () => {
+    const bounds = { width: 1000, height: 800 };
+    expect(validateImageDetectedRect({ x: 10, y: 10, width: 900, height: 10 }, 'TEXT', bounds)).toBeNull();
+    expect(validateImageDetectedRect({ x: 10, y: 10, width: 6, height: 6 }, 'TEXT', bounds)).toBeNull();
+    expect(validateImageDetectedRect({ x: -20, y: 100, width: 180, height: 30 }, 'TEXT', bounds))
+      .toEqual({ x: 0, y: 100, width: 160, height: 30 });
+    expect(validateImageDetectedRect({ x: 960, y: 100, width: 100, height: 30 }, 'TEXT', bounds))
+      .toEqual({ x: 960, y: 100, width: 40, height: 30 });
+  });
+
+  it('validates checkbox size/squareness and rejects huge or stretched boxes', () => {
+    const bounds = { width: 800, height: 600 };
+    expect(validateImageDetectedRect({ x: 100, y: 100, width: 28, height: 28 }, 'CHECKBOX', bounds))
+      .toEqual({ x: 100, y: 100, width: 28, height: 28 });
+    expect(validateImageDetectedRect({ x: 0, y: 0, width: 400, height: 300 }, 'CHECKBOX', bounds)).toBeNull();
+    expect(validateImageDetectedRect({ x: 20, y: 20, width: 120, height: 20 }, 'CHECKBOX', bounds)).toBeNull();
+  });
+
+  it('drops a large container frame when a smaller valid field sits inside it', () => {
+    const fields: PdfExerciseField[] = [
+      {
+        id: 'line', name: 'line', type: 'TEXT', pageIndex: 0,
+        rect: { x: 40, y: 200, width: 500, height: 80 },
+        value: '', required: false, readOnly: false,
+      },
+      {
+        id: 'inner', name: 'inner', type: 'TEXT', pageIndex: 0,
+        rect: { x: 80, y: 220, width: 120, height: 24 },
+        value: '', required: false, readOnly: false,
+      },
+    ];
+    const kept = sanitizeImageDetectedFields(fields, 1000, 1200);
+    expect(kept.map((f) => f.id)).toEqual(['inner']);
+  });
+
+  it('drops a thinly nested container even when it passes geometry validation alone', () => {
+    const fields: PdfExerciseField[] = [
+      {
+        id: 'thin-container', name: 'thin-container', type: 'TEXT', pageIndex: 0,
+        rect: { x: 40, y: 300, width: 500, height: 20 },
+        value: '', required: false, readOnly: false,
+      },
+      {
+        id: 'inner', name: 'inner', type: 'TEXT', pageIndex: 0,
+        rect: { x: 120, y: 302, width: 120, height: 16 },
+        value: '', required: false, readOnly: false,
+      },
+    ];
+    const kept = sanitizeImageDetectedFields(fields, 1000, 1200);
+    expect(kept.map((f) => f.id)).toEqual(['inner']);
+  });
+
+  it('rejects noisy instruction rows, whole text lines and wide tall frames', () => {
+    const bounds = { width: 800, height: 1200 };
+    // Typical IMAGE detector text line height (~15pt ≈ 31px) spanning most
+    // of the row: must not survive as field_2..field_5.
+    expect(validateImageDetectedRect({ x: 60, y: 180, width: 560, height: 32 }, 'TEXT', bounds)).toBeNull();
+    expect(validateImageDetectedRect({ x: 40, y: 300, width: 500, height: 30 }, 'TEXT', bounds)).toBeNull();
+    expect(validateImageDetectedRect({ x: 100, y: 420, width: 320, height: 60 }, 'TEXT', bounds)).toBeNull();
+    // Very tall source image must not raise the header-row height gate.
+    expect(validateImageDetectedRect(
+      { x: 30, y: 600, width: 500, height: 60 },
+      'TEXT',
+      { width: 800, height: 2400 },
+    )).toBeNull();
+    // Normal answer blank and checkbox still pass.
+    expect(validateImageDetectedRect({ x: 40, y: 700, width: 180, height: 26 }, 'TEXT', bounds))
+      .toEqual({ x: 40, y: 700, width: 180, height: 26 });
+    expect(validateImageDetectedRect({ x: 40, y: 760, width: 28, height: 28 }, 'CHECKBOX', bounds))
+      .toEqual({ x: 40, y: 760, width: 28, height: 28 });
+  });
+
+  it('rejects mostly off-canvas shifted candidates instead of clamping them into fields', () => {
+    const bounds = { width: 800, height: 600 };
+    // Only 1/3 of the box is inside the image (< 35% visibility rule).
+    expect(validateImageDetectedRect({ x: 700, y: 100, width: 300, height: 30 }, 'TEXT', bounds)).toBeNull();
+    expect(validateImageDetectedRect({ x: -120, y: 100, width: 150, height: 30 }, 'TEXT', bounds)).toBeNull();
+  });
+
+  it('local fallback finds isolated answer underlines and ignores colored decorative rules', () => {
+    const width = 800;
+    const height = 600;
+    const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    const paintRect = (x0: number, y0: number, w: number, h: number, r: number, g: number, b: number) => {
+      for (let y = y0; y < y0 + h; y += 1) {
+        for (let x = x0; x < x0 + w; x += 1) {
+          const p = (y * width + x) * 4;
+          rgba[p] = r;
+          rgba[p + 1] = g;
+          rgba[p + 2] = b;
+          rgba[p + 3] = 255;
+        }
+      }
+    };
+    // Two real gray fill-in underlines.
+    paintRect(160, 200, 160, 2, 120, 120, 120);
+    paintRect(420, 350, 200, 2, 110, 110, 110);
+    // Orange decorative rule (high chroma) must be ignored.
+    paintRect(80, 100, 420, 2, 240, 150, 20);
+
+    const fields = detectFallbackFieldsFromRgba(rgba, width, height);
+    expect(fields).toHaveLength(2);
+    expect(fields[0]).toMatchObject({
+      type: 'TEXT',
+      rect: { x: 160, y: 187, width: 160, height: 18 },
+      detectionSource: 'LOCAL_LINE',
+    });
+    expect(fields[1]).toMatchObject({
+      type: 'TEXT',
+      rect: { x: 420, y: 337, width: 200, height: 18 },
+      detectionSource: 'LOCAL_LINE',
+    });
+    // The underline (y=200, thickness 2) sits at the bottom edge of the field.
+    expect(fields[0].rect.y + fields[0].rect.height).toBe(205);
+    expect(fields[1].rect.y + fields[1].rect.height).toBe(355);
+  });
+
+  it('uses detector dimensions before mapping and falls back to known client dimensions', async () => {
+    vi.stubEnv('VITE_PDF_DETECTOR_URL', '');
+    vi.resetModules();
+    const payload = {
+      fields: [
+        { page: 0, rect: { x: 0, y: 0, width: 950, height: 90 }, confidence: 0.8, type: 'TEXT' },
+        { page: 0, rect: { x: 50, y: 200, width: 140, height: 26 }, confidence: 0.8, type: 'TEXT' },
+        { page: 0, rect: { x: 300, y: 200, width: 24, height: 24 }, confidence: 0.9, type: 'CHECKBOX' },
+      ],
+      diagnostics: {
+        total_candidates: 3,
+        processing_time_ms: 1,
+        sourceType: 'IMAGE',
+        pages: [{ pageIndex: 0, width: 800, height: 600 }],
+        image_dimensions: { width: 800, height: 600 },
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const { detectFieldsFromImageBytes: detect } = await import('./detectorClient');
+      const res = await detect(new Uint8Array([1, 2, 3]), 'image.png');
+      expect(res.imageWidth).toBe(800);
+      expect(res.imageHeight).toBe(600);
+      expect(res.fields).toHaveLength(2);
+      expect(res.fields.map((f) => f.rect)).toEqual([
+        { x: 50, y: 200, width: 140, height: 26 },
+        { x: 300, y: 200, width: 24, height: 24 },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+
+    // No server dimensions: known client dimensions are used for filtering.
+    vi.resetModules();
+    const payloadNoDims = {
+      fields: [
+        { page: 0, rect: { x: 0, y: 0, width: 780, height: 100 }, confidence: 0.8, type: 'TEXT' },
+        { page: 0, rect: { x: 40, y: 100, width: 120, height: 24 }, confidence: 0.8, type: 'TEXT' },
+      ],
+      diagnostics: { total_candidates: 2, processing_time_ms: 1, sourceType: 'IMAGE' },
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payloadNoDims), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    ));
+    try {
+      const { detectFieldsFromImageBytes: detect } = await import('./detectorClient');
+      const res = await detect(new Uint8Array([1, 2, 3]), 'image.png', undefined, { width: 800, height: 600 });
+      expect(res.imageWidth).toBe(800);
+      expect(res.imageHeight).toBe(600);
+      expect(res.fields.map((f) => f.rect)).toEqual([{ x: 40, y: 100, width: 120, height: 24 }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

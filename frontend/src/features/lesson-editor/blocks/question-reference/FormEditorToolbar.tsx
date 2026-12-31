@@ -67,6 +67,10 @@ const MODES: ReadonlyArray<{ mode: EditorMode; label: string }> = [
  * detect | zoom | meta | actions. Surfaces opt sections in/out via props but
  * never reorder them, so muscle memory transfers between file types.
  *
+ * Authoring sections (history, field/annotation tools, detect) live ONLY in
+ * FILL. DESIGN and VIEW render navigation/zoom only: DESIGN must not contain
+ * field editing or text creation, and VIEW is read-only.
+ *
  * The tools section reuses {@link ImageDesignToolbar} 1:1 (labels, aria,
  * behavior); this component only adds the shared frame around it.
  */
@@ -100,14 +104,15 @@ export function FormEditorToolbar({
   disabled = false,
 }: FormEditorToolbarProps): ReactNode {
   // Строгое правило по вкладкам (композеры Image/PDF):
-  // - Дизайн: режимы | история | инструменты создания (Выбор/Текст/Флажок) +
-  //   рисование | зум | инфо.
-  // - Заполнение/Просмотр: только навигация (режимы), зум и инфо-блоки.
-  //   История (undo/redo) и инструменты создания/рисования полностью скрыты.
-  const isDesign = mode === 'DESIGN';
+  // - Заполнить: режимы | история | инструменты создания (Выбор/Текст/Флажок) +
+  //   рисование + detect | зум | инфо.
+  // - Дизайн: только навигация (режимы), зум и инфо — БЕЗ работы с полями,
+  //   добавления текста и автопоиска.
+  // - Просмотр: только навигация (режимы), зум и инфо.
+  const isAuthoringMode = mode === 'FILL';
   const showModesSection = showModes;
-  const showHistorySection = showHistory && isDesign;
-  const showToolsSection = activeTool != null && isDesign;
+  const showHistorySection = showHistory && isAuthoringMode;
+  const showToolsSection = activeTool != null && isAuthoringMode;
   const showZoomSection = zoom != null && onZoomIn && onZoomOut;
   const hasLeadingSection = showModesSection || showHistorySection || showToolsSection;
   return (

@@ -30,7 +30,12 @@ import { arePdfFieldsSemanticallyEqual } from '../../../pdf-form/model/arePdfFie
 import { getPdfSaveErrorMessage } from '../../../pdf-form/model/pdfSaveErrors';
 import { withTextBoxColor, withTextBoxFontSize } from '../../../pdf-form/model/textBoxLogic';
 import { TextBoxStyleControls } from '../../../pdf-form/components/TextBoxStyleControls';
-import { detectFieldsFromImageBytes, clampImageRect } from '../../../pdf-form/api/detectorClient';
+import {
+  detectFieldsFromImageBytes,
+  clampImageRect,
+  sanitizeImageDetectedFields,
+} from '../../../pdf-form/api/detectorClient';
+import { detectFallbackImageFieldsFromBytes } from '../../../pdf-form/api/fallbackImageLineDetector';
 import { fetchTextLayer } from '../../../pdf-form/api/textLayerClient';
 import type { TextLayerResponse } from '../../../pdf-form/api/textLayerClient';
 import { usePdfTextSelection } from '../../../pdf-form/hooks/usePdfTextSelection';
@@ -38,15 +43,19 @@ import { usePdfSearch } from '../../../pdf-form/hooks/usePdfSearch';
 import { PdfTextSelectionActions } from '../../../pdf-form/components/PdfTextSelectionActions';
 import { PdfSearchPanel, PdfSearchTrigger } from '../../../pdf-form/components/PdfSearchPanel';
 import { PdfFieldAnswersSidebar } from '../../../lesson-editor/blocks/question-reference/PdfFieldAnswersSidebar';
-import { toImageAnnotations, parseCorrectAnswers } from '../../../lesson-editor/blocks/question-reference/InteractiveImageCard';
+import {
+  toImageAnnotations,
+  parseCorrectAnswers,
+  imageExtensionForBytes,
+} from '../../../lesson-editor/blocks/question-reference/InteractiveImageCard';
 import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../api/pdfExerciseDocument.api';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../../../pdf-form/model/types';
 import { dtoFieldTypeToFormType } from '../../../pdf-form/model/pdfFieldDisplay';
 import { normalizeTrueFalse } from '../../../pdf-form/model/trueFalse';
 import { useEditorHistory } from '../../../pdf-form/hooks/useEditorHistory';
 import { usePdfFormFill } from '../../../pdf-form/hooks/usePdfFormFill';
-// Same segmented DESIGN toolbar the Lesson Editor card uses. The composer is always in
-// DESIGN-equivalent authoring mode: field tools, annotation tools, detection, OCR text.
+// Same segmented toolbar the Lesson Editor card uses. Authoring (field tools,
+// annotation tools, detection, OCR text) lives in the FILL mode.
 import { FormEditorToolbar } from '../../../lesson-editor/blocks/question-reference/FormEditorToolbar';
 import type { ImageDesignTool } from '../../../lesson-editor/blocks/question-reference/ImageDesignToolbar';
 import { ExerciseComposerHeader } from './ExerciseComposerHeader';
@@ -159,19 +168,19 @@ export function ImageQuestionComposer({
   // The user confirms the DETECTION RESULT (count), never a blind pre-run consent.
   const [detectCandidates, setDetectCandidates] = useState<PdfExerciseField[] | null>(null);
   const [zoom, setZoom] = useState(1);
-  /** Active DESIGN field tool. SELECT disables drag-to-create (mirrors the card toolbar). */
+  /** Active field tool (FILL authoring). SELECT disables drag-to-create (mirrors the card toolbar). */
   const [designTool, setDesignTool] = useState<'SELECT' | 'TEXT' | 'CHECKBOX'>('SELECT');
-  /** Active annotation tool. Mutually exclusive with designTool. Composer is always DESIGN-equivalent. */
+  /** Active annotation tool. Mutually exclusive with designTool (FILL authoring). */
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>('SELECT');
   /**
    * Composer mode, unified with the PDF standard (Просмотр → Заполнить →
-   * Дизайн via the shared FormEditorToolbar switch). DESIGN is the single
-   * authoring path; FILL previews inline answers (local-only, never saved);
-   * VIEW shows the document read-only with the current fill values.
+   * Дизайн via the shared FormEditorToolbar switch). FILL is the single
+   * authoring path (fields/text/detect); DESIGN shows frames with no authoring
+   * tools; VIEW shows the document read-only with the current fill values.
    */
-  const [composerMode, setComposerMode] = useState<EditorMode>('DESIGN');
+  const [composerMode, setComposerMode] = useState<EditorMode>('FILL');
   const isDesign = composerMode === 'DESIGN';
-  const isFillPreview = composerMode === 'FILL';
+  const isAuthoringMode = composerMode === 'FILL';
   const isViewPreview = composerMode === 'VIEW';
   const fill = usePdfFormFill({ fields: currentFields ?? [] });
   const [annotationStyles, setAnnotationStyles] = useState<{ PENCIL: AnnotationStyle; BRUSH: AnnotationStyle; TEXT_BOX: AnnotationStyle }>({
@@ -180,6 +189,8 @@ export function ImageQuestionComposer({
     TEXT_BOX: { ...DEFAULT_ANNOTATION_STYLES.TEXT_BOX },
   });
   const [textBoxRequest, setTextBoxRequest] = useState<TextBoxPlacementRequest | null>(null);
+  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
+  const [answerSettingsFieldId, setAnswerSettingsFieldId] = useState<string | null>(null);
   const textBoxNonceRef = useRef(0);
   const [eraserRadiusPx, setEraserRadiusPx] = useState<number>(ERASER_SIZE_PRESETS.MEDIUM);
   /** Authored annotations, kept local until explicit Save (matches the composer's save UX). */
@@ -235,20 +246,51 @@ export function ImageQuestionComposer({
     historyCommit({ fields: next, annotations: annotationsRef.current });
   }, [historyCommit]);
 
+  const handleFieldAdd = useCallback((field: PdfExerciseField) => {
+    if (!isAuthoringMode) return;
+    const prev = currentFieldsRef.current ?? [];
+    if (prev.some((f) => f.id === field.id)) return;
+    setFields([...prev, { ...field, pageIndex: 0 }]);
+    setSelectedFieldId(field.id);
+  }, [setFields, isAuthoringMode]);
+
+  const handleFieldDelete = useCallback((fieldId: string) => {
+    if (!isAuthoringMode) return;
+    setFields((currentFieldsRef.current ?? []).filter((f) => f.id !== fieldId));
+    setSelectedFieldId((prev) => (prev === fieldId ? null : prev));
+  }, [setFields, isAuthoringMode]);
+
   const setSearchAnchorRef = useCallback((el: HTMLSpanElement | null) => {
     if (el) setSearchAnchorEl(el);
   }, []);
 
   const handleDesignToolChange = useCallback((tool: 'SELECT' | 'TEXT' | 'CHECKBOX') => {
+    if (!isAuthoringMode) return;
     setDesignTool(tool);
     setAnnotationTool('SELECT');
     setTextBoxRequest(null);
-  }, []);
+  }, [isAuthoringMode]);
 
   const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
+    if (!isAuthoringMode) return;
     setAnnotationTool((prev) => (prev === tool ? 'SELECT' : tool));
     setDesignTool('SELECT');
     setTextBoxRequest(null);
+  }, [isAuthoringMode]);
+
+  // Authoring lives in FILL. Entering DESIGN (or VIEW) resets all active
+  // field/text tools, placement state and authoring dialogs.
+  const handleModeChange = useCallback((nextMode: EditorMode) => {
+    setComposerMode(nextMode);
+    if (nextMode !== 'FILL') {
+      setDesignTool('SELECT');
+      setAnnotationTool('SELECT');
+      setTextBoxRequest(null);
+      setSelectedTextBoxId(null);
+      setSelectedFieldId(null);
+      setAnswerSettingsFieldId(null);
+      setDetectCandidates(null);
+    }
   }, []);
 
   const handleAnnotationStyleChange = useCallback((tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>, style: Partial<AnnotationStyle>) => {
@@ -261,21 +303,22 @@ export function ImageQuestionComposer({
   // Selected TEXT_BOX mirrored from the annotation layer (same pattern as the
   // lesson card and the PDF editors): the toolbar shows its font size/color
   // and edits apply to it. Shared UI lives in TextBoxStyleControls.
-  const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
   const handleTextBoxSelectionChange = useCallback((annotationId: string | null) => {
     setSelectedTextBoxId(annotationId);
   }, []);
 
   const handleAnnotationAdd = useCallback((ann: PdfAnnotation) => {
+    if (!isAuthoringMode) return;
     const prev = annotationsRef.current;
     if (prev.some((a) => a.id === ann.id)) return;
     const next = [...prev, ann].sort((x, y) => x.sortOrder - y.sortOrder || x.id.localeCompare(y.id));
     annotationsRef.current = next;
     setCurrentAnnotations(next);
     historyCommit({ fields: currentFieldsRef.current ?? [], annotations: next });
-  }, [historyCommit]);
+  }, [historyCommit, isAuthoringMode]);
 
   const handleAnnotationDelete = useCallback((annId: string) => {
+    if (!isAuthoringMode) return;
     const prev = annotationsRef.current;
     if (!prev.some((a) => a.id === annId)) return;
     const next = prev.filter((a) => a.id !== annId);
@@ -283,7 +326,7 @@ export function ImageQuestionComposer({
     setCurrentAnnotations(next);
     historyCommit({ fields: currentFieldsRef.current ?? [], annotations: next });
     setSelectedTextBoxId((prevId) => (prevId === annId ? null : prevId));
-  }, [historyCommit]);
+  }, [historyCommit, isAuthoringMode]);
 
   const selectedTextBox = useMemo(
     () => currentAnnotations.find((a) => a.id === selectedTextBoxId && a.type === 'TEXT_BOX') ?? null,
@@ -334,13 +377,13 @@ export function ImageQuestionComposer({
   // clicks never stack. Commit (Enter/blur) is a single history step, Escape
   // cancels cleanly.
   const handleTextBoxInstantCreate = useCallback(() => {
-    if (!imageWidth || !imageHeight) return;
+    if (!isAuthoringMode || !imageWidth || !imageHeight) return;
     setTextBoxRequest({
       nonce: (textBoxNonceRef.current += 1),
     });
     setAnnotationTool('TEXT_BOX');
     setDesignTool('SELECT');
-  }, [imageWidth, imageHeight]);
+  }, [isAuthoringMode, imageWidth, imageHeight]);
 
   // TEXT_BOX commits disarm the transient tool; strokes keep their tool armed.
   const handleAnnotationCommit = useCallback((ann: PdfAnnotation) => {
@@ -357,6 +400,7 @@ export function ImageQuestionComposer({
   }, []);
 
   const handleAnnotationUpdate = useCallback((updated: PdfAnnotation) => {
+    if (!isAuthoringMode) return;
     if (!isValidPdfAnnotation(updated)) return;
     const prev = annotationsRef.current;
     if (!prev.some((a) => a.id === updated.id)) return;
@@ -364,7 +408,7 @@ export function ImageQuestionComposer({
     annotationsRef.current = next;
     setCurrentAnnotations(next);
     historyCommit({ fields: currentFieldsRef.current ?? [], annotations: next });
-  }, [historyCommit]);
+  }, [historyCommit, isAuthoringMode]);
 
   const textLayerPage = textLayer?.pages.find((p) => p.pageIndex === 0) ?? null;
   // Stable identity: usePdfTextSelection resets the selection whenever this array changes.
@@ -426,40 +470,44 @@ export function ImageQuestionComposer({
     }
   }, [clearSelection]);
 
-  // ── Answer Settings (same panel the Lesson Editor card uses; composer is always DESIGN) ──
-  const [answerSettingsFieldId, setAnswerSettingsFieldId] = useState<string | null>(null);
+  // ── Answer Settings (same panel the Lesson Editor card uses) ──
   const answerSettingsField = (currentFields ?? []).find((f) => f.id === answerSettingsFieldId) ?? null;
   const answerSettingsFieldIndex = (currentFields ?? []).findIndex((f) => f.id === answerSettingsFieldId);
   const isAnswerSettingsOpen = !!answerSettingsField;
 
   const handleOpenAnswerSettings = useCallback((fieldId: string) => {
+    if (!isAuthoringMode) return;
     const field = currentFieldsRef.current?.find((f) => f.id === fieldId);
     // Sidebar edits answers + options; both TEXT and CHECKBOX are supported.
     if (!field || (field.type !== 'TEXT' && field.type !== 'CHECKBOX')) return;
     setSelectedFieldId(fieldId);
     setAnswerSettingsFieldId(fieldId);
-  }, []);
+  }, [isAuthoringMode]);
 
   const handleCloseAnswerSettings = useCallback(() => setAnswerSettingsFieldId(null), []);
 
   const handleDeleteFieldFromSidebar = useCallback((fieldId: string) => {
+    if (!isAuthoringMode) return;
     setFields((currentFieldsRef.current ?? []).filter((f) => f.id !== fieldId));
     setSelectedFieldId(null);
     setAnswerSettingsFieldId(null);
-  }, [setFields]);
+  }, [setFields, isAuthoringMode]);
 
   const handleAnswersChange = useCallback((fieldId: string, answers: string[]) => {
+    if (!isAuthoringMode) return;
     setFields((currentFieldsRef.current ?? []).map((f) => (f.id === fieldId ? { ...f, correctAnswers: answers } : f)));
-  }, [setFields]);
+  }, [setFields, isAuthoringMode]);
 
   const handleSettingsChange = useCallback((fieldId: string, patch: { caseSensitive?: boolean; exactMatch?: boolean }) => {
+    if (!isAuthoringMode) return;
     setFields((currentFieldsRef.current ?? []).map((f) => (f.id === fieldId ? { ...f, ...patch } : f)));
-  }, [setFields]);
+  }, [setFields, isAuthoringMode]);
 
   const handleFieldTypeChange = useCallback((fieldId: string, type: PdfExerciseField['type']) => {
+    if (!isAuthoringMode) return;
     setFields((currentFieldsRef.current ?? []).map((f) =>
       f.id === fieldId ? { ...f, type, value: type === 'CHECKBOX' ? false : '' } : f));
-  }, [setFields]);
+  }, [setFields, isAuthoringMode]);
 
   useEffect(() => {
     if (answerSettingsFieldId && !(currentFieldsRef.current ?? []).some((f) => f.id === answerSettingsFieldId)) {
@@ -497,6 +545,7 @@ export function ImageQuestionComposer({
     setBufferChanged(false);
     setCurrentFields(null);
     setSelectedFieldId(null);
+    setSelectedTextBoxId(null);
     setZoom(1);
     setDesignTool('SELECT');
     setAnnotationTool('SELECT');
@@ -514,7 +563,7 @@ export function ImageQuestionComposer({
     currentVersionRef.current = null;
     historyReset({ fields: [], annotations: [] });
     setIsSaving(false);
-    setComposerMode('DESIGN');
+    setComposerMode('FILL');
   }, [revokeObjectUrl, clearSelection, clearSearch, historyReset]);
 
   useEffect(() => () => revokeObjectUrl(), [revokeObjectUrl]);
@@ -541,7 +590,12 @@ export function ImageQuestionComposer({
             : bufUnknown instanceof Blob
               ? await bufUnknown.arrayBuffer()
               : buffer as unknown as ArrayBuffer;
-        const mime = 'image/png';
+        const sniffed = imageExtensionForBytes(new Uint8Array(arrayBuffer));
+        const mime = sniffed === 'jpg'
+          ? 'image/jpeg'
+          : sniffed === 'webp'
+            ? 'image/webp'
+            : 'image/png';
         const decoded = await decodeImageDimensions(arrayBuffer, mime);
         if (cancelled) {
           URL.revokeObjectURL(decoded.url);
@@ -551,17 +605,21 @@ export function ImageQuestionComposer({
         objectUrlRef.current = decoded.url;
         setImageUrl(decoded.url);
         setImageBuffer(arrayBuffer);
-        // Server dims win; decoded dims are a consistency backstop.
-        setImageWidth(fetched.imageWidth ?? decoded.width);
-        setImageHeight(fetched.imageHeight ?? decoded.height);
+        // Decoded naturalWidth/naturalHeight are the actual pixel space used by
+        // the IMAGE detector and viewer; server metadata is only a fallback.
+        const resolvedWidth = decoded.width > 0 ? decoded.width : (fetched.imageWidth ?? 0);
+        const resolvedHeight = decoded.height > 0 ? decoded.height : (fetched.imageHeight ?? 0);
+        setImageWidth(resolvedWidth);
+        setImageHeight(resolvedHeight);
         setFileName(fetched.title || docId);
         currentVersionRef.current = fetched.version ?? currentVersionRef.current;
-        setCurrentFields((fetched.fields ?? []).map(mapDtoToField));
-        setCurrentAnnotations(toImageAnnotations(fetched.annotations ?? []));
-        historyReset({
-          fields: (fetched.fields ?? []).map(mapDtoToField),
-          annotations: toImageAnnotations(fetched.annotations ?? []),
-        });
+        const loadedFields = (fetched.fields ?? []).map(mapDtoToField);
+        const loadedAnnotations = toImageAnnotations(fetched.annotations ?? []);
+        currentFieldsRef.current = loadedFields;
+        annotationsRef.current = loadedAnnotations;
+        setCurrentFields(loadedFields);
+        setCurrentAnnotations(loadedAnnotations);
+        historyReset({ fields: loadedFields, annotations: loadedAnnotations });
       } catch (err) {
         if (!cancelled) {
           setExistingLoadError(err instanceof Error ? err.message : 'Не удалось загрузить документ');
@@ -585,7 +643,9 @@ export function ImageQuestionComposer({
       setIsLoadingText(true);
       setTextError(null);
       try {
-        const layer = await fetchTextLayer(new Uint8Array(imageBuffer), fileName, {
+        const bytes = new Uint8Array(imageBuffer);
+        const ext = imageExtensionForBytes(bytes) ?? 'png';
+        const layer = await fetchTextLayer(bytes, `image.${ext}`, {
           signal: controller.signal,
         });
         if (!cancelled) setTextLayer(layer);
@@ -623,7 +683,12 @@ export function ImageQuestionComposer({
     setIsLoadingFile(true);
     try {
       const buffer = await file.arrayBuffer();
-      const mime = file.type || 'image/png';
+      const sniffed = imageExtensionForBytes(new Uint8Array(buffer));
+      const mime = file.type || (sniffed === 'jpg'
+        ? 'image/jpeg'
+        : sniffed === 'webp'
+          ? 'image/webp'
+          : 'image/png');
       const decoded = await decodeImageDimensions(buffer, mime);
       revokeObjectUrl();
       objectUrlRef.current = decoded.url;
@@ -675,17 +740,40 @@ export function ImageQuestionComposer({
   }, [revokeObjectUrl, clearSelection, clearSearch, historyReset]);
 
   const runDetection = useCallback(async () => {
+    if (!isAuthoringMode) return;
     if (!imageBuffer || !fileName || !imageWidth || !imageHeight) return;
     setIsDetecting(true);
     setDetectError(null);
     try {
       const bytes = new Uint8Array(imageBuffer);
-      const res = await detectFieldsFromImageBytes(bytes, fileName);
-      const mapped = res.fields.map((f) => ({
-        ...f,
-        pageIndex: 0,
-        rect: clampImageRect(f.rect, imageWidth, imageHeight),
-      }));
+      // The stored title may not carry an image extension; sniff bytes so the
+      // detector always receives a filename whose MIME matches the payload.
+      const ext = imageExtensionForBytes(bytes) ?? 'png';
+      const res = await detectFieldsFromImageBytes(
+        bytes,
+        `image.${ext}`,
+        undefined,
+        { width: imageWidth, height: imageHeight },
+      );
+      const boundsWidth = res.imageWidth > 0 ? res.imageWidth : imageWidth;
+      const boundsHeight = res.imageHeight > 0 ? res.imageHeight : imageHeight;
+      let mapped = sanitizeImageDetectedFields(res.fields, boundsWidth, boundsHeight)
+        .map((f) => ({
+          ...f,
+          pageIndex: 0,
+          rect: clampImageRect(f.rect, boundsWidth, boundsHeight),
+        }))
+        .filter((f) => f.rect.width > 0 && f.rect.height > 0);
+      if (mapped.length === 0) {
+        const fallbackFields = await detectFallbackImageFieldsFromBytes(bytes, boundsWidth, boundsHeight);
+        mapped = sanitizeImageDetectedFields(fallbackFields, boundsWidth, boundsHeight)
+          .map((f) => ({
+            ...f,
+            pageIndex: 0,
+            rect: clampImageRect(f.rect, boundsWidth, boundsHeight),
+          }))
+          .filter((f) => f.rect.width > 0 && f.rect.height > 0);
+      }
       // TEMP-DIAG (runtime checkbox audit, remove after root-cause is fixed).
       if (import.meta.env.DEV || import.meta.env.VITE_DETECT_DIAG === '1') {
         const byType = new Map<string, number>();
@@ -707,12 +795,12 @@ export function ImageQuestionComposer({
     } finally {
       setIsDetecting(false);
     }
-  }, [imageBuffer, fileName, imageWidth, imageHeight]);
+  }, [isAuthoringMode, imageBuffer, fileName, imageWidth, imageHeight]);
 
   const handleDetectClick = useCallback(() => {
-    if (isDetecting) return;
+    if (isDetecting || !isAuthoringMode) return;
     void runDetection();
-  }, [isDetecting, runDetection]);
+  }, [isDetecting, isAuthoringMode, runDetection]);
 
   /**
    * Delete the working image (fields + annotations go with it). Local-only:
@@ -735,7 +823,8 @@ export function ImageQuestionComposer({
         uniqueIds: new Set(detectCandidates.map((f) => f.id)).size,
       });
     }
-    if (detectCandidates) setFields(detectCandidates);
+    // N = 0 must never replace/clear existing manual fields.
+    if (detectCandidates && detectCandidates.length > 0) setFields(detectCandidates);
     setDetectCandidates(null);
   }, [detectCandidates, setFields]);
 
@@ -746,7 +835,7 @@ export function ImageQuestionComposer({
 
   const handleSave = useCallback(async () => {
     const fieldsToSave = structuredClone(currentFieldsRef.current ?? []);
-    const annotationsToSave = structuredClone(currentAnnotations);
+    const annotationsToSave = structuredClone(annotationsRef.current);
     setSaveError(null);
 
     if (isEditingExisting && existingDocument && onSaveExisting) {
@@ -797,7 +886,7 @@ export function ImageQuestionComposer({
       setIsSaving(false);
     }
   }, [exerciseId, fileName, mimeType, imageWidth, imageHeight, imageBuffer, bufferChanged,
-    currentAnnotations, onSaveDraft, onSaveExisting, isEditingExisting, existingDocument, handleClose]);
+    onSaveDraft, onSaveExisting, isEditingExisting, existingDocument, handleClose]);
 
   const ready = imageUrl != null && imageWidth > 0 && !isLoadingFile && !isLoadingExisting;
 
@@ -811,9 +900,6 @@ export function ImageQuestionComposer({
         actions={ready && (
           <>
             <ComposerOverflowMenu
-              onDetectFields={handleDetectClick}
-              detecting={isDetecting}
-              detectDisabled={!isDesign || isSaving}
               fieldsCount={currentFields?.length ?? 0}
               onPreview={() => setComposerMode('VIEW')}
               onDeleteImage={handleDeleteImage}
@@ -901,15 +987,14 @@ export function ImageQuestionComposer({
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, py: 0.5, flexWrap: 'wrap' }}>
               <FormEditorToolbar
                 mode={composerMode}
-                onModeChange={setComposerMode}
+                onModeChange={handleModeChange}
                 canUndo={editorHistory.canUndo}
                 canRedo={editorHistory.canRedo}
                 onUndo={historyUndo}
                 onRedo={historyRedo}
-                activeTool={isDesign ? (annotationTool !== 'SELECT' ? (annotationTool as ImageDesignTool) : designTool) : null}
+                activeTool={isAuthoringMode ? (annotationTool !== 'SELECT' ? (annotationTool as ImageDesignTool) : designTool) : null}
                 onToolChange={(tool) => {
-                  // Any authoring gesture exits preview back to DESIGN.
-                  if (!isDesign) setComposerMode('DESIGN');
+                  if (!isAuthoringMode) return;
                   if (tool === 'TEXT_BOX') {
                     handleTextBoxInstantCreate();
                   } else if (tool === 'SELECT' || tool === 'TEXT' || tool === 'CHECKBOX') {
@@ -918,13 +1003,16 @@ export function ImageQuestionComposer({
                     handleAnnotationToolChange(tool);
                   }
                 }}
-                showDetect={false}
+                showDetect={isAuthoringMode}
+                onDetect={handleDetectClick}
+                detecting={isDetecting}
+                disabled={isSaving}
                 zoom={zoom}
                 onZoomIn={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
                 onZoomOut={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
                 meta={
                   <>
-                    {isDesign && (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && (
+                    {isAuthoringMode && (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && (
                       <>
                         <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
@@ -952,7 +1040,7 @@ export function ImageQuestionComposer({
                         </Box>
                       </>
                     )}
-                    {isDesign && (annotationTool === 'TEXT_BOX' || selectedTextBox != null) && (
+                    {isAuthoringMode && (annotationTool === 'TEXT_BOX' || selectedTextBox != null) && (
                       <TextBoxStyleControls
                         effectiveColor={effectiveTextBoxColor}
                         effectiveFontSize={effectiveTextBoxFontSize}
@@ -960,7 +1048,7 @@ export function ImageQuestionComposer({
                         onFontSizeChange={handleTextBoxFontSizeChange}
                       />
                     )}
-                    {isDesign && annotationTool === 'ERASER' && (
+                    {isAuthoringMode && annotationTool === 'ERASER' && (
                       <>
                         <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
@@ -987,16 +1075,9 @@ export function ImageQuestionComposer({
                 }
               />
             </Box>
-            {/* Инфо-блоки Заполнения/Просмотра — отдельной строкой под тулбаром,
-                чтобы не ломать flex-ряд инструментов. */}
-            {isFillPreview && (
-              <Alert severity="info" sx={{ mx: 2, mt: 1 }}>
-                Предпросмотр заполнения: кликните по полю и введите текст, флажки переключаются кликом. Ответы не сохраняются.
-              </Alert>
-            )}
             {isViewPreview && (
               <Alert severity="info" sx={{ mx: 2, mt: 1 }}>
-                Просмотр: так документ увидит ученик. Для ввода переключитесь на «Заполнить».
+                Просмотр: так документ увидит ученик. Для работы с полями переключитесь на «Заполнить».
               </Alert>
             )}
             <Box ref={textScopeRef} sx={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
@@ -1008,30 +1089,36 @@ export function ImageQuestionComposer({
                 fields={currentFields ?? []}
                 annotations={currentAnnotations}
                 mode={composerMode}
-                isStudentPreview={!isDesign}
-                selectedFieldId={isDesign ? selectedFieldId : null}
+                isStudentPreview={isViewPreview}
+                selectedFieldId={isAuthoringMode ? selectedFieldId : null}
                 onFieldSelect={setSelectedFieldId}
                 onFieldValueChange={() => {}}
-                onFieldAdd={(field) => setFields([...(currentFieldsRef.current ?? []), field])}
-                onFieldDelete={(fieldId) => setFields((currentFieldsRef.current ?? []).filter((f) => f.id !== fieldId))}
-                onFieldMove={(fieldId, rect) => setFields((currentFieldsRef.current ?? []).map((f) => (f.id === fieldId ? { ...f, rect } : f)))}
-                onFieldResize={(fieldId, rect) => setFields((currentFieldsRef.current ?? []).map((f) => (f.id === fieldId ? { ...f, rect } : f)))}
+                onFieldAdd={handleFieldAdd}
+                onFieldDelete={handleFieldDelete}
+                onFieldMove={(fieldId, rect) => {
+                  if (!isAuthoringMode) return;
+                  setFields((currentFieldsRef.current ?? []).map((f) => (f.id === fieldId ? { ...f, rect } : f)));
+                }}
+                onFieldResize={(fieldId, rect) => {
+                  if (!isAuthoringMode) return;
+                  setFields((currentFieldsRef.current ?? []).map((f) => (f.id === fieldId ? { ...f, rect } : f)));
+                }}
                 onTabNavigation={() => {}}
                 fillValues={isDesign ? {} : fill.values}
-                fillActiveFieldId={isFillPreview ? fill.activeFieldId : null}
-                onFillFieldValueChange={isFillPreview ? fill.setFieldValue : () => {}}
-                onFillFieldFocus={isFillPreview ? fill.setActiveFieldId : () => {}}
-                onFillTabKey={isFillPreview ? fill.handleTabKey : () => {}}
-                onFillSetFieldRef={isFillPreview ? fill.setFieldRef : () => {}}
-                onFillClearActiveField={isFillPreview ? () => fill.setActiveFieldId(null) : () => {}}
+                fillActiveFieldId={isAuthoringMode ? fill.activeFieldId : null}
+                onFillFieldValueChange={isAuthoringMode ? fill.setFieldValue : () => {}}
+                onFillFieldFocus={isAuthoringMode ? fill.setActiveFieldId : () => {}}
+                onFillTabKey={isAuthoringMode ? fill.handleTabKey : () => {}}
+                onFillSetFieldRef={isAuthoringMode ? fill.setFieldRef : () => {}}
+                onFillClearActiveField={isAuthoringMode ? () => fill.setActiveFieldId(null) : () => {}}
                 zoom={zoom}
-                designTool={isDesign ? designTool : 'SELECT'}
-                allowDesignAnnotations={isDesign}
-                annotationTool={isDesign ? annotationTool : 'SELECT'}
+                designTool={isAuthoringMode ? designTool : 'SELECT'}
+                allowDesignAnnotations={isAuthoringMode}
+                annotationTool={isAuthoringMode ? annotationTool : 'SELECT'}
                 onAnnotationAdd={handleAnnotationCommit}
                 onAnnotationUpdate={handleAnnotationUpdate}
                 onAnnotationDelete={handleAnnotationDelete}
-                placementRequest={textBoxRequest}
+                placementRequest={isAuthoringMode ? textBoxRequest : null}
                 onPlacementCancel={handleTextBoxCancel}
                 onTextBoxSelectionChange={handleTextBoxSelectionChange}
                 annotationStyles={annotationStyles}
@@ -1053,7 +1140,7 @@ export function ImageQuestionComposer({
                 activeResult={searchActiveResult}
               />
               </Box>
-              {isDesign && isAnswerSettingsOpen && answerSettingsField && (
+              {isAuthoringMode && isAnswerSettingsOpen && answerSettingsField && (
                 <PdfFieldAnswersSidebar
                   field={answerSettingsField}
                   fieldIndex={answerSettingsFieldIndex}

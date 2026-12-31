@@ -214,7 +214,8 @@ describe('1-click TEXT_BOX creation (PdfTextAnnotationLayer)', () => {
     fireEvent.pointerDown(layer, { button: 0, clientX: 480, clientY: 370 });
     const dump = dumpAnnotations();
     expect(dump).toHaveLength(1);
-    const frame = dump[0].rects?.[0]!;
+    const frame = dump[0].rects?.[0];
+    if (!frame) throw new Error('expected text frame');
     expect(frame.x).toBeGreaterThanOrEqual(0);
     expect(frame.y - frame.height).toBeGreaterThanOrEqual(0);
     expect(frame.x + frame.width).toBeLessThanOrEqual(800);
@@ -451,27 +452,39 @@ describe('TEXT_BOX actions are single Undo/Redo steps', () => {
 });
 
 describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => {
-  it('VIEW exposes only Т and hides field/fill/autodetect actions', () => {
-    renderCore({ initialMode: 'VIEW' });
+  it('DESIGN and VIEW hide every authoring action (T, Найти поля, + Поле, convert)', () => {
+    for (const initialMode of ['VIEW', 'DESIGN'] as const) {
+      const { unmount } = renderCore({ initialMode });
+      expect(captured.viewer!.authorInteractiveFields).toBe(false);
+      expect(screen.queryByTestId('pdf-text-tool-button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-detect-cta')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-view-mode-hint')).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('FILL exposes authoring actions and authorInteractiveFields', () => {
+    renderCore({ initialMode: 'FILL' });
+    expect(captured.viewer!.authorInteractiveFields).toBe(true);
     expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
-    expect(captured.viewer!.authorInteractiveFields).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pdf-detect-cta')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Найти поля' })).toBeInTheDocument();
+    expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
     expect(screen.queryByTestId('pdf-view-mode-hint')).not.toBeInTheDocument();
   });
 
-  it('«Т» toolbar button is visible in VIEW and toggles the tool without losing fields', () => {
+  it('«Т» toolbar button is visible in FILL and toggles the tool without losing fields', () => {
     const manual = makeTestField({ id: 'manual-1' });
-    renderCore({ initialMode: 'VIEW', initialFields: [manual] });
+    renderCore({ initialMode: 'FILL', initialFields: [manual] });
     const btn = screen.getByRole('button', { name: 'Текст' });
     expect(btn).toBeInTheDocument();
     expect(btn).toHaveTextContent('Т');
     fireEvent.click(btn);
     expect(captured.viewer!.annotationTool).toBe('TEXT_BOX');
     expect(btn).toHaveAttribute('aria-pressed', 'true');
-    expect(captured.viewer!.mode).toBe('VIEW');
+    expect(captured.viewer!.mode).toBe('FILL');
     expect(captured.viewer!.fields).toEqual([manual]);
     fireEvent.click(btn);
     expect(captured.viewer!.annotationTool).toBe('SELECT');
@@ -479,7 +492,7 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
   });
 
   it('layer disarm callback resets T highlight (one-shot add mode)', () => {
-    renderCore({ initialMode: 'VIEW' });
+    renderCore({ initialMode: 'FILL' });
     const btn = screen.getByTestId('pdf-text-tool-button');
     fireEvent.click(btn);
     expect(btn).toHaveAttribute('aria-pressed', 'true');
@@ -491,9 +504,9 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
     expect(btn).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('Core: TEXT_BOX committed in VIEW reaches onAnnotationsChange with Cyrillic', async () => {
+  it('Core: TEXT_BOX committed in FILL reaches onAnnotationsChange with Cyrillic', async () => {
     const onAnnotationsChange = vi.fn();
-    renderCore({ initialMode: 'VIEW', onAnnotationsChange });
+    renderCore({ initialMode: 'FILL', onAnnotationsChange });
     fireEvent.click(screen.getByRole('button', { name: 'Текст' }));
     const ann = createTextBoxAnnotation(0, { x: 60, y: 520 }, 0, {
       text: 'Привет, кириллица',
@@ -577,7 +590,7 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
     const onFieldsChange = vi.fn();
     const onAnnotationsChange = vi.fn();
     renderCore({
-      initialMode: 'DESIGN',
+      initialMode: 'FILL',
       initialAnnotations: [textBox],
       onFieldsChange,
       onAnnotationsChange,
@@ -602,7 +615,6 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
     expect((onAnnotationsChange.mock.calls.at(-1)?.[0] as PdfAnnotation[])).toHaveLength(0);
 
     // One Undo restores the text box and removes the field; Redo re-applies.
-    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
     fireEvent.click(screen.getByRole('button', { name: 'Отменить' }));
     await waitFor(() => {
       expect((onFieldsChange.mock.calls.at(-1)?.[0] as PdfExerciseField[])).toHaveLength(0);
@@ -630,8 +642,7 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
       const fields = onFieldsChange.mock.calls.at(-1)?.[0] as PdfExerciseField[];
       expect(fields[0].rect).toEqual({ x: 50, y: 50, width: 100, height: 50 });
     });
-    // Undo is exposed in DESIGN; switching modes keeps history.
-    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    // Undo is exposed in FILL; switching modes keeps history.
     fireEvent.click(screen.getByRole('button', { name: 'Отменить' }));
     await waitFor(() => {
       const fields = onFieldsChange.mock.calls.at(-1)?.[0] as PdfExerciseField[];
@@ -639,7 +650,7 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
     });
   });
 
-  it('FILL: accepting a suggestion focuses its input and is one Undo step', async () => {
+  it('FILL: accepting a suggestion is one Undo step; DESIGN shows no detect action', async () => {
     const detected = makeTestField({
       id: 'det-1',
       rect: { x: 100, y: 500, width: 120, height: 18 },
@@ -662,17 +673,17 @@ describe('PdfEditorCore — text tool, + Поле and TEXT_BOX → TEXT', () => 
       const fields = onFieldsChange.mock.calls.at(-1)?.[0] as PdfExerciseField[];
       expect(fields.map((f) => f.id)).toEqual(['det-1']);
     });
-    await waitFor(() => {
-      const input = document.querySelector('input[data-field-id="det-1"]') as HTMLInputElement | null;
-      expect(input).toBeTruthy();
-      expect(document.activeElement).toBe(input);
-    });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
     fireEvent.click(screen.getByRole('button', { name: 'Отменить' }));
     await waitFor(() => {
       const fields = onFieldsChange.mock.calls.at(-1)?.[0] as PdfExerciseField[];
       expect(fields).toHaveLength(0);
     });
+
+    // DESIGN is non-authoring: detect/add/create actions are absent.
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-text-tool-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
   });
 });

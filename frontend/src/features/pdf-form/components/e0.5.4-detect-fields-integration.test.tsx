@@ -63,7 +63,7 @@ describe('E0.5.4 + E5.1: Detect Fields через PdfEditorCore (ghost suggestio
         pdf={mockPdf()}
         initialFields={[manualField]}
         numPages={1}
-        initialMode="DESIGN"
+        initialMode="FILL"
         enableExerciseActions={true}
         onFieldsChange={onFieldsChange}
       />,
@@ -81,7 +81,7 @@ describe('E0.5.4 + E5.1: Detect Fields через PdfEditorCore (ghost suggestio
         pdf={mockPdf()}
         initialFields={[manualField]}
         numPages={1}
-        initialMode="DESIGN"
+        initialMode="FILL"
         enableExerciseActions={true}
         onFieldsChange={onFieldsChange}
       />,
@@ -111,7 +111,7 @@ describe('E0.5.4 + E5.1: Detect Fields через PdfEditorCore (ghost suggestio
         pdf={mockPdf()}
         initialFields={[manualField]}
         numPages={1}
-        initialMode="DESIGN"
+        initialMode="FILL"
         enableExerciseActions={true}
         onFieldsChange={onFieldsChange}
       />,

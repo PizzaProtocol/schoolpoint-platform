@@ -5,7 +5,7 @@
  * showAnnotationTools per mode), so unit tests of FormEditorToolbar alone
  * cannot catch a regression here. These tests mount the real card (pinned
  * workspace, viewer stubbed) and assert the toolbar rebuilds on tab switch:
- * DESIGN owns field creation, FILL/VIEW hide it.
+ * FILL owns authoring (field creation/text/detect), DESIGN/VIEW hide it.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -133,10 +133,11 @@ async function renderInView(): Promise<void> {
 }
 
 describe('InteractivePdfCard — mode-based toolbar', () => {
-  it('VIEW keeps quick Т (and hides + Поле/design/drawing tools) plus modes + zoom', async () => {
+  it('VIEW hides all authoring tools (Т, + Поле, detect) and keeps modes + zoom', async () => {
     await renderInView();
-    expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
     expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Автоматически найти поля' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Флажок' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Выбор' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Карандаш' })).toBeNull();
@@ -146,39 +147,39 @@ describe('InteractivePdfCard — mode-based toolbar', () => {
     expect(screen.getByRole('button', { name: 'Уменьшить' })).toBeInTheDocument();
   });
 
-  it('FILL shows quick Т and + Поле, hides DESIGN field tools/drawing tools', async () => {
+  it('DESIGN hides quick Т/Поле and all field/drawing/detect tools', async () => {
     await renderInView();
-    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
-    expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
-    expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
-    // The whole creation segment (Выбор/Текст/Флажок) is a DESIGN-only tool.
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
+    expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
     expect(screen.queryByTestId('image-design-toolbar')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Выбор' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Флажок' })).toBeNull();
-    // Drawing tools are hidden in FILL (only active in DESIGN with active tool).
     expect(screen.queryByRole('button', { name: 'Карандаш' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Автоматически найти поля' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Увеличить' })).toBeInTheDocument();
   });
 
-  it('DESIGN shows quick Т + Поле and field creation (Флажок disabled for PDF), hides drawing tools', async () => {
+  it('FILL shows quick Т + Поле, detect, field creation (Флажок disabled for PDF) and drawing tools', async () => {
     await renderInView();
-    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
     expect(await screen.findByRole('button', { name: 'Выбор' })).toBeInTheDocument();
     expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
     expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Автоматически найти поля' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Флажок' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Карандаш' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Ластик' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Карандаш' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ластик' })).toBeInTheDocument();
   });
 
-  it('switching back to FILL hides DESIGN field tools again, keeps quick tools', async () => {
+  it('switching back to DESIGN hides field and quick-create tools again', async () => {
     await renderInView();
-    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
-    expect(await screen.findByRole('button', { name: 'Выбор' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
+    expect(await screen.findByRole('button', { name: 'Выбор' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
     expect(screen.queryByTestId('image-design-toolbar')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Флажок' })).toBeNull();
-    expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
-    expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
+    expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
   });
 });

@@ -641,15 +641,21 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
     case 'QUESTION_REFERENCE': {
       if (typeof data.activityId !== 'number' || !Number.isFinite(data.activityId) || data.activityId < 1) return null;
       if (typeof data.questionId !== 'string' || data.questionId.trim().length === 0) return null;
+      const questionData: QuestionReferenceBlock['data'] = {
+        activityId: Math.trunc(data.activityId),
+        questionId: data.questionId,
+      };
+      if (typeof data.audioAssetId === 'string' && isUuid(data.audioAssetId)) {
+        questionData.audioAssetId = data.audioAssetId;
+      }
+      const audioTitle = asString(data.audioTitle, 255);
+      if (audioTitle != null) questionData.audioTitle = audioTitle;
       const block: QuestionReferenceBlock = {
         id,
         type,
         version: BLOCK_VERSION,
         position,
-        data: {
-          activityId: Math.trunc(data.activityId),
-          questionId: data.questionId,
-        },
+        data: questionData,
       };
       return block;
     }
@@ -856,7 +862,13 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       return { ...result, ...pinFlags };
     }
     case 'QUESTION_REFERENCE': {
-      const result: QuestionReferenceBlock = { id: block.id, type: 'QUESTION_REFERENCE', version: block.version, position: block.position, data: { activityId: block.data.activityId, questionId: block.data.questionId } };
+      const data: QuestionReferenceBlock['data'] = { activityId: block.data.activityId, questionId: block.data.questionId };
+      if (typeof block.data.audioAssetId === 'string' && isUuid(block.data.audioAssetId)) {
+        data.audioAssetId = block.data.audioAssetId;
+      }
+      const audioTitle = asString(block.data.audioTitle, 255);
+      if (audioTitle != null) data.audioTitle = audioTitle;
+      const result: QuestionReferenceBlock = { id: block.id, type: 'QUESTION_REFERENCE', version: block.version, position: block.position, data };
       return { ...result, ...pinFlags };
     }
     case 'EXCALIDRAW':
@@ -1166,7 +1178,12 @@ export function cloneBlockData<TBlock extends LessonBlock>(block: TBlock): TBloc
     case 'ACTIVITY_REFERENCE':
       return { activityId: block.data.activityId };
     case 'QUESTION_REFERENCE':
-      return { activityId: block.data.activityId, questionId: block.data.questionId };
+      return {
+        activityId: block.data.activityId,
+        questionId: block.data.questionId,
+        ...(block.data.audioAssetId != null ? { audioAssetId: block.data.audioAssetId } : {}),
+        ...(block.data.audioTitle != null ? { audioTitle: block.data.audioTitle } : {}),
+      };
     case 'STICKY_NOTE':
       return { ...block.data };
     case 'EXCALIDRAW':

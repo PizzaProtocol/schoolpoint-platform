@@ -6,7 +6,7 @@ import { useEditorStore } from '../model/editorStore';
 import type { LessonBlockType } from '../model/types';
 import { useLessonEditorContext } from './LessonEditorContext';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
-import { requestAudioPick } from '../blocks/audio/audioPickRequest';
+import { requestAudioPick } from '../../../shared/editor/audioPickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 import { requestEpubPick } from '../blocks/epub/epubPickRequest';
 import {

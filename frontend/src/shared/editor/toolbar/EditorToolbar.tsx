@@ -33,7 +33,7 @@ import { ToolbarToolButton } from './ToolbarToolButton';
 import { ToolbarSettingsMenu } from './ToolbarSettingsMenu';
 import { AddBlockPopover } from './AddBlockPopover';
 import { useDraggableToolbar } from './useDraggableToolbar';
-import { setPendingAudioFile, requestAudioPick } from '../../../shared/editor/audioPickRequest';
+import { setPendingAudioFile, requestAudioPick } from '../audioPickRequest';
 import type { AddBlockTool, EditorContext } from './blockToolTypes';
 
 // ── Sticky note color palette ─────────────────────────────
@@ -80,8 +80,8 @@ export interface EditorToolbarProps {
   readonly activeTool?: EditorTool;
   /** Called when the user picks a different canvas tool. */
   readonly onToolChange?: (tool: EditorTool) => void;
-  /** Called when the user selects a block tool from the add-menu. */
-  readonly onAddBlock: (tool: AddBlockTool) => void;
+  /** Called when the user selects a block tool from the add-menu. May return the created block id. */
+  readonly onAddBlock: (tool: AddBlockTool) => string | null | void;
   /** Disable the entire toolbar (e.g. read-only mode). */
   readonly disabled?: boolean;
   /** Current pencil stroke color (shown as badge on pencil button). */
@@ -464,10 +464,10 @@ export function EditorToolbar({
       handleCloseAddMenu();
       if (source === 'upload') {
         audioFileInputRef.current?.click();
-      } else {
-        requestAudioPick(undefined, 'existing');
-        onAddBlock('AUDIO');
+        return;
       }
+      const blockId = onAddBlock('AUDIO');
+      requestAudioPick(typeof blockId === 'string' && blockId.length > 0 ? blockId : undefined, 'existing');
     },
     [onAddBlock, handleCloseAddMenu, setAudioMenuAnchor],
   );

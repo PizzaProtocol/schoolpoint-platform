@@ -157,10 +157,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function enterDesign(): Promise<void> {
+async function enterFill(): Promise<void> {
   renderCard();
-  await screen.findByRole('button', { name: 'Дизайн' });
-  fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+  await screen.findByRole('button', { name: 'Заполнить' });
+  fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
   await screen.findByTestId('viewer-add-field');
 }
 
@@ -176,7 +176,7 @@ describe('InteractivePdfCard E1.1 persistence — id:null + clientKey + reconcil
         },
       ],
     } as never);
-    await enterDesign();
+    await enterFill();
     fireEvent.click(screen.getByTestId('viewer-add-field'));
 
     await waitFor(() => expect(mockedReplaceFields).toHaveBeenCalledTimes(1), { timeout: 2000 });
@@ -200,7 +200,7 @@ describe('InteractivePdfCard E1.1 persistence — id:null + clientKey + reconcil
         ],
       } as never);
 
-    await enterDesign();
+    await enterFill();
     fireEvent.click(screen.getByTestId('viewer-add-field'));
     await waitFor(() => expect(mockedReplaceFields).toHaveBeenCalledTimes(1), { timeout: 2000 });
 
@@ -227,8 +227,7 @@ describe('InteractivePdfCard E1.1 persistence — id:null + clientKey + reconcil
         { id: 'server-ann-1', clientKey: 'local-a1' },
       ],
     } as never);
-    await enterDesign();
-    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
+    await enterFill();
     await screen.findByTestId('viewer-add-annotation');
     fireEvent.click(screen.getByTestId('viewer-add-annotation'));
 
@@ -256,8 +255,7 @@ describe('InteractivePdfCard E1.1 persistence — id:null + clientKey + reconcil
         ],
       } as never);
 
-    await enterDesign();
-    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
+    await enterFill();
     await screen.findByTestId('viewer-add-annotation');
     fireEvent.click(screen.getByTestId('viewer-add-annotation'));
     await waitFor(() => expect(mockedReplaceAnnotations).toHaveBeenCalledTimes(1), { timeout: 2000 });

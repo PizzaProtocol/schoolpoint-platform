@@ -104,12 +104,12 @@ function renderCard(questionId = 'q10'): ReactElement {
   );
 }
 
-/** Mount and switch to DESIGN (the mode that owns the M3.5 toolbar). */
+/** Mount and switch to FILL (the mode that owns authoring tools). */
 async function renderInDesign(questionId = 'q10'): Promise<void> {
   render(renderCard(questionId));
-  const designBtn = await screen.findByRole('button', { name: 'Дизайн' });
-  await waitFor(() => expect(designBtn).toBeEnabled());
-  fireEvent.click(designBtn);
+  const fillBtn = await screen.findByRole('button', { name: 'Заполнить' });
+  await waitFor(() => expect(fillBtn).toBeEnabled());
+  fireEvent.click(fillBtn);
 }
 
 /** All 7 DESIGN tool buttons, in toolbar order. */
@@ -194,57 +194,57 @@ describe('InteractiveImageCard — DESIGN toolbar (M3.5 §1/§2)', () => {
     expect(screen.getByRole('button', { name: 'Кисть' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('leaving DESIGN resets a stroke/eraser tool back to Select', async () => {
+  it('leaving FILL resets a stroke/eraser tool back to Select', async () => {
     await renderInDesign();
     fireEvent.click(screen.getByRole('button', { name: 'Ластик' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Просмотр' }));
     fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    expect(screen.queryByRole('button', { name: 'Ластик' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
     expect(screen.getByRole('button', { name: 'Выбор' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Ластик' })).toHaveAttribute('aria-pressed', 'false');
   });
 });
 
 describe('InteractiveImageCard — toolbar visibility by mode and role (M3.5 §10/§11)', () => {
-  /** Authoring tools that must never leak out of DESIGN. */
-  const DESIGN_ONLY_TOOLS = ['Текст', 'Флажок', 'Выделение', 'Автоматически найти поля'];
+  /** Authoring tools that must never leak out of FILL. */
+  const AUTHORING_ONLY_TOOLS = ['Текст', 'Флажок', 'Выделение', 'Автоматически найти поля'];
 
   it('VIEW exposes no tools at all', async () => {
     render(renderCard());
     await screen.findByRole('button', { name: 'Просмотр' });
     expect(screen.queryByTestId('image-design-toolbar')).not.toBeInTheDocument();
-    for (const label of [...DESIGN_ONLY_TOOLS, 'Карандаш', 'Кисть', 'Ластик']) {
+    for (const label of [...AUTHORING_ONLY_TOOLS, 'Карандаш', 'Кисть', 'Ластик']) {
       expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
     }
   });
 
-  it('FILL hides every DESIGN authoring tool (no field creation / detect / highlight)', async () => {
+  it('DESIGN hides every authoring tool (no field creation / detect / highlight)', async () => {
     render(renderCard());
-    fireEvent.click(await screen.findByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Дизайн' }));
     expect(screen.queryByTestId('image-design-toolbar')).not.toBeInTheDocument();
-    for (const label of DESIGN_ONLY_TOOLS) {
+    for (const label of [...AUTHORING_ONLY_TOOLS, 'Карандаш', 'Кисть', 'Ластик']) {
       expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
     }
   });
 
-  it('FILL exposes no drawing tools at all (confirmed parity decision)', async () => {
-    // USER DECISION (full-parity approval gate): FILL has no drawing tools.
-    // Text selection/search/copy remain available where the text layer loads;
-    // field creation, detect, highlight, pencil, brush and eraser stay DESIGN-only.
+  it('DESIGN exposes no drawing tools either', async () => {
     render(renderCard());
-    fireEvent.click(await screen.findByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Дизайн' }));
     for (const label of ['Карандаш', 'Кисть', 'Ластик', 'Выделение']) {
       expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
     }
   });
 
-  it('leaving DESIGN for FILL resets the active annotation tool', async () => {
+  it('leaving FILL for DESIGN resets the active annotation tool', async () => {
     await renderInDesign();
     fireEvent.click(screen.getByRole('button', { name: 'Карандаш' }));
     expect(screen.getByRole('button', { name: 'Карандаш' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
     expect(screen.queryByRole('button', { name: 'Карандаш' })).not.toBeInTheDocument();
     expect(document.querySelector('[data-stroke-interaction-layer]')).toBeNull();
     expect(document.querySelector('[data-eraser-interaction-layer]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
+    expect(screen.getByRole('button', { name: 'Выбор' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('DESIGN is disabled for the STUDENT preview role', async () => {
@@ -277,8 +277,8 @@ describe('InteractiveImageCard — two cards keep independent tool state', () =>
 
     const cardA = within(screen.getByTestId('card-a'));
     const cardB = within(screen.getByTestId('card-b'));
-    fireEvent.click(await cardA.findByRole('button', { name: 'Дизайн' }));
-    fireEvent.click(await cardB.findByRole('button', { name: 'Дизайн' }));
+    fireEvent.click(await cardA.findByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(await cardB.findByRole('button', { name: 'Заполнить' }));
 
     fireEvent.click(cardA.getByRole('button', { name: 'Кисть' }));
     expect(cardA.getByRole('button', { name: 'Кисть' })).toHaveAttribute('aria-pressed', 'true');
@@ -303,6 +303,26 @@ describe('InteractiveImageCard — auto-detect confirmation (result count, cance
       imageHeight: 600,
       sourceType: 'IMAGE',
     });
+  });
+
+  it('passes image dimensions to detector and filters oversized candidate frames before confirm', async () => {
+    mockedDetect.mockReset();
+    mockedDetect.mockResolvedValue({
+      fields: [
+        { id: 'hdr', name: 'header', type: 'TEXT', pageIndex: 0, rect: { x: 0, y: 0, width: 790, height: 60 }, value: '', required: false, readOnly: false },
+        { id: 'd1', name: 'detected_1', type: 'TEXT', pageIndex: 0, rect: { x: 20, y: 120, width: 120, height: 24 }, value: '', required: false, readOnly: false },
+        { id: 'd2', name: 'detected_2', type: 'CHECKBOX', pageIndex: 0, rect: { x: 30, y: 180, width: 24, height: 24 }, value: false, required: false, readOnly: false },
+      ],
+      imageWidth: 800,
+      imageHeight: 600,
+      sourceType: 'IMAGE',
+    });
+    await renderInDesign();
+    fireEvent.click(screen.getByRole('button', { name: 'Автоматически найти поля' }));
+    await waitFor(() => expect(mockedDetect).toHaveBeenCalledTimes(1));
+    expect(mockedDetect.mock.calls[0][3]).toEqual({ width: 800, height: 600 });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Найдено полей: 2')).toBeInTheDocument();
   });
 
   it('detects first, then confirms the detected count (never a blind pre-run consent)', async () => {
@@ -539,8 +559,8 @@ describe('InteractiveImageCard — two cards keep independent annotations (M3.5 
     );
     const cardA = within(screen.getByTestId('card-a'));
     const cardB = within(screen.getByTestId('card-b'));
-    fireEvent.click(await cardA.findByRole('button', { name: 'Дизайн' }));
-    fireEvent.click(await cardB.findByRole('button', { name: 'Дизайн' }));
+    fireEvent.click(await cardA.findByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(await cardB.findByRole('button', { name: 'Заполнить' }));
     fireEvent.click(cardA.getByRole('button', { name: 'Карандаш' }));
 
     const probe = screen.getByTestId('card-a').querySelector('[data-stroke-interaction-layer]') as HTMLElement;
@@ -574,8 +594,8 @@ describe('InteractiveImageCard — two cards keep independent annotations (M3.5 
     );
     const cardA = within(screen.getByTestId('card-a'));
     const cardB = within(screen.getByTestId('card-b'));
-    fireEvent.click(await cardA.findByRole('button', { name: 'Дизайн' }));
-    fireEvent.click(await cardB.findByRole('button', { name: 'Дизайн' }));
+    fireEvent.click(await cardA.findByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(await cardB.findByRole('button', { name: 'Заполнить' }));
     const replaceFields = vi.spyOn(pdfExerciseDocumentApi, 'replaceFields');
 
     fireEvent.pointerDown(screen.getByTestId('card-a').querySelector('[data-field-id="f1"]')!, { clientX: 20, clientY: 20 });
@@ -701,6 +721,149 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
 
   }); // describe TEXT_BOX font size + color
 
+describe('InteractiveImageCard — local field persistence + undo (IMG parity)', () => {
+  beforeEach(() => {
+    mockedDocs.mockReturnValue({
+      data: [documentDto()],
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
+  });
+
+  it('a manually created field stays visible and is saved as id:null + clientKey', async () => {
+    mockMeasuredWidth();
+    const replaceFields = vi.spyOn(pdfExerciseDocumentApi, 'replaceFields');
+    await renderInDesign();
+    fireEvent.click(screen.getByRole('button', { name: 'Текст' }));
+    const container = document.querySelector('img')!.parentElement!;
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 300, clientY: 200 });
+    fireEvent.mouseUp(container, { clientX: 300, clientY: 200 });
+
+    const field = await waitFor(() => {
+      const el = document.querySelector('[data-field-id]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(field).toBeInTheDocument();
+    await waitFor(() => expect(replaceFields).toHaveBeenCalled(), { timeout: 2000 });
+    const dtos = replaceFields.mock.calls.at(-1)![2] as Array<Record<string, unknown>>;
+    expect(dtos).toHaveLength(1);
+    expect(dtos[0]).toMatchObject({
+      id: null,
+      name: field.textContent?.includes('field_') ? field.textContent!.trim() : expect.any(String),
+      fieldType: 'TEXT',
+    });
+    expect(typeof dtos[0].clientKey).toBe('string');
+    expect(dtos[0].clientKey).toBeTruthy();
+  });
+
+  it('one Undo removes a manually added field', async () => {
+    mockMeasuredWidth();
+    await renderInDesign();
+    fireEvent.click(screen.getByRole('button', { name: 'Текст' }));
+    const container = document.querySelector('img')!.parentElement!;
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 300, clientY: 200 });
+    fireEvent.mouseUp(container, { clientX: 300, clientY: 200 });
+    await waitFor(() => expect(document.querySelectorAll('[data-field-id]')).toHaveLength(1));
+
+    const undo = screen.getByRole('button', { name: 'Отменить' });
+    expect(undo).toBeEnabled();
+    fireEvent.click(undo);
+    await waitFor(() => expect(document.querySelectorAll('[data-field-id]')).toHaveLength(0));
+  });
+
+  it('reconciles the server id after save so the next save sends the real id', async () => {
+    mockMeasuredWidth();
+    const replaceFields = vi.spyOn(pdfExerciseDocumentApi, 'replaceFields');
+    replaceFields.mockImplementation(async (_ex, _doc, dtos) => ({
+      fields: dtos.map((dto, i) => ({ ...dto, id: i === 0 ? 'server-1' : `server-${i + 1}` })),
+      version: 2,
+    }) as never);
+    await renderInDesign();
+    fireEvent.click(screen.getByRole('button', { name: 'Текст' }));
+    const container = document.querySelector('img')!.parentElement!;
+    fireEvent.pointerDown(container, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(container, { clientX: 300, clientY: 200 });
+    fireEvent.mouseUp(container, { clientX: 300, clientY: 200 });
+
+    await waitFor(
+      () => expect(document.querySelector('[data-field-id="server-1"]')).toBeInTheDocument(),
+      { timeout: 2500 },
+    );
+
+    const fieldEl = document.querySelector('[data-field-id="server-1"]') as HTMLElement;
+    fireEvent.pointerDown(fieldEl, { clientX: 20, clientY: 20 });
+    fireEvent.mouseMove(window, { clientX: 120, clientY: 120 });
+    fireEvent.mouseUp(window, { clientX: 120, clientY: 120 });
+    await waitFor(() => expect(replaceFields.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 2500 });
+    const secondDtos = replaceFields.mock.calls.at(-1)![2] as Array<Record<string, unknown>>;
+    expect(secondDtos[0]).toMatchObject({ id: 'server-1', clientKey: null });
+  });
+
+  it('new TEXT_BOX saves textContent/fontSize with id:null + clientKey', async () => {
+    mockMeasuredWidth();
+    const replaceAnnotations = vi.spyOn(pdfExerciseDocumentApi, 'replaceAnnotations');
+    await renderInDesign();
+    fireEvent.click(screen.getByRole('button', { name: 'Текстовый блок' }));
+    const box = await waitFor(() => {
+      const el = document.querySelector('[data-text-box-id]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const localId = box.getAttribute('data-text-box-id');
+    await waitFor(() => expect(replaceAnnotations).toHaveBeenCalled(), { timeout: 2000 });
+    const dtos = replaceAnnotations.mock.calls.at(-1)![2] as Array<Record<string, unknown>>;
+    expect(dtos).toHaveLength(1);
+    expect(dtos[0]).toMatchObject({
+      id: null,
+      clientKey: localId,
+      type: 'TEXT_BOX',
+      textContent: 'Текст',
+    });
+    expect(dtos[0].fontSize).toBeGreaterThan(0);
+  });
+});
+
+describe('InteractiveImageCard — detection apply is a single undo step', () => {
+  beforeEach(() => {
+    mockedDocs.mockReturnValue({
+      data: [documentDto({ fields: [fieldDto('f1', 'field_1'), fieldDto('f2', 'field_2')] })],
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof usePdfExerciseDocuments>);
+    mockedDetect.mockResolvedValue({
+      fields: [
+        { id: 'd1', pageIndex: 0, type: 'TEXT', rect: { x: 5, y: 6, width: 120, height: 20 }, name: 'detected_1', value: '', required: false, readOnly: false },
+        { id: 'd2', pageIndex: 0, type: 'CHECKBOX', rect: { x: 5, y: 60, width: 24, height: 24 }, name: 'detected_2', value: false, required: false, readOnly: false },
+      ],
+      imageWidth: 800,
+      imageHeight: 600,
+      sourceType: 'IMAGE',
+    });
+  });
+
+  it('apply replaces fields via id:null + clientKey and Undo restores pre-detection fields', async () => {
+    const replaceFields = vi.spyOn(pdfExerciseDocumentApi, 'replaceFields');
+    await renderInDesign();
+    fireEvent.click(screen.getByRole('button', { name: 'Автоматически найти поля' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Применить' }));
+
+    await waitFor(() => expect(screen.getByPlaceholderText('detected_1')).toBeInTheDocument());
+    await waitFor(() => expect(replaceFields).toHaveBeenCalled(), { timeout: 2000 });
+    const dtos = replaceFields.mock.calls.at(-1)![2] as Array<Record<string, unknown>>;
+    expect(dtos.map((d) => d.name)).toEqual(['detected_1', 'detected_2']);
+    expect(dtos[0]).toMatchObject({ id: null, clientKey: 'd1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('field_1')).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText('detected_1')).not.toBeInTheDocument();
+    });
+  });
+});
+
   it('Answer Settings opened in card A never leaks into card B', async () => {
     mockedDocs.mockReturnValue({
       data: [documentDto({ fields: [fieldDto('f1', 'field_1')] }), documentDto({ id: 'doc-2', questionId: 'q20', fields: [fieldDto('f2', 'field_2')] })],
@@ -720,8 +883,8 @@ describe('InteractiveImageCard — TEXT_BOX font size + color (PDF parity)', () 
     );
     const cardA = within(screen.getByTestId('card-a'));
     const cardB = within(screen.getByTestId('card-b'));
-    fireEvent.click(await cardA.findByRole('button', { name: 'Дизайн' }));
-    fireEvent.click(await cardB.findByRole('button', { name: 'Дизайн' }));
+    fireEvent.click(await cardA.findByRole('button', { name: 'Заполнить' }));
+    fireEvent.click(await cardB.findByRole('button', { name: 'Заполнить' }));
 
     fireEvent.pointerDown(screen.getByTestId('card-a').querySelector('[data-field-id="f1"]')!, { clientX: 20, clientY: 20 });
     fireEvent.doubleClick(screen.getByTestId('card-a').querySelector('[data-field-id="f1"]')!);

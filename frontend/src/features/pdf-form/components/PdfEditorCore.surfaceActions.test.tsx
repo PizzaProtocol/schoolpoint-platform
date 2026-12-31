@@ -55,7 +55,7 @@ function renderCore(props: Partial<ComponentProps<typeof PdfEditorCore>> = {}) {
       pdf={pdfStub}
       initialFields={[textField]}
       numPages={2}
-      initialMode="DESIGN"
+      initialMode="FILL"
       {...props}
     />,
   );
@@ -97,7 +97,7 @@ describe('PdfEditorCore surface gating', () => {
     const { rerender } = renderCore({ textLayer: layer });
     expect(captured.viewer!.textLayer).toBe(layer);
     rerender(
-      <PdfEditorCore pdf={pdfStub} initialFields={[textField]} numPages={2} initialMode="DESIGN" />,
+      <PdfEditorCore pdf={pdfStub} initialFields={[textField]} numPages={2} initialMode="FILL" />,
     );
     expect(captured.viewer!.textLayer).toBeNull();
   });
@@ -117,7 +117,7 @@ describe('PdfEditorCore surface gating', () => {
         pdf={pdfStub}
         initialFields={[textField]}
         numPages={2}
-        initialMode="DESIGN"
+        initialMode="FILL"
         enableExerciseActions
       />,
     );
@@ -145,7 +145,7 @@ describe('PdfEditorCore surface gating', () => {
         initialFields={[localField]}
         initialAnnotations={[annotation]}
         numPages={2}
-        initialMode="DESIGN"
+        initialMode="FILL"
         onFieldsChange={onFieldsChange}
         onAnnotationsChange={onAnnotationsChange}
       />,
@@ -160,7 +160,7 @@ describe('PdfEditorCore surface gating', () => {
         initialFields={[localField]}
         initialAnnotations={[annotation]}
         numPages={2}
-        initialMode="DESIGN"
+        initialMode="FILL"
         onFieldsChange={onFieldsChange}
         onAnnotationsChange={onAnnotationsChange}
         idReconciliation={{

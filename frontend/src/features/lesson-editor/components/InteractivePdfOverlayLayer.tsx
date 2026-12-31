@@ -527,17 +527,12 @@ const QuestionReferenceOverlayGate = memo(function QuestionReferenceOverlayGate(
   const exerciseId = question?.exerciseId ?? null;
   const questionType = version?.questionType;
 
+  // INTERACTIVE_PDF is rendered inline inside its QUESTION_REFERENCE canvas
+  // node (normal document flow). It must not be painted in the overlay plane:
+  // an absolutely positioned overlay card ignores its document position and
+  // covers neighbouring lesson blocks.
   if (questionType === 'INTERACTIVE_PDF' && exerciseId != null) {
-    return (
-      <PdfCardWrapper
-        block={block}
-        kind="pdf"
-        exerciseId={exerciseId}
-        points={version?.points ?? null}
-        pinnedAreaEl={pinnedAreaEl}
-        overlayEl={overlayEl}
-      />
-    );
+    return null;
   }
   if (questionType === 'INTERACTIVE_IMAGE' && exerciseId != null) {
     return (

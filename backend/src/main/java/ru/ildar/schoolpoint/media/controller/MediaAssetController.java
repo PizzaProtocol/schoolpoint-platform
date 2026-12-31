@@ -13,9 +13,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -23,6 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import ru.ildar.schoolpoint.auth.model.CurrentUser;
+import ru.ildar.schoolpoint.media.application.dto.ImportLessonAudioRequest;
+import ru.ildar.schoolpoint.media.application.dto.ImportedLessonAudioDto;
+import ru.ildar.schoolpoint.media.application.dto.LessonAudioAssetDto;
 import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.application.service.AudioStreamAccessPolicy;
 import ru.ildar.schoolpoint.media.application.service.MediaAssetQueryService;
@@ -91,26 +96,49 @@ public class MediaAssetController {
     ) {
         List<MediaAsset> assets = mediaAssetQueryService
                 .findAvailableAudioForLessonPicker(currentUser.userId(), lessonId, search);
-        return assets.stream().map(a -> new ru.ildar.schoolpoint.education.application.dto.audio.AvailableAudioAssetDto(
-                a.getStorageKey().toString(), a.getOriginalName(), a.getSizeBytes(), a.getMimeType(), false,
-                a.getLesson() != null
-        )).toList();
+        return assets.stream().map(a -> {
+            boolean lessonOwned = lessonId != null
+                    && a.getLesson() != null
+                    && lessonId.equals(a.getLesson().getId());
+            return new ru.ildar.schoolpoint.education.application.dto.audio.AvailableAudioAssetDto(
+                    a.getStorageKey().toString(), a.getEffectiveTitle(), a.getSizeBytes(), a.getMimeType(),
+                    lessonOwned, lessonOwned);
+        }).toList();
     }
 
     @PostMapping("/lessons/{lessonId}/assets/import-audio")
     @Operation(summary = "Import existing audio into the lesson",
-            description = "Copies an existing lesson-less AUDIO asset (the caller's own upload or one referenced "
-                    + "by a visible exercise audio document) into the lesson as a NEW lesson-owned media asset. "
-                    + "The copy runs server-side — no bytes are sent from the client — and the response uses the "
-                    + "same shape as the upload endpoint, so the lesson document can reference the returned "
-                    + "assetUuid like any uploaded file. Lesson-owned assets of OTHER lessons are never importable.")
+            description = "Copies an existing AUDIO asset available to the caller (own lesson-less upload, audio "
+                    + "from a visible exercise, or audio already owned by this lesson) into the lesson as a "
+                    + "lesson-owned media asset. Accepts JSON {assetStorageKey, title}; legacy query parameters "
+                    + "remain supported. The copy runs server-side — no bytes are sent from the client — and the "
+                    + "response contains assetUuid/assetStorageKey for the lesson document AUDIO block. "
+                    + "Lesson-owned assets of OTHER lessons are never importable.")
     @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_EDIT)")
-    public MediaAssetResponse importAudio(
+    public ImportedLessonAudioDto importAudio(
             @PathVariable Long lessonId,
-            @RequestParam("assetStorageKey") String assetStorageKey,
+            @RequestBody(required = false) @Valid ImportLessonAudioRequest request,
+            @RequestParam(value = "assetStorageKey", required = false) String assetStorageKey,
+            @RequestParam(value = "title", required = false) String title,
             CurrentUser currentUser
     ) {
-        return mediaUploadService.importAudioAsset(lessonId, assetStorageKey, currentUser.userId());
+        String resolvedKey = request != null ? request.assetStorageKey() : assetStorageKey;
+        String resolvedTitle = request != null ? request.title() : title;
+        return mediaUploadService.importAudioAsset(
+                lessonId, resolvedKey, resolvedTitle, currentUser.userId());
+    }
+
+    @GetMapping("/lessons/{lessonId}/audio-assets")
+    @Operation(summary = "List audio assets owned by a lesson",
+            description = "Returns AUDIO media assets owned by the lesson for the lesson-side "
+                    + "'Аудио урока' section. Read access follows the canonical lesson visibility "
+                    + "policy; playback uses the existing /assets/{assetUuid}/stream endpoint.")
+    @PreAuthorize("hasAuthority(T(ru.ildar.schoolpoint.authorization.security.model.PermissionCode).LESSON_VIEW)")
+    public List<LessonAudioAssetDto> listLessonAudioAssets(
+            @PathVariable Long lessonId,
+            CurrentUser currentUser
+    ) {
+        return mediaAssetQueryService.listLessonAudioAssets(lessonId, currentUser.userId());
     }
 
     @GetMapping("/assets/{assetUuid}/download")

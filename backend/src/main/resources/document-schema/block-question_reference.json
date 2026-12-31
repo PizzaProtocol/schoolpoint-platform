@@ -15,6 +15,16 @@
       "type": "string",
       "minLength": 1,
       "description": "ID вопроса (stable reference, UUID)"
+    },
+    "audioAssetId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Optional lesson-owned AUDIO asset UUID attached to an interactive PDF/image card"
+    },
+    "audioTitle": {
+      "type": "string",
+      "maxLength": 255,
+      "description": "Optional display title of the attached audio"
     }
   }
 }

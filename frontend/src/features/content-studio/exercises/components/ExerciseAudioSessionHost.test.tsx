@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   ExerciseAudioSessionHost,
@@ -87,5 +87,38 @@ describe('ExerciseAudioSessionHost — единый владелец панел�
     const panel = screen.getByTestId('session-panel-7');
     const cardAnchor = document.querySelector('[data-exercise-audio-anchor="7:doc-1"]');
     expect(cardAnchor!.contains(panel)).toBe(true);
+  });
+
+  it('перемещает панель, когда цель fullscreen появляется позже (портал MUI Dialog)', async () => {
+    fsTarget.remove();
+    render(<ExerciseAudioSessionHost exerciseId={7} documentId="doc-1" transplantActive={true} />);
+    const panel = screen.getByTestId('session-panel-7');
+    const cardAnchor = document.querySelector('[data-exercise-audio-anchor="7:doc-1"]');
+    expect(cardAnchor!.contains(panel)).toBe(true);
+
+    // The fullscreen dialog (and its target host) mounts after the card effect.
+    const lateTarget = document.createElement('div');
+    lateTarget.setAttribute(EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR, '');
+    document.body.appendChild(lateTarget);
+
+    await waitFor(() => {
+      expect(lateTarget.contains(screen.getByTestId('session-panel-7'))).toBe(true);
+    });
+  });
+
+  it('возвращает ту же панель в якорь карточки после позднего портала при закрытии', async () => {
+    fsTarget.remove();
+    const { rerender } = render(
+      <ExerciseAudioSessionHost exerciseId={7} documentId="doc-1" transplantActive={true} />,
+    );
+    const lateTarget = document.createElement('div');
+    lateTarget.setAttribute(EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR, '');
+    document.body.appendChild(lateTarget);
+    await waitFor(() => expect(lateTarget.contains(screen.getByTestId('session-panel-7'))).toBe(true));
+
+    rerender(<ExerciseAudioSessionHost exerciseId={7} documentId="doc-1" transplantActive={false} />);
+    const cardAnchor = document.querySelector('[data-exercise-audio-anchor="7:doc-1"]');
+    expect(cardAnchor!.contains(screen.getByTestId('session-panel-7'))).toBe(true);
+    lateTarget.remove();
   });
 });

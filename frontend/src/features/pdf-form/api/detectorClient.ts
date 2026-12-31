@@ -1,6 +1,7 @@
 import type { PdfDetectedLine, PdfExerciseField, PdfFieldBaseline } from '../model/types';
 import { sortDetectedFieldsInReadingOrder, DEFAULT_ROW_TOLERANCE_PT } from '../pdf/fieldOrdering';
 import { detectorFetch, toDetectorRequestError, type DetectorRequestOptions } from './detectorHttp';
+import { detectFallbackImageFieldsFromBytes } from './fallbackImageLineDetector';
 
 interface DetectedRect {
   x: number;
@@ -143,23 +144,223 @@ const DETECTOR_URLS = resolveDetectorUrls();
 const DETECTOR_API_URL = DETECTOR_URLS.detectFieldsUrl;
 const LEGACY_PDF_URL = DETECTOR_URLS.legacyPdfUrl;
 
+// IMAGE-only raster candidate validation. The raster detectors sometimes
+// return page-wide frames over headers/instructions or tall multi-line
+// regions instead of blank input lines; keep only field-like geometry and
+// normalize/clamp it to the image bounds.
+//
+// Geometry is expressed in the image's original pixel space (the same space
+// as naturalWidth/naturalHeight); IMAGE rects are top-left pixels. The
+// detector service emits line fields with a standard 15pt height (~31px at
+// 150dpi), so a wide instruction/text row is typically only ~30px tall and
+// must be rejected by a fixed/capped row-height rule rather than by a
+// height ratio that grows with very tall images.
+const IMAGE_FILTER_MIN_TEXT_WIDTH_PX = 20;
+const IMAGE_FILTER_MIN_TEXT_HEIGHT_PX = 8;
+const IMAGE_FILTER_MIN_CHECKBOX_SIDE_PX = 8;
+const IMAGE_FILTER_MAX_TEXT_WIDTH_RATIO = 0.72;
+const IMAGE_FILTER_MAX_TEXT_HEIGHT_RATIO = 0.12;
+const IMAGE_FILTER_MAX_TEXT_AREA_RATIO = 0.08;
+const IMAGE_FILTER_MAX_TEXT_ASPECT = 26;
+const IMAGE_FILTER_MIN_TEXT_ASPECT = 0.6;
+const IMAGE_FILTER_HEADER_WIDTH_RATIO = 0.45;
+const IMAGE_FILTER_HEADER_MIN_HEIGHT_PX = 22;
+const IMAGE_FILTER_HEADER_HEIGHT_RATIO = 0.02;
+const IMAGE_FILTER_HEADER_MAX_HEIGHT_PX = 28;
+const IMAGE_FILTER_LARGE_FRAME_WIDTH_RATIO = 0.35;
+const IMAGE_FILTER_LARGE_FRAME_HEIGHT_RATIO = 0.04;
+const IMAGE_FILTER_LARGE_FRAME_MAX_HEIGHT_PX = 48;
+const IMAGE_FILTER_MIN_VISIBLE_RATIO = 0.35;
+const IMAGE_FILTER_MIN_CHECKBOX_MAX_SIDE_PX = 48;
+const IMAGE_FILTER_MAX_CHECKBOX_MAX_SIDE_PX = 128;
+const IMAGE_FILTER_MAX_CHECKBOX_SIDE_RATIO = 0.12;
+const IMAGE_FILTER_MAX_CHECKBOX_ASPECT = 1.8;
+
+export interface ImageDetectionBounds {
+  width: number;
+  height: number;
+}
+
+export interface ImageFieldDetectionOptions {
+  /** 'top' for top-left origins (IMAGE); default 'bottom' keeps the PDF ordering. */
+  yOrigin?: 'bottom' | 'top';
+  /** IMAGE bounds in pixels — enables raster geometry validation/clamping. */
+  imageWidth?: number;
+  imageHeight?: number;
+}
+
+function roundRect(rect: { x: number; y: number; width: number; height: number }) {
+  return {
+    x: Number(rect.x.toFixed(1)),
+    y: Number(rect.y.toFixed(1)),
+    width: Number(rect.width.toFixed(1)),
+    height: Number(rect.height.toFixed(1)),
+  };
+}
+
+/** Validate/clamp one IMAGE candidate rect; returns null when it is not a field. */
+export function validateImageDetectedRect(
+  rect: { x: number; y: number; width: number; height: number },
+  type: 'TEXT' | 'CHECKBOX',
+  bounds: ImageDetectionBounds,
+): { x: number; y: number; width: number; height: number } | null {
+  const { width: W, height: H } = bounds;
+  if (!(W > 0) || !(H > 0)) return null;
+  if (
+    !Number.isFinite(rect.x) || !Number.isFinite(rect.y)
+    || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)
+  ) {
+    return null;
+  }
+  if (rect.width <= 0 || rect.height <= 0) return null;
+
+  const clamped = clampImageRect(rect, W, H);
+  // Reject shifted/off-canvas detections instead of silently clamping a
+  // mostly-outside box into a plausible-looking field.
+  const rawArea = rect.width * rect.height;
+  const visibleRatio = rawArea > 0 ? (clamped.width * clamped.height) / rawArea : 0;
+  if (visibleRatio < IMAGE_FILTER_MIN_VISIBLE_RATIO) return null;
+
+  const normalized = roundRect(clamped);
+  if (normalized.width <= 0 || normalized.height <= 0) return null;
+
+  const widthRatio = normalized.width / W;
+  const heightRatio = normalized.height / H;
+  const areaRatio = (normalized.width * normalized.height) / (W * H);
+  const aspect = normalized.width / normalized.height;
+
+  if (type === 'CHECKBOX') {
+    if (
+      normalized.width < IMAGE_FILTER_MIN_CHECKBOX_SIDE_PX
+      || normalized.height < IMAGE_FILTER_MIN_CHECKBOX_SIDE_PX
+    ) {
+      return null;
+    }
+    // Checkboxes are compact near-squares, never huge page frames.
+    const maxSide = Math.min(
+      IMAGE_FILTER_MAX_CHECKBOX_MAX_SIDE_PX,
+      Math.max(IMAGE_FILTER_MIN_CHECKBOX_MAX_SIDE_PX, Math.min(W, H) * IMAGE_FILTER_MAX_CHECKBOX_SIDE_RATIO),
+    );
+    if (normalized.width > maxSide || normalized.height > maxSide) return null;
+    if (aspect < 1 / IMAGE_FILTER_MAX_CHECKBOX_ASPECT || aspect > IMAGE_FILTER_MAX_CHECKBOX_ASPECT) {
+      return null;
+    }
+    return normalized;
+  }
+
+  // TEXT line / blank candidates
+  if (
+    normalized.width < IMAGE_FILTER_MIN_TEXT_WIDTH_PX
+    || normalized.height < IMAGE_FILTER_MIN_TEXT_HEIGHT_PX
+  ) {
+    return null;
+  }
+  if (widthRatio > IMAGE_FILTER_MAX_TEXT_WIDTH_RATIO) return null;
+  if (heightRatio > IMAGE_FILTER_MAX_TEXT_HEIGHT_RATIO) return null;
+  if (areaRatio > IMAGE_FILTER_MAX_TEXT_AREA_RATIO) return null;
+  if (aspect > IMAGE_FILTER_MAX_TEXT_ASPECT || aspect < IMAGE_FILTER_MIN_TEXT_ASPECT) return null;
+  // Large container-like rectangles (wide and taller than a single text row)
+  // swallow instructions/whole answer areas rather than a single blank.
+  const largeFrameHeight = Math.max(
+    IMAGE_FILTER_HEADER_MIN_HEIGHT_PX,
+    Math.min(IMAGE_FILTER_LARGE_FRAME_MAX_HEIGHT_PX, H * IMAGE_FILTER_LARGE_FRAME_HEIGHT_RATIO),
+  );
+  if (
+    widthRatio >= IMAGE_FILTER_LARGE_FRAME_WIDTH_RATIO
+    && normalized.height >= largeFrameHeight
+  ) {
+    return null;
+  }
+  // Wide + tall enough to be a full instruction/header text row, not a
+  // single-line input blank (long answer lines stay thin and pass). The
+  // row-height reference is capped so very tall images do not keep raising
+  // the threshold and letting ~30px text rows through.
+  const headerRowHeight = Math.min(
+    IMAGE_FILTER_HEADER_MAX_HEIGHT_PX,
+    Math.max(IMAGE_FILTER_HEADER_MIN_HEIGHT_PX, H * IMAGE_FILTER_HEADER_HEIGHT_RATIO),
+  );
+  if (
+    widthRatio >= IMAGE_FILTER_HEADER_WIDTH_RATIO
+    && normalized.height >= headerRowHeight
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function containmentRatio(
+  inner: { x: number; y: number; width: number; height: number },
+  outer: { x: number; y: number; width: number; height: number },
+): number {
+  const ix1 = Math.max(inner.x, outer.x);
+  const iy1 = Math.max(inner.y, outer.y);
+  const ix2 = Math.min(inner.x + inner.width, outer.x + outer.width);
+  const iy2 = Math.min(inner.y + inner.height, outer.y + outer.height);
+  if (ix2 <= ix1 || iy2 <= iy1) return 0;
+  const inter = (ix2 - ix1) * (iy2 - iy1);
+  const area = inner.width * inner.height;
+  return area > 0 ? inter / area : 0;
+}
+
+/**
+ * IMAGE candidate sanitizer (idempotent). Drops invalid/oversized/header-like
+ * frames and large container rects that swallow a smaller valid field inside
+ * them, clamps survivors to the image bounds and rounds coordinates.
+ */
+export function sanitizeImageDetectedFields(
+  fields: PdfExerciseField[],
+  imageWidth: number,
+  imageHeight: number,
+): PdfExerciseField[] {
+  if (!(imageWidth > 0) || !(imageHeight > 0)) return fields;
+  const bounds = { width: imageWidth, height: imageHeight };
+  const normalized: PdfExerciseField[] = [];
+  for (const field of fields) {
+    const rect = validateImageDetectedRect(
+      field.rect,
+      field.type === 'CHECKBOX' ? 'CHECKBOX' : 'TEXT',
+      bounds,
+    );
+    if (!rect) continue;
+    normalized.push({ ...field, rect });
+  }
+  if (normalized.length <= 1) return normalized;
+  return normalized.filter((candidate, idx) => {
+    const area = candidate.rect.width * candidate.rect.height;
+    return !normalized.some((other, j) => {
+      if (j === idx) return false;
+      const otherArea = other.rect.width * other.rect.height;
+      // Only a meaningfully smaller inner candidate proves that this rect is
+      // a container/swallowed frame; keep equal-size duplicates untouched.
+      if (otherArea >= area * 0.9) return false;
+      const containsSmaller =
+        candidate.rect.width > other.rect.width * 1.1
+        || candidate.rect.height > other.rect.height * 1.1;
+      return containsSmaller && containmentRatio(other.rect, candidate.rect) >= 0.85;
+    });
+  });
+}
+
 export function mapDetectedFieldsToExerciseFields(
   rawFields: DetectedFieldResponse[],
-  /** 'top' for top-left origins (IMAGE); default 'bottom' keeps the PDF ordering. */
-  opts?: { yOrigin?: 'bottom' | 'top' },
+  opts?: ImageFieldDetectionOptions,
 ): PdfExerciseField[] {
   // Document reading order: page → top→bottom → left→right.
   // PDF rects use a bottom origin, IMAGE rects a top-left origin (see yOrigin).
   const sortedRaw = sortDetectedFieldsInReadingOrder(rawFields, DEFAULT_ROW_TOLERANCE_PT, opts?.yOrigin ?? 'bottom');
+  const bounds = opts?.imageWidth != null && opts?.imageHeight != null
+    && opts.imageWidth > 0 && opts.imageHeight > 0
+    ? { width: opts.imageWidth, height: opts.imageHeight }
+    : null;
 
-  return sortedRaw
+  const mapped = sortedRaw
     .map((f, index) => {
-      const rect = {
-        x: Number(f.rect.x.toFixed(1)),
-        y: Number(f.rect.y.toFixed(1)),
-        width: Number(f.rect.width.toFixed(1)),
-        height: Number(f.rect.height.toFixed(1)),
-      };
+      const rect = roundRect({
+        x: f.rect.x,
+        y: f.rect.y,
+        width: f.rect.width,
+        height: f.rect.height,
+      });
       // Central validation — never emit non-finite or non-positive rects
       if (!Number.isFinite(rect.x) || !Number.isFinite(rect.y) || !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) {
         if (import.meta.env.DEV) {
@@ -175,6 +376,15 @@ export function mapDetectedFieldsToExerciseFields(
       const rawType = (f as DetectedFieldResponse).type ?? (f as DetectedFieldResponse).candidateType ?? (f as DetectedFieldResponse).source ?? 'TEXT';
       const isCheckbox = String(rawType).toUpperCase() === 'CHECKBOX';
       const fieldType = isCheckbox ? ('CHECKBOX' as const) : ('TEXT' as const);
+      const validatedRect = bounds
+        ? validateImageDetectedRect(rect, fieldType, bounds)
+        : rect;
+      if (!validatedRect) {
+        if (import.meta.env.DEV) {
+          console.warn('[pdf-detector] dropped non-field image rect', f);
+        }
+        return null;
+      }
       // Provenance passthrough for diagnostics (tooltips, source badges).
       // Prefer `source` (detector identity), fall back to geometry kind.
       const rawSource = (f as DetectedFieldResponse).source ?? (f as DetectedFieldResponse).candidateType ?? (f as DetectedFieldResponse).type;
@@ -195,7 +405,7 @@ export function mapDetectedFieldsToExerciseFields(
         name: `field_${index + 1}`,
         type: fieldType,
         pageIndex: f.page,
-        rect,
+        rect: validatedRect,
         readOnly: false,
         required: false,
         value: isCheckbox ? false : '',
@@ -206,6 +416,8 @@ export function mapDetectedFieldsToExerciseFields(
       } as PdfExerciseField;
     })
     .filter((v): v is PdfExerciseField => v !== null);
+
+  return bounds ? sanitizeImageDetectedFields(mapped, bounds.width, bounds.height) : mapped;
 }
 
 export async function detectFieldsWithMetaFromPdfBytes(
@@ -285,6 +497,7 @@ export async function detectFieldsFromImageBytes(
   imageBytes: Uint8Array,
   filename: string,
   requestOptions?: DetectorRequestOptions,
+  knownDimensions?: ImageDetectionBounds,
 ): Promise<ImageDetectionResult> {
   const mime = mimeForFilename(filename);
   const formData = new FormData();
@@ -300,13 +513,29 @@ export async function detectFieldsFromImageBytes(
   const data = (await response.json()) as DetectionApiResponse & {
     diagnostics: { sourceType?: string; pages?: Array<{ pageIndex: number; width: number; height: number }>; image_dimensions?: { width: number; height: number } };
   };
-  // TEMP-DIAG (runtime checkbox audit, remove after root-cause is fixed):
-  // raw API counts before any frontend mapping. No PII — types/coords only.
-  const fields = mapDetectedFieldsToExerciseFields(data.fields, { yOrigin: 'top' });
   const pages = data.diagnostics.pages ?? [];
   const imgDims = data.diagnostics.image_dimensions;
-  const width = pages[0]?.width ?? imgDims?.width ?? 0;
-  const height = pages[0]?.height ?? imgDims?.height ?? 0;
+  const positive = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  // Dimensions are needed BEFORE mapping so raster candidates can be clamped
+  // and filtered against the true image bounds. Server diagnostics are
+  // authoritative; caller-known dimensions are a fallback when absent.
+  const width = positive(pages[0]?.width) || positive(imgDims?.width) || positive(knownDimensions?.width);
+  const height = positive(pages[0]?.height) || positive(imgDims?.height) || positive(knownDimensions?.height);
+  let fields = mapDetectedFieldsToExerciseFields(data.fields ?? [], {
+    yOrigin: 'top',
+    imageWidth: width > 0 ? width : undefined,
+    imageHeight: height > 0 ? height : undefined,
+  });
+  if (fields.length === 0) {
+    // Primary detector returned nothing usable (empty response or only noisy
+    // instruction/whole-line frames that were filtered out): fall back to a
+    // local underline scan so real fill-in blanks are still found.
+    fields = await detectFallbackImageFieldsFromBytes(
+      imageBytes,
+      width || knownDimensions?.width || 0,
+      height || knownDimensions?.height || 0,
+    );
+  }
   return {
     fields,
     imageWidth: width,

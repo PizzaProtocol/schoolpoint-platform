@@ -55,17 +55,46 @@ export function ExerciseAudioSessionHost({
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    if (transplantActive && documentId != null) {
+
+    const parkInAnchor = () => {
+      const anchor = anchorRef.current;
+      if (anchor && box.parentNode !== anchor) anchor.appendChild(box);
+    };
+
+    const tryTransplant = (): boolean => {
+      if (!transplantActive || documentId == null) return false;
       const target = document.querySelector(`[${EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR}]`);
       if (target && (target.firstChild == null || target.firstChild === box)) {
         if (box.parentNode !== target) target.appendChild(box);
-        return;
+        return true;
       }
-      // Target missing or owned by another card of the same document:
-      // stay parked in the card anchor (still mounted, playback continues).
+      return false;
+    };
+
+    if (tryTransplant()) return;
+
+    // Target missing or owned by another card of the same document:
+    // stay parked in the card anchor (still mounted, playback continues).
+    parkInAnchor();
+
+    if (!transplantActive || documentId == null) return;
+
+    // MUI Dialog may append its portal container after this layout effect runs
+    // (the fullscreen target is then not yet in the document). Watch for the
+    // target to appear and move the same container once it does — no remount.
+    let observer: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+      observer = new MutationObserver(() => {
+        if (tryTransplant()) {
+          observer?.disconnect();
+          observer = null;
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
     }
-    const anchor = anchorRef.current;
-    if (anchor && box.parentNode !== anchor) anchor.appendChild(box);
+    return () => {
+      observer?.disconnect();
+    };
   }, [transplantActive, exerciseId, documentId]);
 
   useEffect(

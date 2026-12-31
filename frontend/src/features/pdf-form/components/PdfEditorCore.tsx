@@ -49,7 +49,7 @@ export interface PdfEditorCoreProps {
   initialSourcePageIndices?: number[] | null;
   /** Logical (navigable) initial page. Absent/malformed → 0, clamped. */
   initialPageIndex?: number;
-  /** Runtime mode seed. Exercise default (`VIEW`); Lesson passes `DESIGN`. */
+  /** Runtime mode seed. Exercise default (`VIEW`); Lesson passes `FILL`. */
   initialMode?: EditorMode;
   /** Forces `VIEW` at render time (read-only sessions). Toolbar stays. */
   readOnly?: boolean;
@@ -360,7 +360,7 @@ export function PdfEditorCore({
     dispatch({ type: 'SELECT_FIELD', fieldId });
   }, []);
 
-  // Structural value path (DESIGN overlay). Lesson passes the ephemeral mode
+  // Structural value path (FILL overlay). Lesson passes the ephemeral mode
   // and keeps this a dead-safe no-op: FILL input flows exclusively through
   // `usePdfFormFill` and must never enter the runtime reducer nor persistence.
   const handleFieldValueChange = useCallback((fieldId: string, value: string | boolean) => {
@@ -381,8 +381,8 @@ export function PdfEditorCore({
   }, []);
 
   const handleFieldResize = useCallback((fieldId: string, rect: { x: number; y: number; width: number; height: number }) => {
-    // Author FILL resize uses UPDATE_FIELD_RECT (allowed outside DESIGN);
-    // DESIGN keeps the historical RESIZE_FIELD contract.
+    // FILL author resize uses UPDATE_FIELD_RECT; other modes keep the
+    // historical RESIZE_FIELD contract.
     dispatch({ type: mode === 'FILL' ? 'UPDATE_FIELD_RECT' : 'RESIZE_FIELD', fieldId, rect });
   }, [mode]);
 
@@ -477,10 +477,11 @@ export function PdfEditorCore({
   }, [state.annotations, selectedTextBoxId]);
 
   const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
-    if (readOnly) return;
+    // Unified authoring rule: creation tools are FILL-only.
+    if (readOnly || mode !== 'FILL') return;
     if (tool === 'TEXT_BOX') {
-      // Toggle the 1-click text tool (works in VIEW / FILL / DESIGN). A second
-      // click on «Т» turns it off and returns normal field input.
+      // Toggle the 1-click text tool in FILL. A second click on «Т» turns
+      // it off and returns normal field input.
       const nextTool: AnnotationTool = state.annotationTool === 'TEXT_BOX' ? 'SELECT' : 'TEXT_BOX';
       setTextBoxRequest(null);
       setFieldPlacementActive(false);
@@ -490,7 +491,7 @@ export function PdfEditorCore({
     if (tool !== 'SELECT') setTextBoxRequest(null);
     if (tool === 'SELECT') setFieldPlacementActive(false);
     dispatch({ type: 'SET_ANNOTATION_TOOL', tool });
-  }, [state.annotationTool, readOnly]);
+  }, [state.annotationTool, readOnly, mode]);
 
   const handleTextToolDisarm = useCallback(() => {
     if (state.annotationTool !== 'TEXT_BOX') return;
@@ -499,7 +500,7 @@ export function PdfEditorCore({
   }, [state.annotationTool]);
 
   const handleFieldPlacementToggle = useCallback(() => {
-    if (readOnly) return;
+    if (readOnly || mode !== 'FILL') return;
     if (fieldPlacementActive) {
       setFieldPlacementActive(false);
       return;
@@ -509,7 +510,7 @@ export function PdfEditorCore({
     if (state.annotationTool !== 'SELECT') {
       dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
     }
-  }, [readOnly, fieldPlacementActive, state.annotationTool]);
+  }, [readOnly, mode, fieldPlacementActive, state.annotationTool]);
 
   useEffect(() => {
     if (!fieldPlacementActive) return;
@@ -521,10 +522,16 @@ export function PdfEditorCore({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [fieldPlacementActive]);
 
-  // VIEW is text-only: never leave the field-placement layer armed there.
+  // Authoring state is FILL-only: leaving FILL disarms placement and the
+  // one-click text tool so FILL/VIEW stay fill/preview-only surfaces.
   useEffect(() => {
-    if (mode === 'VIEW' && fieldPlacementActive) setFieldPlacementActive(false);
-  }, [mode, fieldPlacementActive]);
+    if (mode === 'FILL') return;
+    if (fieldPlacementActive) setFieldPlacementActive(false);
+    if (textBoxRequest) setTextBoxRequest(null);
+    if (state.annotationTool !== 'SELECT') {
+      dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
+    }
+  }, [mode, fieldPlacementActive, textBoxRequest, state.annotationTool]);
 
   // Escape disarms the armed 1-click text tool when no inline editor owns the key.
   useEffect(() => {
@@ -556,7 +563,7 @@ export function PdfEditorCore({
   }, [state.fields, mode, focusFillField]);
 
   const handleFieldPlaceAtPoint = useCallback((pageIndex: number, point: PdfPoint) => {
-    if (readOnly || !fieldPlacementActive) return;
+    if (readOnly || mode !== 'FILL' || !fieldPlacementActive) return;
     const width = 160;
     const height = 18;
     const dims = state.pageDimensions[pageIndex];
@@ -580,14 +587,10 @@ export function PdfEditorCore({
     dispatch({ type: 'ADD_FIELD', field, allowInAnyMode: true });
     // + Поле is strictly one-shot: place once, then disarm.
     setFieldPlacementActive(false);
-    if (mode === 'FILL') {
-      pendingFillFocusRef.current = field.id;
-      fill.setActiveFieldId(field.id);
-    }
-  }, [readOnly, fieldPlacementActive, state.pageDimensions, mode, fill.setActiveFieldId]);
+  }, [readOnly, fieldPlacementActive, state.pageDimensions, mode]);
 
   const handleMakeFieldFromText = useCallback(() => {
-    if (readOnly || !selectedTextBox) return;
+    if (readOnly || mode !== 'FILL' || !selectedTextBox) return;
     const anchor = selectedTextBox.points?.[0];
     if (!anchor) return;
     const fontSize = selectedTextBox.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT;
@@ -617,7 +620,7 @@ export function PdfEditorCore({
     };
     dispatch({ type: 'CONVERT_TEXT_BOX_TO_FIELD', annotationId: selectedTextBox.id, field });
     setSelectedTextBoxId(null);
-  }, [readOnly, selectedTextBox, state.pageDimensions]);
+  }, [readOnly, mode, selectedTextBox, state.pageDimensions]);
 
   const handleAnnotationStyleChange = useCallback((tool: Extract<AnnotationTool, 'PENCIL' | 'BRUSH' | 'TEXT_BOX'>, style: Partial<AnnotationStyle>) => {
     dispatch({ type: 'SET_ANNOTATION_STYLE', tool, style });
@@ -925,8 +928,8 @@ export function PdfEditorCore({
         currentPage={state.currentPageIndex}
         onPageChange={(p) => dispatch({ type: 'SET_CURRENT_PAGE', pageIndex: p })}
         fieldsCount={state.fields.length}
-        isDetecting={mode !== 'VIEW' && surfaceActions && !readOnly ? isDetecting : undefined}
-        onDetectFields={mode !== 'VIEW' && surfaceActions && !readOnly ? handleDetectFields : undefined}
+        isDetecting={mode === 'FILL' && surfaceActions && !readOnly ? isDetecting : undefined}
+        onDetectFields={mode === 'FILL' && surfaceActions && !readOnly ? handleDetectFields : undefined}
         sourcePageIndices={state.sourcePageIndices}
         onDeletePage={surfaceActions && !isAddingPages ? handleDeletePageRequest : undefined}
         onAddPages={surfaceActions ? handleAddPagesTrigger : undefined}
@@ -937,7 +940,7 @@ export function PdfEditorCore({
         onZoomOut={handleZoomOut}
         onZoomReset={handleZoomReset}
         annotationTool={state.annotationTool}
-        onAnnotationToolChange={readOnly ? undefined : handleAnnotationToolChange}
+        onAnnotationToolChange={readOnly || mode !== 'FILL' ? undefined : handleAnnotationToolChange}
         annotationStyles={state.annotationStyles}
         onAnnotationStyleChange={handleAnnotationStyleChange}
         eraserRadiusPx={state.eraserRadiusPx}
@@ -946,12 +949,12 @@ export function PdfEditorCore({
         onTextBoxFontSizeChange={handleTextBoxFontSizeChange}
         textBoxColor={effectiveTextBoxColor}
         onTextBoxColorChange={handleTextBoxColorChange}
-        onFieldPlacementToggle={readOnly || mode === 'VIEW' ? undefined : handleFieldPlacementToggle}
-        fieldPlacementActive={!readOnly && mode !== 'VIEW' && fieldPlacementActive}
-        showTextTool={!readOnly}
-        canMakeFieldFromText={!readOnly && mode !== 'VIEW' && selectedTextBox != null}
-        onMakeFieldFromText={readOnly || mode === 'VIEW' ? undefined : handleMakeFieldFromText}
-        hasSelectedTextBox={selectedTextBox != null}
+        onFieldPlacementToggle={readOnly || mode !== 'FILL' ? undefined : handleFieldPlacementToggle}
+        fieldPlacementActive={!readOnly && mode === 'FILL' && fieldPlacementActive}
+        showTextTool={!readOnly && mode === 'FILL'}
+        canMakeFieldFromText={!readOnly && mode === 'FILL' && selectedTextBox != null}
+        onMakeFieldFromText={readOnly || mode !== 'FILL' ? undefined : handleMakeFieldFromText}
+        hasSelectedTextBox={mode === 'FILL' && selectedTextBox != null}
         pdfThemePreference={pdfTheme.preference}
         onPdfThemePreferenceChange={pdfTheme.setPreference}
         pdfNightMode={pdfNight.enabled}
@@ -975,7 +978,7 @@ export function PdfEditorCore({
       {exportError && (
         <Alert severity="error" sx={{ m: 2 }}>{exportError}</Alert>
       )}
-      {mode !== 'VIEW' && detectMessage && (
+      {mode === 'FILL' && detectMessage && (
         <Alert
           severity="info"
           data-testid="pdf-detect-message"
@@ -985,7 +988,7 @@ export function PdfEditorCore({
           {detectMessage}
         </Alert>
       )}
-      {mode !== 'VIEW' && surfaceActions && !readOnly
+      {mode === 'FILL' && surfaceActions && !readOnly
         && state.fields.length === 0
         && !extractionError
         && !hasSuggestions
@@ -995,21 +998,21 @@ export function PdfEditorCore({
           В документе нет готовых полей. Нажмите «Найти поля», чтобы обнаружить линии, ячейки таблиц, скобки и точки вставки.
         </Alert>
       )}
-      {mode !== 'VIEW' && applyNotice && (
+      {mode === 'FILL' && applyNotice && (
         <Alert
           severity="success"
           data-testid="pdf-detect-applied"
           sx={{ mx: 2, mt: 1 }}
-          action={mode !== 'FILL' ? (
+          action={(
             <Button size="small" color="inherit" onClick={() => handleModeChange('FILL')}>
               Перейти к заполнению
             </Button>
-          ) : undefined}
+          )}
         >
           Поля добавлены в документ.
         </Alert>
       )}
-      {mode !== 'VIEW' && hasSuggestions && (
+      {mode === 'FILL' && hasSuggestions && (
         <PdfSuggestionActionsBar
           fieldCount={suggestedFields.length}
           lineCount={suggestedLines.length}
@@ -1020,7 +1023,7 @@ export function PdfEditorCore({
           onAddAll={acceptAll}
           onClear={clearSuggestions}
           onReplaceNonAcroForm={() => setReplaceSuggestionsConfirmOpen(true)}
-          onGoToFill={mode !== 'FILL' ? () => handleModeChange('FILL') : undefined}
+          onGoToFill={() => handleModeChange('FILL')}
         />
       )}
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
@@ -1069,20 +1072,20 @@ export function PdfEditorCore({
             onPlacementCancel={handleTextBoxCancel}
             onTextBoxSelectionChange={handleTextBoxSelectionChange}
             onTextToolDisarm={readOnly ? undefined : handleTextToolDisarm}
-            fieldPlacementActive={!readOnly && mode !== 'VIEW' && fieldPlacementActive}
-            onFieldPlaceAtPoint={readOnly ? undefined : handleFieldPlaceAtPoint}
+            fieldPlacementActive={!readOnly && mode === 'FILL' && fieldPlacementActive}
+            onFieldPlaceAtPoint={readOnly || mode !== 'FILL' ? undefined : handleFieldPlaceAtPoint}
             authorInteractiveFields={mode === 'FILL' && !readOnly}
             nightMode={pdfNight.enabled}
             textLayer={textLayer ?? null}
-            suggestedFields={mode === 'VIEW' ? [] : suggestedFields}
-            suggestedLines={mode === 'VIEW' ? [] : suggestedLines}
+            suggestedFields={mode === 'FILL' ? suggestedFields : []}
+            suggestedLines={mode === 'FILL' ? suggestedLines : []}
             onSuggestionFieldAccept={handleSuggestionFieldAccept}
             onSuggestionFieldReject={rejectField}
             onSuggestionLineAccept={acceptLine}
           />
         </Box>
 
-        {surfaceActions && mode === 'DESIGN' && selectedField && (
+        {surfaceActions && mode === 'FILL' && selectedField && (
           <PdfFieldProperties
             field={selectedField}
             onRename={(name) => handleFieldRename(selectedField.id, name)}

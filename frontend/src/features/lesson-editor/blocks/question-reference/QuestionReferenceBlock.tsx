@@ -651,46 +651,30 @@ function QuestionCardMetadata({
   );
 }
 
-function InteractivePdfSection({ block, exerciseId, points }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null }): ReactNode {
-  const overlayCtx = usePdfOverlay();
-  const isInsideEditor = overlayCtx !== undefined;
-  const pdfState = usePdfCardStateOptional(block.id);
+function InteractivePdfSection({ block, exerciseId, points, readOnly }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null; readOnly?: boolean }): ReactNode {
   const [localCollapsed, setLocalCollapsed] = useState(false);
 
-  // Outside lesson editor (preview, no overlay provider) — render card directly with local state
-  if (!isInsideEditor || pdfState === undefined) {
-    return (
-      <InteractivePdfCard
-        block={block}
-        exerciseId={exerciseId}
-        points={points}
-        collapsed={localCollapsed}
-        pinned={false}
-        onToggleCollapsed={() => setLocalCollapsed((p) => !p)}
-        onTogglePinned={() => {}}
-        hidePin
-      />
-    );
-  }
-
-  // Inside editor — lightweight anchor only, PDF rendered in overlay / pinned area outside ReactFlow
-  // Placeholder "📌 Закреплено сверху" removed: pinned PDF now lives in dedicated pinned area outside canvas,
-  // not as a placeholder inside the React Flow node.
+  // INTERACTIVE_PDF is a normal lesson block: render the card inline inside
+  // its QUESTION_REFERENCE node in document flow (no overlay portal, no
+  // absolute positioning). Collapse is local to this card placement; pinning
+  // outside the flow is intentionally not offered for this block.
   return (
-    <Box
-      data-interactive-pdf-anchor={block.id}
-      sx={{
-        minWidth: 260,
-        maxWidth: 420,
-        minHeight: 32,
-        pointerEvents: 'none',
-      }}
+    <InteractivePdfCard
+      block={block}
+      exerciseId={exerciseId}
+      points={points}
+      collapsed={localCollapsed}
+      pinned={false}
+      onToggleCollapsed={() => setLocalCollapsed((p) => !p)}
+      onTogglePinned={() => {}}
+      hidePin
+      readOnly={readOnly}
     />
   );
 }
 
 // Phase 9 M4: same section pattern for interactive images.
-function InteractiveImageSection({ block, exerciseId, points }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null }): ReactNode {
+function InteractiveImageSection({ block, exerciseId, points, readOnly }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null; readOnly?: boolean }): ReactNode {
   const overlayCtx = usePdfOverlay();
   const isInsideEditor = overlayCtx !== undefined;
   const pdfState = usePdfCardStateOptional(block.id);
@@ -708,6 +692,7 @@ function InteractiveImageSection({ block, exerciseId, points }: { block: Questio
         onToggleCollapsed={() => setLocalCollapsed((p) => !p)}
         onTogglePinned={() => {}}
         hidePin
+        readOnly={readOnly}
       />
     );
   }
@@ -1004,12 +989,12 @@ export function QuestionReferenceCard({
 
   // Interactive PDF — with pinned overlay support
   if (isInteractivePdf) {
-    return <InteractivePdfSection block={block} exerciseId={question.exerciseId as number} points={points} />;
+    return <InteractivePdfSection block={block} exerciseId={question.exerciseId as number} points={points} readOnly={editorReadOnly} />;
   }
 
   // Interactive Image (Phase 9 M4) — same overlay pattern, shared card component
   if (isInteractiveImage) {
-    return <InteractiveImageSection block={block} exerciseId={question.exerciseId as number} points={points} />;
+    return <InteractiveImageSection block={block} exerciseId={question.exerciseId as number} points={points} readOnly={editorReadOnly} />;
   }
 
   // ── Student-facing SENTENCE_BUILDER — transparent card on canvas ──

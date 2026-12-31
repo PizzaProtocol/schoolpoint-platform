@@ -15,6 +15,7 @@ import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 import ru.ildar.schoolpoint.education.infrastructure.repository.LessonDocumentRepository;
+import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
 import java.util.List;
 import java.util.Set;
@@ -44,9 +45,12 @@ class MediaAssetReferenceServiceTest {
     private PdfExerciseDocumentPersistencePort pdfDocumentPort;
     @Mock
     private ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    @Mock
+    private MediaAssetRepository mediaAssetRepository;
 
     private MediaAssetReferenceService referenceService() {
-        return new MediaAssetReferenceService(lessonDocumentRepository, pdfDocumentPort, exerciseAudioDocumentPort, MAPPER);
+        return new MediaAssetReferenceService(
+                lessonDocumentRepository, pdfDocumentPort, exerciseAudioDocumentPort, mediaAssetRepository, MAPPER);
     }
 
     @Test

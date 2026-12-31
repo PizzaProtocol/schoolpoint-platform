@@ -477,6 +477,14 @@ export interface QuestionReferenceBlockData {
   activityId: number;
   /** Question ID (stable reference to the Question entity — source of truth). */
   questionId: string;
+  /**
+   * Optional lesson-owned AUDIO asset attached to an interactive PDF/image
+   * card (UUID of the lesson media asset). Persisted with the block so the
+   * sticky audio header renders in editor and preview alike.
+   */
+  audioAssetId?: string;
+  /** Optional display title for the attached audio (max 255 chars). */
+  audioTitle?: string;
 }
 
 export type EditorBlockData =
