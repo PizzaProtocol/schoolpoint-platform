@@ -50,6 +50,7 @@ const rfState = vi.hoisted(() => ({
 
 vi.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => children,
+  useUpdateNodeInternals: () => vi.fn(),
   useReactFlow: () => ({
     screenToFlowPosition: (point: { x: number; y: number }) => ({ x: point.x + 10, y: point.y + 20 }),
     fitView: vi.fn().mockResolvedValue(true),
