@@ -653,13 +653,21 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
         latch.countDown();
         executor.shutdown();
         executor.awaitTermination(60, TimeUnit.SECONDS);
-        if (error.get() != null) {
-            throw new IllegalStateException("Concurrent bulk replace failed", error.get());
-        }
+    }
+
+    /**
+     * Both legal E1.5 conflict outcomes carry a 409-style message: either the caller's
+     * expectedVersion was already stale when the document was read, or the conditional
+     * version increment lost the race after the document was read.
+     */
+    private void assertVersionConflict(Throwable error) {
+        assertThat(error)
+                .isInstanceOf(ru.ildar.schoolpoint.common.exception.BusinessException.class)
+                .hasMessageMatching("(?s).*(no longer matches|version mismatch).*");
     }
 
     @Test
-    @DisplayName("concurrentUpdateExistingField — last-write-wins on a single existing field")
+    @DisplayName("concurrentUpdateExistingField — concurrent writers serialize or one gets 409 on a single existing field")
     void concurrentUpdateExistingField() throws Exception {
         CommittedFixture fixture = createCommittedFixture();
         userId = fixture.userId();
@@ -675,6 +683,8 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
                 return entity;
             });
             UUID existingId = seed.getId();
+            Long versionV = inNewTransaction(() ->
+                    entityManager.find(PdfExerciseDocumentEntity.class, documentId).getVersion());
 
             AtomicReference<List<PdfExerciseFieldDto>> r1 = new AtomicReference<>();
             AtomicReference<List<PdfExerciseFieldDto>> r2 = new AtomicReference<>();
@@ -683,6 +693,11 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
                     List.of(fieldDto(existingId, 0, "concurrent1", 100)),
                     List.of(fieldDto(existingId, 0, "concurrent2", 200)),
                     r1, r2, error);
+
+            Throwable conflict = error.get();
+            if (conflict != null) {
+                assertVersionConflict(conflict);
+            }
 
             entityManager.clear();
             Long fieldCount = entityManager.createQuery(
@@ -697,21 +712,26 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
                     "SELECT f.id FROM PdfExerciseFieldEntity f WHERE f.pdfDocument.id = :docId", UUID.class)
                     .setParameter("docId", documentId)
                     .getResultList();
+            Long docVersion = entityManager.createQuery(
+                    "SELECT d.version FROM PdfExerciseDocumentEntity d WHERE d.id = :docId", Long.class)
+                    .setParameter("docId", documentId)
+                    .getSingleResult();
 
-            // Strict last-write-wins contract on one existing field: no duplicates, no loss,
-            // the surviving field keeps the existing id and carries one of the two names.
-            assertThat(error.get()).isNull();
+            // E1.5 optimistic locking: either one writer wins and the other gets a conflict,
+            // or the writers serialize and both succeed. In both cases the surviving field
+            // keeps the existing id and carries one of the two names — no duplicates, no loss.
             assertThat(fieldCount).isEqualTo(1);
             assertThat(ids).containsExactly(existingId);
             assertThat(names).hasSize(1);
             assertThat(names.get(0)).isIn("concurrent1", "concurrent2");
+            assertThat(docVersion).isEqualTo(versionV + (conflict == null ? 2 : 1));
         } finally {
             deleteCommittedFixture(fixture);
         }
     }
 
     @Test
-    @DisplayName("concurrentCreateNewFields — parallel creation of id == null fields")
+    @DisplayName("concurrentCreateNewFields — parallel creation of id == null fields serializes or conflicts")
     void concurrentCreateNewFields() throws Exception {
         CommittedFixture fixture = createCommittedFixture();
         userId = fixture.userId();
@@ -719,8 +739,11 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
         documentId = fixture.documentId();
         try {
             // Start from an empty document so both threads create brand-new fields (id == null).
-            pdfFieldService.bulkReplaceFields(exerciseId, documentId, List.of(), userId, null);
+            inNewTransaction(() ->
+                    pdfFieldService.bulkReplaceFields(exerciseId, documentId, List.of(), userId, null));
             assertThat(persistedFieldCount()).isEqualTo(0);
+            Long versionV = inNewTransaction(() ->
+                    entityManager.find(PdfExerciseDocumentEntity.class, documentId).getVersion());
 
             AtomicReference<List<PdfExerciseFieldDto>> r1 = new AtomicReference<>();
             AtomicReference<List<PdfExerciseFieldDto>> r2 = new AtomicReference<>();
@@ -729,6 +752,11 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
                     List.of(fieldDto(null, 0, "concurrent1", 100)),
                     List.of(fieldDto(null, 0, "concurrent2", 200)),
                     r1, r2, error);
+
+            Throwable conflict = error.get();
+            if (conflict != null) {
+                assertVersionConflict(conflict);
+            }
 
             entityManager.clear();
             Long fieldCount = entityManager.createQuery(
@@ -739,20 +767,25 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
                     "SELECT f.name FROM PdfExerciseFieldEntity f WHERE f.pdfDocument.id = :docId", String.class)
                     .setParameter("docId", documentId)
                     .getResultList();
+            Long docVersion = entityManager.createQuery(
+                    "SELECT d.version FROM PdfExerciseDocumentEntity d WHERE d.id = :docId", Long.class)
+                    .setParameter("docId", documentId)
+                    .getSingleResult();
 
-            // Without @Version / SELECT ... FOR UPDATE on PdfExerciseDocumentEntity, parallel
-            // creation of brand-new fields (id == null) is a genuine last-write-wins race:
-            // both new fields may survive (size == 2, both names) or only the last committed
-            // one may survive (size == 1, one of the two names). Neither outcome loses data
-            // silently or produces duplicates; each persisted name comes from one of the threads.
-            // Follow-up M4 task: add @Version or SELECT ... FOR UPDATE on the document to make
-            // this deterministic (see PR description).
-            assertThat(error.get()).isNull();
+            // E1.5 optimistic locking: when both writers read the same version one gets 409 and
+            // the winner's field survives; if they serialize both succeed and each keeps its own
+            // field. Neither outcome produces duplicates or names outside the two writers.
             assertThat(names).doesNotHaveDuplicates();
             assertThat(names).allMatch(n -> n.equals("concurrent1") || n.equals("concurrent2"));
             assertThat(fieldCount).isEqualTo(names.size());
-            assertThat(fieldCount).isGreaterThanOrEqualTo(1);
-            assertThat(fieldCount).isLessThanOrEqualTo(2);
+            if (conflict != null) {
+                assertThat(fieldCount).isEqualTo(1);
+                assertThat(docVersion).isEqualTo(versionV + 1);
+            } else {
+                assertThat(fieldCount).isGreaterThanOrEqualTo(1);
+                assertThat(fieldCount).isLessThanOrEqualTo(2);
+                assertThat(docVersion).isEqualTo(versionV + 2);
+            }
         } finally {
             deleteCommittedFixture(fixture);
         }
@@ -812,7 +845,7 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
             // Exactly one thread must have succeeded and the other must have failed with a conflict.
             Throwable f = failure.get();
             assertThat(f).isInstanceOf(ru.ildar.schoolpoint.common.exception.BusinessException.class)
-                    .hasMessageContaining("no longer matches");
+                    .hasMessageMatching("(?s).*(no longer matches|version mismatch).*");
 
             entityManager.clear();
             Long docVersion = entityManager.createQuery(
@@ -892,7 +925,7 @@ class PdfFieldUpsertIntegrationTest extends AbstractPostgresIntegrationTest {
 
             Throwable f = failure.get();
             assertThat(f).isInstanceOf(ru.ildar.schoolpoint.common.exception.BusinessException.class)
-                    .hasMessageContaining("no longer matches");
+                    .hasMessageMatching("(?s).*(no longer matches|version mismatch).*");
 
             entityManager.clear();
             Long docVersion = entityManager.createQuery(

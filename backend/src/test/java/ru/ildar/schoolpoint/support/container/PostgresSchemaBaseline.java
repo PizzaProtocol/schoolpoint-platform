@@ -50,7 +50,9 @@ public final class PostgresSchemaBaseline {
             "V2024_12_04_01__fix_invitation_data_after_v224.sql",
             "V2024_12_04_02__align_invitation_constraints.sql",
             "V2024_12_04_03__invalidate_legacy_invitations.sql",
-            "V2026_12_27_01__add_page_geometry_to_pdf_exercise_documents.sql"
+            "V2026_12_27_01__add_page_geometry_to_pdf_exercise_documents.sql",
+            "V2026_12_30_01__add_media_asset_display_title.sql",
+            "V2026_12_31_01__add_media_asset_source_reference.sql"
     );
 
     private static final Object INITIALIZATION_LOCK = new Object();

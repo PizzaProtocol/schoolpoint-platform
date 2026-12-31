@@ -35,7 +35,7 @@ interface PdfExerciseDocumentRepository extends JpaRepository<PdfExerciseDocumen
     @Query("SELECT d FROM PdfExerciseDocumentEntity d WHERE d.exercise.id = :exerciseId AND (d.question IS NULL OR d.question.isDeleted = false)")
     List<PdfExerciseDocumentEntity> findByExerciseIdIncludingDeleted(@Param("exerciseId") Long exerciseId);
     @Override
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "UPDATE pdf_exercise_documents SET version = version + 1 WHERE id = :docId AND version = :expectedVersion", nativeQuery = true)
     int incrementDocumentVersionIfMatches(@Param("docId") UUID docId, @Param("expectedVersion") Long expectedVersion);
 
