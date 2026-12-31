@@ -36,7 +36,7 @@ export function PdfFullscreenPortal(): React.JSX.Element | null {
           audioTitle={audioTitle}
           readOnly={readOnly}
           lessonId={lessonId}
-          onAttachAudio={onAttachAudio}
+          onAttachAudio={onAttachAudio ?? undefined}
         />
       </Dialog>
     </PdfShellThemeProvider>
