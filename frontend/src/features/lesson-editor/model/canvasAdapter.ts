@@ -117,7 +117,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
     | 'audio'
     | 'pdf'
     | 'epub'
-    | 'sticky_note';
+    | 'sticky_note'
+    | 'youtube';
   blockId?: string;
   block?: LessonBlock;
   onConversionComplete?: (result: ConversionResult) => void;
@@ -266,7 +267,9 @@ export function documentBlocksToCanvasNodes(
                             ? 'epub'
                             : block.type === 'STICKY_NOTE'
                               ? 'sticky_note'
-                              : 'block';
+                              : block.type === 'YOUTUBE'
+                                ? 'youtube'
+                                : 'block';
     const node: Node<CanvasNodeData> = {
       id: block.id,
       type: canvasKind,
@@ -277,7 +280,7 @@ export function documentBlocksToCanvasNodes(
       // localStorage entries from overriding the document.
       position: live ? { x: layout.x, y: layout.y } : { x: block.position.x, y: block.position.y },
       data:
-        canvasKind === 'block' || canvasKind === 'drawing' || canvasKind === 'sticky_note'
+        canvasKind === 'block' || canvasKind === 'drawing' || canvasKind === 'sticky_note' || canvasKind === 'youtube'
           ? { kind: canvasKind, block }
           : canvasKind === 'text'
             ? {

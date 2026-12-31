@@ -44,6 +44,12 @@ export const MAX_PDF_FIELD_VALUE_LENGTH = 2000;
 /** Maximum length of an EPUB location (author initial position / personal progress). */
 export const MAX_EPUB_LOCATION_LENGTH = 2048;
 
+/** Maximum persisted YouTube title length (mirrors backend MAX_TITLE_LENGTH). */
+export const MAX_YOUTUBE_TITLE_LENGTH = 255;
+
+/** Persisted YouTube display dimensions are bounded like IMAGE dimensions. */
+export const MAX_YOUTUBE_DIMENSION = 4000;
+
 /* ── Block types ─────────────────────────────────────────────────────────── */
 
 /**
@@ -272,11 +278,53 @@ export interface MathBlockData {
   latex: string;
 }
 
+export type YoutubeAspectRatio = '16:9' | '9:16';
+
+/**
+ * YOUTUBE block data persisted inside the canonical document block.
+ *
+ * The canonical block keeps `id` and `type` at the top level and the block's
+ * canvas coordinates in `position: {x, y}`; `width`/`height` below are the
+ * persisted YouTube footprint. `isPlaying` is intentionally NOT part of this
+ * persisted type — see {@link YoutubeBlockUIState}.
+ *
+ * `startAt` is a legacy read-only alias accepted by the adapter when loading
+ * old documents. When both are present, `startTime` wins; new writes always
+ * use `startTime` (seconds from video start) and never persist `startAt`.
+ */
 export interface YoutubeBlockData {
-  /** required by backend schema; server normalizes videoId from url */
   url: string;
-  videoId?: string;
+  videoId: string;
+  title: string;
+  /** Seconds from the beginning of the video. Optional; omitted = 0. */
+  startTime?: number;
+  /** Computed from the URL when the block is added, then persisted. */
+  aspectRatio: YoutubeAspectRatio;
+  /**
+   * Persisted initial/orientation footprint. Canvas resize lives in the
+   * editor layout overlay; it never recomputes the saved aspectRatio.
+   */
+  width: number;
+  height: number;
+  /** Default true. */
+  controls?: boolean;
+  /** Default true. */
+  allowFullscreen?: boolean;
+  /**
+   * Optional diagnostic cache of video embeddability, not an authoritative
+   * server check. `false` produces a non-blocking publish warning only.
+   */
+  embeddable?: boolean;
+  /** @deprecated legacy persistence alias for startTime; normalized on load/save. */
   startAt?: number;
+}
+
+/**
+ * Runtime playback state. It belongs to the editor/component state only and
+ * must never be added to {@link YoutubeBlockData} or serialized to the lesson.
+ */
+export interface YoutubeBlockUIState {
+  isPlaying: boolean;
 }
 
 export interface ImageBlockData {

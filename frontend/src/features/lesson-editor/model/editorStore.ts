@@ -130,6 +130,12 @@ interface EditorState {
   history: HistoryState<EditorDocument>;
   /** Selected inline blank for the cloze sidebar (blockId + blankId). */
   selectedInlineBlank: { blockId: string; blankId: string } | null;
+  /**
+   * Ephemeral runtime/UI map of active YouTube players (block ids).
+   * NEVER part of EditorDocument and never serialized to the lesson JSON
+   * (`isPlaying` is forbidden in the YOUTUBE block schema).
+   */
+  youtubePlayingBlockIds: readonly string[];
 }
 
 interface EditorActions {
@@ -346,6 +352,14 @@ interface EditorActions {
   /** UI/state marker ONLY — does not bump `revision`. No-op when already clean. */
   markClean: () => void;
 
+  /**
+   * Ephemeral YouTube playback UI state (YT-7). Strictly runtime-only: never
+   * touches the document, revision, dirty flag or history. Idempotent.
+   */
+  setYouTubePlaying: (blockId: string, playing: boolean) => void;
+  /** Stop every active YouTube player (UI-only; e.g. on reset/readOnly). */
+  stopAllYouTubePlayback: () => void;
+
   /** Inline blank sidebar (Cloze). */
   openInlineBlank: (blockId: string, blankId: string) => void;
   closeInlineBlank: () => void;
@@ -413,6 +427,7 @@ function makeInitialState(): EditorState {
     readOnly: false,
     history: historyManager.resetTo(emptyDocument()),
     selectedInlineBlank: null,
+    youtubePlayingBlockIds: [],
   };
 }
 
@@ -635,6 +650,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
           selectedInlineBlank,
+          youtubePlayingBlockIds: state.youtubePlayingBlockIds.filter((id) => present.has(id)),
           // Shells preserved above are server-unknown by construction — the
           // document must read dirty until their uploads commit (or the user
           // deletes them / force-loads the server version). Without shells
@@ -656,7 +672,13 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         // readOnly flag equal AND the resulting focus is identical.
         const focusedBlockId = readOnly ? null : state.focusedBlockId;
         if (state.readOnly === readOnly && state.focusedBlockId === focusedBlockId) return state;
-        return { readOnly, focusedBlockId };
+        return {
+          readOnly,
+          focusedBlockId,
+          ...(readOnly && state.youtubePlayingBlockIds.length > 0
+            ? { youtubePlayingBlockIds: [] }
+            : {}),
+        };
       }),
 
     insertBlock: (type, atIndex) => {
@@ -908,7 +930,8 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
       const currentlyCollapsed = block.collapsed === true;
       const blocks = [...state.document.blocks];
       if (currentlyCollapsed) {
-        const { collapsed: _drop, ...rest } = block;
+        const rest = { ...block };
+        delete rest.collapsed;
         blocks[index] = rest;
       } else {
         blocks[index] = { ...block, collapsed: true };
@@ -936,6 +959,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         selectedBlockIds: state.selectedBlockIds.filter((selectedId) => selectedId !== id),
         focusedBlockId: state.focusedBlockId === id ? null : state.focusedBlockId,
         selectedInlineBlank: state.selectedInlineBlank?.blockId === id ? null : state.selectedInlineBlank,
+        youtubePlayingBlockIds: state.youtubePlayingBlockIds.filter((playingId) => playingId !== id),
         isDirty: true,
         revision: state.revision + 1,
       });
@@ -1263,6 +1287,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
         history: historyManager.push(nextDocument),
         ...pruned,
         focusedBlockId: state.focusedBlockId != null && toDelete.has(state.focusedBlockId) ? null : state.focusedBlockId,
+        youtubePlayingBlockIds: state.youtubePlayingBlockIds.filter((playingId) => !toDelete.has(playingId)),
         isDirty: true,
         revision: state.revision + 1,
       });
@@ -1282,6 +1307,25 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
     },
     markDirty: () => set((state) => (state.isDirty ? state : { isDirty: true })),
     markClean: () => set((state) => (state.isDirty ? { isDirty: false } : state)),
+
+    setYouTubePlaying: (blockId, playing) =>
+      set((state) => {
+        if (!blockId) return state;
+        const active = state.youtubePlayingBlockIds.includes(blockId);
+        if (active === playing) return state;
+        return {
+          youtubePlayingBlockIds: playing
+            ? [...state.youtubePlayingBlockIds, blockId]
+            : state.youtubePlayingBlockIds.filter((id) => id !== blockId),
+        };
+      }),
+
+    stopAllYouTubePlayback: () =>
+      set((state) =>
+        state.youtubePlayingBlockIds.length === 0
+          ? state
+          : { youtubePlayingBlockIds: [] },
+      ),
 
     openInlineBlank: (blockId, blankId) =>
       set((state) => {
@@ -1400,6 +1444,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
           selectedInlineBlank: selBlank,
+          youtubePlayingBlockIds: state.youtubePlayingBlockIds.filter((id) => present.has(id)),
           isDirty: true,
           revision: state.revision + 1,
         };
@@ -1423,6 +1468,7 @@ export const useEditorStore = createWithEqualityFn<EditorStore>()(
           focusedBlockId:
             state.focusedBlockId != null && present.has(state.focusedBlockId) ? state.focusedBlockId : null,
           selectedInlineBlank: selBlank,
+          youtubePlayingBlockIds: state.youtubePlayingBlockIds.filter((id) => present.has(id)),
           isDirty: true,
           revision: state.revision + 1,
         };
@@ -1674,4 +1720,30 @@ export function useCanRedo(): boolean {
 
 export function useSelectedInlineBlank(): { blockId: string; blankId: string } | null {
   return useStore(useEditorStore, (state) => state.selectedInlineBlank);
+}
+
+/**
+ * Returns the currently selected YouTube block (or null). UI-only selector:
+ * does not add any runtime playback state to the document model.
+ */
+export function useSelectedYouTubeBlock(): import('./types').YoutubeBlock | null {
+  return useStore(useEditorStore, (state) => {
+    if (!state.selectedBlockId) return null;
+    const block = state.document.blocks.find(
+      (candidate) => candidate.id === state.selectedBlockId,
+    );
+    return block?.type === 'YOUTUBE' ? block : null;
+  });
+}
+
+/** Ephemeral YT-7 playback UI selector (never reads/writes Document AST). */
+export function useIsYouTubePlaying(blockId: string): boolean {
+  return useStore(useEditorStore, (state) =>
+    state.youtubePlayingBlockIds.includes(blockId),
+  );
+}
+
+/** All currently active YouTube player block ids (runtime UI state only). */
+export function useYouTubePlayingBlockIds(): readonly string[] {
+  return useStore(useEditorStore, (state) => state.youtubePlayingBlockIds);
 }

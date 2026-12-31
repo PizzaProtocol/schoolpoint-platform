@@ -31,6 +31,10 @@ import { addBlockToolToLessonType } from './addBlockToolAdapter';
 import { requestImagePick } from '../blocks/image/imagePickRequest';
 import { requestPdfPick } from '../blocks/pdf/pdfPickRequest';
 import { requestEpubPick } from '../blocks/epub/epubPickRequest';
+import { resolveYouTubeBlock, validateDragPayload, YT_MIME, type YouTubeBlockPayload } from '../blocks/youtube/resolve';
+import { computeNewBlockPosition } from '@/shared/canvas/layoutNewBlock';
+import { parseYoutubeUrl as parseYouTubeUrl, youtubeDimensions } from '../blocks/youtube/youtubeUrl';
+import { useOptionalNotifier } from '@/app/providers/NotifierProvider';
 import { TextNode, TEXT_NODE_INITIAL_WIDTH, TEXT_NODE_INITIAL_HEIGHT } from './TextNode';
 import { MathNode } from './MathNode';
 import { HeadingNode } from './HeadingNode';
@@ -43,6 +47,7 @@ import { EpubNode } from './EpubNode';
 import { DrawingNode } from './DrawingNode';
 import { QuestionReferenceNode } from './QuestionReferenceNode';
 import { StickyNoteNode } from '../blocks/sticky-note/StickyNoteNode';
+import { YouTubeNode } from './YouTubeNode';
 import { QuestionPickerModal } from './QuestionPickerModal';
 import { PencilSurface } from './PencilSurface';
 import { EraserSurface } from './EraserSurface';
@@ -108,6 +113,7 @@ import { PdfOverlayProvider } from './InteractivePdfOverlayContext';
 import { PdfCardStateProvider, usePdfCardStateLookup } from './PdfCardStateContext';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
 import { InlineBlankSidebar } from './InlineBlankSidebar';
+import { YouTubeBlockSettings } from '../blocks/youtube/YouTubeBlockSettings';
 import { hasArmedFieldDelete } from '../../pdf-form/model/fieldDeleteClaim';
 import { hasArmedTextBoxDelete } from '../../pdf-form/model/textBoxDeleteClaim';
 
@@ -141,6 +147,7 @@ const nodeTypes: NodeTypes = {
   epub: EpubNode,
   question_reference: QuestionReferenceNode,
   sticky_note: StickyNoteNode,
+  youtube: YouTubeNode,
 };
 
 const EMPTY_EDGES: never[] = [];
@@ -1007,6 +1014,8 @@ function CanvasContent(): ReactNode {
     return { x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 };
   }, [placementVisiblePane]);
 
+  const notifier = useOptionalNotifier();
+
   /** Stable context value — a new object would re-render every card. */
   const canvasVisiblePane = useMemo<CanvasVisiblePaneValue>(
     () => ({
@@ -1247,6 +1256,38 @@ function CanvasContent(): ReactNode {
     }
     return map;
   };
+
+  /**
+   * Layoutable projection for shared `computeNewBlockPosition`: resolves the
+   * REAL footprint of every existing block (layout overlay → live DOM /
+   * React Flow measurement → per-type floor). This is essential for
+   * content-driven blocks without data.height (QUESTION_REFERENCE interactive
+   * PDF/IMAGE, plain PDF, text, etc.) — otherwise a small floor fallback puts
+   * the new YouTube block on top of them.
+   */
+  const toLayoutableBlocks = useCallback(
+    (blocks: readonly LessonBlock[]) => {
+      const latestLayouts = layoutsRef.current;
+      return blocks.map((block) => {
+        const layout = latestLayouts.get(block.id);
+        const live = measureBlock(block.id);
+        const fallback = defaultBlockSizeForType(block.type);
+        const valid = (value: unknown): number | undefined =>
+          typeof value === 'number' && Number.isFinite(value) && value > 0
+            ? value
+            : undefined;
+        return {
+          position: block.position,
+          data: block.data,
+          size: {
+            width: valid(layout?.width) ?? valid(live?.width) ?? fallback.width,
+            height: valid(layout?.height) ?? valid(live?.height) ?? fallback.height,
+          },
+        };
+      });
+    },
+    [measureBlock],
+  );
 
   /**
    * Document-space bounding box of all canvas blocks (positions + real
@@ -3080,6 +3121,129 @@ function CanvasContent(): ReactNode {
     clearMathInsertionAll();
   }, [applySelection, pendingStickyColor, placeStickyNoteAtScreenPos]);
 
+
+  /** Handle drag-over for YouTube blocks (and text/uri-list fallback). */
+  const handleDragOver = useCallback((event: React.DragEvent): void => {
+    if (readOnly) return;
+
+    // Check for our custom YouTube MIME type
+    const hasYtMime = event.dataTransfer.types.includes(YT_MIME);
+    // Check for plain text/URL fallback
+    const hasTextUri = event.dataTransfer.types.includes('text/uri-list');
+    const hasText = event.dataTransfer.types.includes('text/plain');
+
+    if (!hasYtMime && !hasTextUri && !hasText) return;
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }, [readOnly]);
+
+  /** Handle drop for YouTube blocks onto the canvas. */
+  const handleDrop = useCallback(async (event: React.DragEvent): Promise<void> => {
+    if (readOnly) return;
+
+    event.preventDefault();
+
+    // Try custom YouTube MIME type first
+    let payload: YouTubeBlockPayload | null = null;
+    let rawUrl: string | null = null;
+
+    if (event.dataTransfer.types.includes(YT_MIME)) {
+      try {
+        const json = event.dataTransfer.getData(YT_MIME);
+        payload = validateDragPayload(JSON.parse(json));
+      } catch {
+        payload = null;
+      }
+    }
+
+    // Fallback: text/uri-list or plain text (external drag)
+    if (!payload && event.dataTransfer.types.includes('text/uri-list')) {
+      rawUrl = event.dataTransfer.getData('text/uri-list').trim().split('\n')[0];
+    } else if (!payload && event.dataTransfer.types.includes('text/plain')) {
+      rawUrl = event.dataTransfer.getData('text/plain').trim();
+    }
+
+    // If we have a raw URL (external drop or fallback), parse + verify
+    if (!payload && rawUrl) {
+      const parsed = parseYouTubeUrl(rawUrl);
+      if (parsed) {
+        payload = {
+          videoId: parsed.videoId,
+          isShorts: parsed.isShorts,
+        };
+      }
+    }
+
+    if (!payload) return; // Not a YouTube URL we can handle
+
+    // Re-verify via backend (don't trust raw payload from dataTransfer)
+    let resolveResult;
+    try {
+      if (rawUrl) {
+        resolveResult = await resolveYouTubeBlock(rawUrl);
+      } else if (payload.videoId) {
+        // We have a payload from sidebar drag but no raw URL — construct canonical watch URL for verify
+        const canonicalUrl = `https://www.youtube.com/watch?v=${payload.videoId}`;
+        resolveResult = await resolveYouTubeBlock(canonicalUrl);
+      } else {
+        return;
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.name === 'ResolveError' && err.message
+          ? err.message
+          : 'Не удалось добавить видео. Попробуйте снова.';
+      notifier?.notifyError(message);
+      return;
+    }
+
+    // YT-8 review / layout fix: position is derived from the LATEST document
+    // blocks, not from cursor/screen coordinates (clientX/Y, pan/zoom). The
+    // new block is placed below every existing block, so it can never overlap
+    // PDF or any other block and is independent of viewport transform.
+    const latestStore = useEditorStore.getState();
+    const latestBlocks = latestStore.document.blocks;
+    const dimensions = youtubeDimensions(resolveResult.parsed.aspectRatio);
+    const position = computeNewBlockPosition(
+      toLayoutableBlocks(latestBlocks),
+      dimensions,
+    );
+
+    // Insert block at end of the latest document (same as palette Add)
+    const at = latestBlocks.length;
+    const blockId = latestStore.insertBlockAt('YOUTUBE', at);
+    if (!blockId) return;
+
+    // Update with verified data
+    latestStore.updateBlockData(blockId, {
+      url: resolveResult.verifyResponse.title
+        ? `https://www.youtube.com/watch?v=${resolveResult.parsed.videoId}`
+        : rawUrl ?? `https://www.youtube.com/watch?v=${resolveResult.parsed.videoId}`,
+      videoId: resolveResult.parsed.videoId,
+      title: resolveResult.verifyResponse.title?.trim() || resolveResult.parsed.videoId,
+      ...(resolveResult.parsed.startTime > 0 ? { startTime: resolveResult.parsed.startTime } : {}),
+      aspectRatio: resolveResult.parsed.aspectRatio,
+      width: dimensions.width,
+      height: dimensions.height,
+      controls: true,
+      allowFullscreen: true,
+      ...(typeof resolveResult.verifyResponse.embeddable === 'boolean'
+        ? { embeddable: resolveResult.verifyResponse.embeddable }
+        : {}),
+    });
+
+    // Position the block below all existing blocks (Document AST canonical).
+    latestStore.setBlockPositions([{ id: blockId, x: position.x, y: position.y }]);
+    saveBlockLayout(lessonId, blockId, {
+      x: position.x,
+      y: position.y,
+    });
+
+    // Select the new block through the store action
+    latestStore.selectBlock(blockId);
+  }, [lessonId, notifier, readOnly, toLayoutableBlocks]);
+
   const handleCreateBlock = useCallback(
     (tool: AddBlockTool): string | null => {
       // QUESTION_REFERENCE requires a 2-step picker modal (Activity → Question)
@@ -3319,6 +3483,33 @@ function CanvasContent(): ReactNode {
           
           return id;
         }
+        if (type === 'YOUTUBE') {
+          // Toolbar/external Add must land below ALL existing blocks with
+          // their REAL measured heights (interactive PDF/QUESTION_REFERENCE,
+          // content-driven cards, etc.) — never under the last array item
+          // alone and never using the small per-type floor.
+          const dimensions = youtubeDimensions('16:9');
+          const position = computeNewBlockPosition(
+            toLayoutableBlocks(prevBlocks),
+            dimensions,
+          );
+          const entry = {
+            x: position.x,
+            y: position.y,
+          };
+          useEditorStore.getState().setBlockPositions([
+            { id, x: entry.x, y: entry.y },
+          ]);
+          saveBlockLayout(lessonId, id, entry);
+          layoutsRef.current = new Map(layoutsRef.current).set(id, entry);
+          setLayouts((prev) => {
+            const next = new Map(prev);
+            next.set(id, entry);
+            return next;
+          });
+          store.focusBlock(id);
+          return id;
+        }
         // New non-TEXT/HEADING blocks open straight in editing mode.
         store.focusBlock(id);
         // The new block's layout entry is computed from the LIVE document
@@ -3468,7 +3659,7 @@ function CanvasContent(): ReactNode {
       }
       return id ?? null;
     },
-    [lessonId, reactFlow, derivedAudioWidth, placementVisiblePane],
+    [lessonId, reactFlow, derivedAudioWidth, placementVisiblePane, toLayoutableBlocks],
   );
 
   /**
@@ -3618,6 +3809,8 @@ function CanvasContent(): ReactNode {
                 onNodeDrag={handleNodeDrag}
                 onNodeDragStop={handleNodeDragStop}
                 onPaneClick={handlePaneClick}
+                onDragOver={handleDragOver}
+                onDrop={handleDrop}
                 onSelectionChange={handleSelectionChange}
                 onMove={handleViewportMove}
                 onMoveEnd={handleViewportMoveEnd}
@@ -3821,6 +4014,7 @@ function CanvasContent(): ReactNode {
               onSelect={handleQuestionSelected}
             />
             <InlineBlankSidebar />
+            <YouTubeBlockSettings />
           </PdfOverlayProvider>
         </Box>
       </BlockMeasurementProvider>

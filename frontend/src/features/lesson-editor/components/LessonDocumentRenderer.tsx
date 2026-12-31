@@ -7,7 +7,7 @@ import {
   VisibilityOff as VisibilityOffIcon,
 } from '@mui/icons-material';
 import { useEditorBlocks } from '../model/editorStore';
-import type { LessonBlock, InlineNode } from '../model/types';
+import type { LessonBlock, InlineNode, YoutubeBlock } from '../model/types';
 import { renderBlock } from '../registry/blockRegistry';
 import { InlineNodesView, ParagraphNodesView } from './InlineNodesView';
 import { HideableTextBlock } from './HideableTextBlock';
@@ -27,6 +27,7 @@ import { QuestionReferenceCard } from '../blocks/question-reference/QuestionRefe
 import { SchoolPointAudioPlayer } from '../../../shared/audio';
 import katex from 'katex';
 import type { KatexOptions } from 'katex';
+import { YouTubeReadOnlyFrame } from '../blocks/youtube/YouTubeReadOnlyFrame';
 
 const KATEX_OPTIONS: KatexOptions = { throwOnError: false, displayMode: true };
 
@@ -41,37 +42,12 @@ function MathView({ latex }: { latex: string }): ReactNode {
   );
 }
 
-function YoutubeView({ url }: { url: string }): ReactNode {
-  let embedUrl: string | null = null;
-  try {
-    const parsed = new URL(url);
-    const id = parsed.searchParams.get('v');
-    if (parsed.hostname === 'www.youtube.com' && id != null && id.length > 0) {
-      embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(id)}`;
-    } else if (parsed.hostname === 'youtu.be' && parsed.pathname.length > 1) {
-      embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(parsed.pathname.slice(1))}`;
-    }
-  } catch {
-    embedUrl = null;
-  }
+function YoutubeView({ block }: { block: YoutubeBlock }): ReactNode {
+  // YT-8: lesson preview/student view shares the exact same read-only path
+  // as YouTubeBlockPreview(readOnly) — immediate interactive iframe.
   return (
     <Box sx={{ my: 1 }}>
-      {embedUrl != null ? (
-        <Box
-          component="iframe"
-          src={embedUrl}
-          title="Видео урока"
-          loading="lazy"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-          sandbox="allow-scripts allow-same-origin allow-presentation"
-          sx={{ width: '100%', aspectRatio: '16/9', borderRadius: 1.5, border: 'none' }}
-        />
-      ) : (
-        <Typography variant="body2" color="text.secondary">
-          Ссылка на видео недоступна для встраивания
-        </Typography>
-      )}
+      <YouTubeReadOnlyFrame block={block} />
     </Box>
   );
 }
@@ -211,7 +187,7 @@ export function BlockRenderer({
     case 'MATH':
       return <MathView latex={block.data.latex} />;
     case 'YOUTUBE':
-      return <YoutubeView url={block.data.url} />;
+      return <YoutubeView block={block} />;
     case 'IMAGE':
       return (
         <ImageView assetId={block.data.assetId} alt={block.data.alt ?? ''} caption={block.data.caption} width={block.data.width} />

@@ -35,4 +35,22 @@ export interface MediaAssetDto {
   assetUuid: string;
 }
 
+/** GET /api/youtube/verify?videoId=... response (YT-3). */
+export interface YoutubeVerifyResponse {
+  /** Статус проверки. */
+  status: 'OK' | 'EMBED_DISABLED' | 'PRIVATE' | 'DELETED' | 'INVALID_ID';
+  /** Признак доступности встраивания (если известен). */
+  embeddable: boolean | null;
+  /** Название видео (из snippet Data API или oEmbed). */
+  title: string | null;
+  /** Источник данных: `data-api` или `oembed`. */
+  source: 'data-api' | 'oembed';
+  /** true, если embeddable определён эвристически через oEmbed, а не через Data API. */
+  embeddableHeuristic: boolean;
+  /** Код ошибки для клиента (например, INVALID_ID, EMBED_DISABLED, PRIVATE, DELETED). */
+  errorCode: string | null;
+  /** Человекочитаемое сообщение об ошибке. */
+  message: string | null;
+}
+
 export type { Lesson };

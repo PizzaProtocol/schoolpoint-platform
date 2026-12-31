@@ -24,6 +24,7 @@ import {
 import { usePdfPanelStore } from '../model/pdfPanelStore';
 import { useCanvasViewportCenter, useCanvasVisiblePane } from './CanvasVisiblePaneContext';
 import { useBlockMeasurement } from './BlockMeasurementContext';
+import { YouTubeSection } from '../blocks/youtube/YouTubeSection';
 
 /**
  * Block palette (toolbar panel). Consumed from the registry — a future
@@ -247,6 +248,9 @@ export function BlockPalette(): ReactNode {
       >
         Блоки
       </Typography>
+
+      {/* YouTube section with URL input and drag handle */}
+      <YouTubeSection />
 
       {definitions.map((definition) => (
         <Tooltip

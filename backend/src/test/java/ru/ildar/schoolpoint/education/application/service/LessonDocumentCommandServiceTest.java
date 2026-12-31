@@ -81,12 +81,63 @@ class LessonDocumentCommandServiceTest {
 
         LessonDocument saved = command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
                 {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {
-                  "url": "https://youtu.be/dQw4w9WgXcQ"}}]}
+                  "url": "https://youtu.be/dQw4w9WgXcQ?t=1m30s",
+                  "controls": false, "allowFullscreen": false,
+                  "embeddable": false, "isPlaying": true}}]}
                 """)), USER_ID);
 
         JsonNode data = saved.getContent().path("blocks").get(0).path("data");
         assertThat(data.path("videoId").asText()).isEqualTo("dQw4w9WgXcQ");
         assertThat(data.path("url").asText()).isEqualTo("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        assertThat(data.path("title").asText()).isEqualTo("dQw4w9WgXcQ");
+        assertThat(data.path("startTime").asInt()).isEqualTo(90);
+        assertThat(data.has("startAt")).isFalse();
+        assertThat(data.path("aspectRatio").asText()).isEqualTo("16:9");
+        assertThat(data.path("width").asInt()).isEqualTo(640);
+        assertThat(data.path("height").asInt()).isEqualTo(360);
+        assertThat(data.path("controls").asBoolean()).isFalse();
+        assertThat(data.path("allowFullscreen").asBoolean()).isFalse();
+        assertThat(data.path("embeddable").asBoolean()).isFalse();
+        assertThat(data.has("isPlaying")).isFalse();
+    }
+
+    @Test
+    @DisplayName("YouTube: startTime приоритетнее startAt и таймкода URL при сохранении")
+    void youtubeStartTimeWinsOverLegacyAndUrlOnSave() {
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.empty());
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        LessonDocument saved = command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {
+                  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90",
+                  "startTime": 15, "startAt": 30}}]}
+                """)), USER_ID);
+
+        JsonNode data = saved.getContent().path("blocks").get(0).path("data");
+        assertThat(data.path("startTime").asInt()).isEqualTo(15);
+        assertThat(data.has("startAt")).isFalse();
+    }
+
+    @Test
+    @DisplayName("YouTube: явный startTime=0 не заменяется legacy startAt=30 при сохранении")
+    void youtubeExplicitZeroStartTimeWinsOverLegacyStartAtOnSave() {
+        Lesson lesson = mock(Lesson.class);
+        when(lessonRepository.findByIdAndIsDeletedFalse(LESSON_ID)).thenReturn(Optional.of(lesson));
+        when(persistence.findDraftForUpdate(LESSON_ID)).thenReturn(Optional.empty());
+        when(persistence.save(any(LessonDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        LessonDocument saved = command.saveDraft(LESSON_ID, new LessonDocumentUpdateRequest(null, json("""
+                {"schemaVersion": 1, "blocks": [{"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {
+                  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90",
+                  "startTime": 0, "startAt": 30}}]}
+                """)), USER_ID);
+
+        JsonNode data = saved.getContent().path("blocks").get(0).path("data");
+        assertThat(data.path("startTime").isNumber()).isTrue();
+        assertThat(data.path("startTime").asInt()).isZero();
+        assertThat(data.has("startAt")).isFalse();
     }
 
     @Test

@@ -34,9 +34,6 @@ public final class DocumentLimits {
     /** Максимальная длина LaTeX-выражения. */
     public static final int MAX_LATEX_LENGTH = 4_000;
 
-    /** Максимальный startAt YouTube (сек). */
-    public static final int MAX_YOUTUBE_START_AT = 86_400;
-
     /** Максимальная длина alt/caption у media-блоков. */
     public static final int MAX_ALT_LENGTH = 500;
 

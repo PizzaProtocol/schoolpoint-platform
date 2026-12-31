@@ -243,7 +243,20 @@ describe('documentToPayload / round trip', () => {
         createTextBlock([{ type: 'paragraph', children: [{ type: 'text', text: 'Строка' }] }]),
         createHeadingBlock(3),
         createDividerBlock(),
-        { ...createYoutubeBlock(), data: { url: 'https://youtu.be/abcde-foo', videoId: 'abcde-foo', startAt: 30 } },
+        {
+          ...createYoutubeBlock(),
+          data: {
+            url: 'https://youtu.be/abcde-foo',
+            videoId: 'abcde-foo',
+            title: 'Учебное видео',
+            startTime: 30,
+            aspectRatio: '16:9',
+            width: 640,
+            height: 360,
+            controls: true,
+            allowFullscreen: true,
+          },
+        },
       ],
     };
     const roundTripped = documentRoundTrip(doc);

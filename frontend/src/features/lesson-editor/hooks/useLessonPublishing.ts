@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ApiError } from '../../../shared/api/errors/ApiError';
+import { useOptionalNotifier } from '../../../app/providers/NotifierProvider';
 import { lessonDocumentApi } from '../api/lessonDocumentApi';
 import { lessonDocumentKeys } from '../api/lessonDocumentKeys';
 import { lessonKeys } from '../../content-studio/lessons/hooks/lessonKeys';
@@ -71,6 +72,7 @@ export function useLessonPublishing(
   serverStatus?: LessonStatus | null,
 ) {
   const queryClient = useQueryClient();
+  const notifier = useOptionalNotifier();
   const [override, setOverride] = useState<StatusOverride | null>(null);
   const [lastReason, setLastReason] = useState<string | null>(null);
   const lessonIdRef = useRef(lessonId);
@@ -148,6 +150,9 @@ export function useLessonPublishing(
       if (captured && !isCurrentLifecycle(captured)) return;
       applyMutationStatus(result?.status, captured);
       setLastReason(null);
+      for (const warning of result?.warnings ?? []) {
+        notifier?.notify(warning.message, 'warning');
+      }
       await queryClient.invalidateQueries({ queryKey: lessonKeys.detail(topicId, lessonId) });
       await queryClient.invalidateQueries({ queryKey: lessonDocumentKeys.document(topicId, lessonId) });
     },

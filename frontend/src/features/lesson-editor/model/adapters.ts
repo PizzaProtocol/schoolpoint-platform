@@ -9,6 +9,8 @@ import {
   MAX_PDF_FIELD_VALUE_LENGTH,
   MAX_PDF_SOURCE_PAGES,
   MAX_PDF_TITLE_LENGTH,
+  MAX_YOUTUBE_DIMENSION,
+  MAX_YOUTUBE_TITLE_LENGTH,
 } from './types';
 import type {
   ActivityReferenceBlock,
@@ -48,6 +50,7 @@ import type {
   StickyNoteColor,
   TextBlock,
   YoutubeBlock,
+  YoutubeAspectRatio,
 } from './types';
 import {
   STICKY_NOTE_COLORS,
@@ -71,6 +74,11 @@ import { isCalloutVariant, DEFAULT_CALLOUT_VARIANT } from './calloutRegistry';
 import type { CalloutVariant } from './calloutRegistry';
 import { isInlineIconId } from './inlineIconRegistry';
 import { isTextHideMode } from './textHide';
+import {
+  detectYoutubeAspectRatio,
+  parseYoutubeUrl,
+  youtubeDimensions,
+} from '../blocks/youtube/youtubeUrl';
 
 /**
  * Backend ↔ editor model adapter.
@@ -130,6 +138,15 @@ function sanitizeInlineBlanks(value: unknown): Record<string, import('./types').
 function clampInt(value: unknown, min: number, max: number): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function clampNumber(value: unknown, min: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(min, value);
+}
+
+function youtubeAspectRatio(value: unknown): YoutubeAspectRatio | undefined {
+  return value === '16:9' || value === '9:16' ? value : undefined;
 }
 
 function asString(value: unknown, maxLength: number): string | undefined {
@@ -550,14 +567,54 @@ function sanitizeBlock(value: unknown): LessonBlock | null {
     case 'YOUTUBE': {
       const url = asString(data.url, 2048);
       if (!url) return null;
-      const startAt = clampInt(data.startAt, 0, 86_400);
-      const videoId = asString(data.videoId, 20);
+      const parsed = parseYoutubeUrl(url);
+      const videoId = asString(data.videoId, 20) ?? parsed?.videoId;
+      if (!videoId) return null;
+      const aspectRatio =
+        youtubeAspectRatio(data.aspectRatio) ??
+        parsed?.aspectRatio ??
+        detectYoutubeAspectRatio(url);
+      const dimensions = youtubeDimensions(aspectRatio);
+      // startTime is canonical and wins over the legacy startAt alias. Only
+      // when both are absent do we take the timecode from the original URL.
+      const hasStartTime = data.startTime != null;
+      const hasLegacyStartAt = data.startAt != null;
+      const startTime = clampNumber(
+        hasStartTime
+          ? data.startTime
+          : hasLegacyStartAt
+            ? data.startAt
+            : parsed?.startTime,
+        0,
+      );
+      const preserveStartTime =
+        hasStartTime ||
+        hasLegacyStartAt ||
+        (parsed?.startTime ?? 0) > 0;
+      const controls = typeof data.controls === 'boolean' ? data.controls : true;
+      const allowFullscreen =
+        typeof data.allowFullscreen === 'boolean' ? data.allowFullscreen : true;
+      const embeddable =
+        typeof data.embeddable === 'boolean' ? data.embeddable : undefined;
       const block: YoutubeBlock = {
         id,
         type,
         version: BLOCK_VERSION,
         position,
-        data: { url, videoId: videoId ?? undefined, startAt: startAt ?? undefined },
+        data: {
+          url,
+          videoId,
+          title: asString(data.title, MAX_YOUTUBE_TITLE_LENGTH) ?? videoId,
+          ...(preserveStartTime && startTime != null ? { startTime } : {}),
+          aspectRatio,
+          width:
+            clampInt(data.width, 1, MAX_YOUTUBE_DIMENSION) ?? dimensions.width,
+          height:
+            clampInt(data.height, 1, MAX_YOUTUBE_DIMENSION) ?? dimensions.height,
+          controls,
+          allowFullscreen,
+          ...(embeddable != null ? { embeddable } : {}),
+        },
       };
       return block;
     }
@@ -706,7 +763,6 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
   // strip them completely so the wire never keeps a stale isPinned after
   // unpin — that would make the second pin click look like an unbreakable
   // pin (willPin stays false / payload re-persists true).
-  const { isPinned: _ip, collapsed: _col, pinnedFromIndex: _fi, pinnedFromPosition: _fp } = block;
   const pinFlags: Record<string, unknown> = {};
   if (block.isPinned === true) {
     pinFlags.isPinned = true;
@@ -777,9 +833,27 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       return { ...result, ...pinFlags };
     }
     case 'YOUTUBE': {
-      const data: YoutubeBlock['data'] = { url: block.data.url };
-      if (block.data.videoId) data.videoId = block.data.videoId;
-      if (block.data.startAt != null) data.startAt = clampInt(block.data.startAt, 0, 86_400);
+      if (block.data.url.trim().length === 0 || block.data.videoId.trim().length === 0) {
+        return null;
+      }
+      const title =
+        (block.data.title.trim().length > 0 ? block.data.title : block.data.videoId)
+          .slice(0, MAX_YOUTUBE_TITLE_LENGTH);
+      const data: YoutubeBlock['data'] = {
+        url: block.data.url,
+        videoId: block.data.videoId,
+        title,
+        aspectRatio: block.data.aspectRatio,
+        width: clampInt(block.data.width, 1, MAX_YOUTUBE_DIMENSION) ?? 640,
+        height: clampInt(block.data.height, 1, MAX_YOUTUBE_DIMENSION) ?? 360,
+        controls: block.data.controls ?? true,
+        allowFullscreen: block.data.allowFullscreen ?? true,
+      };
+      const startTime = clampNumber(block.data.startTime, 0);
+      if (startTime != null) data.startTime = startTime;
+      if (typeof block.data.embeddable === 'boolean') {
+        data.embeddable = block.data.embeddable;
+      }
       const result: YoutubeBlock = { id: block.id, type: 'YOUTUBE', version: block.version, position: block.position, data };
       return { ...result, ...pinFlags };
     }
@@ -872,11 +946,12 @@ function blockForPayload(block: LessonBlock): LessonBlock | null {
       return { ...result, ...pinFlags };
     }
     case 'EXCALIDRAW':
-    case 'CALCULATOR':
+    case 'CALCULATOR': {
       // Unreachable in practice (createBlock refuses these types); kept for
       // switch exhaustiveness over the closed LessonBlock union.
       const result: ExcalidrawBlock | CalculatorBlock = { id: block.id, type: block.type, version: block.version, position: block.position, data: {} };
       return { ...result, ...pinFlags };
+    }
   }
 }
 
@@ -941,6 +1016,11 @@ export function isLocalOnlyBlock(block: LessonBlock): boolean {
     case 'PDF':
     case 'EPUB':
       return !isUuid(block.data.assetId);
+    case 'YOUTUBE':
+      return (
+        block.data.url.trim().length === 0 ||
+        block.data.videoId.trim().length === 0
+      );
     default:
       return false;
   }
@@ -993,7 +1073,22 @@ export function createMathBlock(): MathBlock {
 }
 
 export function createYoutubeBlock(): YoutubeBlock {
-  return { id: createBlockId(), type: 'YOUTUBE', version: BLOCK_VERSION, position: defaultBlockPosition(), data: { url: '' } };
+  return {
+    id: createBlockId(),
+    type: 'YOUTUBE',
+    version: BLOCK_VERSION,
+    position: defaultBlockPosition(),
+    data: {
+      url: '',
+      videoId: '',
+      title: '',
+      aspectRatio: '16:9',
+      width: 640,
+      height: 360,
+      controls: true,
+      allowFullscreen: true,
+    },
+  };
 }
 
 export function createImageBlock(): ImageBlock {

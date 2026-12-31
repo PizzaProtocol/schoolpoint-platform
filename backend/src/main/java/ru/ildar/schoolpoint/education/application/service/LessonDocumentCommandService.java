@@ -15,8 +15,8 @@ import ru.ildar.schoolpoint.education.domain.model.LessonDocumentStatus;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
 
 /**
- * Командный конвейер черновика {@link LessonDocument}: валидация →
- * нормализация → мутация → персистентность (RFC разделы 5, 9, 10).
+ * Командный конвейер черновика {@link LessonDocument}: нормализация →
+ * валидация → мутация → персистентность (RFC разделы 5, 9, 10).
  * <p>
  * Свойства:
  * <ul>
@@ -46,8 +46,8 @@ public class LessonDocumentCommandService {
         lesson.ensureEditable();
 
         JsonNode content = request.getContent().deepCopy();
-        lessonDocumentValidationService.validateContent(content);
         BlockNormalizer.normalize(content);
+        lessonDocumentValidationService.validateContent(content);
         lessonDocumentAssetValidationService.validateReferences(lessonId, BlockAssetKeys.extractTyped(content));
 
         LessonDocument draft = lessonDocumentPersistenceService.findDraftForUpdate(lessonId)

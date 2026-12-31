@@ -25,6 +25,12 @@ TEXT, HEADING, QUOTE, CALLOUT, DIVIDER, MATH, YOUTUBE, IMAGE, FILE, **AUDIO**, *
 
 Disabled placeholders: EXCALIDRAW, CALCULATOR
 
+### YOUTUBE block
+
+Модель YT-1, маппинг `startTime` в embed-URL, запрет `isPlaying` в JSON и
+publish-warning для `embeddable: false` описаны в
+[`docs/ai/youtube-block.md`](youtube-block.md).
+
 ### EPUB book (unified document panel)
 
 Native lesson block for EPUB books (ADR-015). Backend contract mirrors

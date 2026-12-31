@@ -442,7 +442,12 @@ describe('BlockPalette — accessibility and registry source', () => {
     expect(definitions.length).toBeGreaterThan(0);
     renderPalette();
 
-    expect(screen.getAllByRole('button')).toHaveLength(definitions.length);
+    // The palette also hosts the YouTube quick-add section (its own Add
+    // button), so count only the registry-driven "Добавить блок:" buttons.
+    const registryButtons = screen
+      .getAllByRole('button')
+      .filter((button) => button.getAttribute('aria-label')?.startsWith('Добавить блок:'));
+    expect(registryButtons).toHaveLength(definitions.length);
 
     useEditorStore.getState().setDocument(docWith([createTextBlock()]));
     const user = userEvent.setup();

@@ -172,6 +172,8 @@ export const API_ENDPOINTS = {
     exerciseAudioDocumentFile: (id: number, audioId: string) => `/api/v1/exercises/${id}/audio-documents/${audioId}/file`,
     exerciseAudioDocumentsReorder: (id: number) => `/api/v1/exercises/${id}/audio-documents/reorder`,
     lessonExportDocument: (id: number) => `/api/v1/lessons/${id}/export-document`,
+    /** YouTube video verification (YT-3) */
+    youtubeVerify: (videoId: string) => `/api/youtube/verify?videoId=${encodeURIComponent(videoId)}`,
   },
 
   /** User management */

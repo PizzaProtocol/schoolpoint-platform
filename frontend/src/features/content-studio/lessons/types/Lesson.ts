@@ -17,6 +17,13 @@ export interface LessonActivity {
 /** Статус жизненного цикла урока (backend — источник истины, LessonStatus). */
 export type LessonStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
+/** Non-blocking diagnostics returned by POST .../publish. */
+export interface LessonPublishWarning {
+  code: string;
+  blockId?: string | null;
+  message: string;
+}
+
 export interface Lesson {
   id: number;
   topicId: number;
@@ -38,6 +45,8 @@ export interface Lesson {
    * GET /api/v1/topics/{topicId}/lessons/{id}/readiness.
    */
   readinessSummary?: LessonReadinessSummary | null;
+  /** Populated on publish; a warning never means the publish failed. */
+  warnings?: LessonPublishWarning[];
   createdAt: string;
   updatedAt: string;
   version?: number;

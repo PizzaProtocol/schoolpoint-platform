@@ -123,7 +123,9 @@ class BlockValidationTest {
     void youtubeValidatesSupportedAndDangerousUrls() {
         BlockRegistry.validateBlock(json("""
                 {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {
-                  "url": "https://youtu.be/dQw4w9WgXcQ", "startAt": 0}}
+                  "url": "https://youtu.be/dQw4w9WgXcQ", "videoId": "dQw4w9WgXcQ",
+                  "title": "Учебное видео", "startTime": 0, "aspectRatio": "16:9",
+                  "width": 640, "height": 360, "controls": true, "allowFullscreen": true}}
                 """));
         assertThatThrownBy(() -> BlockRegistry.validateBlock(json("""
                 {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {"url": "javascript:alert(1)"}}
@@ -144,6 +146,12 @@ class BlockValidationTest {
         assertThat(data.path("videoId").asText()).isEqualTo("dQw4w9WgXcQ");
         assertThat(data.path("url").asText())
                 .isEqualTo("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        assertThat(data.path("title").asText()).isEqualTo("dQw4w9WgXcQ");
+        assertThat(data.path("aspectRatio").asText()).isEqualTo("16:9");
+        assertThat(data.path("width").asInt()).isEqualTo(640);
+        assertThat(data.path("height").asInt()).isEqualTo(360);
+        assertThat(data.path("controls").asBoolean()).isTrue();
+        assertThat(data.path("allowFullscreen").asBoolean()).isTrue();
     }
 
     @Test
@@ -438,9 +446,7 @@ class BlockValidationTest {
     }
 
     private static void validateYoutubeUrl(String url) {
-        BlockRegistry.validateBlock(json("""
-                {"id": "a1b2c3d4-1111-2222-3333-444455556666", "type": "YOUTUBE", "version": 1, "data": {"url": "%s"}}
-                """.formatted(url)));
+        UrlPolicy.parseYoutubeVideoId(url);
     }
 
     private static void validate(JsonNode document) {

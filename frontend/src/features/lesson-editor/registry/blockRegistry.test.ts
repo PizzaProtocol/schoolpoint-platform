@@ -64,7 +64,16 @@ const DEFAULT_DATA_FACTORY: { [TType in LessonBlockType]: () => LessonBlockByTyp
   CALLOUT: () => ({ variant: 'idea', children: [] }),
   DIVIDER: () => ({}),
   MATH: () => ({ latex: '' }),
-  YOUTUBE: () => ({ url: '' }),
+  YOUTUBE: () => ({
+    url: '',
+    videoId: '',
+    title: '',
+    aspectRatio: '16:9',
+    width: 640,
+    height: 360,
+    controls: true,
+    allowFullscreen: true,
+  }),
   IMAGE: () => ({ assetId: '' }),
   FILE: () => ({ assetId: '' }),
   AUDIO: () => ({ assetId: '' }),
@@ -351,7 +360,16 @@ describe('blockRegistry', () => {
     expect(createBlock('CALLOUT').data).toEqual({ variant: 'idea', children: [] });
     expect(createBlock('DIVIDER').data).toEqual({});
     expect(createBlock('MATH').data).toEqual({ latex: '' });
-    expect(createBlock('YOUTUBE').data).toEqual({ url: '' });
+    expect(createBlock('YOUTUBE').data).toEqual({
+      url: '',
+      videoId: '',
+      title: '',
+      aspectRatio: '16:9',
+      width: 640,
+      height: 360,
+      controls: true,
+      allowFullscreen: true,
+    });
     expect(createBlock('IMAGE').data).toEqual({ assetId: '' });
     expect(createBlock('FILE').data).toEqual({ assetId: '' });
     expect(createBlock('ACTIVITY_REFERENCE').data).toEqual({ activityId: 0 });

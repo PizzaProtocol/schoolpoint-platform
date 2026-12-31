@@ -114,9 +114,13 @@ public class LessonService {
     @Transactional
     public LessonResponse publish(Long topicId, Long id, Long userId) {
         Lesson lesson = editableStructureService.resolveLesson(topicId, id, userId);
-        Lesson saved = lessonDocumentPublicationService.publish(lesson.getId(), userId);
+        LessonDocumentPublicationService.PublicationOutcome outcome =
+                lessonDocumentPublicationService.publishWithWarnings(lesson.getId(), userId);
+        Lesson saved = outcome.lesson();
         lessonAuditService.recordPublished(saved, userId);
-        return lessonQueryService.toResponse(saved);
+        LessonResponse response = lessonQueryService.toResponse(saved);
+        response.setWarnings(outcome.warnings());
+        return response;
     }
 
     @Transactional

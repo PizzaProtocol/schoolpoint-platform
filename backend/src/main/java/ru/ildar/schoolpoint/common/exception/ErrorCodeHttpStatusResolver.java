@@ -17,6 +17,7 @@ public class ErrorCodeHttpStatusResolver {
         map.put("FORBIDDEN", HttpStatus.FORBIDDEN);
         map.put("ACCESS_DENIED", HttpStatus.FORBIDDEN);
         map.put("UNAUTHORIZED", HttpStatus.UNAUTHORIZED);
+        map.put("INVALID_ID", HttpStatus.BAD_REQUEST);
         map.put("BUSINESS_ERROR", HttpStatus.BAD_REQUEST);
         map.put("BUSINESS_CONFLICT", HttpStatus.CONFLICT);
         map.put("DOCUMENT_INVALID", HttpStatus.BAD_REQUEST);

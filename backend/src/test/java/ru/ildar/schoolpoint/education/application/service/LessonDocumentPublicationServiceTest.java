@@ -191,6 +191,64 @@ class LessonDocumentPublicationServiceTest {
     }
 
     @Test
+    @DisplayName("YouTube embeddable=false → публикация успешна, но возвращает warning")
+    void nonEmbeddableYoutubePublishesWithWarning() {
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
+        JsonNode content = content("""
+                {"schemaVersion":1,"blocks":[{
+                  "id":"a1b2c3d4-1111-2222-3333-444455556666",
+                  "type":"YOUTUBE","version":1,"data":{
+                    "url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    "videoId":"dQw4w9WgXcQ","title":"Видео","startTime":42,
+                    "aspectRatio":"16:9","width":640,"height":360,
+                    "controls":true,"allowFullscreen":true,"embeddable":false,
+                    "isPlaying":true}
+                }]}
+                """);
+        LessonDocument draft = document(lesson, 1, content);
+        mockDraft(lesson, draft);
+
+        LessonDocumentPublicationService.PublicationOutcome outcome =
+                service.publishWithWarnings(LESSON_ID, USER_ID);
+
+        assertThat(outcome.lesson().getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(outcome.warnings()).hasSize(1);
+        assertThat(outcome.warnings().get(0).getCode()).isEqualTo("YOUTUBE_NOT_EMBEDDABLE");
+        assertThat(outcome.warnings().get(0).getBlockId())
+                .isEqualTo("a1b2c3d4-1111-2222-3333-444455556666");
+
+        ArgumentCaptor<LessonDocument> captor = ArgumentCaptor.forClass(LessonDocument.class);
+        verify(persistence).save(captor.capture());
+        JsonNode persistedYoutube = captor.getValue().getContent()
+                .path("blocks").get(0).path("data");
+        assertThat(persistedYoutube.path("startTime").asInt()).isEqualTo(42);
+        assertThat(persistedYoutube.path("controls").asBoolean()).isTrue();
+        assertThat(persistedYoutube.path("allowFullscreen").asBoolean()).isTrue();
+        assertThat(persistedYoutube.has("isPlaying")).isFalse();
+    }
+
+    @Test
+    @DisplayName("YouTube с пустым videoId отклоняется при публикации")
+    void blankYoutubeVideoIdRejectedOnPublish() {
+        Lesson lesson = new Lesson(null, "L1", 1, USER_ID);
+        JsonNode content = content("""
+                {"schemaVersion":1,"blocks":[{
+                  "id":"a1b2c3d4-1111-2222-3333-444455556666",
+                  "type":"YOUTUBE","version":1,"data":{
+                    "url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    "videoId":"","title":"Видео","aspectRatio":"16:9",
+                    "width":640,"height":360}
+                }]}
+                """);
+        LessonDocument draft = document(lesson, 1, content);
+        mockDraft(lesson, draft);
+
+        assertThatThrownBy(() -> service.publish(LESSON_ID, USER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(persistence, never()).save(any(LessonDocument.class));
+    }
+
+    @Test
     @DisplayName("LessonDocument: PUBLISHED immutable, replaceContent запрещён")
     void publishedSnapshotIsImmutable() {
         Lesson lesson = new Lesson(null, "L1", 1, USER_ID);

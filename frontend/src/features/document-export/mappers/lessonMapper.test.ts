@@ -162,7 +162,14 @@ describe('lessonMapper', () => {
   it('maps YOUTUBE block with url and videoId', async () => {
     const block = baseBlock({
       type: 'YOUTUBE' as const,
-      data: { url: 'https://www.youtube.com/watch?v=abc123', videoId: 'abc123' },
+      data: {
+        url: 'https://www.youtube.com/watch?v=abc123',
+        videoId: 'abc123',
+        title: 'Видео',
+        aspectRatio: '16:9',
+        width: 640,
+        height: 360,
+      },
     });
     const doc = await mapLessonToExportDocument('T', [block]);
     const b = doc.blocks[0];

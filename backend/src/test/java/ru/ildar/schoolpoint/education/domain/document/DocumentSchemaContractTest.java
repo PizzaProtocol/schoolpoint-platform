@@ -148,6 +148,66 @@ class DocumentSchemaContractTest {
                 """)))).isInstanceOf(BlockValidationException.class);
     }
 
+    // ── YOUTUBE runtime-state boundary ───────────────────────────────────
+    @Test
+    @DisplayName("YOUTUBE title: строка 1..255 в properties/required, пустой/длинный/null отклоняются")
+    void youtubeTitleContract() {
+        assertThatCode(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": "%s",
+                 "aspectRatio": "16:9", "width": 640, "height": 360}
+                """.formatted("я".repeat(255)))))).doesNotThrowAnyException();
+
+        assertThatThrownBy(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": "",
+                 "aspectRatio": "16:9", "width": 640, "height": 360}
+                """)))).isInstanceOf(BlockValidationException.class);
+
+        assertThatThrownBy(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": "%s",
+                 "aspectRatio": "16:9", "width": 640, "height": 360}
+                """.formatted("я".repeat(256)))))).isInstanceOf(BlockValidationException.class);
+
+        assertThatThrownBy(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": null,
+                 "aspectRatio": "16:9", "width": 640, "height": 360}
+                """)))).isInstanceOf(BlockValidationException.class);
+
+        assertThatThrownBy(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ",
+                 "aspectRatio": "16:9", "width": 640, "height": 360}
+                """)))).isInstanceOf(BlockValidationException.class);
+    }
+
+    @Test
+    @DisplayName("YOUTUBE schema не содержит isPlaying и отклоняет его через additionalProperties:false")
+    void youtubeSchemaForbidsRuntimeIsPlaying() {
+        assertThatCode(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": "Видео",
+                 "aspectRatio": "16:9", "width": 640, "height": 360}
+                """)))).doesNotThrowAnyException();
+        assertThatThrownBy(() -> DocumentSchemaValidator.validateBlockData(
+                BlockType.YOUTUBE,
+                json("""
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": "Видео",
+                 "aspectRatio": "16:9", "width": 640, "height": 360,
+                 "isPlaying": false}
+                """)))
+                .isInstanceOf(BlockValidationException.class);
+        assertThatThrownBy(() -> validateContent(document(block("YOUTUBE", """
+                {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                 "videoId": "dQw4w9WgXcQ", "title": "Видео",
+                 "aspectRatio": "16:9", "width": 640, "height": 360,
+                 "isPlaying": true}
+                """)))).isInstanceOf(BlockValidationException.class);
+    }
+
     // ── AUDIO pinned placement flag ───────────────────────────────────────
 
     @Test
@@ -473,7 +533,10 @@ class DocumentSchemaContractTest {
                     {"level": 2, "children": [{"type": "text", "text": "x"}]}""");
             case DIVIDER -> json("{}");
             case MATH -> json("{\"latex\": \"x\"}");
-            case YOUTUBE -> json("{\"url\": \"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"}");
+            case YOUTUBE -> json("""
+                    {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                     "videoId": "dQw4w9WgXcQ", "title": "Видео",
+                     "aspectRatio": "16:9", "width": 640, "height": 360}""");
             case IMAGE, FILE -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case AUDIO -> json("{\"assetId\": \"%s\"}".formatted(BLOCK_ID));
             case PDF -> json("{\"assetId\": \"%s\", \"fields\": [], \"annotations\": []}".formatted(BLOCK_ID));

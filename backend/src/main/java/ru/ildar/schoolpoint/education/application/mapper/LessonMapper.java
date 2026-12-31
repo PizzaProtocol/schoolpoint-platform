@@ -17,6 +17,7 @@ public interface LessonMapper {
     @Mapping(source = "topic.title", target = "topicTitle")
     @Mapping(source = "activities", target = "activities")
     @Mapping(target = "readinessSummary", ignore = true)
+    @Mapping(target = "warnings", ignore = true)
     LessonResponse toResponse(Lesson lesson);
 
     @Mapping(source = "topic.id", target = "topicId")

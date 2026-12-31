@@ -7,6 +7,7 @@ import lombok.Setter;
 import ru.ildar.schoolpoint.education.domain.model.LessonStatus;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +35,11 @@ public class LessonResponse {
      * Полная модель доступна через GET readiness одного урока.
      */
     private LessonReadinessSummaryResponse readinessSummary;
+    /**
+     * Non-blocking publish diagnostics (currently: YouTube embeddability).
+     * Empty for non-publish responses.
+     */
+    private List<LessonPublishWarning> warnings = new ArrayList<>();
     private Instant createdAt;
     private Instant updatedAt;
     private Long version;
