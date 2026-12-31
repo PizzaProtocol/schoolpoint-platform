@@ -26,10 +26,13 @@ import { detectFieldsFromPdfBytes } from '../../../pdf-form/api/detectorClient';
 import type { EditorMode, PdfExerciseField } from '../../../pdf-form/model/types';
 import { usePdfFormFill } from '../../../pdf-form/hooks/usePdfFormFill';
 import { usePdfFullscreenStore } from '../../model/pdfFullscreenStore';
+import { useEditorStore } from '../../model/editorStore';
 import { ExerciseAudioSessionHost } from '../../../content-studio/exercises/components/ExerciseAudioSessionHost';
 import { LessonEditorContext } from '../../components/LessonEditorContext';
 import { PdfFieldAnswersSidebar } from './PdfFieldAnswersSidebar';
 import { FormEditorToolbar } from './FormEditorToolbar';
+import { InteractiveCardAudioHeader } from './InteractiveCardAudioHeader';
+import { requestAudioPick } from '../../../../shared/editor/audioPickRequest';
 import { PdfQuickCreateTools } from '../../../pdf-form/components/PdfQuickCreateTools';
 import { PdfPageNavigation } from '../../../pdf-form/components/PdfPageNavigation';
 import { useEditorHistory } from '../../../pdf-form/hooks/useEditorHistory';
@@ -120,6 +123,9 @@ function InteractivePdfCardInner({
 }: InteractivePdfCardProps): ReactNode {
   const theme = useTheme();
   const authState = useOptionalAuthState();
+  const lessonEditorCtx = useContext(LessonEditorContext);
+  const lessonId = lessonEditorCtx?.lessonId ?? null;
+  const effectiveReadOnly = readOnly || lessonEditorCtx?.readOnly === true;
   const [previewRole, setPreviewRole] = useState<PdfPreviewRole>('CONTENT_MANAGER');
   const [zoom, setZoom] = useState(1);
   const handleZoomIn = useCallback(() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10)), []);
@@ -442,9 +448,60 @@ function InteractivePdfCardInner({
   const viewerHostRef = useRef<HTMLDivElement | null>(null);
   const [eraserRadiusPx, setEraserRadiusPx] = useState<number>(ERASER_SIZE_PRESETS.MEDIUM);
 
-  const lessonEditorCtx = useContext(LessonEditorContext);
-  const effectiveReadOnly = readOnly || lessonEditorCtx?.readOnly === true;
   const canAuthorPdf = previewRole === 'CONTENT_MANAGER' && !effectiveReadOnly;
+
+  /** Persist an audio attachment (or removal) made from the fullscreen viewer
+   *  onto the block data so it rides the regular lesson autosave. */
+  const handleAttachAudio = useCallback(
+    (result: { audioAssetId?: string; audioTitle?: string }): void => {
+      useEditorStore.getState().updateBlock(block.id, (current) => {
+        const data = current as QuestionReferenceBlock['data'];
+        const merged = { ...data } as QuestionReferenceBlock['data'];
+        if (result.audioAssetId != null) {
+          merged.audioAssetId = result.audioAssetId;
+        } else {
+          delete merged.audioAssetId;
+        }
+        if (result.audioTitle != null && result.audioTitle.length > 0) {
+          merged.audioTitle = result.audioTitle;
+        } else {
+          delete merged.audioTitle;
+        }
+        return merged;
+      });
+      // Обновить стор полноэкранного просмотра, чтобы плеер появился в
+      // StickyAudioHeader без закрытия/открытия режима.
+      usePdfFullscreenStore.getState().updateAudio?.({
+        audioAssetId: result.audioAssetId ?? null,
+        audioTitle: result.audioTitle ?? null,
+      });
+    },
+    [block.id],
+  );
+
+  const handleOpenFullscreen = useCallback(() => {
+    if (!visiblePdf || !document || !exerciseId) return;
+    openFullscreen({
+      pdf: visiblePdf,
+      pdfDocument: document,
+      exerciseId,
+      audioAssetId: block.data.audioAssetId ?? null,
+      audioTitle: block.data.audioTitle ?? null,
+      readOnly: effectiveReadOnly,
+      lessonId,
+      onAttachAudio: handleAttachAudio,
+    });
+  }, [
+    visiblePdf,
+    document,
+    exerciseId,
+    block.data.audioAssetId,
+    block.data.audioTitle,
+    effectiveReadOnly,
+    lessonId,
+    handleAttachAudio,
+    openFullscreen,
+  ]);
 
   // Last server snapshot adopted into local state. Local commits (annotations
   // added/updated/deleted here, persisted debounced) must NEVER be reverted by
@@ -474,13 +531,15 @@ function InteractivePdfCardInner({
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const handleModeChange = useCallback((m: import('../../../pdf-form/model/types').EditorMode) => {
     setMode(m);
-    // Parity with Exercise PdfEditorCore: switching mode disarms stroke tools
-    // but keeps the TEXT_BOX tool armed (T works in VIEW / FILL / DESIGN).
-    if (m !== 'FILL' && (annotationTool === 'PENCIL' || annotationTool === 'BRUSH' || annotationTool === 'ERASER')) {
+    // Authoring lives in FILL. Switching to DESIGN (or VIEW) resets every
+    // active field/text tool and placement state.
+    if (m !== 'FILL') {
       setAnnotationTool('SELECT');
+      setTextBoxRequest(null);
+      setFieldPlacementActive(false);
+      setSelectedFieldId(null);
     }
-    if (m === 'VIEW') setFieldPlacementActive(false);
-  }, [annotationTool]);
+  }, []);
 
   // ── Preview Role — local simulation, not real RBAC/JWT, reuses ExportAudience concept but adds CONTENT_MANAGER
   const [roleTransients, setRoleTransients] = useState<Record<Exclude<PdfPreviewRole,'CONTENT_MANAGER'>, PdfAnnotation[]>>({ STUDENT: [], TEACHER: [] });
@@ -491,12 +550,11 @@ function InteractivePdfCardInner({
   const handlePreviewRoleChange = useCallback((newRole: PdfPreviewRole) => {
     setPreviewRole(newRole);
     if (newRole !== 'CONTENT_MANAGER') {
-      if (mode === 'DESIGN') setMode('FILL');
       setAnnotationTool('SELECT');
       setTextBoxRequest(null);
       setFieldPlacementActive(false);
     }
-  }, [mode]);
+  }, []);
 
   const annotationPersistTimeoutRef = useRef<number | null>(null);
   const pendingAnnotationsRef = useRef<PdfAnnotation[] | null>(null);
@@ -592,11 +650,8 @@ function InteractivePdfCardInner({
   const handleAnnotationAdd = useCallback((ann: PdfAnnotation) => {
     if (previewRole === 'CONTENT_MANAGER') {
       if (!canAuthorPdf) return;
-      // Parity with editorReducer.ADD_ANNOTATION: DESIGN/FILL allow authoring;
-      // VIEW only accepts the TEXT_BOX created by the one-click Т tool.
-      const allowed = mode === 'DESIGN' || mode === 'FILL'
-        || (mode === 'VIEW' && ann.type === 'TEXT_BOX' && annotationTool === 'TEXT_BOX');
-      if (!allowed) return;
+      // Authoring annotations live only in FILL (DESIGN/VIEW are non-authoring).
+      if (mode !== 'FILL') return;
       const prev = annotationsRef.current;
       if (prev.some((a) => a.id === ann.id)) return;
       applyAnnotationsRef.current([...prev, ann].sort((x, y) => x.sortOrder - y.sortOrder || x.id.localeCompare(y.id)));
@@ -612,13 +667,10 @@ function InteractivePdfCardInner({
   const handleAnnotationDelete = useCallback((annId: string) => {
     if (previewRole === 'CONTENT_MANAGER') {
       if (!canAuthorPdf) return;
+      if (mode !== 'FILL') return;
       const prev = annotationsRef.current;
       const existing = prev.find((a) => a.id === annId);
       if (!existing) return;
-      // Parity with editorReducer.DELETE_ANNOTATION: TEXT_BOX can be deleted
-      // in any mode; other annotations only outside VIEW.
-      const allowed = mode !== 'VIEW' || existing.type === 'TEXT_BOX';
-      if (!allowed) return;
       applyAnnotationsRef.current(prev.filter((a) => a.id !== annId));
     } else {
       if (mode !== 'FILL') return;
@@ -635,13 +687,10 @@ function InteractivePdfCardInner({
     if (!isValidPdfAnnotation(updated)) return;
     if (previewRole === 'CONTENT_MANAGER') {
       if (!canAuthorPdf) return;
+      if (mode !== 'FILL') return;
       const prev = annotationsRef.current;
       const existing = prev.find((a) => a.id === updated.id);
       if (!existing) return;
-      // Parity with editorReducer.UPDATE_ANNOTATION: TEXT_BOX stays editable
-      // in any mode; other annotations only outside VIEW.
-      const allowed = mode !== 'VIEW' || (existing.type === 'TEXT_BOX' && updated.type === 'TEXT_BOX');
-      if (!allowed) return;
       applyAnnotationsRef.current(prev.map((a) => (a.id === updated.id ? { ...updated } : a)));
     } else {
       if (mode !== 'FILL') return;
@@ -655,22 +704,20 @@ function InteractivePdfCardInner({
   }, [mode, previewRole, canAuthorPdf]);
 
   const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
-    if (!canAuthorPdf) return;
-    if ((tool === 'PENCIL' || tool === 'BRUSH' || tool === 'ERASER' || tool === 'TEXT_BOX') && mode !== 'FILL') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     setAnnotationTool(tool);
     if (tool !== 'TEXT_BOX') setTextBoxRequest(null);
   }, [mode, canAuthorPdf]);
 
-  // Quick-create parity with PdfEditorCore/PdfFullscreen: Т toggles the 1-click
-  // text tool in VIEW / FILL / DESIGN; + Поле toggles one-shot field placement
-  // in FILL / DESIGN. Both are CONTENT_MANAGER + non-readOnly only.
+  // Quick-create authoring lives only in FILL (DESIGN/VIEW stay clean).
+  // Both are CONTENT_MANAGER + non-readOnly only.
   const handleTextToolToggle = useCallback(() => {
-    if (!canAuthorPdf) return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     const nextTool: AnnotationTool = annotationTool === 'TEXT_BOX' ? 'SELECT' : 'TEXT_BOX';
     setTextBoxRequest(null);
     setFieldPlacementActive(false);
     setAnnotationTool(nextTool);
-  }, [canAuthorPdf, annotationTool]);
+  }, [canAuthorPdf, mode, annotationTool]);
 
   const handleTextToolDisarm = useCallback(() => {
     if (annotationTool !== 'TEXT_BOX') return;
@@ -679,7 +726,7 @@ function InteractivePdfCardInner({
   }, [annotationTool]);
 
   const handleFieldPlacementToggle = useCallback(() => {
-    if (!canAuthorPdf || mode === 'VIEW') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     if (fieldPlacementActive) {
       setFieldPlacementActive(false);
       return;
@@ -713,11 +760,14 @@ function InteractivePdfCardInner({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canAuthorPdf, annotationTool, handleTextToolDisarm]);
 
-  // VIEW is text-only: never leave the field-placement layer armed there, and
-  // disarm authoring tools when the card becomes read-only / preview role changes.
+  // Authoring state lives only in FILL: entering DESIGN/VIEW disarms placement,
+  // text creation and active annotation tools.
   useEffect(() => {
-    if (mode === 'VIEW' && fieldPlacementActive) setFieldPlacementActive(false);
-  }, [mode, fieldPlacementActive]);
+    if (mode === 'FILL') return;
+    if (fieldPlacementActive) setFieldPlacementActive(false);
+    if (textBoxRequest) setTextBoxRequest(null);
+    if (annotationTool !== 'SELECT') setAnnotationTool('SELECT');
+  }, [mode, fieldPlacementActive, textBoxRequest, annotationTool]);
 
   useEffect(() => {
     if (canAuthorPdf) return;
@@ -865,13 +915,14 @@ function InteractivePdfCardInner({
 
   const handleSelectField = useCallback((fieldId: string | null) => {
     if (previewRole === 'STUDENT') return; // pure FILL: focus input, no authoring selection
+    if (fieldId != null && mode !== 'FILL') return;
     setSelectedFieldId(fieldId);
-  }, [previewRole]);
+  }, [previewRole, mode]);
 
-  // ── Field editing (same semantics as editorReducer: CONTENT_MANAGER only;
-  // DESIGN creation/move/resize/delete + author-interactive FILL move/resize/delete)
+  // ── Field editing (CONTENT_MANAGER only; FILL authoring: creation, move,
+  // resize, delete)
   const handleFieldAdd = useCallback((field: import('../../../pdf-form/model/types').PdfExerciseField) => {
-    if (!canAuthorPdf || mode !== 'DESIGN') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     const prev = fieldsRef.current;
     if (prev.some((f) => f.id === field.id)) return;
     applyFieldsRef.current([...prev, field]);
@@ -879,18 +930,18 @@ function InteractivePdfCardInner({
   }, [canAuthorPdf, mode]);
 
   const handleFieldDelete = useCallback((fieldId: string) => {
-    if (!canAuthorPdf || mode === 'VIEW') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     applyFieldsRef.current(fieldsRef.current.filter((f) => f.id !== fieldId));
     setSelectedFieldId((prev) => (prev === fieldId ? null : prev));
   }, [canAuthorPdf, mode]);
 
   const handleFieldMove = useCallback((fieldId: string, rect: import('../../../pdf-form/model/types').PdfRect) => {
-    if (!canAuthorPdf || mode === 'VIEW') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, rect } : f)));
   }, [canAuthorPdf, mode]);
 
   const handleFieldResize = useCallback((fieldId: string, rect: import('../../../pdf-form/model/types').PdfRect) => {
-    if (!canAuthorPdf || mode === 'VIEW') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, rect } : f)));
   }, [canAuthorPdf, mode]);
 
@@ -908,10 +959,10 @@ function InteractivePdfCardInner({
     };
   }, []);
 
-  // ── DESIGN auto-detect (same surface contract as InteractiveImageCard) ──
+  // ── FILL auto-detect (same surface contract as InteractiveImageCard) ──
   // Candidates await explicit confirmation (non-null = dialog open). The user
   // confirms the DETECTION RESULT (count), never a blind pre-run consent.
-  // Gated exactly like every other authoring gesture here: DESIGN-only,
+  // Gated exactly like every other authoring gesture here: FILL-only,
   // CONTENT_MANAGER-only (preview roles never mutate).
   const [detectCandidates, setDetectCandidates] = useState<PdfExerciseField[] | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);
@@ -939,10 +990,14 @@ function InteractivePdfCardInner({
   }, [arrayBuffer, document]);
 
   const handleDetectClick = useCallback(() => {
-    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'FILL') return;
     if (isDetecting) return;
     void runDetection();
   }, [previewRole, mode, isDetecting, runDetection]);
+
+  useEffect(() => {
+    if (mode !== 'FILL' && detectCandidates !== null) setDetectCandidates(null);
+  }, [mode, detectCandidates]);
 
   const handleConfirmDetectApply = useCallback(() => {
     if (!detectCandidates) return;
@@ -957,42 +1012,47 @@ function InteractivePdfCardInner({
   }, []);
 
   const handleAnswersChange = useCallback((fieldId: string, answers: string[]) => {
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'FILL') return;
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, correctAnswers: answers } : f)));
-  }, []);
+  }, [previewRole, mode]);
 
   const handleSettingsChange = useCallback((fieldId: string, patch: { caseSensitive?: boolean; exactMatch?: boolean }) => {
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'FILL') return;
     applyFieldsRef.current(fieldsRef.current.map((f) => (f.id === fieldId ? { ...f, ...patch } : f)));
-  }, []);
+  }, [previewRole, mode]);
 
   const handleFieldTypeChange = useCallback((fieldId: string, type: PdfExerciseField['type']) => {
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'FILL') return;
     applyFieldsRef.current(fieldsRef.current.map((f) =>
       f.id === fieldId ? { ...f, type, value: type === 'CHECKBOX' ? false : '' } : f));
-  }, []);
+  }, [previewRole, mode]);
 
   // ── Answer settings state must be declared before any callback that closes it
-  // (double click per INPUT, DESIGN only, isolated per field)
+  // (double click per INPUT, FILL authoring only, isolated per field)
   const [answerSettingsFieldId, setAnswerSettingsFieldId] = useState<string | null>(null);
 
-  const handleDeleteFieldFromSidebar = useCallback((fieldId: string) => {    applyFieldsRef.current(fieldsRef.current.filter((f) => f.id !== fieldId));
+  const handleDeleteFieldFromSidebar = useCallback((fieldId: string) => {
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'FILL') return;
+    applyFieldsRef.current(fieldsRef.current.filter((f) => f.id !== fieldId));
     setSelectedFieldId(null);
     setAnswerSettingsFieldId(null);
-  }, []);
+  }, [previewRole, mode]);
 
   const selectedFieldIndex = useMemo(() => {
     if (!selectedFieldId) return -1;
     return fields.findIndex((f) => f.id === selectedFieldId);
   }, [fields, selectedFieldId]);
 
-  // ── Answer settings (double click per INPUT, DESIGN only, isolated per field)
+  // ── Answer settings (double click per INPUT, FILL authoring only, isolated per field)
   const answerSettingsField = useMemo(() => fields.find((f) => f.id === answerSettingsFieldId) ?? null, [fields, answerSettingsFieldId]);
   const answerSettingsFieldIndex = useMemo(() => {
     if (!answerSettingsFieldId) return -1;
     return fields.findIndex((f) => f.id === answerSettingsFieldId);
   }, [fields, answerSettingsFieldId]);
-  const isAnswerSettingsOpen = !!answerSettingsField && mode === 'DESIGN' && previewRole === 'CONTENT_MANAGER';
+  const isAnswerSettingsOpen = !!answerSettingsField && mode === 'FILL' && previewRole === 'CONTENT_MANAGER';
 
   const handleOpenAnswerSettings = useCallback((fieldId: string) => {
-    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'DESIGN') return;
+    if (previewRole !== 'CONTENT_MANAGER' || mode !== 'FILL') return;
     const field = fields.find((f) => f.id === fieldId);
     if (!field || field.type !== 'TEXT') return;
     setSelectedFieldId(fieldId);
@@ -1001,9 +1061,9 @@ function InteractivePdfCardInner({
 
   const handleCloseAnswerSettings = useCallback(() => setAnswerSettingsFieldId(null), []);
 
-  // Close when mode leaves DESIGN or field deleted or preview role changes
+  // Close when mode leaves FILL or field deleted or preview role changes
   useEffect(() => {
-    if (mode !== 'DESIGN' && answerSettingsFieldId) setAnswerSettingsFieldId(null);
+    if (mode !== 'FILL' && answerSettingsFieldId) setAnswerSettingsFieldId(null);
   }, [mode, answerSettingsFieldId]);
   useEffect(() => {
     if (previewRole !== 'CONTENT_MANAGER' && answerSettingsFieldId) setAnswerSettingsFieldId(null);
@@ -1093,7 +1153,7 @@ function InteractivePdfCardInner({
 
   // + Поле one-click placement (parity with PdfEditorCore.handleFieldPlaceAtPoint)
   const handleFieldPlaceAtPoint = useCallback((pageIndex: number, point: PdfPoint) => {
-    if (!canAuthorPdf || mode === 'VIEW' || !fieldPlacementActive) return;
+    if (!canAuthorPdf || mode !== 'FILL' || !fieldPlacementActive) return;
     const width = 160;
     const height = 18;
     const dims = pageDimensionsRef.current[pageIndex];
@@ -1120,17 +1180,13 @@ function InteractivePdfCardInner({
     setSelectedFieldId(field.id);
     // + Поле is strictly one-shot: place once, then disarm.
     setFieldPlacementActive(false);
-    if (mode === 'FILL') {
-      pendingFillFocusRef.current = field.id;
-      fillSetActiveFieldId(field.id);
-    }
-  }, [canAuthorPdf, mode, fieldPlacementActive, fillSetActiveFieldId]);
+  }, [canAuthorPdf, mode, fieldPlacementActive]);
 
   // Instant TEXT_BOX creation: every toolbar click is a new command identity
   // (fresh nonce) that appends an independent draft — never a singleton.
   // Target page comes from the live scroll viewport so the box is visible.
   const handleTextBoxInstantCreate = useCallback(() => {
-    if (!canAuthorPdf || mode === 'VIEW') return;
+    if (!canAuthorPdf || mode !== 'FILL') return;
     const sourcePageIndex = resolveTargetSourcePageIndex();
     setFieldPlacementActive(false);
     setTextBoxRequest({
@@ -1245,42 +1301,53 @@ function InteractivePdfCardInner({
               canRedo={editorHistory.canRedo}
               onUndo={historyUndo}
               onRedo={historyRedo}
-              activeTool={mode === 'DESIGN' ? 'TEXT' : mode === 'FILL' ? annotationTool : null}
+              activeTool={mode === 'FILL' ? (annotationTool !== 'SELECT' ? annotationTool : 'TEXT') : null}
               onToolChange={(tool: ImageDesignTool) => {
-                if (mode === 'DESIGN') {
-                  // The PDF creation path only supports TEXT drag: Текст stays
-                  // active (current behavior), Флажок is disabled, Выбор only
-                  // clears a stray annotation tool.
-                  if (tool === 'SELECT' || tool === 'TEXT') setAnnotationTool('SELECT');
-                  return;
-                }
                 if (mode !== 'FILL') return;
                 if (tool === 'TEXT_BOX') {
                   handleTextBoxInstantCreate();
                   return;
                 }
-                if (tool === 'SELECT' || tool === annotationTool) {
+                if (tool === 'SELECT' || tool === 'TEXT') {
+                  setAnnotationTool('SELECT');
+                  setTextBoxRequest(null);
+                  return;
+                }
+                if (tool === annotationTool) {
                   setAnnotationTool('SELECT');
                   setTextBoxRequest(null);
                 } else {
                   handleAnnotationToolChange(tool as AnnotationTool);
                 }
               }}
-              showFieldTools={mode === 'DESIGN'}
+              showFieldTools={mode === 'FILL'}
               showAnnotationTools={mode === 'FILL'}
               disabledTools={['CHECKBOX']}
               disabledReason="Не поддерживается для PDF"
               hiddenTools={['HIGHLIGHT']}
-              showDetect
+              showDetect={mode === 'FILL'}
               onDetect={handleDetectClick}
               detecting={isDetecting}
               zoom={zoom}
               onZoomIn={handleZoomIn}
               onZoomOut={handleZoomOut}
               onZoomReset={handleZoomReset}
+              actions={
+                canAuthorPdf ? (
+                  <Button
+                    size="small"
+                    variant="text"
+                    aria-label="Выбрать аудио"
+                    onClick={() => requestAudioPick(block.id, 'existing')}
+                    sx={{ textTransform: 'none' }}
+                  >
+                    Аудио
+                  </Button>
+                ) : undefined
+              }
               meta={
                 <>
-                  {canAuthorPdf && (
+                  {canAuthorPdf && mode === 'FILL' && (
                     <PdfQuickCreateTools
                       mode={mode}
                       annotationTool={annotationTool}
@@ -1296,13 +1363,13 @@ function InteractivePdfCardInner({
                       onPageChange={handlePageChange}
                     />
                   )}
-                  {(canAuthorPdf || effectivePageCount > 1) && (
+                  {((canAuthorPdf && mode === 'FILL') || effectivePageCount > 1) && (
                     <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
                   )}
-                  {mode === 'DESIGN' && (
+                  {mode === 'FILL' && (
                     <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>Перетащите для создания поля</Typography>
                   )}
-                  {(annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && (
+                  {mode === 'FILL' && (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && (
                     <>
                       <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
@@ -1330,7 +1397,7 @@ function InteractivePdfCardInner({
                       </Box>
                     </>
                   )}
-                  {annotationTool === 'ERASER' && (
+                  {mode === 'FILL' && annotationTool === 'ERASER' && (
                     <>
                       <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
@@ -1354,7 +1421,7 @@ function InteractivePdfCardInner({
             />
             {/* Modes, history, tools and zoom now live in FormEditorToolbar above. */}
             {/* FILL annotation tools */}
-            {/* FILL/DESIGN tools, pickers, counters now live in FormEditorToolbar above. */}
+            {/* FILL authoring tools, pickers and counters live in FormEditorToolbar above. */}
           </Box>
           {persistError && (
             <Alert severity="warning" sx={{ mx: 1, mt: 0.5, py: 0, fontSize: '0.75rem' }} onClose={() => setPersistError(null)}>
@@ -1375,10 +1442,10 @@ function InteractivePdfCardInner({
                 onPageChange={setCurrentPageIndex}
                 onFieldSelect={handleSelectField}
                 onFieldValueChange={STABLE_NOOP}
-                onFieldAdd={canAuthorPdf && mode === 'DESIGN' ? handleFieldAdd : STABLE_NOOP}
-                onFieldDelete={canAuthorPdf && mode !== 'VIEW' ? handleFieldDelete : STABLE_NOOP}
-                onFieldMove={canAuthorPdf && mode !== 'VIEW' ? handleFieldMove : STABLE_NOOP}
-                onFieldResize={canAuthorPdf && mode !== 'VIEW' ? handleFieldResize : STABLE_NOOP}
+                onFieldAdd={canAuthorPdf && mode === 'FILL' ? handleFieldAdd : STABLE_NOOP}
+                onFieldDelete={canAuthorPdf && mode === 'FILL' ? handleFieldDelete : STABLE_NOOP}
+                onFieldMove={canAuthorPdf && mode === 'FILL' ? handleFieldMove : STABLE_NOOP}
+                onFieldResize={canAuthorPdf && mode === 'FILL' ? handleFieldResize : STABLE_NOOP}
                 onOpenAnswerSettings={handleOpenAnswerSettings}
                 onTabNavigation={STABLE_NOOP}
                 fillValues={fill.values}
@@ -1392,17 +1459,17 @@ function InteractivePdfCardInner({
                 authorInteractiveFields={canAuthorPdf && mode === 'FILL'}
                 zoom={zoom}
                 textLayer={canFetchTextLayerNow ? textLayer : null}
-                annotationTool={annotationTool}
+                annotationTool={mode === 'FILL' ? annotationTool : 'SELECT'}
                 onAnnotationAdd={handleAnnotationCommit}
                 onAnnotationUpdate={handleAnnotationUpdate}
                 onAnnotationDelete={handleAnnotationDelete}
                 annotationStyles={annotationStyles}
                 eraserRadiusPx={eraserRadiusPx}
-                placementRequest={textBoxRequest}
+                placementRequest={mode === 'FILL' ? textBoxRequest : null}
                 onPlacementCancel={handleTextBoxCancel}
                 onTextToolDisarm={canAuthorPdf ? handleTextToolDisarm : undefined}
-                fieldPlacementActive={canAuthorPdf && mode !== 'VIEW' && fieldPlacementActive}
-                onFieldPlaceAtPoint={canAuthorPdf && mode !== 'VIEW' ? handleFieldPlaceAtPoint : undefined}
+                fieldPlacementActive={canAuthorPdf && mode === 'FILL' && fieldPlacementActive}
+                onFieldPlaceAtPoint={canAuthorPdf && mode === 'FILL' ? handleFieldPlaceAtPoint : undefined}
                 nightMode={pdfNight.enabled}
               />
             </Box>
@@ -1522,7 +1589,7 @@ function InteractivePdfCardInner({
             variant="contained"
             color="primary"
             className="nodrag nopan"
-            onClick={() => { if (visiblePdf && document && exerciseId) openFullscreen({ pdf: visiblePdf, pdfDocument: document, exerciseId }); }}
+            onClick={handleOpenFullscreen}
             disabled={!visiblePdf}
             aria-label="Открыть PDF"
             sx={{ textTransform: 'none', fontWeight: 600, fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '14px', borderRadius: '8px', px: 2, py: 0.5 }}
@@ -1545,7 +1612,7 @@ function InteractivePdfCardInner({
     flexDirection: 'column' as const,
     width: '100%',
     height: 'auto',
-    minWidth: 260,
+    minWidth: 768,
     maxWidth: 'none' as const,
     boxSizing: 'border-box' as const,
     p: '24px',
@@ -1720,6 +1787,7 @@ function InteractivePdfCardInner({
         }}
       >
       <Box sx={{ display: 'flex', flexDirection: 'column', flex: pinned ? 1 : '0 1 auto', minHeight: 0, overflow: pinned ? 'hidden' : 'visible', pointerEvents: 'auto' }}>
+        <InteractiveCardAudioHeader block={block} readOnly={effectiveReadOnly} testId="sticky-audio-header" />
         {/* Exercise audio panel: single long-lived owner per card, placed above
             the PDF page subtree so page switches never remount the players and
             fill values/answers stay independent. While this card's fullscreen

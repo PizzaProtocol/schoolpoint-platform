@@ -62,6 +62,14 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     @Query("SELECT m.storageKey FROM MediaAsset m WHERE m.isDeleted = false")
     List<String> findAllStorageKeys();
 
+    /** Lesson "Аудио урока" attachments are GC-protected references. */
+    @Query("SELECT m.storageKey FROM MediaAsset m WHERE m.isDeleted = false AND m.lessonAudioAttached = true")
+    List<String> findLessonAudioAttachedStorageKeys();
+
+    @Query("SELECT CASE WHEN COUNT(m) > 0 THEN true ELSE false END FROM MediaAsset m "
+            + "WHERE m.storageKey = :storageKey AND m.isDeleted = false AND m.lessonAudioAttached = true")
+    boolean existsLessonAudioAttachedReference(@Param("storageKey") String storageKey);
+
     boolean existsByStorageKeyAndLessonIdAndIsDeletedFalse(String storageKey, Long lessonId);
 
     /**
@@ -81,7 +89,7 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
      */
     @Query("SELECT m FROM MediaAsset m WHERE m.isDeleted = false AND m.lesson IS NULL "
             + "AND m.assetType = :assetType AND m.createdBy = :userId "
-            + "AND (:search IS NULL OR LOWER(m.originalName) LIKE :search) "
+            + "AND (:search IS NULL OR LOWER(COALESCE(m.displayTitle, m.originalName)) LIKE :search) "
             + "ORDER BY LOWER(m.originalName) ASC, m.id ASC")
     List<MediaAsset> findAvailableUploads(@Param("userId") Long userId,
                                          @Param("assetType") AssetType assetType,
@@ -97,11 +105,25 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
      */
     @Query("SELECT m FROM MediaAsset m WHERE m.isDeleted = false AND m.lesson.id = :lessonId "
             + "AND m.assetType = :assetType "
-            + "AND (:search IS NULL OR LOWER(m.originalName) LIKE :search) "
+            + "AND (:search IS NULL OR LOWER(COALESCE(m.displayTitle, m.originalName)) LIKE :search) "
             + "ORDER BY LOWER(m.originalName) ASC, m.id ASC")
     List<MediaAsset> findLessonAssets(@Param("lessonId") Long lessonId,
                                       @Param("assetType") AssetType assetType,
                                       @Param("search") String search);
+
+    /**
+     * Existing lesson-owned AUDIO copies of a source asset (idempotent import):
+     * matches either the stored source reference or the content hash (legacy
+     * copies created before source columns existed).
+     */
+    @Query("SELECT m FROM MediaAsset m WHERE m.isDeleted = false AND m.lesson.id = :lessonId "
+            + "AND m.assetType = :assetType "
+            + "AND (m.sourceStorageKey = :sourceStorageKey OR m.sha256 = :sha256) "
+            + "ORDER BY m.id ASC")
+    List<MediaAsset> findLessonOwnedAudioCopies(@Param("lessonId") Long lessonId,
+                                               @Param("assetType") AssetType assetType,
+                                               @Param("sourceStorageKey") String sourceStorageKey,
+                                               @Param("sha256") String sha256);
 
     @Query(value = "SELECT new ru.ildar.schoolpoint.media.application.dto.AdminMediaAssetRegistryItem(" +
             "m.id, m.originalName, m.storageKey, m.createdBy, null, " +

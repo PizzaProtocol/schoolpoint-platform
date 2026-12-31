@@ -5,7 +5,7 @@ import { DEFAULT_ANNOTATION_STYLES } from '../model/annotationTypes';
 
 function baseProps(overrides = {}) {
   return {
-    mode: 'DESIGN' as const,
+    mode: 'FILL' as const,
     onModeChange: vi.fn(),
     canUndo: false,
     canRedo: false,
@@ -23,7 +23,7 @@ function baseProps(overrides = {}) {
 }
 
 describe('PdfToolbar drawing tools', () => {
-  it('renders pencil/brush/eraser in DESIGN mode', () => {
+  it('renders pencil/brush/eraser in FILL authoring mode', () => {
     render(<PdfToolbar {...baseProps()} annotationTool="SELECT" onAnnotationToolChange={vi.fn()} />);
     expect(screen.getByTestId('pdf-annotation-tools')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Карандаш' })).toBeInTheDocument();
@@ -32,34 +32,50 @@ describe('PdfToolbar drawing tools', () => {
     expect(screen.getByRole('button', { name: 'Выбор' })).toBeInTheDocument();
   });
 
-  it('hides drawing tools outside DESIGN (tool isolation)', () => {
-    render(<PdfToolbar {...baseProps({ mode: 'FILL' })} annotationTool="SELECT" onAnnotationToolChange={vi.fn()} />);
-    expect(screen.queryByTestId('pdf-annotation-tools')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Карандаш' })).not.toBeInTheDocument();
-  });
-
-  it('1-click text tool Т is available in DESIGN, FILL and VIEW; checkbox stays DESIGN-only', () => {
-    for (const mode of ['DESIGN', 'FILL', 'VIEW'] as const) {
-      const onAnnotationToolChange = vi.fn();
+  it('hides drawing tools outside FILL (tool isolation)', () => {
+    for (const mode of ['DESIGN', 'VIEW'] as const) {
       const { unmount } = render(
-        <PdfToolbar
-          {...baseProps({ mode })}
-          onAnnotationToolChange={onAnnotationToolChange}
-        />,
+        <PdfToolbar {...baseProps({ mode })} annotationTool="SELECT" onAnnotationToolChange={vi.fn()} />,
       );
-      const textTool = screen.getByRole('button', { name: 'Текст' });
-      expect(textTool).toBeInTheDocument();
-      expect(textTool).toHaveTextContent('Т');
-      fireEvent.click(textTool);
-      expect(onAnnotationToolChange).toHaveBeenCalledWith('TEXT_BOX');
-      if (mode !== 'DESIGN') {
-        expect(screen.queryByRole('button', { name: 'Флажок' })).not.toBeInTheDocument();
-      }
+      expect(screen.queryByTestId('pdf-annotation-tools')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Карандаш' })).not.toBeInTheDocument();
       unmount();
     }
   });
 
-  it('VIEW keeps only Т; hides Найти поля, + Поле and Сделать полем ответа', async () => {
+  it('authoring create tools (Т/Флажок) are FILL-only; DESIGN and VIEW hide them', () => {
+    const onAnnotationToolChange = vi.fn();
+    const { unmount } = render(
+      <PdfToolbar
+        {...baseProps({ mode: 'FILL' })}
+        onAnnotationToolChange={onAnnotationToolChange}
+      />,
+    );
+    const textTool = screen.getByRole('button', { name: 'Текст' });
+    expect(textTool).toBeInTheDocument();
+    expect(textTool).toHaveTextContent('Т');
+    fireEvent.click(textTool);
+    expect(onAnnotationToolChange).toHaveBeenCalledWith('TEXT_BOX');
+    expect(screen.getByRole('button', { name: 'Флажок' })).toBeInTheDocument();
+    unmount();
+
+    for (const mode of ['DESIGN', 'VIEW'] as const) {
+      const { unmount: unmountOther } = render(
+        <PdfToolbar
+          {...baseProps({ mode })}
+          onAnnotationToolChange={vi.fn()}
+          onFieldPlacementToggle={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId('pdf-text-tool-button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Текст' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Флажок' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
+      unmountOther();
+    }
+  });
+
+  it('VIEW hides every authoring action (Т, Найти поля, + Поле, convert, text styles)', async () => {
     const onDetectFields = vi.fn();
     const onFieldPlacementToggle = vi.fn();
     const onMakeFieldFromText = vi.fn();
@@ -73,9 +89,7 @@ describe('PdfToolbar drawing tools', () => {
         onMakeFieldFromText={onMakeFieldFromText}
       />,
     );
-    const textTool = screen.getByTestId('pdf-text-tool-button');
-    expect(textTool).toBeInTheDocument();
-    expect(textTool).toHaveTextContent('Т');
+    expect(screen.queryByTestId('pdf-text-tool-button')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
@@ -83,33 +97,48 @@ describe('PdfToolbar drawing tools', () => {
     expect(screen.queryByRole('menuitem', { name: 'Найти поля' })).not.toBeInTheDocument();
   });
 
-  it('E5.2: autodetect is prominent in FILL and DESIGN (main button + menu item enabled)', async () => {
-    for (const mode of ['FILL', 'DESIGN'] as const) {
-      const onDetectFields = vi.fn();
-      const onFieldPlacementToggle = vi.fn();
-      const onMakeFieldFromText = vi.fn();
-      const { unmount } = render(
-        <PdfToolbar
-          {...baseProps({ mode })}
-          onAnnotationToolChange={vi.fn()}
-          onDetectFields={onDetectFields}
-          onFieldPlacementToggle={onFieldPlacementToggle}
-          canMakeFieldFromText
-          onMakeFieldFromText={onMakeFieldFromText}
-        />,
-      );
-      const button = screen.getByRole('button', { name: 'Найти поля' });
-      expect(button).toBeInTheDocument();
-      expect(button).not.toBeDisabled();
-      fireEvent.click(button);
-      expect(onDetectFields).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('button', { name: 'Текст' })).toHaveTextContent('Т');
-      expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Сделать полем ответа' })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
-      expect(await screen.findByRole('menuitem', { name: 'Найти поля' })).not.toHaveAttribute('aria-disabled', 'true');
-      unmount();
-    }
+  it('E5.2: autodetect + quick-create are prominent in FILL only; DESIGN hides them', async () => {
+    const onDetectFields = vi.fn();
+    const onFieldPlacementToggle = vi.fn();
+    const onMakeFieldFromText = vi.fn();
+    const { unmount } = render(
+      <PdfToolbar
+        {...baseProps({ mode: 'FILL' })}
+        onAnnotationToolChange={vi.fn()}
+        onDetectFields={onDetectFields}
+        onFieldPlacementToggle={onFieldPlacementToggle}
+        canMakeFieldFromText
+        onMakeFieldFromText={onMakeFieldFromText}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Найти поля' });
+    expect(button).toBeInTheDocument();
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    expect(onDetectFields).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Текст' })).toHaveTextContent('Т');
+    expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Сделать полем ответа' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
+    expect(await screen.findByRole('menuitem', { name: 'Найти поля' })).not.toHaveAttribute('aria-disabled', 'true');
+    unmount();
+
+    render(
+      <PdfToolbar
+        {...baseProps({ mode: 'DESIGN' })}
+        onAnnotationToolChange={vi.fn()}
+        onDetectFields={vi.fn()}
+        onFieldPlacementToggle={vi.fn()}
+        canMakeFieldFromText
+        onMakeFieldFromText={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Найти поля' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-text-tool-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-add-field-tool')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сделать полем ответа' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Дополнительные действия' }));
+    expect(screen.queryByRole('menuitem', { name: 'Найти поля' })).not.toBeInTheDocument();
   });
 
   it('hides drawing tools when no handler is provided', () => {

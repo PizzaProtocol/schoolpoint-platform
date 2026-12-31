@@ -6,6 +6,7 @@ import { ConflictError } from '../../../../shared/api/errors/ConflictError';
 
 const captured = vi.hoisted(() => ({
   composerProps: null as null | Record<string, unknown>,
+  imageComposerProps: null as null | Record<string, unknown>,
   docs: [] as unknown[],
   replaceFields: vi.fn(),
   replaceAnnotations: vi.fn(),
@@ -121,7 +122,12 @@ vi.mock('../../activities/constants/activityLabels', () => ({
 vi.mock('../components/AttachExerciseToLessonDialog', () => ({ AttachExerciseToLessonDialog: () => null }));
 vi.mock('../components/QuestionComposer', () => ({ QuestionComposer: () => null }));
 vi.mock('../components/ExerciseSolverDialog', () => ({ ExerciseSolverDialog: () => null }));
-vi.mock('../components/ImageQuestionComposer', () => ({ ImageQuestionComposer: () => null }));
+vi.mock('../components/ImageQuestionComposer', () => ({
+  ImageQuestionComposer: (props: Record<string, unknown>) => {
+    captured.imageComposerProps = props;
+    return null;
+  },
+}));
 vi.mock('../components/ExerciseAudioSection', () => ({ ExerciseAudioSection: () => null }));
 vi.mock('../components/SubjectSelector', () => ({ SubjectSelector: () => null }));
 vi.mock('../components/ProgramGradeMultiSelect', () => ({ ProgramGradeMultiSelect: () => null }));
@@ -227,9 +233,50 @@ async function openLegacyComposer() {
   return captured.composerProps!;
 }
 
+async function openImageComposer() {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Добавить' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Интерактивное изображение/ }));
+  await waitFor(() => expect(captured.imageComposerProps).not.toBeNull());
+  return captured.imageComposerProps!;
+}
+
+function makeImageDoc(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'doc-img',
+    version: 4,
+    exerciseId: 42,
+    mediaAssetId: 1,
+    pageCount: 1,
+    sourcePageIndices: null,
+    fields: [
+      {
+        id: 'field-1', pageIndex: 0, sortOrder: 0, x: 10, y: 20, width: 120, height: 24,
+        fieldType: 'TEXT', name: 'answer', required: false, readOnly: false,
+        value: null, fontSize: 16, textColor: '#000000',
+        correctAnswers: null, caseSensitive: false, exactMatch: false, clientKey: null,
+      },
+    ],
+    annotations: [
+      {
+        id: 'ann-1', pageIndex: 0, sortOrder: 0, type: 'TEXT_BOX', color: '#000000',
+        opacity: 1, width: null, points: JSON.stringify([{ x: 10, y: 20 }]), rects: null,
+        textContent: 'Старый текст', fontSize: 16, clientKey: null,
+      },
+    ],
+    questionId: null,
+    title: 'image.png',
+    sourceType: 'IMAGE',
+    imageWidth: 800,
+    imageHeight: 600,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   captured.composerProps = null;
+  captured.imageComposerProps = null;
   captured.docs = [makeDoc()];
   captured.questionsCreate.mockResolvedValue({ id: 'q-new' });
   captured.questionsDelete.mockResolvedValue(undefined);
@@ -515,6 +562,137 @@ describe('ExerciseEditorPage E1.3 PDF save pipeline', () => {
 
     expect(await screen.findByText(/Документ был изменён в другой сессии/)).toBeInTheDocument();
     expect(screen.getByTestId('pdf-question-composer')).toBeInTheDocument();
+  });
+
+  it('new immediate IMAGE: fields/annotations sent with id:null + clientKey, TEXT_BOX text preserved', async () => {
+    captured.createDocument.mockResolvedValue({
+      id: 'doc-img-new', version: 1, exerciseId: 42, mediaAssetId: 2, pageCount: 1,
+      sourcePageIndices: null, fields: [], annotations: [], questionId: 'q-new',
+      title: 'image.png', sourceType: 'IMAGE', imageWidth: 800, imageHeight: 600,
+    });
+    captured.replaceFields.mockResolvedValue({
+      fields: [{
+        ...PAGE_FIELD_DTO, id: 'server-field-new', clientKey: 'local-image-field',
+        pageIndex: 0, x: 10, y: 20, width: 120, height: 24, fieldType: 'TEXT', name: 'answer',
+      }],
+      version: 2,
+    });
+    captured.replaceAnnotations.mockResolvedValue({
+      annotations: [{
+        ...PAGE_ANNOTATION_DTO, id: 'server-ann-new', clientKey: 'local-image-ann',
+        pageIndex: 0, type: 'TEXT_BOX', textContent: 'Пояснение', fontSize: 16,
+      }],
+      version: 3,
+    });
+    const props = await openImageComposer();
+    const draft = {
+      id: 'draft-img-1',
+      exerciseId: 42,
+      fileName: 'image.png',
+      mimeType: 'image/png',
+      imageWidth: 800,
+      imageHeight: 600,
+      fields: [{
+        id: 'local-image-field', name: 'answer', type: 'TEXT', pageIndex: 0,
+        rect: { x: 10, y: 20, width: 120, height: 24 }, value: '', required: false, readOnly: false,
+      }],
+      annotations: [{
+        id: 'local-image-ann', pageIndex: 0, type: 'TEXT_BOX', color: '#000000', opacity: 1,
+        points: [{ x: 10, y: 20 }], text: 'Пояснение', fontSize: 16, sortOrder: 0, createdAt: 1,
+      }],
+      imageBuffer: new ArrayBuffer(8),
+      createdAt: '2026-08-01T10:00:00Z',
+    };
+
+    await act(async () => {
+      await (props.onSaveDraft as (draft: unknown) => Promise<void>)(draft);
+    });
+
+    expect(captured.createDocument).toHaveBeenCalledTimes(1);
+    expect(captured.createDocument.mock.calls[0][5]).toBe('IMAGE');
+    expect(captured.replaceFields).toHaveBeenCalledTimes(1);
+    expect(captured.replaceFields.mock.calls[0][3]).toBe(1);
+    expect(captured.replaceFields.mock.calls[0][2][0]).toMatchObject({
+      id: null,
+      clientKey: 'local-image-field',
+      pageIndex: 0,
+      x: 10,
+      y: 20,
+      width: 120,
+      height: 24,
+    });
+    expect(captured.replaceAnnotations).toHaveBeenCalledTimes(1);
+    expect(captured.replaceAnnotations.mock.calls[0][3]).toBe(2);
+    expect(captured.replaceAnnotations.mock.calls[0][2][0]).toMatchObject({
+      id: null,
+      clientKey: 'local-image-ann',
+      type: 'TEXT_BOX',
+      textContent: 'Пояснение',
+      fontSize: 16,
+      pageIndex: 0,
+    });
+  });
+
+  it('existing IMAGE update: known ids preserved, new rows use clientKey, TEXT_BOX text saved', async () => {
+    captured.docs = [makeImageDoc()];
+    captured.questionsCreate.mockResolvedValue({ id: 'q-new' });
+    captured.replaceFields.mockResolvedValue({
+      fields: [
+        { ...PAGE_FIELD_DTO, id: 'field-1', pageIndex: 0, x: 10, y: 20, width: 120, height: 24, fieldType: 'TEXT', name: 'answer', clientKey: null },
+        { ...PAGE_FIELD_DTO, id: 'server-field-2', clientKey: 'local-field-2', pageIndex: 0, x: 40, y: 60, width: 120, height: 24, fieldType: 'TEXT', name: 'field_new' },
+      ],
+      version: 5,
+    });
+    captured.replaceAnnotations.mockResolvedValue({
+      annotations: [
+        { ...PAGE_ANNOTATION_DTO, id: 'ann-1', pageIndex: 0, type: 'TEXT_BOX', textContent: 'Старый текст', fontSize: 16, clientKey: null },
+        { ...PAGE_ANNOTATION_DTO, id: 'server-ann-2', clientKey: 'local-ann-2', pageIndex: 0, type: 'TEXT_BOX', textContent: 'Новый текст', fontSize: 20 },
+      ],
+      version: 6,
+    });
+    const props = await openImageComposer();
+    const fields = [
+      {
+        id: 'field-1', name: 'answer', type: 'TEXT' as const, pageIndex: 0,
+        rect: { x: 10, y: 20, width: 120, height: 24 }, value: '', required: false, readOnly: false,
+        fontSize: 16, textColor: '#000000',
+      },
+      {
+        id: 'local-field-2', name: 'field_new', type: 'TEXT' as const, pageIndex: 0,
+        rect: { x: 40, y: 60, width: 120, height: 24 }, value: '', required: false, readOnly: false,
+      },
+    ];
+    const annotations = [
+      {
+        id: 'ann-1', pageIndex: 0, type: 'TEXT_BOX' as const, color: '#000000', opacity: 1,
+        points: [{ x: 10, y: 20 }], text: 'Старый текст', fontSize: 16, sortOrder: 0, createdAt: 1,
+      },
+      {
+        id: 'local-ann-2', pageIndex: 0, type: 'TEXT_BOX' as const, color: '#ef4444', opacity: 1,
+        points: [{ x: 30, y: 40 }], text: 'Новый текст', fontSize: 20, sortOrder: 1, createdAt: 2,
+      },
+    ];
+
+    await act(async () => {
+      await (props.onSaveExisting as (...args: unknown[]) => Promise<void>)(
+        'doc-img', fields, annotations, 4,
+      );
+    });
+
+    expect(captured.replaceFields.mock.calls[0][3]).toBe(4);
+    expect(captured.replaceFields.mock.calls[0][2][0]).toMatchObject({
+      id: 'field-1', clientKey: null, pageIndex: 0,
+    });
+    expect(captured.replaceFields.mock.calls[0][2][1]).toMatchObject({
+      id: null, clientKey: 'local-field-2', pageIndex: 0,
+    });
+    expect(captured.replaceAnnotations.mock.calls[0][3]).toBe(5);
+    expect(captured.replaceAnnotations.mock.calls[0][2][0]).toMatchObject({
+      id: 'ann-1', clientKey: null, textContent: 'Старый текст', fontSize: 16, pageIndex: 0,
+    });
+    expect(captured.replaceAnnotations.mock.calls[0][2][1]).toMatchObject({
+      id: null, clientKey: 'local-ann-2', textContent: 'Новый текст', fontSize: 20, pageIndex: 0,
+    });
   });
 
   it('E1.5: PDF save pipeline does not call console.log', async () => {

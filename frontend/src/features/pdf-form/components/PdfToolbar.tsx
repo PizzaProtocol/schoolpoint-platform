@@ -116,7 +116,7 @@ interface PdfToolbarProps {
 const modes: { key: EditorMode; label: string; tooltip: string }[] = [
   { key: 'VIEW', label: 'Просмотр', tooltip: 'Просмотр документа без редактирования' },
   { key: 'FILL', label: 'Заполнить', tooltip: 'Режим заполнения — ввод ответов и проверка работы полей учеником' },
-  { key: 'DESIGN', label: 'Дизайн', tooltip: 'Конструктор полей — добавление, перемещение и настройка интерактивных элементов' },
+  { key: 'DESIGN', label: 'Дизайн', tooltip: 'Режим дизайна без работы с полями и добавления текста' },
 ];
 
 const tooltipSlotProps = {
@@ -169,13 +169,13 @@ export function PdfToolbar({
   const showExportActions = onSaveFillable != null || onSaveFlatten != null;
 
   // Строгое правило по вкладкам:
-  // - Дизайн: режимы | история | создание (Выбор/Текст/Флажок) + рисование | зум | инфо.
-  //   «Выбор» доступен как иконка SELECT в инструментах рисования (aria-label «Выбор»),
-  //   Текст/Флажок — в сегменте полей. Логика создания PdfPage не трогаем.
-  // - Заполнение/Просмотр: только навигация по страницам, зум и инфо (⋯).
-  //   История и все инструменты создания/рисования полностью скрыты.
+  // - Заполнить: режимы | история | создание (Выбор/Текст/Флажок) + рисование |
+  //   detect/quick-create | инфо. Авторинг полей/текста живёт только здесь.
+  // - Дизайн: только навигация по страницам/режимам, зум и инфо — без работы
+  //   с полями, добавления текста и автопоиска.
+  // - Просмотр: read-only навигация, зум и инфо.
   // Разделители рендерятся только между видимыми секциями (без артефактов).
-  const isDesign = mode === 'DESIGN';
+  const isAuthoringMode = mode === 'FILL';
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
   const menuOpen = Boolean(anchorEl);
   const handleMenuOpen = (e: React.MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget);
@@ -262,8 +262,8 @@ export function PdfToolbar({
 
       <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
 
-      {/* ── Prominent autodetect (FILL / DESIGN only; hidden in VIEW) ── */}
-      {onDetectFields && mode !== 'VIEW' && (
+      {/* ── Prominent autodetect (FILL authoring only; hidden in DESIGN/VIEW) ── */}
+      {onDetectFields && isAuthoringMode && (
         <Button
           size="small"
           variant="outlined"
@@ -286,8 +286,8 @@ export function PdfToolbar({
         </Button>
       )}
 
-      {/* ── Undo / Redo (только Дизайн) ─────────────────── */}
-      {isDesign && (
+      {/* ── Undo / Redo (только режим авторинга Заполнить) ─────────────────── */}
+      {isAuthoringMode && (
         <>
           <Tooltip title="Отменить (Ctrl+Z)" placement="bottom">
             <span>
@@ -308,8 +308,8 @@ export function PdfToolbar({
         </>
       )}
 
-      {/* ── Drawing tools (DESIGN): конструктор — рисование и текстовые блоки ── */}
-      {isDesign && onAnnotationToolChange && (
+      {/* ── Drawing tools (FILL authoring): рисование и текстовые блоки ── */}
+      {isAuthoringMode && onAnnotationToolChange && (
         <>
           <Box
             data-testid="pdf-annotation-tools"
@@ -430,10 +430,10 @@ export function PdfToolbar({
         </>
       )}
 
-      {/* ── Quick text / field creation (VIEW: Т only; FILL/DESIGN: all) ── */}
-      {((showTextTool && onAnnotationToolChange)
-        || (mode !== 'VIEW' && onFieldPlacementToggle)
-        || (mode !== 'VIEW' && canMakeFieldFromText && onMakeFieldFromText)) && (
+      {/* ── Quick text / field creation (FILL authoring only) ── */}
+      {isAuthoringMode && ((showTextTool && onAnnotationToolChange)
+        || onFieldPlacementToggle
+        || (canMakeFieldFromText && onMakeFieldFromText)) && (
         <>
           <PdfQuickCreateTools
             mode={mode}
@@ -443,7 +443,7 @@ export function PdfToolbar({
             onFieldPlacementToggle={onFieldPlacementToggle}
             fieldPlacementActive={fieldPlacementActive}
           >
-            {mode !== 'VIEW' && canMakeFieldFromText && onMakeFieldFromText && (
+            {canMakeFieldFromText && onMakeFieldFromText && (
               <Button
                 size="small"
                 variant="outlined"
@@ -457,29 +457,27 @@ export function PdfToolbar({
                 Сделать полем ответа
               </Button>
             )}
-            {isDesign && (
-              <Tooltip title="Флажок — Не поддерживается для PDF" placement="bottom">
-                <span>
-                  <Button
-                    size="small"
-                    variant="text"
-                    disabled
-                    aria-label="Флажок"
-                    aria-disabled
-                    sx={{ px: 1, py: 0.25, minWidth: 48, borderRadius: 0.75, fontWeight: 500, fontSize: '0.78rem', textTransform: 'none', color: 'text.secondary' }}
-                  >
-                    Флажок
-                  </Button>
-                </span>
-              </Tooltip>
-            )}
+            <Tooltip title="Флажок — Не поддерживается для PDF" placement="bottom">
+              <span>
+                <Button
+                  size="small"
+                  variant="text"
+                  disabled
+                  aria-label="Флажок"
+                  aria-disabled
+                  sx={{ px: 1, py: 0.25, minWidth: 48, borderRadius: 0.75, fontWeight: 500, fontSize: '0.78rem', textTransform: 'none', color: 'text.secondary' }}
+                >
+                  Флажок
+                </Button>
+              </span>
+            </Tooltip>
           </PdfQuickCreateTools>
 
           <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
         </>
       )}
 
-      {(annotationTool === 'TEXT_BOX' || hasSelectedTextBox) && annotationStyles && onAnnotationStyleChange && (
+      {isAuthoringMode && (annotationTool === 'TEXT_BOX' || hasSelectedTextBox) && annotationStyles && onAnnotationStyleChange && (
         <>
           {/* ── Text color + font-size select (TEXT_BOX): width carries font size ── */}
           {(annotationTool === 'TEXT_BOX' || hasSelectedTextBox) && annotationStyles && onAnnotationStyleChange && (
@@ -677,7 +675,7 @@ export function PdfToolbar({
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchorEl} open={menuOpen} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        {onDetectFields && mode !== 'VIEW' && (
+        {onDetectFields && isAuthoringMode && (
           <MenuItem onClick={withClose(onDetectFields)} disabled={isDetecting} aria-disabled={isDetecting}>
             <ListItemIcon><AutoFixIcon fontSize="small" /></ListItemIcon>
             {isDetecting ? 'Поиск…' : 'Найти поля'}

@@ -22,4 +22,7 @@ export type { PeaksProvider, PeaksRequest, PeaksResult } from './peaksProvider';
 export { SchoolPointAudioPlayer } from './SchoolPointAudioPlayer';
 export type { SchoolPointAudioPlayerProps } from './SchoolPointAudioPlayer';
 
+export { StickyAudioHeader } from './StickyAudioHeader';
+export type { StickyAudioHeaderProps } from './StickyAudioHeader';
+
 export { createAudioPlaybackHandle } from './wavesurferAdapter';

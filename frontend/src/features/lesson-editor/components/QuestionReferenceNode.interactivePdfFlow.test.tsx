@@ -6,6 +6,14 @@ import type { QuestionReferenceBlock } from '../model/types';
 import { QuestionReferenceNode } from './QuestionReferenceNode';
 import { InteractivePdfOverlayLayer } from './InteractivePdfOverlayLayer';
 
+vi.mock('@xyflow/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@xyflow/react')>();
+  return {
+    ...actual,
+    useUpdateNodeInternals: vi.fn(() => vi.fn()),
+  };
+});
+
 vi.mock('../../content-studio/questions/hooks/useQuestions', () => ({
   useQuestion: () => ({
     data: {

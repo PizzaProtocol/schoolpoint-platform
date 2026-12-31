@@ -84,7 +84,7 @@ interface ExerciseAudioDocumentRepository extends JpaRepository<ExerciseAudioDoc
     @Query("SELECT d FROM ExerciseAudioDocumentEntity d WHERE d.mediaAsset.id = :mediaAssetId")
     List<ExerciseAudioDocumentEntity> findByMediaAssetId(@Param("mediaAssetId") Long mediaAssetId);
 
-    @Query("SELECT d.mediaAsset FROM ExerciseAudioDocumentEntity d WHERE d.exercise.id IN :ids AND d.isDeleted = false AND d.mediaAsset.assetType = :type AND d.mediaAsset.originalName LIKE %:keyword%")
+    @Query("SELECT d.mediaAsset FROM ExerciseAudioDocumentEntity d WHERE d.exercise.id IN :ids AND d.isDeleted = false AND d.mediaAsset.assetType = :type AND (:keyword IS NULL OR LOWER(d.mediaAsset.originalName) LIKE :keyword)")
     List<ru.ildar.schoolpoint.media.domain.model.MediaAsset> findActiveAssetsByExerciseIds(@Param("ids") List<Long> ids, @Param("type") ru.ildar.schoolpoint.media.domain.model.AssetType type, @Param("keyword") String keyword);
 
     @Query("SELECT DISTINCT d.exercise.id FROM ExerciseAudioDocumentEntity d WHERE d.isDeleted = false")

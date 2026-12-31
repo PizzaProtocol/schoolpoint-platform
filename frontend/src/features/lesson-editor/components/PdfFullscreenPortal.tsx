@@ -4,7 +4,18 @@ import { InteractivePdfFullscreenEditor } from '../../pdf-form/components/Intera
 import { PdfShellThemeProvider } from '../../pdf-form/components/PdfShellThemeProvider';
 
 export function PdfFullscreenPortal(): React.JSX.Element | null {
-  const { isOpen, pdf, pdfDocument, exerciseId, close } = usePdfFullscreenStore();
+  // Live per-field selectors: audio updates from the card / fullscreen picker
+  // (updateAudio) re-render the open viewer immediately without remounting.
+  const isOpen = usePdfFullscreenStore((s) => s.isOpen);
+  const pdf = usePdfFullscreenStore((s) => s.pdf);
+  const pdfDocument = usePdfFullscreenStore((s) => s.pdfDocument);
+  const exerciseId = usePdfFullscreenStore((s) => s.exerciseId);
+  const close = usePdfFullscreenStore((s) => s.close);
+  const audioAssetId = usePdfFullscreenStore((s) => s.audioAssetId);
+  const audioTitle = usePdfFullscreenStore((s) => s.audioTitle);
+  const readOnly = usePdfFullscreenStore((s) => s.readOnly);
+  const lessonId = usePdfFullscreenStore((s) => s.lessonId);
+  const onAttachAudio = usePdfFullscreenStore((s) => s.onAttachAudio);
 
   if (!isOpen || !pdf || !pdfDocument || exerciseId == null) return null;
 
@@ -16,7 +27,17 @@ export function PdfFullscreenPortal(): React.JSX.Element | null {
   return (
     <PdfShellThemeProvider>
       <Dialog fullScreen open={isOpen} onClose={close} sx={{ '& .MuiDialog-paper': { bgcolor: 'background.default' } }}>
-        <InteractivePdfFullscreenEditor pdf={pdf} pdfDocument={pdfDocument} exerciseId={exerciseId} onClose={close} />
+        <InteractivePdfFullscreenEditor
+          pdf={pdf}
+          pdfDocument={pdfDocument}
+          exerciseId={exerciseId}
+          onClose={close}
+          audioAssetId={audioAssetId}
+          audioTitle={audioTitle}
+          readOnly={readOnly}
+          lessonId={lessonId}
+          onAttachAudio={onAttachAudio}
+        />
       </Dialog>
     </PdfShellThemeProvider>
   );

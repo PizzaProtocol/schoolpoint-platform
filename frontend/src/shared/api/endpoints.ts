@@ -112,6 +112,10 @@ export const API_ENDPOINTS = {
     lessonDrafts: '/api/v1/lessons/drafts',
     lessonDocument: (topicId: number, lessonId: number) => `/api/v1/topics/${topicId}/lessons/${lessonId}/document`,
     lessonAssets: (lessonId: number) => `/api/v1/lessons/${lessonId}/assets`,
+    /** Lesson "Аудио урока": lesson-owned AUDIO assets + attach existing flow. */
+    lessonAudioAssets: (lessonId: number) => `/api/v1/lessons/${lessonId}/audio-assets`,
+    lessonAudioAvailableAssets: (lessonId: number) => `/api/v1/assets/available-audio?lessonId=${lessonId}`,
+    lessonAudioImport: (lessonId: number) => `/api/v1/lessons/${lessonId}/assets/import-audio`,
     assetDownload: (assetUuid: string) => `/api/v1/assets/${assetUuid}/download`,
     /** AUDIO playback stream (Phase 2 backend: Range-capable, inline disposition). */
     assetStream: (assetUuid: string) => `/api/v1/assets/${assetUuid}/stream`,

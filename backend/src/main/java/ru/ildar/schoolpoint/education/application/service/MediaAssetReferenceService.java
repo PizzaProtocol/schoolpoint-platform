@@ -11,6 +11,7 @@ import ru.ildar.schoolpoint.education.domain.document.BlockAssetKeys;
 import ru.ildar.schoolpoint.education.domain.document.BlockAssetReference;
 import ru.ildar.schoolpoint.education.domain.model.LessonDocument;
 import ru.ildar.schoolpoint.education.infrastructure.repository.LessonDocumentRepository;
+import ru.ildar.schoolpoint.media.infrastructure.repository.MediaAssetRepository;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -45,6 +46,7 @@ public class MediaAssetReferenceService {
     private final LessonDocumentRepository lessonDocumentRepository;
     private final PdfExerciseDocumentPersistencePort pdfDocumentPort;
     private final ExerciseAudioDocumentPersistencePort exerciseAudioDocumentPort;
+    private final MediaAssetRepository mediaAssetRepository;
     private final ObjectMapper objectMapper;
 
     /**
@@ -73,6 +75,11 @@ public class MediaAssetReferenceService {
                 keys.add(key);
             }
         }
+        for (String key : mediaAssetRepository.findLessonAudioAttachedStorageKeys()) {
+            if (key != null && !key.isBlank()) {
+                keys.add(key);
+            }
+        }
         return keys;
     }
 
@@ -86,6 +93,9 @@ public class MediaAssetReferenceService {
             return true;
         }
         if (exerciseAudioDocumentPort.existsActiveReference(storageKey)) {
+            return true;
+        }
+        if (mediaAssetRepository.existsLessonAudioAttachedReference(storageKey)) {
             return true;
         }
         return lessonDocumentRepository.existsActiveReference(fragmentFor(storageKey));

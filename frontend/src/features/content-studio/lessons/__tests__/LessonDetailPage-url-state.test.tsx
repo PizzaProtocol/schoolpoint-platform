@@ -91,6 +91,10 @@ vi.mock('../components/LessonActivitiesWorkspace', () => ({
   LessonActivitiesWorkspace: () => <div data-testid="activities-workspace" />,
 }));
 
+vi.mock('../components/LessonAudioSection', () => ({
+  LessonAudioSection: () => <div data-testid="lesson-audio-section" />,
+}));
+
 vi.mock('../../homework/components/LessonHomeworkWorkspace', () => ({
   LessonHomeworkWorkspace: () => <div data-testid="homework-workspace" />,
 }));
@@ -168,6 +172,7 @@ describe('LessonDetailPage URL state', () => {
   it('opens practice tab when ?tab=practice', () => {
     renderPage(['/content/topics/1/lessons/10?tab=practice']);
     expect(screen.getByTestId('activities-workspace')).toBeInTheDocument();
+    expect(screen.getByTestId('lesson-audio-section')).toBeInTheDocument();
   });
 
   it('opens homework tab when ?tab=homework', () => {

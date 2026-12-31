@@ -76,6 +76,24 @@ describe('InteractiveImageCard mappers (Phase 9 M3)', () => {
     expect(a.type).toBe('PENCIL');
   });
 
+  it('toImageFields parses CHECKBOX/TRUE_FALSE wire values like PDF fromEditorFieldDto', () => {
+    const [checkbox] = toImageFields([fieldDto({ fieldType: 'CHECKBOX', value: 'true' })]);
+    expect(checkbox.value).toBe(true);
+    const [unchecked] = toImageFields([fieldDto({ fieldType: 'CHECKBOX', value: null })]);
+    expect(unchecked.value).toBe('');
+    const [trueFalse] = toImageFields([fieldDto({ fieldType: 'TRUE_FALSE', value: 'TRUE' })]);
+    expect(trueFalse.value).toBe('T');
+  });
+
+  it('toImageAnnotations sorts hydrated annotations by sortOrder then id', () => {
+    const make = (id: string, sortOrder: number): PdfExerciseAnnotationDto => ({
+      id, pageIndex: 0, sortOrder, type: 'PENCIL', color: '#000000', opacity: 1, width: 2,
+      points: JSON.stringify([{ x: 1, y: 2 }]), rects: null,
+    });
+    const sorted = toImageAnnotations([make('b', 1), make('c', 0), make('a', 0)]);
+    expect(sorted.map((a) => a.id)).toEqual(['a', 'c', 'b']);
+  });
+
   it('toImageAnnotations skips malformed entries', () => {
     const dto: PdfExerciseAnnotationDto = {
       id: 'bad',

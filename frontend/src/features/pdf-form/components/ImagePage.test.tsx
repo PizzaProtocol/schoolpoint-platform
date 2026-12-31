@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ImagePage, renderSpanText } from './ImagePage';
 import { hasArmedFieldDelete } from '../model/fieldDeleteClaim';
 import type { PdfExerciseField, PdfRect } from '../model/types';
@@ -23,13 +23,16 @@ function textField(overrides: Partial<PdfExerciseField> = {}): PdfExerciseField 
 }
 
 function renderPage(overrides: Partial<React.ComponentProps<typeof ImagePage>> = {}) {
+  const mode = overrides.mode ?? 'FILL';
+  const allowDesignAnnotations = overrides.allowDesignAnnotations ?? (mode === 'FILL');
   return render(
     <ImagePage
       imageUrl="data:image/png;base64,iVBORw0KGgo="
       imageWidth={800}
       imageHeight={600}
       fields={[]}
-      mode="DESIGN"
+      mode={mode}
+      allowDesignAnnotations={allowDesignAnnotations}
       selectedFieldId={null}
       onFieldSelect={noop}
       onFieldValueChange={noop}
@@ -295,10 +298,10 @@ describe('ImagePage (Phase 9 M3)', () => {
     expect(kinds).toEqual(new Set(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']));
   });
 
-  it('double click opens answer settings in DESIGN', () => {
+  it('double click opens answer settings in FILL authoring', () => {
     const onOpenAnswerSettings = vi.fn();
     renderPage({ fields: [textField()], selectedFieldId: 'f1', onOpenAnswerSettings });
-    fireEvent.doubleClick(screen.getByText('field_1').closest('[data-field-id]')!);
+    fireEvent.doubleClick(document.querySelector('[data-field-id="f1"]')!);
     expect(onOpenAnswerSettings).toHaveBeenCalledWith('f1');
   });
 
@@ -306,6 +309,129 @@ describe('ImagePage (Phase 9 M3)', () => {
     const onFieldDelete = vi.fn();
     renderPage({ fields: [textField()], selectedFieldId: 'f1', onFieldDelete });
     fireEvent.keyDown(window, { key: 'Delete' });
+    expect(onFieldDelete).toHaveBeenCalledWith('f1');
+  });
+
+  it('Delete hotkey runs in capture phase and stops propagation', () => {
+    const onFieldDelete = vi.fn();
+    renderPage({ fields: [textField()], selectedFieldId: 'f1', onFieldDelete });
+    const target = document.createElement('div');
+    const reachedTarget = vi.fn();
+    target.addEventListener('keydown', reachedTarget);
+    document.body.appendChild(target);
+
+    const notCanceled = fireEvent.keyDown(target, { key: 'Delete', cancelable: true });
+    target.remove();
+
+    expect(onFieldDelete).toHaveBeenCalledWith('f1');
+    expect(reachedTarget).not.toHaveBeenCalled();
+    expect(notCanceled).toBe(false);
+  });
+
+  it('plain Delete/Backspace inside a non-empty editable field edits text instead of deleting the field', () => {
+    const onFieldDelete = vi.fn();
+    renderPage({
+      fields: [textField()],
+      selectedFieldId: 'f1',
+      fillValues: { f1: 'typed answer' },
+      onFieldDelete,
+    });
+    const input = screen.getByPlaceholderText('field_1');
+    input.focus();
+    fireEvent.keyDown(input, { key: 'Delete' });
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(onFieldDelete).not.toHaveBeenCalled();
+  });
+
+  it('Delete on an empty focused field input deletes the selected field', () => {
+    const onFieldDelete = vi.fn();
+    renderPage({ fields: [textField()], selectedFieldId: 'f1', onFieldDelete });
+    const input = screen.getByPlaceholderText('field_1');
+    input.focus();
+    const notCanceled = fireEvent.keyDown(window, { key: 'Delete', cancelable: true });
+    expect(onFieldDelete).toHaveBeenCalledWith('f1');
+    expect(notCanceled).toBe(false);
+  });
+
+  it.each([
+    ['Ctrl', { key: 'Delete', ctrlKey: true }],
+    ['Cmd', { key: 'Delete', metaKey: true }],
+  ])('%s+Delete force-deletes the selected field inside a non-empty editable control', (_label, init) => {
+    const onFieldDelete = vi.fn();
+    renderPage({
+      fields: [textField()],
+      selectedFieldId: 'f1',
+      fillValues: { f1: 'typed answer' },
+      onFieldDelete,
+    });
+    const input = screen.getByPlaceholderText('field_1');
+    input.focus();
+    const notCanceled = fireEvent.keyDown(input, { ...init, cancelable: true });
+    expect(onFieldDelete).toHaveBeenCalledWith('f1');
+    expect(notCanceled).toBe(false);
+  });
+
+  it('deletes by field id (UUID), not by display name', () => {
+    const onFieldDelete = vi.fn();
+    renderPage({
+      fields: [textField({ id: 'uuid-17', name: 'field_17' })],
+      selectedFieldId: 'uuid-17',
+      onFieldDelete,
+    });
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(onFieldDelete).toHaveBeenCalledWith('uuid-17');
+    expect(onFieldDelete).not.toHaveBeenCalledWith('field_17');
+  });
+
+  it('selecting a field blurs the active editable input', () => {
+    renderPage({ fields: [textField()], selectedFieldId: null });
+    const input = screen.getByPlaceholderText('field_1');
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    fireEvent.pointerDown(input);
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it('releases focus placed by the browser after pointerdown', async () => {
+    renderPage({ fields: [textField()], selectedFieldId: null });
+    const input = screen.getByPlaceholderText('field_1');
+    fireEvent.pointerDown(input);
+    input.focus(); // simulate browser focusing the pressed input after pointerdown
+    await waitFor(() => expect(document.activeElement).not.toBe(input));
+  });
+
+  it('selected field renders a delete button that removes only that field', () => {
+    const onFieldDelete = vi.fn();
+    const onFieldSelect = vi.fn();
+    renderPage({ fields: [textField()], selectedFieldId: 'f1', onFieldDelete, onFieldSelect });
+    const button = screen.getByTestId('image-field-delete');
+    fireEvent.pointerDown(button);
+    fireEvent.click(button);
+    expect(onFieldDelete).toHaveBeenCalledTimes(1);
+    expect(onFieldDelete).toHaveBeenCalledWith('f1');
+    expect(onFieldSelect).not.toHaveBeenCalled();
+  });
+
+  it('does not render the delete button for an unselected field', () => {
+    renderPage({ fields: [textField()], selectedFieldId: null });
+    expect(screen.queryByTestId('image-field-delete')).toBeNull();
+  });
+
+  it('keeps the delete button on a selected field that already has entered text', () => {
+    renderPage({
+      fields: [textField()],
+      selectedFieldId: 'f1',
+      fillValues: { f1: 'typed answer' },
+    });
+    expect(screen.getByTestId('image-field-delete')).toBeInTheDocument();
+  });
+
+  it('Delete hotkey is not blocked by an earlier preventDefault', () => {
+    const onFieldDelete = vi.fn();
+    renderPage({ fields: [textField()], selectedFieldId: 'f1', onFieldDelete });
+    const handled = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
     expect(onFieldDelete).toHaveBeenCalledWith('f1');
   });
 
@@ -537,7 +663,7 @@ describe('ImagePage — DESIGN move (Phase 9 M3.5 §3/§9)', () => {
       onFieldMove,
       onFieldAdd,
     });
-    const fieldEl = screen.getByText('field_1').closest('[data-field-id]')!;
+    const fieldEl = document.querySelector('[data-field-id="f1"]')!;
     // A real browser fires mousedown *after* pointerdown, and the pointer stays over the
     // field (inside the page container) for the whole gesture. The page-level creation
     // drag must therefore start on pointerdown, or this gesture also spawns a field.
@@ -779,7 +905,7 @@ describe('ImagePage — OCR selection never fights authoring drags', () => {
   });
 
   it('FILL mode keeps OCR words selectable', () => {
-    renderPage({ mode: 'FILL', textLayerPage: ocrPage() as never });
+    renderPage({ mode: 'FILL', allowDesignAnnotations: false, textLayerPage: ocrPage() as never });
     expect((document.querySelector('[data-word-id="w0"]') as HTMLElement).style.userSelect).toBe('text');
   });
 
@@ -810,7 +936,7 @@ describe('ImagePage — OCR selection never fights authoring drags', () => {
       wordCount: 3,
       lineCount: 2,
     });
-    renderPage({ mode: 'FILL', textLayerPage: twoWordPage() as never });
+    renderPage({ mode: 'FILL', allowDesignAnnotations: false, textLayerPage: twoWordPage() as never });
     const layer = document.querySelector('[data-testid="text-layer-image"]') as HTMLElement;
     // Native per-word boxes: one absolute span per OCR word (Fragments leave
     // no DOM), so geometry never drifts and nothing wraps.
@@ -1101,7 +1227,7 @@ describe('ImagePage — TEXT_BOX click-to-create', () => {
 
   function renderTextPage(overrides: Partial<React.ComponentProps<typeof ImagePage>> = {}) {
     return renderPage({
-      mode: 'DESIGN',
+      mode: 'FILL',
       allowDesignAnnotations: true,
       annotationTool: 'TEXT_BOX',
       onAnnotationAdd: () => {},
@@ -1128,7 +1254,7 @@ describe('ImagePage — TEXT_BOX click-to-create', () => {
   it('without onAnnotationUpdate the text layer is not mounted (no click-to-create)', () => {
     mockMeasuredWidth();
     renderPage({
-      mode: 'DESIGN',
+      mode: 'FILL',
       allowDesignAnnotations: true,
       annotationTool: 'TEXT_BOX',
       onAnnotationAdd: () => {},
@@ -1157,7 +1283,7 @@ describe('ImagePage — TEXT_BOX instant-create via placementRequest', () => {
         imageWidth={800}
         imageHeight={600}
         fields={[]}
-        mode="DESIGN"
+        mode="FILL"
         selectedFieldId={null}
         onFieldSelect={() => {}}
         onFieldValueChange={() => {}}
@@ -1246,7 +1372,7 @@ describe('ImagePage — TEXT_BOX edit flow (shared layer)', () => {
 
   function renderWithBox(overrides: Partial<React.ComponentProps<typeof ImagePage>> = {}) {
     return renderPage({
-      mode: 'DESIGN',
+      mode: 'FILL',
       allowDesignAnnotations: true,
       annotationTool: 'TEXT_BOX',
       annotations: [committed],
@@ -1333,6 +1459,74 @@ describe('ImagePage — FILL inline inputs (no pre-activation)', () => {
     expect(area.style.height).toBe('80px');
   });
 
+  it('hides the field box and authoring overlay once text is entered, even while focused', () => {
+    renderPage({
+      mode: 'FILL',
+      fields: [textField()],
+      selectedFieldId: 'f1',
+      fillValues: { f1: 'кот' },
+      fillActiveFieldId: 'f1',
+    });
+    const input = document.querySelector('input[data-field-id="f1"]') as HTMLInputElement;
+    expect(input.value).toBe('кот');
+    expect(input.style.backgroundColor).toBe('transparent');
+    expect(input.style.border).toBe('1px solid transparent');
+    expect(input.style.outline).toBe('none');
+    expect(document.querySelector('[data-resize-handle]')).toBeNull();
+  });
+
+  it('pointerdown on a field blurs a focused input so block hotkeys work', () => {
+    const external = document.createElement('input');
+    document.body.appendChild(external);
+    try {
+      external.focus();
+      expect(document.activeElement).toBe(external);
+      renderPage({ mode: 'FILL', fields: [textField()] });
+      const fieldInput = document.querySelector('input[data-field-id="f1"]') as HTMLInputElement;
+      fireEvent.pointerDown(fieldInput, { clientX: 60, clientY: 70 });
+      expect(document.activeElement).not.toBe(external);
+    } finally {
+      external.remove();
+    }
+  });
+
+  it('Delete ignores a non-empty focused editable, but Ctrl/Cmd+Delete force-deletes the selected block', () => {
+    const onFieldDelete = vi.fn();
+    const external = document.createElement('textarea');
+    external.value = 'typed text';
+    document.body.appendChild(external);
+    try {
+      external.focus();
+      renderPage({
+        mode: 'FILL',
+        fields: [textField()],
+        selectedFieldId: 'f1',
+        onFieldDelete,
+      });
+
+      fireEvent.keyDown(window, { key: 'Delete' });
+      expect(onFieldDelete).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(window, { key: 'Delete', ctrlKey: true });
+      expect(onFieldDelete).toHaveBeenCalledWith('f1');
+    } finally {
+      external.remove();
+    }
+  });
+
+  it('Delete removes the selected block when focus is not inside an editable control', () => {
+    const onFieldDelete = vi.fn();
+    renderPage({
+      mode: 'FILL',
+      fields: [textField()],
+      selectedFieldId: 'f1',
+      onFieldDelete,
+    });
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    fireEvent.keyDown(window, { key: 'Backspace' });
+    expect(onFieldDelete).toHaveBeenCalledWith('f1');
+  });
+
   it('Tab inside the inline input delegates to tab navigation', () => {
     const onFillTabKey = vi.fn();
     renderPage({
@@ -1349,7 +1543,7 @@ describe('ImagePage — FILL inline inputs (no pre-activation)', () => {
   });
 
   it('DESIGN still renders static frames with no inputs', () => {
-    renderPage({ fields: [textField()], selectedFieldId: 'f1' });
+    renderPage({ mode: 'DESIGN', allowDesignAnnotations: false, fields: [textField()], selectedFieldId: 'f1' });
     expect(screen.getByText('field_1')).toBeInTheDocument();
     expect(document.querySelector('[data-field-id] input')).toBeNull();
     expect(document.querySelector('[data-field-id] textarea')).toBeNull();
@@ -1469,7 +1663,7 @@ describe('ImagePage — TRUE_FALSE selector (FILL)', () => {
   });
 
   it('DESIGN shows a T/F badge box, VIEW shows the static letter', () => {
-    renderPage({ fields: [tfField()], selectedFieldId: 'tf1' });
+    renderPage({ mode: 'DESIGN', allowDesignAnnotations: false, fields: [tfField()], selectedFieldId: 'tf1' });
     expect(screen.getByText('T/F')).toBeInTheDocument();
     expect(document.querySelector('[data-field-id] input')).toBeNull();
   });
@@ -1489,5 +1683,120 @@ describe('ImagePage DESIGN Delete claim (regression)', () => {
   it('no selection arms nothing', () => {
     renderPage({ fields: [textField()], selectedFieldId: null });
     expect(hasArmedFieldDelete()).toBe(false);
+  });
+});
+
+describe('ImagePage — field stacking and zoom geometry', () => {
+  const ocr = {
+    pageIndex: 0,
+    width: 800,
+    height: 600,
+    coordinateSpace: 'IMAGE_PIXELS_TOP_LEFT',
+    source: 'OCR',
+    lines: [
+      {
+        id: 'l0',
+        text: 'hello',
+        bbox: { x: 10, y: 10, width: 60, height: 20 },
+        words: [{ id: 'w0', text: 'hello', bbox: { x: 10, y: 10, width: 60, height: 20 }, confidence: 0.9 }],
+      },
+    ],
+    wordCount: 1,
+    lineCount: 1,
+  };
+
+  it('DESIGN fields paint above the OCR text layer (zIndex 2 > 1)', () => {
+    renderPage({ fields: [textField()], selectedFieldId: 'f1', textLayerPage: ocr as never });
+    const textLayer = screen.getByTestId('text-layer-image');
+    const field = document.querySelector('[data-field-id="f1"]') as HTMLElement;
+    expect(textLayer.style.zIndex).toBe('1');
+    expect(field.style.zIndex).toBe('2');
+    expect(field.style.pointerEvents).toBe('auto');
+  });
+
+  it('FILL CHECKBOX sits above the OCR text layer as well', () => {
+    renderPage({
+      mode: 'FILL',
+      fields: [textField({ id: 'c1', name: 'checkbox_1', type: 'CHECKBOX', value: false })],
+      fillValues: { c1: false },
+      textLayerPage: ocr as never,
+    });
+    const box = document.querySelector('[data-field-id="c1"]') as HTMLElement;
+    expect(box.style.zIndex).toBe('2');
+  });
+
+  it('zoom > 100% grows the image beyond the container (scrollable) and restores fit at 100%', () => {
+    mockMeasuredWidth();
+    const { rerender } = render(
+      <ImagePage
+        imageUrl="data:image/png;base64,iVBORw0KGgo="
+        imageWidth={800}
+        imageHeight={600}
+        fields={[]}
+        mode="DESIGN"
+        selectedFieldId={null}
+        onFieldSelect={noop}
+        onFieldValueChange={noop}
+        onFieldAdd={noop}
+        onFieldDelete={noop}
+        onFieldMove={noop}
+        onFieldResize={noop}
+        onTabNavigation={noop}
+        fillValues={{}}
+        fillActiveFieldId={null}
+        onFillFieldValueChange={noop}
+        onFillFieldFocus={noop}
+        onFillTabKey={noop}
+        onFillSetFieldRef={noop}
+        onFillClearActiveField={noop}
+        zoom={2}
+      />,
+    );
+    const img = document.querySelector('img') as HTMLImageElement;
+    expect(img.style.width).toBe('1000px');
+    expect(img.style.height).toBe('750px');
+    expect(img.style.maxWidth).toBe('none');
+
+    rerender(
+      <ImagePage
+        imageUrl="data:image/png;base64,iVBORw0KGgo="
+        imageWidth={800}
+        imageHeight={600}
+        fields={[]}
+        mode="DESIGN"
+        selectedFieldId={null}
+        onFieldSelect={noop}
+        onFieldValueChange={noop}
+        onFieldAdd={noop}
+        onFieldDelete={noop}
+        onFieldMove={noop}
+        onFieldResize={noop}
+        onTabNavigation={noop}
+        fillValues={{}}
+        fillActiveFieldId={null}
+        onFillFieldValueChange={noop}
+        onFillFieldFocus={noop}
+        onFillTabKey={noop}
+        onFillSetFieldRef={noop}
+        onFillClearActiveField={noop}
+        zoom={1}
+      />,
+    );
+    const imgAtOne = document.querySelector('img') as HTMLImageElement;
+    expect(imgAtOne.style.width).toBe('500px');
+    expect(imgAtOne.style.maxWidth).toBe('100%');
+  });
+
+  it('empty canvas click in DESIGN deselects a selected field (even over OCR layer)', () => {
+    const onFieldSelect = vi.fn();
+    renderPage({
+      fields: [textField()],
+      selectedFieldId: 'f1',
+      textLayerPage: ocr as never,
+      onFieldSelect,
+    });
+    const span = document.querySelector('[data-word-id="w0"]') as HTMLElement;
+    fireEvent.click(span);
+    expect(onFieldSelect).toHaveBeenCalledWith(null);
   });
 });

@@ -162,6 +162,7 @@ export interface SchoolPointAudioPlayerProps {
   /** Disables every control and removes the progress slider from the tab order. */
   disabled?: boolean;
   className?: string;
+  sx?: React.CSSProperties;
   /**
    * Explicit visualization mode (view-only, never persisted). `true` renders
    * the detached compact card (movable canvas audio, passed by `AudioNode`
@@ -172,6 +173,12 @@ export interface SchoolPointAudioPlayerProps {
    * site — never toggled at runtime.
    */
   waveform?: boolean;
+  /**
+   * Initial panel density for the normal (non-waveform) presentation.
+   * View-only, never persisted to block data; omitted keeps the stored/local
+   * preference. Sticky header surfaces pass `compact` to stay one-row tall.
+   */
+  initialDensity?: AudioDensity;
   /**
    * Playback-handle bridge for single-playback coordinators (e.g. the
    * Exercise audio panel pausing the previously playing track). Called with
@@ -223,7 +230,9 @@ export function SchoolPointAudioPlayer({
   initialPositionSeconds,
   disabled = false,
   className,
+  sx,
   waveform = false,
+  initialDensity,
   onPlaybackHandleChange,
 }: SchoolPointAudioPlayerProps) {
   const { t } = useTranslation();
@@ -254,7 +263,7 @@ export function SchoolPointAudioPlayer({
   // Panel density (two-row vs single-row). Pure view state: toggling it
   // only swaps JSX branches below — the handle, the transport and every
   // playback setting survive untouched, and no remount happens.
-  const [density, setDensity] = useState<AudioDensity>(readDensity);
+  const [density, setDensity] = useState<AudioDensity>(() => initialDensity ?? readDensity());
   const compact = density === 'compact';
   const toggleDensity = useCallback(() => {
     const next: AudioDensity = density === 'compact' ? 'regular' : 'compact';
@@ -437,7 +446,7 @@ export function SchoolPointAudioPlayer({
   // current metrics; the compact single row shrinks paddings, badge, title
   // budget, Play and the volume slider so one row fits a 560 px panel.
   const badgeSize = compact ? 26 : 32;
-  const titleMaxWidth = compact ? 52 : 140;
+  const titleMaxWidth = compact ? 240 : 140;
   const titleFontSize = compact ? 13 : 14;
 
   return (
@@ -445,26 +454,29 @@ export function SchoolPointAudioPlayer({
       className={className}
       data-density={density}
       data-waveform={waveform}
-      sx={{
-        minWidth: 0,
-        width: '100%',
-        // Detached card only: compact Winamp-style footprint regardless of
-        // the (possibly full-pane) node width. Linear surfaces fill theirs.
-        maxWidth: waveform ? DETACHED_CARD_MAX_WIDTH : undefined,
-        bgcolor: 'background.paper',
-        border: '1px solid',
-        borderColor: 'divider',
-        // NOTE: px string, not a raw token number. MUI `sx` multiplies
-        // numeric `borderRadius` by `theme.shape.borderRadius` (4 in the
-        // default theme, 24 in the app theme), so a raw `12` renders as a
-        // 48–288 px capsule. The token holds the intended px value.
-        borderRadius: `${tokens.radius.button}px`,
-        px: waveform ? 1.25 : compact ? 1.25 : 2,
-        py: waveform ? 1 : compact ? 0.75 : 1.5,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: waveform ? 0.75 : compact ? 0.5 : 1,
-      }}
+      sx={[
+        {
+          minWidth: 0,
+          width: '100%',
+          // Detached card only: compact Winamp-style footprint regardless of
+          // the (possibly full-pane) node width. Linear surfaces fill theirs.
+          maxWidth: waveform ? DETACHED_CARD_MAX_WIDTH : undefined,
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          // NOTE: px string, not a raw token number. MUI `sx` multiplies
+          // numeric `borderRadius` by `theme.shape.borderRadius` (4 in the
+          // default theme, 24 in the app theme), so a raw `12` renders as a
+          // 48–288 px capsule. The token holds the intended px value.
+          borderRadius: `${tokens.radius.button}px`,
+          px: waveform ? 1.25 : compact ? 1.25 : 2,
+          py: waveform ? 1 : compact ? 0.75 : 1.5,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: waveform ? 0.75 : compact ? 0.5 : 1,
+        },
+        ...(sx ? [sx] : []),
+      ]}
     >
       {waveform ? (
         <>
@@ -1438,7 +1450,7 @@ function TitleCaption({
         setNameDraft(title ?? '');
       }}
       sx={{
-        flexGrow: 0,
+        flexGrow: 1,
         flexShrink: 1,
         flexBasis: 'auto',
         minWidth: 0,

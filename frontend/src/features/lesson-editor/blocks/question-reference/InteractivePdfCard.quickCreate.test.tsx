@@ -172,21 +172,21 @@ async function renderReady(options: { readOnly?: boolean } = {}): Promise<QueryC
 }
 
 describe('InteractivePdfCard — quick Т / + Поле tools', () => {
-  it('VIEW shows only Т, FILL and DESIGN show Т and + Поле for content manager', async () => {
+  it('only FILL shows Т and + Поле; VIEW and DESIGN hide both for content manager', async () => {
     await renderReady();
-    expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
+    expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
     expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
     expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
     expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
-    expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
-    expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
   });
 
-  it('hides Т and + Поле for Ученик / Учитель preview roles and restores them for Контент-менеджер', async () => {
+  it('hides Т and + Поле in preview roles and shows them only in FILL for Контент-менеджер', async () => {
     await renderReady();
     fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
     expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
@@ -201,8 +201,12 @@ describe('InteractivePdfCard — quick Т / + Поле tools', () => {
     expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Выйти из предпросмотра' }));
+    // Returning to manager restores authoring tools in FILL.
     expect(screen.getByTestId('pdf-text-tool-button')).toBeInTheDocument();
     expect(screen.getByTestId('pdf-add-field-tool')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
+    expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
   });
 
   it('hides Т and + Поле when the lesson editor is readOnly, but keeps page navigation', async () => {
@@ -214,6 +218,9 @@ describe('InteractivePdfCard — quick Т / + Поле tools', () => {
     expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
     expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
     expect(screen.getByText('1 / 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Дизайн' }));
+    expect(screen.queryByTestId('pdf-text-tool-button')).toBeNull();
+    expect(screen.queryByTestId('pdf-add-field-tool')).toBeNull();
   });
 
   it('page navigation switches 1 → 2 → 3 → 1 with boundary disabled states for all roles/modes', async () => {
@@ -267,8 +274,9 @@ describe('InteractivePdfCard — quick Т / + Поле tools', () => {
     expect(screen.getByRole('button', { name: 'Следующая страница' })).not.toBeDisabled();
   });
 
-  it('Т toggles the click-to-place text tool across modes and adds/saves a text box on the clicked page', async () => {
+  it('Т toggles the click-to-place text tool in FILL and adds/saves a text box on the clicked page', async () => {
     const client = await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: 'Заполнить' }));
     const textBtn = screen.getByTestId('pdf-text-tool-button');
     fireEvent.click(textBtn);
     expect(capture.viewer?.annotationTool).toBe('TEXT_BOX');

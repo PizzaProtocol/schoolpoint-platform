@@ -22,9 +22,9 @@ export interface PdfQuickCreateToolsProps {
  * Compact «Т» / «+ Поле» quick-create group shared by `PdfToolbar` (Exercise
  * editor, Lesson PDF block, fullscreen editor) and `InteractivePdfCard`.
  *
- * The mode gating is identical everywhere:
- * - Т is available in VIEW / FILL / DESIGN;
- * - + Поле is available only outside VIEW (FILL / DESIGN).
+ * Unified authoring rule (same as IMG surfaces): creation tools are visible
+ * ONLY in FILL. DESIGN must not contain field work/text creation (VIEW is
+ * read-only), so both hide «Т», «+ Поле» and any extra authoring actions.
  *
  * Styling, aria labels and test ids intentionally match the Exercise toolbar
  * so both surfaces look and behave the same.
@@ -39,8 +39,9 @@ export function PdfQuickCreateTools({
   disabled = false,
   children,
 }: PdfQuickCreateToolsProps): React.JSX.Element | null {
+  if (mode !== 'FILL') return null;
   const showText = showTextTool && onAnnotationToolChange != null;
-  const fieldPlacementHandler = mode !== 'VIEW' ? onFieldPlacementToggle : undefined;
+  const fieldPlacementHandler = onFieldPlacementToggle;
   if (!showText && !fieldPlacementHandler && children == null) return null;
 
   return (

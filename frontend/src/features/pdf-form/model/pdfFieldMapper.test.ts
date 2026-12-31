@@ -68,6 +68,21 @@ describe('pdfFieldMapper — editor DTO roundtrip', () => {
     expect(dto.clientKey).toBeNull();
   });
 
+  it('clamps sub-minimum field geometry to API minimums before save', () => {
+    const narrow = makeField({
+      id: 'narrow',
+      type: 'CHECKBOX',
+      rect: { x: 10, y: 20, width: 16, height: 6 },
+    });
+    const [dto] = buildFieldSaveDtos([narrow], new Set());
+    expect(dto).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 20,
+      height: 8,
+    });
+  });
+
   it('buildFieldSaveDtos treats only known ids as persisted', () => {
     const known = new Set(['server-1']);
     const dtos = buildFieldSaveDtos([

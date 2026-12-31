@@ -17,7 +17,6 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url,
 ).toString();
-import { PdfFieldOverlay } from './PdfFieldOverlay';
 import { PdfFormFillLayer } from './PdfFormFillLayer';
 import { PdfAnnotationLayer } from './PdfAnnotationLayer';
 import { PdfStrokeInteractionLayer } from './PdfStrokeInteractionLayer';
@@ -74,7 +73,7 @@ interface PdfPageProps {
   onTextBoxSelectionChange?: (annotationId: string | null) => void;
   /** Esc/empty-area disarm request from the 1-click text tool. */
   onTextToolDisarm?: () => void;
-  /** 1-click TEXT field placement tool (works in VIEW/FILL/DESIGN). */
+  /** 1-click TEXT field placement tool (FILL authoring only). */
   fieldPlacementActive?: boolean;
   onFieldPlaceAtPoint?: (pageIndex: number, point: PdfPoint) => void;
   /** Author FILL interaction: click select/drag, double-click edit. */
@@ -100,7 +99,7 @@ const EMPTY_SUGGESTED_FIELDS: PdfExerciseField[] = [];
 const EMPTY_SUGGESTED_LINES: PdfSuggestedLine[] = [];
 
 /**
- * Background-deselect decision for DESIGN clicks reaching the page container.
+ * Background-deselect decision for FILL authoring clicks reaching the page container.
  *
  * A press that STARTED on a field must never deselect, even when the browser
  * retargets the click: selecting a field mounts the properties sidebar, the
@@ -136,12 +135,10 @@ function PdfPageInner({
   mode,
   selectedFieldId,
   onFieldSelect,
-  onFieldValueChange,
   onFieldAdd,
   onFieldDelete,
   onFieldMove,
   onFieldResize,
-  onTabNavigation,
   fillValues,
   fillActiveFieldId,
   onFillFieldValueChange,
@@ -149,7 +146,6 @@ function PdfPageInner({
   onFillTabKey,
   onFillSetFieldRef,
   onFillClearActiveField,
-  onOpenTextSettings,
   width: propWidth,
   zoom = 1,
   onPageDimensionsChange,
@@ -160,7 +156,6 @@ function PdfPageInner({
   annotationStyles = DEFAULT_ANNOTATION_STYLES,
   eraserRadiusPx = 12,
   isStudentPreview = false,
-  onOpenAnswerSettings,
   textLayerPage = null,
   searchHighlights = EMPTY_SEARCH_HIGHLIGHTS,
   placementRequest = null,
@@ -196,12 +191,13 @@ function PdfPageInner({
     [annotations, pageIndex]
   );
 
-  const isStrokeActive = (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && mode === 'DESIGN';
-  const isEraserActive = annotationTool === 'ERASER' && mode === 'DESIGN';
-  const isTextActive = annotationTool === 'TEXT_BOX' && !isStudentPreview && !fieldPlacementActive;
-  // Existing TEXT_BOX blocks stay interactive for authors in every mode,
-  // independent of whether the one-shot creation tool is currently armed.
-  const isTextBoxAuthorEditable = !isStudentPreview && !fieldPlacementActive;
+  // Authoring lives only in FILL; DESIGN and VIEW never mutate fields/text.
+  const isAuthoringMode = mode === 'FILL' && authorInteractiveFields;
+  const isStrokeActive = (annotationTool === 'PENCIL' || annotationTool === 'BRUSH') && isAuthoringMode;
+  const isEraserActive = annotationTool === 'ERASER' && isAuthoringMode;
+  const isTextActive = annotationTool === 'TEXT_BOX' && isAuthoringMode && !isStudentPreview && !fieldPlacementActive;
+  // Existing TEXT_BOX blocks stay interactive for authors in FILL authoring.
+  const isTextBoxAuthorEditable = isAuthoringMode && !isStudentPreview && !fieldPlacementActive;
   const isAnnotationActive = isStrokeActive || isEraserActive || isTextActive || fieldPlacementActive;
   const strokeTool = annotationTool === 'BRUSH' ? 'BRUSH' : 'PENCIL';
   const [activeStroke, setActiveStroke] = useState<{ points: { x: number; y: number }[]; color: string; width: number; opacity: number } | null>(null);
@@ -281,9 +277,8 @@ function PdfPageInner({
 
   const handleDragStart = useCallback(
     (e: React.MouseEvent) => {
-      if (isStudentPreview) return;
+      if (!isAuthoringMode || isStudentPreview) return;
       if (isAnnotationActive) return;
-      if (mode !== 'DESIGN') return;
       // Existing TEXT_BOX blocks stay interactive even when the one-shot Т
       // tool is disarmed: a press on a box must never start field creation.
       if ((e.target as HTMLElement | null)?.closest?.('[data-text-box-id]')) return;
@@ -294,7 +289,7 @@ function PdfPageInner({
       setDragStart({ x: e.clientX - rect.left, y: e.clientY - rect.top });
       setDragCurrent({ x: e.clientX - rect.left, y: e.clientY - rect.top });
     },
-    [mode, isAnnotationActive, isStudentPreview]
+    [isAuthoringMode, isAnnotationActive, isStudentPreview]
   );
 
   const handleDragMove = useCallback(
@@ -357,11 +352,11 @@ function PdfPageInner({
 
   const handleBackgroundClick = useCallback(
     (e: React.MouseEvent) => {
-      if (mode === 'DESIGN') {
+      if (isAuthoringMode) {
         if (isBackgroundDeselectTarget(e.target, e.currentTarget)) onFieldSelect(null);
       }
     },
-    [mode, onFieldSelect]
+    [isAuthoringMode, onFieldSelect]
   );
 
   const dragPreview = isDragging && dragStart && dragCurrent ? {
@@ -387,7 +382,7 @@ function PdfPageInner({
           position: 'relative',
           display: 'inline-block',
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-          cursor: isAnnotationActive ? (isEraserActive ? 'none' : isTextActive ? 'text' : 'crosshair') : mode === 'DESIGN' ? 'crosshair' : 'default',
+          cursor: isAnnotationActive ? (isEraserActive ? 'none' : isTextActive ? 'text' : 'crosshair') : isAuthoringMode ? 'crosshair' : 'default',
           touchAction: isAnnotationActive ? 'none' : undefined,
           userSelect: isAnnotationActive ? 'none' : undefined,
           colorScheme: 'light',
@@ -439,7 +434,7 @@ function PdfPageInner({
           autoSelectSingleton={false}
         />
       )}
-      {viewport && mode !== 'VIEW' && fieldPlacementActive && onFieldPlaceAtPoint && (
+      {viewport && isAuthoringMode && fieldPlacementActive && onFieldPlaceAtPoint && (
         <div
           data-testid="pdf-field-placement-layer"
           data-field-placement-layer
@@ -519,6 +514,65 @@ function PdfPageInner({
           onFieldDelete={onFieldDelete}
           nightMode={nightMode}
         />
+      )}
+      {viewport && mode === 'DESIGN' && (
+        <div
+          data-testid="pdf-design-field-frames"
+          data-field-overlay
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: `${viewport.width}px`,
+            height: `${viewport.height}px`,
+            pointerEvents: 'none',
+            zIndex: 2,
+          }}
+        >
+          {pageFields.map((field) => {
+            const visualRect = getFieldVisualDomRect(field.rect, viewport);
+            const isCheckbox = field.type === 'CHECKBOX';
+            const isTrueFalse = field.type === 'TRUE_FALSE';
+            const isBox = isCheckbox || isTrueFalse;
+            const isChecked = isCheckbox
+              ? (fillValues[field.id] ?? field.value) === true
+              : isTrueFalse && normalizeTrueFalse(fillValues[field.id] ?? field.value) === 'T';
+            const textValue = typeof field.value === 'string' ? field.value : '';
+            const displayText = textValue.trim() !== '' ? textValue : field.name;
+            return (
+              <div
+                key={`design-frame-${field.id}`}
+                data-field-id={field.id}
+                style={{
+                  position: 'absolute',
+                  left: `${visualRect.left}px`,
+                  top: `${visualRect.top}px`,
+                  width: `${visualRect.width}px`,
+                  height: `${visualRect.height}px`,
+                  boxSizing: 'border-box',
+                  border: isBox ? '1.5px solid #222' : '2px dashed #1976d2',
+                  background: isBox ? '#fff' : 'rgba(255,255,255,0.6)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: isBox ? 'center' : 'flex-start',
+                  padding: isBox ? undefined : '0 4px',
+                  fontSize: '10px',
+                  color: isBox ? '#555' : '#1976d2',
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                  textOverflow: 'ellipsis',
+                  pointerEvents: 'none',
+                }}
+              >
+                {isTrueFalse
+                  ? (isChecked ? '✓' : 'T/F')
+                  : isCheckbox
+                    ? (isChecked ? '✓' : '')
+                    : displayText}
+              </div>
+            );
+          })}
+        </div>
       )}
       {viewport && mode === 'VIEW' && (
         <div
@@ -626,23 +680,7 @@ function PdfPageInner({
           })}
         </div>
       )}
-      {viewport && !isStudentPreview && mode === 'DESIGN' && (
-        <PdfFieldOverlay
-          fields={pageFields}
-          viewport={viewport}
-          mode={mode}
-          selectedFieldId={selectedFieldId}
-          onFieldSelect={onFieldSelect}
-          onFieldValueChange={onFieldValueChange}
-          onFieldDelete={onFieldDelete}
-          onFieldMove={(fieldId, rect) => mode === 'DESIGN' && onFieldMove(fieldId, rect)}
-          onFieldResize={(fieldId, rect) => mode === 'DESIGN' && onFieldResize(fieldId, rect)}
-          onTabNavigation={onTabNavigation}
-          onOpenTextSettings={onOpenTextSettings}
-          onOpenAnswerSettings={onOpenAnswerSettings}
-        />
-      )}
-      {viewport && mode !== 'VIEW' && (suggestedFields.length > 0 || suggestedLines.length > 0) && onSuggestionFieldAccept && onSuggestionFieldReject && onSuggestionLineAccept && (
+      {viewport && isAuthoringMode && (suggestedFields.length > 0 || suggestedLines.length > 0) && onSuggestionFieldAccept && onSuggestionFieldReject && onSuggestionLineAccept && (
         <PdfSuggestionOverlay
           pageIndex={pageIndex}
           viewport={viewport}
@@ -651,7 +689,7 @@ function PdfPageInner({
           onAcceptField={onSuggestionFieldAccept}
           onRejectField={onSuggestionFieldReject}
           onAcceptLine={onSuggestionLineAccept}
-          onFieldBodyClick={mode === 'FILL' ? onSuggestionFieldAccept : undefined}
+          onFieldBodyClick={onSuggestionFieldAccept}
         />
       )}
         {dragPreview && (

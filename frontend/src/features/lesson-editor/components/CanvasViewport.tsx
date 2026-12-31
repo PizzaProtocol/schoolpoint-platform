@@ -3081,14 +3081,14 @@ function CanvasContent(): ReactNode {
   }, [applySelection, pendingStickyColor, placeStickyNoteAtScreenPos]);
 
   const handleCreateBlock = useCallback(
-    (tool: AddBlockTool): void => {
+    (tool: AddBlockTool): string | null => {
       // QUESTION_REFERENCE requires a 2-step picker modal (Activity → Question)
       if (tool === 'QUESTION_REFERENCE') {
         setQuestionPickerOpen(true);
-        return;
+        return null;
       }
       const type = addBlockToolToLessonType(tool);
-      if (type == null) return;
+      if (type == null) return null;
 
       // IMPORTANT: Intercept STICKY_NOTE BEFORE calling store.insertBlockAt!
       if (type === 'STICKY_NOTE') {
@@ -3096,7 +3096,7 @@ function CanvasContent(): ReactNode {
         setMouseScreenPos(null);
         setOpenStickyPalette(true);
         setCanvasTool('select');
-        return;
+        return null;
       }
 
       const store = useEditorStore.getState();
@@ -3116,7 +3116,7 @@ function CanvasContent(): ReactNode {
       // Without any selection the regular create-new flow below runs.
       if (type === 'HEADING') {
         const conversion = consumeTextSelectionConversion();
-        if (conversion === 'unsupported') return;
+        if (conversion === 'unsupported') return null;
         if (conversion != null) {
           const result = store.convertTextSelectionToHeading(
             conversion.sourceId,
@@ -3124,7 +3124,7 @@ function CanvasContent(): ReactNode {
             conversion.after,
             conversion.selected,
           );
-          if (result == null) return;
+          if (result == null) return null;
           setCanvasTool('select');
           // The heading inherited the source id: it already sits on the
           // source's saved position. Only the extra text parts need a free
@@ -3170,7 +3170,7 @@ function CanvasContent(): ReactNode {
           });
           // Same contract as Add → Текст/MATH: the heading opens in editing.
           focusBlockEditor(result.headingId);
-          return;
+          return result.headingId;
         }
       }
 
@@ -3261,7 +3261,7 @@ function CanvasContent(): ReactNode {
           focusBlockEditor(id);
           
           
-          return;
+          return id;
         }
         if (type === 'HEADING') {
           // Add → Заголовок: create the block and immediately enter editing mode.
@@ -3317,7 +3317,7 @@ function CanvasContent(): ReactNode {
           store.focusBlock(id);
           focusBlockEditor(id);
           
-          return;
+          return id;
         }
         // New non-TEXT/HEADING blocks open straight in editing mode.
         store.focusBlock(id);
@@ -3466,6 +3466,7 @@ function CanvasContent(): ReactNode {
         });
         focusBlockEditor(id);
       }
+      return id ?? null;
     },
     [lessonId, reactFlow, derivedAudioWidth, placementVisiblePane],
   );

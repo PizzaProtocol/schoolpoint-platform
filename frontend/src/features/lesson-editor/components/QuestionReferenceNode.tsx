@@ -1,9 +1,10 @@
-import { memo, useContext, useState } from 'react';
+import { memo, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Box, IconButton, Tooltip } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { DeleteOutline as DeleteIcon } from '@mui/icons-material';
 import type { Node, NodeProps } from '@xyflow/react';
+import { useUpdateNodeInternals } from '@xyflow/react';
 import {
   useEditorBlock,
   useEditorReadOnly,
@@ -41,11 +42,25 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
   const { data: question } = useQuestion(block?.data.questionId ?? null);
   const pdfState = usePdfCardStateOptional(block?.id ?? '');
   const selected = useEditorStore((s) => blockId != null && s.selectedBlockIds.includes(blockId));
-
-  if (block == null || block.type !== 'QUESTION_REFERENCE') return null;
+  const updateNodeInternals = useUpdateNodeInternals();
 
   const version = question?.currentVersion ?? question?.publishedVersion;
   const isInteractivePdf = version?.questionType === 'INTERACTIVE_PDF' && question?.exerciseId != null;
+
+  // Keep the React Flow node measured width in sync with the painted card
+  // (minWidth: 768 for interactive PDF so the audio header/player fit inside
+  // the node border). Re-measure on mount and whenever the PDF/interactive
+  // flag changes.
+  useEffect(() => {
+    if (blockId) {
+      const raf = requestAnimationFrame(() => {
+        updateNodeInternals(blockId);
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [blockId, updateNodeInternals, isInteractivePdf]);
+
+  if (block == null || block.type !== 'QUESTION_REFERENCE') return null;
   const isInteractiveImage = version?.questionType === 'INTERACTIVE_IMAGE' && question?.exerciseId != null;
   const isSentenceBuilder = version?.questionType === 'SENTENCE_BUILDER';
 
@@ -103,7 +118,8 @@ function QuestionReferenceNodeInner({ data }: NodeProps<Node<CanvasNodeData>>): 
       onMouseLeave={() => setHovered(false)}
       sx={{
         position: 'relative',
-        width: isInteractivePdf ? 'min(640px, 92vw)' : undefined,
+        width: isInteractivePdf ? 768 : undefined,
+        minWidth: isInteractivePdf ? 768 : undefined,
         maxWidth: 'none',
         py: isInteractivePdf ? 1 : undefined,
         boxSizing: 'border-box',

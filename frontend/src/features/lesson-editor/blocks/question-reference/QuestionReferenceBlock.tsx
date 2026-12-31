@@ -651,7 +651,7 @@ function QuestionCardMetadata({
   );
 }
 
-function InteractivePdfSection({ block, exerciseId, points }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null }): ReactNode {
+function InteractivePdfSection({ block, exerciseId, points, readOnly }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null; readOnly?: boolean }): ReactNode {
   const [localCollapsed, setLocalCollapsed] = useState(false);
 
   // INTERACTIVE_PDF is a normal lesson block: render the card inline inside
@@ -668,12 +668,13 @@ function InteractivePdfSection({ block, exerciseId, points }: { block: QuestionR
       onToggleCollapsed={() => setLocalCollapsed((p) => !p)}
       onTogglePinned={() => {}}
       hidePin
+      readOnly={readOnly}
     />
   );
 }
 
 // Phase 9 M4: same section pattern for interactive images.
-function InteractiveImageSection({ block, exerciseId, points }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null }): ReactNode {
+function InteractiveImageSection({ block, exerciseId, points, readOnly }: { block: QuestionReferenceBlock; exerciseId: number; points?: number | null; readOnly?: boolean }): ReactNode {
   const overlayCtx = usePdfOverlay();
   const isInsideEditor = overlayCtx !== undefined;
   const pdfState = usePdfCardStateOptional(block.id);
@@ -691,6 +692,7 @@ function InteractiveImageSection({ block, exerciseId, points }: { block: Questio
         onToggleCollapsed={() => setLocalCollapsed((p) => !p)}
         onTogglePinned={() => {}}
         hidePin
+        readOnly={readOnly}
       />
     );
   }
@@ -987,12 +989,12 @@ export function QuestionReferenceCard({
 
   // Interactive PDF — with pinned overlay support
   if (isInteractivePdf) {
-    return <InteractivePdfSection block={block} exerciseId={question.exerciseId as number} points={points} />;
+    return <InteractivePdfSection block={block} exerciseId={question.exerciseId as number} points={points} readOnly={editorReadOnly} />;
   }
 
   // Interactive Image (Phase 9 M4) — same overlay pattern, shared card component
   if (isInteractiveImage) {
-    return <InteractiveImageSection block={block} exerciseId={question.exerciseId as number} points={points} />;
+    return <InteractiveImageSection block={block} exerciseId={question.exerciseId as number} points={points} readOnly={editorReadOnly} />;
   }
 
   // ── Student-facing SENTENCE_BUILDER — transparent card on canvas ──

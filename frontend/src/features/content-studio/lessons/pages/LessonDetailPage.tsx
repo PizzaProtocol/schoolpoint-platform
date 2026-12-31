@@ -9,6 +9,9 @@ import { useLesson, usePatchLesson, useDeleteLesson } from '../hooks/useLessons'
 import { LessonDetailHeader } from '../components/LessonDetailHeader';
 import { LessonReadinessPanel } from '../components/LessonReadinessPanel';
 import { LessonActivitiesWorkspace } from '../components/LessonActivitiesWorkspace';
+import { LessonAudioSection } from '../components/LessonAudioSection';
+import { useOptionalAuthState } from '@/app/providers/AuthProvider';
+import { hasPermission, PermissionCode } from '@/shared/rbac';
 import { LessonHomeworkWorkspace } from '../../homework/components/LessonHomeworkWorkspace';
 import { LessonPublishFooter } from '../components/LessonPublishFooter';
 import { LessonDialog } from '../components/LessonDialog';
@@ -71,6 +74,13 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
   const setCrumb = useContentStudioCrumb();
 
   const readOnly = useIsAcademicContextReadOnly();
+  // Tolerant auth read: outside AuthProvider (unit tests / standalone previews)
+  // the attach button stays hidden instead of throwing.
+  const authState = useOptionalAuthState();
+  const canEditLesson =
+    !readOnly &&
+    (authState?.isSystemAdmin === true ||
+      hasPermission(authState?.user?.permissions ?? [], PermissionCode.LESSON_EDIT));
   const { data: programGradeSubjectId, isLoading: pgsLoading } = useProgramGradeSubjectId(
     context.programId,
     context.gradeId,
@@ -249,7 +259,10 @@ const LessonDetailContent: React.FC<LessonDetailContentProps> = ({ context, topi
           )}
 
           {activeTab === 'practice' && (
-            <LessonActivitiesWorkspace lessonId={lesson.id} readOnly={readOnly} />
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <LessonActivitiesWorkspace lessonId={lesson.id} readOnly={readOnly} />
+              <LessonAudioSection lessonId={lesson.id} canEdit={canEditLesson} />
+            </Box>
           )}
 
           {activeTab === 'homework' && (

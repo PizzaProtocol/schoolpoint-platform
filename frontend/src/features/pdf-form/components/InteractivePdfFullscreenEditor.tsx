@@ -44,6 +44,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { pdfExerciseDocumentApi, type PdfExerciseDocumentDto } from '../../content-studio/exercises/api/pdfExerciseDocument.api';
 import { EXERCISE_AUDIO_FULLSCREEN_TARGET_ATTR } from '../../content-studio/exercises/components/ExerciseAudioSessionHost';
 import { pdfDocumentKeys } from '../../content-studio/exercises/hooks/usePdfExerciseDocuments';
+import { StickyAudioHeader } from '../../../shared/audio/StickyAudioHeader';
+import { LessonAudioPicker } from '../../lesson-editor/blocks/audio/LessonAudioPicker';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from '../model/types';
 import { getPdfSaveErrorMessage, isPdfVersionConflict } from '../model/pdfSaveErrors';
 
@@ -54,6 +56,14 @@ interface InteractivePdfFullscreenEditorProps {
   onClose: () => void;
   /** Optional: called when fields persist, to sync parent preview */
   onPersistSuccess?: () => void;
+  /** Audio attached to the interactive card (passed through from the card). */
+  audioAssetId?: string | null;
+  audioTitle?: string | null;
+  /** Read-only surface: playback only, no picker/upload/remove controls. */
+  readOnly?: boolean;
+  lessonId?: number | null;
+  /** Called when audio is attached/replaced/removed in edit mode. */
+  onAttachAudio?: (result: { audioAssetId?: string; audioTitle?: string }) => void;
 }
 
 export function InteractivePdfFullscreenEditor({
@@ -62,7 +72,16 @@ export function InteractivePdfFullscreenEditor({
   exerciseId,
   onClose,
   onPersistSuccess,
+  audioAssetId = null,
+  audioTitle = null,
+  readOnly = false,
+  lessonId = null,
+  onAttachAudio,
 }: InteractivePdfFullscreenEditorProps): React.JSX.Element {
+  // audioAssetId/audioTitle приходят из PdfFullscreenPortal (живые селекторы
+  // zustand-стора), поэтому привязка/удаление аудио перерисовывают шапку без
+  // переоткрытия полноэкранного режима.
+
   const initialFields = useMemo(() => (pdfDocument.fields ?? []).map(fromEditorFieldDto), [pdfDocument.fields]);
   const initialAnnotations = useMemo(() => dtoToPdfAnnotations((pdfDocument as unknown as { annotations?: NonNullable<PdfExerciseDocumentDto['annotations']> }).annotations ?? []), [pdfDocument]);
   const initialSourcePageIndices = pdfDocument.sourcePageIndices ?? null;
@@ -89,6 +108,7 @@ export function InteractivePdfFullscreenEditor({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPreviewGenerating, setIsPreviewGenerating] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [audioPickerOpen, setAudioPickerOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const handleZoomIn = useCallback(() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10)), []);
   const handleZoomOut = useCallback(() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10)), []);
@@ -557,6 +577,17 @@ export function InteractivePdfFullscreenEditor({
     [fill],
   );
 
+  const handleFullscreenAttachAudio = useCallback(
+    (result: { assetStorageKey: string; title: string | null; assetUuid: string }): void => {
+      onAttachAudio?.({
+        audioAssetId: result.assetUuid || result.assetStorageKey || undefined,
+        audioTitle: result.title ?? undefined,
+      });
+      setAudioPickerOpen(false);
+    },
+    [onAttachAudio],
+  );
+
   const handleModeChange = useCallback((mode: EditorMode) => {
     dispatch({ type: 'SET_MODE', mode });
     dismissApplyNotice();
@@ -584,7 +615,7 @@ export function InteractivePdfFullscreenEditor({
   }, []);
 
   const handleFieldResize = useCallback((fieldId: string, rect: { x: number; y: number; width: number; height: number }) => {
-    // Author FILL resize uses UPDATE_FIELD_RECT (allowed outside DESIGN).
+    // FILL author resize uses UPDATE_FIELD_RECT; other modes keep RESIZE_FIELD.
     dispatch({ type: state.mode === 'FILL' ? 'UPDATE_FIELD_RECT' : 'RESIZE_FIELD', fieldId, rect });
   }, [state.mode]);
 
@@ -678,6 +709,8 @@ export function InteractivePdfFullscreenEditor({
   }, [state.annotations, selectedTextBoxId]);
 
   const handleAnnotationToolChange = useCallback((tool: AnnotationTool) => {
+    // Unified authoring rule: creation tools are FILL-only.
+    if (state.mode !== 'FILL') return;
     if (tool === 'TEXT_BOX') {
       const nextTool: AnnotationTool = state.annotationTool === 'TEXT_BOX' ? 'SELECT' : 'TEXT_BOX';
       setTextBoxRequest(null);
@@ -688,7 +721,7 @@ export function InteractivePdfFullscreenEditor({
     if (tool !== 'SELECT') setTextBoxRequest(null);
     if (tool === 'SELECT') setFieldPlacementActive(false);
     dispatch({ type: 'SET_ANNOTATION_TOOL', tool });
-  }, [state.annotationTool]);
+  }, [state.annotationTool, state.mode]);
 
   const handleTextToolDisarm = useCallback(() => {
     if (state.annotationTool !== 'TEXT_BOX') return;
@@ -712,6 +745,7 @@ export function InteractivePdfFullscreenEditor({
   }, [state.fields, state.mode, focusFillField]);
 
   const handleFieldPlacementToggle = useCallback(() => {
+    if (state.mode !== 'FILL') return;
     if (fieldPlacementActive) {
       setFieldPlacementActive(false);
       return;
@@ -721,7 +755,7 @@ export function InteractivePdfFullscreenEditor({
     if (state.annotationTool !== 'SELECT') {
       dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
     }
-  }, [fieldPlacementActive, state.annotationTool]);
+  }, [fieldPlacementActive, state.annotationTool, state.mode]);
 
   useEffect(() => {
     if (!fieldPlacementActive) return;
@@ -732,10 +766,16 @@ export function InteractivePdfFullscreenEditor({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [fieldPlacementActive]);
 
-  // VIEW is text-only: never leave the field-placement layer armed there.
+  // Authoring state is FILL-only: leaving FILL disarms placement and the
+  // one-click text tool so FILL/VIEW stay fill/preview-only surfaces.
   useEffect(() => {
-    if (state.mode === 'VIEW' && fieldPlacementActive) setFieldPlacementActive(false);
-  }, [state.mode, fieldPlacementActive]);
+    if (state.mode === 'FILL') return;
+    if (fieldPlacementActive) setFieldPlacementActive(false);
+    if (textBoxRequest) setTextBoxRequest(null);
+    if (state.annotationTool !== 'SELECT') {
+      dispatch({ type: 'SET_ANNOTATION_TOOL', tool: 'SELECT' });
+    }
+  }, [state.mode, fieldPlacementActive, textBoxRequest, state.annotationTool]);
 
   // Escape disarms the armed 1-click text tool when no inline editor owns the key.
   useEffect(() => {
@@ -751,7 +791,7 @@ export function InteractivePdfFullscreenEditor({
   }, [state.annotationTool, handleTextToolDisarm]);
 
   const handleFieldPlaceAtPoint = useCallback((pageIndex: number, point: PdfPoint) => {
-    if (!fieldPlacementActive) return;
+    if (state.mode !== 'FILL' || !fieldPlacementActive) return;
     const width = 160;
     const height = 18;
     const dims = state.pageDimensions[pageIndex];
@@ -775,14 +815,10 @@ export function InteractivePdfFullscreenEditor({
     dispatch({ type: 'ADD_FIELD', field, allowInAnyMode: true });
     // + Поле is strictly one-shot: place once, then disarm.
     setFieldPlacementActive(false);
-    if (state.mode === 'FILL') {
-      pendingFillFocusRef.current = field.id;
-      fill.setActiveFieldId(field.id);
-    }
-  }, [fieldPlacementActive, state.pageDimensions, state.mode, fill.setActiveFieldId]);
+  }, [fieldPlacementActive, state.pageDimensions, state.mode]);
 
   const handleMakeFieldFromText = useCallback(() => {
-    if (!selectedTextBox) return;
+    if (state.mode !== 'FILL' || !selectedTextBox) return;
     const anchor = selectedTextBox.points?.[0];
     if (!anchor) return;
     const fontSize = selectedTextBox.fontSize ?? DEFAULT_PDF_FIELD_FONT_SIZE_PT;
@@ -812,7 +848,7 @@ export function InteractivePdfFullscreenEditor({
     };
     dispatch({ type: 'CONVERT_TEXT_BOX_TO_FIELD', annotationId: selectedTextBox.id, field });
     setSelectedTextBoxId(null);
-  }, [selectedTextBox, state.pageDimensions]);
+  }, [selectedTextBox, state.pageDimensions, state.mode]);
 
   const handleSuggestionFieldAccept = useCallback((fieldId: string) => {
     acceptField(fieldId);
@@ -1148,8 +1184,8 @@ export function InteractivePdfFullscreenEditor({
         currentPage={state.currentPageIndex}
         onPageChange={(p) => dispatch({ type: 'SET_CURRENT_PAGE', pageIndex: p })}
         fieldsCount={state.fields.length}
-        isDetecting={state.mode === 'VIEW' ? undefined : isDetecting}
-        onDetectFields={state.mode === 'VIEW' ? undefined : handleDetectFields}
+        isDetecting={state.mode === 'FILL' ? isDetecting : undefined}
+        onDetectFields={state.mode === 'FILL' ? handleDetectFields : undefined}
         sourcePageIndices={state.sourcePageIndices}
         onDeletePage={isAddingPages ? undefined : handleDeletePageRequest}
         onAddPages={handleAddPagesTrigger}
@@ -1160,7 +1196,7 @@ export function InteractivePdfFullscreenEditor({
         onZoomOut={handleZoomOut}
         onZoomReset={handleZoomReset}
         annotationTool={state.annotationTool}
-        onAnnotationToolChange={handleAnnotationToolChange}
+        onAnnotationToolChange={state.mode === 'FILL' ? handleAnnotationToolChange : undefined}
         annotationStyles={state.annotationStyles}
         onAnnotationStyleChange={handleAnnotationStyleChange}
         eraserRadiusPx={state.eraserRadiusPx}
@@ -1169,11 +1205,12 @@ export function InteractivePdfFullscreenEditor({
         onTextBoxFontSizeChange={handleTextBoxFontSizeChange}
         textBoxColor={effectiveTextBoxColor}
         onTextBoxColorChange={handleTextBoxColorChange}
-        onFieldPlacementToggle={state.mode === 'VIEW' ? undefined : handleFieldPlacementToggle}
-        fieldPlacementActive={state.mode !== 'VIEW' && fieldPlacementActive}
-        canMakeFieldFromText={state.mode !== 'VIEW' && selectedTextBox != null}
-        onMakeFieldFromText={state.mode === 'VIEW' ? undefined : handleMakeFieldFromText}
-        hasSelectedTextBox={selectedTextBox != null}
+        onFieldPlacementToggle={state.mode === 'FILL' ? handleFieldPlacementToggle : undefined}
+        fieldPlacementActive={state.mode === 'FILL' && fieldPlacementActive}
+        showTextTool={state.mode === 'FILL'}
+        canMakeFieldFromText={state.mode === 'FILL' && selectedTextBox != null}
+        onMakeFieldFromText={state.mode === 'FILL' ? handleMakeFieldFromText : undefined}
+        hasSelectedTextBox={state.mode === 'FILL' && selectedTextBox != null}
         pdfThemePreference={pdfTheme.preference}
         onPdfThemePreferenceChange={pdfTheme.setPreference}
         pdfNightMode={pdfNight.enabled}
@@ -1185,7 +1222,7 @@ export function InteractivePdfFullscreenEditor({
           {saveError ?? exportError}
         </Alert>
       )}
-      {state.mode !== 'VIEW' && detectMessage && (
+      {state.mode === 'FILL' && detectMessage && (
         <Alert
           severity="info"
           data-testid="pdf-detect-message"
@@ -1195,7 +1232,7 @@ export function InteractivePdfFullscreenEditor({
           {detectMessage}
         </Alert>
       )}
-      {state.mode !== 'VIEW'
+      {state.mode === 'FILL'
         && state.fields.length === 0
         && !hasSuggestions
         && !detectMessage
@@ -1204,21 +1241,21 @@ export function InteractivePdfFullscreenEditor({
           В документе нет готовых полей. Нажмите «Найти поля», чтобы обнаружить линии, ячейки таблиц, скобки и точки вставки.
         </Alert>
       )}
-      {state.mode !== 'VIEW' && applyNotice && (
+      {state.mode === 'FILL' && applyNotice && (
         <Alert
           severity="success"
           data-testid="pdf-detect-applied"
           sx={{ mx: 2, mt: 1 }}
-          action={state.mode !== 'FILL' ? (
+          action={(
             <Button size="small" color="inherit" onClick={() => handleModeChange('FILL')}>
               Перейти к заполнению
             </Button>
-          ) : undefined}
+          )}
         >
           Поля добавлены в документ.
         </Alert>
       )}
-      {state.mode !== 'VIEW' && hasSuggestions && (
+      {state.mode === 'FILL' && hasSuggestions && (
         <PdfSuggestionActionsBar
           fieldCount={suggestedFields.length}
           lineCount={suggestedLines.length}
@@ -1229,7 +1266,7 @@ export function InteractivePdfFullscreenEditor({
           onAddAll={acceptAll}
           onClear={clearSuggestions}
           onReplaceNonAcroForm={() => setReplaceSuggestionsConfirmOpen(true)}
-          onGoToFill={state.mode !== 'FILL' ? () => handleModeChange('FILL') : undefined}
+          onGoToFill={() => handleModeChange('FILL')}
         />
       )}
 
@@ -1306,6 +1343,19 @@ export function InteractivePdfFullscreenEditor({
             minHeight: 0,
           }}
         >
+          {/* Закреплённая аудио-шапка над областью страниц. Прокрутка страниц
+              ведётся внутри этого контейнера, шапка остаётся на месте и не
+              перекрывает тулбар и навигацию по страницам. */}
+          <StickyAudioHeader
+            assetUuid={audioAssetId}
+            title={audioTitle}
+            readOnly={readOnly}
+            onPick={() => setAudioPickerOpen(true)}
+            onReplace={() => setAudioPickerOpen(true)}
+            onUpload={() => setAudioPickerOpen(true)}
+            onRemove={!readOnly ? () => onAttachAudio?.({}) : undefined}
+            testId="sticky-audio-header-fullscreen"
+          />
           <PdfViewer
             pdf={pdf}
             fields={state.fields}
@@ -1341,12 +1391,12 @@ export function InteractivePdfFullscreenEditor({
             onPlacementCancel={handleTextBoxCancel}
             onTextBoxSelectionChange={handleTextBoxSelectionChange}
             onTextToolDisarm={handleTextToolDisarm}
-            fieldPlacementActive={state.mode !== 'VIEW' && fieldPlacementActive}
-            onFieldPlaceAtPoint={handleFieldPlaceAtPoint}
+            fieldPlacementActive={state.mode === 'FILL' && fieldPlacementActive}
+            onFieldPlaceAtPoint={state.mode === 'FILL' ? handleFieldPlaceAtPoint : undefined}
             authorInteractiveFields={state.mode === 'FILL'}
             nightMode={pdfNight.enabled}
-            suggestedFields={state.mode === 'VIEW' ? [] : suggestedFields}
-            suggestedLines={state.mode === 'VIEW' ? [] : suggestedLines}
+            suggestedFields={state.mode === 'FILL' ? suggestedFields : []}
+            suggestedLines={state.mode === 'FILL' ? suggestedLines : []}
             onSuggestionFieldAccept={handleSuggestionFieldAccept}
             onSuggestionFieldReject={rejectField}
             onSuggestionLineAccept={acceptLine}
@@ -1354,7 +1404,7 @@ export function InteractivePdfFullscreenEditor({
         </Box>
 
         {/* Right properties */}
-        {state.mode === 'DESIGN' && selectedField && (
+        {state.mode === 'FILL' && selectedField && (
           <PdfFieldProperties
             field={selectedField}
             onRename={(name) => handleFieldRename(selectedField.id, name)}
@@ -1366,6 +1416,16 @@ export function InteractivePdfFullscreenEditor({
           />
         )}
       </Box>
+
+      {!readOnly && lessonId != null && (
+        <LessonAudioPicker
+          lessonId={lessonId}
+          canEdit={!readOnly}
+          open={audioPickerOpen}
+          onClose={() => setAudioPickerOpen(false)}
+          onAttach={handleFullscreenAttachAudio}
+        />
+      )}
 
       {(() => {
         const displayNumber =

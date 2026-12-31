@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, Dialog, DialogTitle, DialogContent, DialogActions, TextField, List, ListItem, ListItemButton, ListItemText, Button } from '@mui/material';
+import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, Button } from '@mui/material';
 import {
   GraphicEq as AudioIcon,
+  Link as LinkIcon,
   PushPin as UnpinIcon,
   PushPinOutlined as PinIcon,
   Upload as UploadIcon,
@@ -19,8 +20,9 @@ import { useEditorStore } from '../../model/editorStore';
 import { useLessonAssetUpload } from '../../hooks/useLessonAsset';
 import { useLessonEditorContext } from '../../components/LessonEditorContext';
 import { SchoolPointAudioPlayer } from '../../../../shared/audio';
-import { consumeAudioPick, consumeExistingAudioPick, subscribeAudioSource, consumePendingAudioFile } from './audioPickRequest';
+import { consumeAudioPick, consumeExistingAudioPick, subscribeAudioSource, consumePendingAudioFile } from '../../../../shared/editor/audioPickRequest';
 import { AUDIO_FILE_ACCEPT, MAX_AUDIO_BYTES, audioValidationMessage, validateAudioFileMeta } from './audioValidation';
+import { LessonAudioPicker } from './LessonAudioPicker';
 
 /**
  * AUDIO block.
@@ -120,48 +122,38 @@ export function AudioBlockEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const upload = useLessonAssetUpload(lessonId);
   const [error, setError] = useState<string | null>(null);
-
-  const commitAudioData = (compute: (current: AudioBlock['data']) => AudioBlock['data']): void => {
-    // CURRENT-store commit (PDF `commitPdfBlockAsset` precedent): uploads and
-    // renames outlive renders, and a pin toggle may land between render and
-    // commit. The `updateBlock` patch argument is the current store data, so
-    // computing from it — never from this render's `block` prop — keeps
-    // concurrent pin/rename/replace changes from clobbering each other.
-    useEditorStore.getState().updateBlock(block.id, (current) => compute(current as AudioBlock['data']));
-  };
-
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [availableAssets, setAvailableAssets] = useState<Array<{assetStorageKey:string; title:string; mimeType:string; sizeBytes?:number}>>([]);
-  const [pickerLoading, setPickerLoading] = useState(false);
-  const [pickerError, setPickerError] = useState<string | null>(null);
 
-  const loadAvailableAssets = async (search: string) => {
-    setPickerLoading(true); setPickerError(null);
-    try {
-      const res = await fetch(`/api/v1/assets/available-audio?search=${encodeURIComponent(search)}`, { headers: { 'Accept': 'application/json' } });
-      if (!res.ok) throw new Error('Ошибка загрузки');
-      const data = await res.json();
-      setAvailableAssets(Array.isArray(data) ? data : []);
-    } catch (e: any) {
-      setPickerError(e?.message || 'Не удалось загрузить список');
-      setAvailableAssets([]);
-    } finally { setPickerLoading(false); }
-  };
+  const commitAudioData = useCallback(
+    (compute: (current: AudioBlock['data']) => AudioBlock['data']): void => {
+      // CURRENT-store commit (PDF `commitPdfBlockAsset` precedent): uploads and
+      // renames outlive renders, and a pin toggle may land between render and
+      // commit. The `updateBlock` patch argument is the current store data, so
+      // computing from it — never from this render's `block` prop — keeps
+      // concurrent pin-rename/replace changes from clobbering each other.
+      useEditorStore.getState().updateBlock(block.id, (current) => compute(current as AudioBlock['data']));
+    },
+    [block.id],
+  );
 
-  const openExistingPicker = async () => {
-    setPickerOpen(true); setSearchQuery('');
-    await loadAvailableAssets('');
-  };
+  /** Привязка выбранного ресурса к уроку через server-side import (выполняется в LessonAudioPicker).
+    Фиксирует lesson-owned assetUuid в данных блока. */
+  const handleAttachResult = useCallback(
+    (result: { assetStorageKey: string; title: string | null; assetUuid: string }) => {
+      if (!result.assetUuid) {
+        setError('Не удалось привязать аудио: сервер не вернул ключ ресурса.');
+        return;
+      }
+      commitAudioData((current) => ({
+        assetId: result.assetUuid,
+        title: result.title || current.title || 'Аудио',
+        ...(current.pinned === true ? { pinned: true as const } : {}),
+      }));
+      setError(null);
+    },
+    [commitAudioData, setError],
+  );
 
-  const handleSelectAsset = (asset: typeof availableAssets[0]) => {
-    commitAudioData((current) => ({
-      assetId: asset.assetStorageKey,
-      title: asset.title || 'Аудио',
-      ...(current.pinned === true ? { pinned: true as const } : {}),
-    }));
-    setPickerOpen(false);
-  };
 
   const pickFile = (): void => fileInputRef.current?.click();
 
@@ -191,7 +183,7 @@ export function AudioBlockEditor({
         }
       } else if (source === 'existing') {
         consumeExistingAudioPick(id);
-        openExistingPicker();
+        setPickerOpen(true);
       }
     });
     return () => unsub();
@@ -270,7 +262,7 @@ export function AudioBlockEditor({
     }
 
     if (consumeExistingAudioPick(block.id)) {
-      void openExistingPicker();
+      setPickerOpen(true);
     }
   }, []);
 
@@ -343,44 +335,6 @@ export function AudioBlockEditor({
     pickFile();
   };
 
-  // Extracted so BOTH the empty-block shell and the loaded-player branch can
-  // render it. Previously the dialog lived only in the player branch, so on a
-  // fresh block (no assetId yet) `openExistingPicker()` set state but nothing
-  // rendered — the picker never appeared. Keep this single definition.
-  const pickerDialog = pickerOpen ? (
-    <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} maxWidth="sm" fullWidth aria-labelledby="audio-picker-title">
-      <DialogTitle id="audio-picker-title">Выбрать существующее аудио</DialogTitle>
-      <DialogContent>
-        <TextField
-          size="small"
-          fullWidth
-          placeholder="Поиск по названию..."
-          value={searchQuery}
-          onChange={(e) => { setSearchQuery(e.target.value); loadAvailableAssets(e.target.value); }}
-          variant="outlined"
-          sx={{ mb: 2 }}
-        />
-        {pickerLoading && <CircularProgress size={20} />}
-        {pickerError && <Alert severity="error">{pickerError}</Alert>}
-        {!pickerLoading && !pickerError && availableAssets.length === 0 && (
-          <Typography variant="body2" color="text.secondary">Нет доступных аудиофайлов.</Typography>
-        )}
-        <List>
-          {availableAssets.map((asset) => (
-            <ListItem key={asset.assetStorageKey} divider>
-              <ListItemButton onClick={() => handleSelectAsset(asset)}>
-                <ListItemText primary={asset.title || 'Аудио'} secondary={asset.mimeType} />
-              </ListItemButton>
-            </ListItem>
-          ))}
-        </List>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => { setPickerOpen(false); setSearchQuery(''); }}>Отмена</Button>
-      </DialogActions>
-    </Dialog>
-  ) : null;
-
   if (!block.data.assetId) {
     // An asset-less shell is a transient editor state (fresh block, cancelled
     // picker, upload never completed) and is omitted from the save payload, so
@@ -438,14 +392,6 @@ export function AudioBlockEditor({
           }}
           aria-label={readOnly ? undefined : 'Загрузить аудио'}
         >
-          <Button
-            size="small"
-            variant="text"
-            onClick={(e) => { e.stopPropagation(); void openExistingPicker(); }}
-            sx={{ textTransform: 'none', mt: 0.25 }}
-          >
-            Выбрать существующее аудио
-          </Button>
           {pending ? <CircularProgress size={24} /> : readOnly ? <AudioIcon /> : <UploadIcon />}
           <Typography variant="body2">
             {pending ? 'Загрузка…' : readOnly ? 'Аудио' : 'Загрузить аудио'}
@@ -466,7 +412,31 @@ export function AudioBlockEditor({
             Не удалось загрузить аудио. Проверьте размер и формат или повторите попытку.
           </Alert>
         )}
-        {pickerDialog}
+            <Button
+            size="small"
+            variant="text"
+            startIcon={<LinkIcon />}
+            onPointerDownCapture={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setPickerOpen(true);
+            }}
+            disabled={readOnly}
+            sx={{ textTransform: 'none', alignSelf: 'flex-start', mt: 0.25 }}
+          >
+            Выбрать существующее аудио
+          </Button>
+          {pickerOpen && (
+            <LessonAudioPicker
+              lessonId={lessonId}
+              canEdit={!readOnly}
+              open={pickerOpen}
+              onClose={() => setPickerOpen(false)}
+              onAttach={handleAttachResult}
+            />
+          )}
       </Box>
     );
   }
@@ -612,7 +582,31 @@ export function AudioBlockEditor({
           Не удалось загрузить аудио. Проверьте размер и формат или повторите попытку.
         </Alert>
       )}
-      {pickerDialog}
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<LinkIcon />}
+            onPointerDownCapture={(e) => {
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setPickerOpen(true);
+            }}
+            disabled={readOnly}
+            sx={{ textTransform: 'none', alignSelf: 'flex-start', mt: 0.25 }}
+          >
+            Выбрать существующее аудио
+          </Button>
+          {pickerOpen && (
+            <LessonAudioPicker
+              lessonId={lessonId}
+              canEdit={!readOnly}
+              open={pickerOpen}
+              onClose={() => setPickerOpen(false)}
+              onAttach={handleAttachResult}
+            />
+          )}
     </Box>
   );
 }

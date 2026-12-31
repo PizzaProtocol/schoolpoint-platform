@@ -2,6 +2,7 @@ import type { PdfExerciseField } from './types';
 import { DEFAULT_PDF_FIELD_FONT_SIZE_PT } from './types';
 import { dtoFieldTypeToFormType, formTypeToDtoFieldType } from './pdfFieldDisplay';
 import { normalizeTrueFalse } from './trueFalse';
+import { MIN_FIELD_WIDTH, MIN_FIELD_HEIGHT } from './fieldConstraints';
 import type { PdfAnnotation } from './annotationTypes';
 
 /**
@@ -129,14 +130,24 @@ export function toEditorFieldDto(
   opts?: ToEditorFieldDtoOptions,
 ): EditorPdfFieldDtoPayload {
   const useServerId = opts?.serverId ?? true;
+  // API-side validator enforces min field geometry (20x8) for every document
+  // type, including IMAGE where coordinates are pixels. Normalize legacy /
+  // checkbox / resized-past-minimum rects on the save boundary so PUT
+  // /fields never fails with 400 for a valid editor state.
+  const width = Number.isFinite(field.rect.width)
+    ? Math.max(field.rect.width, MIN_FIELD_WIDTH)
+    : field.rect.width;
+  const height = Number.isFinite(field.rect.height)
+    ? Math.max(field.rect.height, MIN_FIELD_HEIGHT)
+    : field.rect.height;
   return {
     id: useServerId ? field.id : null,
     pageIndex: field.pageIndex,
     sortOrder,
     x: field.rect.x,
     y: field.rect.y,
-    width: field.rect.width,
-    height: field.rect.height,
+    width,
+    height,
     fieldType: formTypeToDtoFieldType(field.type),
     name: field.name,
     required: field.required,

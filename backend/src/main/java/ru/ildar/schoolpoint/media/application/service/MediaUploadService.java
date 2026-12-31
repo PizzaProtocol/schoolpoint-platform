@@ -12,6 +12,7 @@ import ru.ildar.schoolpoint.education.application.port.out.ExercisePersistencePo
 import ru.ildar.schoolpoint.education.domain.model.Lesson;
 import ru.ildar.schoolpoint.education.domain.model.audio.ExerciseAudioDocumentEntity;
 import ru.ildar.schoolpoint.education.infrastructure.repository.EducationLessonRepository;
+import ru.ildar.schoolpoint.media.application.dto.ImportedLessonAudioDto;
 import ru.ildar.schoolpoint.media.application.dto.MediaAssetResponse;
 import ru.ildar.schoolpoint.media.config.MediaProperties;
 import ru.ildar.schoolpoint.media.domain.model.AssetType;
@@ -153,11 +154,6 @@ public class MediaUploadService {
      * {@link ImageDimensionReader} (header-only parse + pixel caps).
      */
     @Transactional
-    public MediaAssetResponse importAudioAsset(Long lessonId, String assetStorageKey, Long userId) {
-        throw new BusinessException("Audio asset import is not implemented in this service version");
-    }
-
-    @Transactional
     public ExerciseImageUpload uploadExerciseImage(MultipartFile file, Long userId) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Uploaded file is empty");
@@ -195,6 +191,154 @@ public class MediaUploadService {
                 .by(userId, null, null, null)
                 .commit();
         return new ExerciseImageUpload(saved, dims.width(), dims.height());
+    }
+
+    /**
+     * Copies an existing lesson-less AUDIO asset (the caller's own upload or a
+     * file referenced by a visible exercise audio document) into the target
+     * lesson as a NEW lesson-owned {@link MediaAsset}. No bytes travel from the
+     * client — the server reads the source object from {@link MediaStorage} and
+     * writes a fresh copy under a new storage key.
+     * <p>
+     * Lesson-owned assets of OTHER lessons are never importable. Re-picking an
+     * asset already owned by the same lesson is idempotent: the existing row is
+     * returned (optionally updating its display title) without copying bytes.
+     */
+    @Transactional
+    public ImportedLessonAudioDto importAudioAsset(Long lessonId, String assetStorageKey,
+                                                   String title, Long userId) {
+        if (assetStorageKey == null || assetStorageKey.isBlank()) {
+            throw new BusinessException("assetStorageKey must not be blank");
+        }
+        String normalizedKey;
+        try {
+            normalizedKey = UUID.fromString(assetStorageKey.trim()).toString();
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("assetStorageKey must be a valid UUID");
+        }
+        Lesson lesson = lessonRepository.findByIdAndIsDeletedFalse(lessonId)
+                .orElseThrow(() -> new NotFoundException("Lesson not found: " + lessonId));
+        lesson.ensureEditable();
+
+        String normalizedTitle = normalizeDisplayTitle(title);
+
+        MediaAsset source = mediaAssetQueryService.requireAssetByStorageKeyWithLock(normalizedKey);
+        if (source.isDeleted()) {
+            throw new NotFoundException("Media asset not found: " + normalizedKey);
+        }
+        if (source.getAssetType() != AssetType.AUDIO) {
+            throw new BusinessException("Only AUDIO assets can be imported into a lesson");
+        }
+
+        if (source.getLesson() != null) {
+            if (!source.getLesson().getId().equals(lessonId)) {
+                throw new AccessDeniedException("Lesson-owned audio of another lesson cannot be imported");
+            }
+            boolean changed = false;
+            if (normalizedTitle != null && !normalizedTitle.equals(source.getDisplayTitle())) {
+                source.assignDisplayTitle(normalizedTitle);
+                changed = true;
+            }
+            if (!Boolean.TRUE.equals(source.getLessonAudioAttached())) {
+                source.markLessonAudioAttached();
+                changed = true;
+            }
+            if (changed) {
+                source = mediaAssetRepository.save(source);
+            }
+            return mediaAssetQueryService.toImportedLessonAudioDto(source);
+        }
+
+        requireLessonImportAvailable(source, userId);
+
+        // Idempotency: if this lesson already owns a copy of the same source
+        // file (by source reference or content hash), reuse it instead of
+        // creating yet another duplicate lesson-owned row.
+        java.util.List<MediaAsset> existingCopies = mediaAssetRepository.findLessonOwnedAudioCopies(
+                lessonId, AssetType.AUDIO, source.getStorageKey(), source.getSha256());
+        if (!existingCopies.isEmpty()) {
+            MediaAsset existing = existingCopies.get(0);
+            boolean changed = false;
+            if (existing.getSourceStorageKey() == null) {
+                existing.markSource(source.getId(), source.getStorageKey());
+                changed = true;
+            }
+            if (normalizedTitle != null && !normalizedTitle.equals(existing.getDisplayTitle())) {
+                existing.assignDisplayTitle(normalizedTitle);
+                changed = true;
+            }
+            if (!Boolean.TRUE.equals(existing.getLessonAudioAttached())) {
+                existing.markLessonAudioAttached();
+                changed = true;
+            }
+            if (changed) {
+                existing = mediaAssetRepository.save(existing);
+            }
+            return mediaAssetQueryService.toImportedLessonAudioDto(existing);
+        }
+
+        String storageKey = UUID.randomUUID().toString();
+        String sha256 = copyAndHash(source.getStorageKey(), storageKey);
+        MediaAsset copy = new MediaAsset(lesson, AssetType.AUDIO,
+                source.getOriginalName(), storageKey,
+                source.getMimeType(), source.getSizeBytes(), sha256, userId);
+        copy.assignDisplayTitle(normalizedTitle);
+        copy.markLessonAudioAttached();
+        copy.markSource(source.getId(), source.getStorageKey());
+        MediaAsset saved = mediaAssetRepository.save(copy);
+        audit.record()
+                .custom(AuditEventType.MEDIA_ASSET_ATTACHED,
+                        "MEDIA_ASSET", String.valueOf(saved.getId()), saved.getEffectiveTitle(),
+                        new StringAuditDetails("{\"linkType\":\"LESSON_AUDIO\",\"targetEntityId\":\"" + lessonId
+                                + "\",\"sourceStorageKey\":\"" + source.getStorageKey() + "\"}"))
+                .by(userId, null, null, null)
+                .commit();
+        return mediaAssetQueryService.toImportedLessonAudioDto(saved);
+    }
+
+    private String normalizeDisplayTitle(String title) {
+        if (title == null || title.isBlank()) {
+            return null;
+        }
+        String normalized = title.trim();
+        if (normalized.length() > 255) {
+            throw new BusinessException("title must be at most 255 characters");
+        }
+        return normalized;
+    }
+
+    /**
+     * Per-user availability guard for lesson-less exercise audio. Mirrors
+     * {@code ExerciseAudioService.requireAssetAvailableToUser}: own upload or a
+     * reference from an active audio document of an exercise visible to the caller.
+     */
+    private void requireLessonImportAvailable(MediaAsset source, Long userId) {
+        if (source.getCreatedBy() != null && source.getCreatedBy().equals(userId)) {
+            return;
+        }
+        Long schoolId = schoolContext.getCurrent().map(ctx -> ctx.id()).orElse(null);
+        for (ExerciseAudioDocumentEntity reference
+                : exerciseAudioDocumentPort.findActiveByStorageKey(source.getStorageKey())) {
+            Long referencedExerciseId = reference.getExercise().getId();
+            if (exercisePersistencePort
+                    .findByIdAndSchoolIdVisible(referencedExerciseId, schoolId, userId)
+                    .isPresent()) {
+                return;
+            }
+        }
+        throw new AccessDeniedException("Media asset is not available to the current user");
+    }
+
+    private String copyAndHash(String sourceStorageKey, String newStorageKey) {
+        try (InputStream in = mediaStorage.open(sourceStorageKey)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            mediaStorage.save(newStorageKey, new DigestInputStream(in, digest));
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        } catch (IOException e) {
+            throw new BusinessException("Failed to copy audio asset", e);
+        }
     }
 
     /**

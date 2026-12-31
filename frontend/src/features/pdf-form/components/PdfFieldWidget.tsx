@@ -219,12 +219,6 @@ export function PdfFieldWidget({
     [mode, field.type, onValueChange]
   );
 
-  const borderStyle = isSelected
-    ? '2px solid #1976d2'
-    : field.importedFromAcroForm
-      ? '1px solid rgba(0,0,0,0.3)'
-      : '1px dashed rgba(25,118,210,0.5)';
-
   const isCheckbox = field.type === 'CHECKBOX';
   const isTrueFalse = field.type === 'TRUE_FALSE';
   const tfValue = isTrueFalse ? (normalizeTrueFalse(field.value) ?? '') : '';
@@ -233,6 +227,16 @@ export function PdfFieldWidget({
     : isTrueFalse
       ? tfValue !== ''
       : typeof field.value === 'string' && field.value.trim() !== '';
+  // Once a fill-in text answer is entered, hide the field frame so the text
+  // reads as written onto the document instead of sitting inside a box.
+  const hideFilledTextBoxFrame = mode === 'FILL' && field.type === 'TEXT' && hasValue;
+  const borderStyle = hideFilledTextBoxFrame
+    ? '1px solid transparent'
+    : isSelected
+      ? '2px solid #1976d2'
+      : field.importedFromAcroForm
+        ? '1px solid rgba(0,0,0,0.3)'
+        : '1px dashed rgba(25,118,210,0.5)';
   const displayValue = isTrueFalse ? tfValue : hasValue ? String(field.value) : '';
   // Provenance for diagnostics: which pipeline produced this frame.
   // Visible in DESIGN placeholder, native tooltip, and DOM for e2e.

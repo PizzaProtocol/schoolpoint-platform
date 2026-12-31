@@ -68,6 +68,7 @@ function renderPage(
       pageIndex={0}
       fields={[field]}
       mode={mode}
+      authorInteractiveFields={mode === 'FILL'}
       selectedFieldId={null}
       onFieldSelect={vi.fn()}
       onFieldValueChange={vi.fn()}
@@ -93,7 +94,7 @@ function renderPage(
 }
 
 describe('PdfPage VIEW mode — text-only view surface', () => {
-  it('renders no field highlights, fill layer or suggestion overlay in VIEW, but TEXT_BOX stays visible/editable', async () => {
+  it('renders no field highlights, fill layer or suggestion overlay in VIEW; TEXT_BOX stays visible but non-editable', async () => {
     renderPage('VIEW', {
       annotations: [textBox],
       annotationTool: 'TEXT_BOX',
@@ -110,19 +111,21 @@ describe('PdfPage VIEW mode — text-only view surface', () => {
     expect(document.querySelector('[data-field-placement-layer]')).toBeNull();
 
     const box = document.querySelector('[data-text-box-id="tb1"]') as HTMLElement;
-    expect(window.getComputedStyle(box).pointerEvents).toBe('auto');
+    expect(window.getComputedStyle(box).pointerEvents).toBe('none');
     fireEvent.doubleClick(box);
-    expect(await screen.findByLabelText('Редактирование текста')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Редактирование текста')).not.toBeInTheDocument();
   });
 
-  it('does not render VIEW highlights outside VIEW; DESIGN field overlay still works', async () => {
+  it('does not render VIEW highlights outside VIEW; DESIGN renders static field frames without authoring', async () => {
     renderPage('DESIGN');
     await waitFor(() => expect(document.querySelector('[data-field-overlay]')).not.toBeNull());
     expect(screen.queryByTestId('pdf-view-field-highlights')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-field-id="f1"]')?.getAttribute('style')).toContain('pointer-events: none');
+    expect(document.querySelector('[data-field-id="f1"] input')).toBeNull();
   });
 
   it('FILL: disarmed TEXT_BOX layer has no placement overlay and stays below fill fields/suggestions', async () => {
-    const onFillFocus = vi.fn();
+    const onFieldSelect = vi.fn();
     const onSuggestionAccept = vi.fn();
     renderPage('FILL', {
       annotations: [textBox],
@@ -132,7 +135,7 @@ describe('PdfPage VIEW mode — text-only view surface', () => {
       onSuggestionFieldAccept: onSuggestionAccept,
       onSuggestionFieldReject: vi.fn(),
       onSuggestionLineAccept: vi.fn(),
-      onFillFieldFocus: onFillFocus,
+      onFieldSelect,
     });
     await waitFor(() => expect(document.querySelector('[data-fill-hit-area]')).not.toBeNull());
     const suggestionOverlay = await screen.findByTestId('pdf-suggestion-overlay');
@@ -148,7 +151,7 @@ describe('PdfPage VIEW mode — text-only view surface', () => {
 
     // Both the fill field and the amber suggestion remain clickable.
     fireEvent.pointerDown(document.querySelector('[data-field-id="f1"]')!);
-    expect(onFillFocus).toHaveBeenCalledWith('f1');
+    expect(onFieldSelect).toHaveBeenCalledWith('f1');
     fireEvent.click(screen.getByTestId('pdf-suggestion-suggested-1'));
     expect(onSuggestionAccept).toHaveBeenCalledWith('suggested-1');
   });
@@ -284,16 +287,16 @@ describe('PdfPage VIEW mode — text-only view surface', () => {
     expect(window.getComputedStyle(mark).pointerEvents).toBe('none');
   });
 
-  it('VIEW: TEXT_BOX (Т) still renders and stays editable', async () => {
+  it('VIEW: TEXT_BOX renders as static text without authoring interaction', async () => {
     renderPage('VIEW', {
       annotations: [textBox],
       annotationTool: 'TEXT_BOX',
     });
     await waitFor(() => expect(document.querySelector('[data-text-box-id="tb1"]')).not.toBeNull());
     const box = document.querySelector('[data-text-box-id="tb1"]') as HTMLElement;
-    expect(window.getComputedStyle(box).pointerEvents).toBe('auto');
+    expect(window.getComputedStyle(box).pointerEvents).toBe('none');
     fireEvent.doubleClick(box);
-    expect(await screen.findByLabelText('Редактирование текста')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Редактирование текста')).not.toBeInTheDocument();
 });
 
 
