@@ -1,5 +1,5 @@
 import { deserializeContentBlocks } from './Question';
-import type { ContentBlock, QuestionType, QuestionVersionResponse } from './Question';
+import type { ContentBlock, QuestionType, QuestionVersionResponse, YoutubeBlockData } from './Question';
 
 /**
  * Human-readable projection of a question for summary/preview surfaces
@@ -32,7 +32,8 @@ import type { ContentBlock, QuestionType, QuestionVersionResponse } from './Ques
 export type QuestionDisplayPart =
   | { kind: 'text'; text: string }
   | { kind: 'math'; latex: string }
-  | { kind: 'blank'; placeholderId: string };
+  | { kind: 'blank'; placeholderId: string }
+  | { kind: 'youtube'; data: YoutubeBlockData };
 
 /** Question types whose `questionText` is a derived `[placeholderId]` projection. */
 const PLACEHOLDER_QUESTION_TYPES: ReadonlySet<QuestionType> = new Set([
@@ -62,6 +63,10 @@ function contentBlockToPart(block: ContentBlock): QuestionDisplayPart | null {
     case 'image':
       return block.caption != null && block.caption.length > 0
         ? { kind: 'text', text: block.caption }
+        : null;
+    case 'YOUTUBE':
+      return block.data.videoId
+        ? { kind: 'youtube', data: block.data }
         : null;
     default:
       return null;
@@ -135,6 +140,7 @@ export function questionDisplayText(
     .map((part) => {
       if (part.kind === 'blank') return '____';
       if (part.kind === 'math') return part.latex;
+      if (part.kind === 'youtube') return part.data.title || part.data.url;
       return part.text.replace(/(\$\$?)([^$]+)\1/g, '$2');
     })
     .join('')

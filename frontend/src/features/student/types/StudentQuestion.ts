@@ -1,4 +1,4 @@
-import type { AnswerFeedbackMode, InputType } from '../../content-studio/questions/types/Question';
+import type { AnswerFeedbackMode, InputType, YoutubeBlockData } from '../../content-studio/questions/types/Question';
 
 export type InputEvaluationStatus = 'CORRECT' | 'INCORRECT' | 'HIDDEN' | 'NOT_EVALUATED';
 export type QuestionEvaluationStatus = 'EVALUATED' | 'PENDING' | 'NOT_EVALUATED';
@@ -39,10 +39,12 @@ export interface StudentInputQuestionResponse {
 }
 
 export interface StudentContentElement {
-  /** MATH is returned by the backend for structured INPUT/FILL_GAPS content. */
-  type: 'TEXT' | 'INPUT' | 'MATH';
+  /** MATH/YOUTUBE are returned by the backend for structured content. */
+  type: 'TEXT' | 'INPUT' | 'MATH' | 'YOUTUBE';
   value?: string;
   id?: string;
+  /** YOUTUBE block data (no position; shared youtube-block-data contract). */
+  data?: YoutubeBlockData;
 }
 
 export interface StudentSubmitAnswerRequest {

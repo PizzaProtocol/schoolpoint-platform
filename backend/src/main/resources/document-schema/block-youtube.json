@@ -1,37 +1,9 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "YouTube Block",
-  "description": "YouTube-блок урока. startTime — секунды от начала видео; isPlaying — runtime UI-состояние и в документ не входит. embeddable — неавторитетный диагностический кэш доступности для встраивания: серверная проверка и автоматическое заполнение в этом модуле отсутствуют, false даёт только non-blocking publish-warning.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["url", "videoId", "title", "aspectRatio", "width", "height"],
-  "properties": {
-    "url": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^https?://" },
-    "videoId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{5,20}$" },
-    "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 255,
-      "description": "Отображаемое название YouTube-видео (до 255 символов). Обязательно в сохранённом блоке; для legacy-документов отсутствующее значение заполняется нормализатором из videoId."
-    },
-    "startTime": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Секунды от начала видео. Маппится в embed-URL как параметр start={startTime}."
-    },
-    "startAt": {
-      "type": "number",
-      "minimum": 0,
-      "description": "Legacy-алиас startTime (секунды). При нормализации переносится в startTime и удаляется; при наличии обоих полей приоритет у startTime."
-    },
-    "aspectRatio": { "type": "string", "enum": ["16:9", "9:16"] },
-    "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 4000 },
-    "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 4000 },
-    "controls": { "type": "boolean", "default": true },
-    "allowFullscreen": { "type": "boolean", "default": true },
-    "embeddable": {
-      "type": "boolean",
-      "description": "Диагностический кэш, не источник истины; редактор/сохранение/публикация автоматически его не заполняют. false даёт publish-warning, но не блокирует публикацию; значение не проходит серверную проверку доступности."
-    }
-  }
+  "description": "YouTube-блок урока: общие поля данных вынесены в youtube-block-data.schema.json, блок урока дополнительно требует title и холстовые width/height.",
+  "allOf": [
+    { "$ref": "youtube-block-data.schema.json" }
+  ],
+  "required": ["url", "videoId", "title", "aspectRatio", "width", "height"]
 }

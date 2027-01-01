@@ -314,3 +314,25 @@ YouTube API в проекте нет. Если такая проверка по�
   (вычислением по URL), размеры и default-флаги;
 - явные пустые/некорректные значения не «чинятся» молча, а отклоняются
   валидацией.
+
+## YouTube-блок в конструкторе вопроса
+
+Вопрос хранит линейный `content` (без canvas-координат): элемент
+`{"type": "YOUTUBE", "data": {...}}` не содержит `position`/`x`/`y`, а
+размеры вычисляются из `aspectRatio` (`16:9` → до 720px, `9:16` → до 360px,
+`width: 100%`). Общие поля данных (`url`, `videoId`, `title`, `startTime`,
+`aspectRatio`, `controls`, `allowFullscreen`, `embeddable`) вынесены в
+`backend/src/main/resources/document-schema/youtube-block-data.schema.json`
+и переиспользуются схемами урока и вопроса
+(`question-content.schema.json`). `isPlaying` запрещён
+(`additionalProperties: false` + `YoutubeBlockValidator`) и не сериализуется.
+
+В `QuestionComposer` кнопка «Видео» открывает диалог с общим
+`YouTubeUrlField` (parse → `GET /api/youtube/verify`, loading/error), а
+редактирование блока показывает компактную инлайн-панель настроек (замена
+URL с повторным verify, `startTime`, `controls`, `allowFullscreen`). При
+`EMBED_DISABLED` блок всё равно создаётся с `embeddable: false` и
+placeholder-заглушкой, чтобы автор мог заменить ссылку. Студенческий/read-only
+рендер использует `QuestionYouTubeReadOnly` → `YouTubeReadOnlyFrame`
+(`youtube-nocookie.com`, без autoplay). В экспорт/PDF вопросный YouTube
+попадает безопасной заглушкой (иконка/название/ссылка, без iframe).

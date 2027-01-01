@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.networknt.schema.JsonSchema;
 import com.networknt.schema.JsonSchemaFactory;
+import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SpecVersion;
 import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.resource.ClasspathSchemaLoader;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,8 +26,9 @@ import java.util.Set;
 public final class DocumentSchemaValidator {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final JsonSchemaFactory FACTORY =
-            JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V7);
+    private static final JsonSchemaFactory FACTORY = JsonSchemaFactory.getInstance(
+            SpecVersion.VersionFlag.V7,
+            builder -> builder.schemaLoaders(loaders -> loaders.add(new ClasspathSchemaLoader())));
 
     private static final JsonSchema DOCUMENT_SCHEMA = load("lesson-document.json");
     private static final Map<BlockType, JsonSchema> BLOCK_SCHEMAS = loadBlockSchemas();
@@ -87,7 +90,12 @@ public final class DocumentSchemaValidator {
             if (in == null) {
                 throw new IllegalStateException("Missing document schema resource: " + resourceName);
             }
-            return FACTORY.getSchema(MAPPER.readTree(in));
+            // Keep the resource location as the schema base URI so relative
+            // $refs (e.g. youtube-block-data.schema.json) resolve from the
+            // same classpath folder.
+            return FACTORY.getSchema(
+                    SchemaLocation.of("classpath:/document-schema/" + resourceName),
+                    MAPPER.readTree(in));
         } catch (IOException e) {
             throw new IllegalStateException("Cannot load document schema resource: " + resourceName, e);
         }

@@ -28,7 +28,12 @@ import type {
 const CHOICE_LABELS: ExportChoiceLabel[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 function mapContentBlocks(
-  content: { type: string; value?: string; id?: string }[] | null | undefined,
+  content: {
+    type: string;
+    value?: string;
+    id?: string;
+    data?: { url?: string; videoId?: string; title?: string };
+  }[] | null | undefined,
   inputs?: { id: string; inputType: string; correctAnswers: string[] }[],
   audience?: ExportAudience,
 ): ExportBlockChild[] {
@@ -39,6 +44,13 @@ function mapContentBlocks(
       nodes.push({ type: 'text', text: el.value });
     } else if (el.type === 'MATH' && el.value) {
       nodes.push({ type: 'math', latex: el.value });
+    } else if (el.type === 'YOUTUBE' && el.data) {
+      nodes.push({
+        type: 'youtube',
+        url: el.data.url,
+        videoId: el.data.videoId,
+        title: el.data.title,
+      });
     } else if (el.type === 'INPUT' && el.id) {
       const inputDef = inputs?.find((inp) => inp.id === el.id);
       const expectedType = inputDef?.inputType ?? 'TEXT';

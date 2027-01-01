@@ -205,6 +205,23 @@ function renderInlineNode(node: ExportInlineNode): string {
     return `<span class="answer-blank" data-placeholder="${escapeAttr(node.inputId)}">&nbsp;</span>`;
   }
 
+  if (node.type === 'youtube') {
+    // Safe print placeholder for question content: no external iframe.
+    // The cover/title/link are emitted as static markup for HTML/PDF export.
+    const displayUrl = node.videoId
+      ? `https://www.youtube.com/watch?v=${encodeURIComponent(node.videoId)}`
+      : node.url ?? '';
+    const label = node.title || displayUrl || 'Видео';
+    const link = displayUrl && isAllowedUrlScheme(displayUrl)
+      ? `<a href="${escapeAttr(displayUrl)}">${escapeHtml(displayUrl)}</a>`
+      : '';
+    return `
+      <span class="youtube-placeholder youtube-question-placeholder">
+        <span class="youtube-icon" aria-hidden="true">🎬</span>
+        <span class="youtube-label">${escapeHtml(label)}${link ? ` — ${link}` : ''}</span>
+      </span>`;
+  }
+
   let text = escapeHtml(node.text);
 
   if (node.marks?.length) {

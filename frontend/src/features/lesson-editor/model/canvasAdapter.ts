@@ -150,6 +150,22 @@ export interface CanvasNodeData extends Record<string, unknown> {
    * measurement can never freeze an empty box under the text.
    */
   storedHeight?: number;
+  /**
+   * QUESTION_REFERENCE proportional resize commit: updates the layout
+   * overlay state in CanvasViewport (and localStorage) with the new scaled
+   * box and scale/baseWidth metadata.
+   */
+  onQuestionReferenceResize?: (commit: QuestionReferenceResizeCommit) => void;
+}
+
+export interface QuestionReferenceResizeCommit {
+  blockId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+  baseWidth: number;
 }
 
 export interface PersistentInsertion {
@@ -223,6 +239,7 @@ export function documentBlocksToCanvasNodes(
    * the stored width unchanged.
    */
   textPaneWidth: number | null = null,
+  onQuestionReferenceResize?: (commit: QuestionReferenceResizeCommit) => void,
 ): Node<CanvasNodeData>[] {
   // Pinned AUDIO blocks live in the editor-level `PinnedAudioArea` (outside
   // the ReactFlow viewport transform) and are EXCLUDED from the canvas node
@@ -308,6 +325,9 @@ export function documentBlocksToCanvasNodes(
                   blockId: block.id,
                   ...(canvasKind === 'heading' && layout?.height !== undefined
                     ? { storedHeight: layout.height }
+                    : {}),
+                  ...(canvasKind === 'question_reference' && onQuestionReferenceResize != null
+                    ? { onQuestionReferenceResize }
                     : {}),
                 },
       draggable: true,

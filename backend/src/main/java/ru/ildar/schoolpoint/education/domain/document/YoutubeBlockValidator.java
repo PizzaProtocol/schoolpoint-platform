@@ -15,6 +15,21 @@ public final class YoutubeBlockValidator implements BlockValidator {
 
     @Override
     public void validate(JsonNode data) {
+        validate(data, true, true);
+    }
+
+    /**
+     * Валидация YouTube-данных блока вопроса: у вопроса нет холстовых
+     * width/height, а title может отсутствовать (fallback на videoId).
+     */
+    public void validateQuestionData(JsonNode data) {
+        validate(data, false, false);
+    }
+
+    private void validate(JsonNode data, boolean requireTitle, boolean requireDimensions) {
+        if (data == null || !data.isObject()) {
+            throw new BlockValidationException("youtube data must be a JSON object");
+        }
         if (data.has("isPlaying")) {
             throw new BlockValidationException("youtube isPlaying is runtime UI state and must not be persisted");
         }
@@ -34,8 +49,13 @@ public final class YoutubeBlockValidator implements BlockValidator {
         }
 
         JsonNode title = data.get("title");
-        if (title == null || !title.isTextual() || title.asText().isBlank()) {
-            throw new BlockValidationException("youtube block requires a title");
+        if (requireTitle) {
+            if (title == null || !title.isTextual() || title.asText().isBlank()) {
+                throw new BlockValidationException("youtube block requires a title");
+            }
+        } else if (title != null && !title.isNull()
+                && (!title.isTextual() || title.asText().isBlank())) {
+            throw new BlockValidationException("youtube title must be a non-blank string when present");
         }
 
         JsonNode aspectRatio = data.get("aspectRatio");
@@ -44,8 +64,13 @@ public final class YoutubeBlockValidator implements BlockValidator {
             throw new BlockValidationException("youtube aspectRatio must be 16:9 or 9:16");
         }
 
-        validatePositiveNumber(data, "width");
-        validatePositiveNumber(data, "height");
+        if (requireDimensions) {
+            validateRequiredPositiveNumber(data, "width");
+            validateRequiredPositiveNumber(data, "height");
+        } else {
+            validateOptionalPositiveNumber(data, "width");
+            validateOptionalPositiveNumber(data, "height");
+        }
 
         JsonNode startTime = data.get("startTime");
         if (startTime != null && !startTime.isNull()) {
@@ -60,10 +85,20 @@ public final class YoutubeBlockValidator implements BlockValidator {
         validateOptionalBoolean(data, "embeddable");
     }
 
-    private static void validatePositiveNumber(JsonNode data, String field) {
+    private static void validateRequiredPositiveNumber(JsonNode data, String field) {
         JsonNode value = data.get(field);
         if (value == null || !value.isNumber() || !Double.isFinite(value.asDouble())
                 || value.asDouble() <= 0) {
+            throw new BlockValidationException("youtube " + field + " must be a positive number");
+        }
+    }
+
+    private static void validateOptionalPositiveNumber(JsonNode data, String field) {
+        JsonNode value = data.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isNumber() || !Double.isFinite(value.asDouble()) || value.asDouble() <= 0) {
             throw new BlockValidationException("youtube " + field + " must be a positive number");
         }
     }

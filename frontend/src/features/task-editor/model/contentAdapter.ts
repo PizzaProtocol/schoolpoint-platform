@@ -179,9 +179,9 @@ export function deserializeContentToDocument(
 
   const inputs = content.inputs || [];
   const inputMap = new Map(inputs.map((inp) => [inp.id, inp]));
-  const hasLegacyInput = content.content.some((el: any) => el.type === 'INPUT');
+  const hasLegacyInput = content.content.some((el) => el.type === 'INPUT');
 
-  let nodes: TaskNode[] = [];
+  let nodes: TaskNode[];
 
   if (hasLegacyInput) {
     // Legacy migration rule: merge all TEXT + INPUT into a single TEXT node,
@@ -200,7 +200,7 @@ export function deserializeContentToDocument(
           position: el.position || { x: 0, y: 120 + index * 160 },
           data: { value: el.value || '' },
         } as TaskNode);
-      } else if ((el as { type: string; id?: string }).type === 'INPUT') {
+      } else if (el.type === 'INPUT') {
         const inputNodeId = el.id ?? `input_${index + 1}`;
         const inputDef = inputMap.get(inputNodeId);
         const inlineAnswer: InlineNode = {
@@ -232,7 +232,7 @@ export function deserializeContentToDocument(
 
     nodes = [migratedTextNode, ...mathNodes];
   } else {
-    nodes = content.content.map((el, index) => {
+    nodes = content.content.flatMap((el, index): TaskNode[] => {
       const defaultPos = {
         x: el.type === 'MATH' ? 0 : 100,
         y: 120 + index * 160,
@@ -246,7 +246,7 @@ export function deserializeContentToDocument(
         const pEl = doc.querySelector('p[data-parent-question-id]');
         const extractedParentId = pEl ? pEl.getAttribute('data-parent-question-id') : undefined;
 
-        return {
+        return [{
           id: el.id,
           type: 'TEXT',
           position,
@@ -254,21 +254,22 @@ export function deserializeContentToDocument(
             children: sanitizeParagraphsWithInlineAnswers(parsedChildren),
             parentQuestionId: extractedParentId || undefined,
           },
-        } as TaskNode;
+        } as TaskNode];
       }
 
       if (el.type === 'MATH') {
-        return {
+        return [{
           id: el.id,
           type: 'MATH',
           position,
           data: {
             value: el.value || '',
           },
-        } as TaskNode;
+        } as TaskNode];
       }
 
-      return el as TaskNode;
+      // Unsupported content elements (e.g. YOUTUBE) are skipped by TaskEditor.
+      return [];
     });
   }
 

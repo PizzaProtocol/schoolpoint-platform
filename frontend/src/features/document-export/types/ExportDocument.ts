@@ -47,7 +47,19 @@ export interface ExportInputInlineNode {
   correctAnswer?: string;
 }
 
-export type ExportInlineNode = ExportTextNode | ExportLinkNode | ExportMathInlineNode | ExportInputInlineNode;
+export interface ExportYoutubeInlineNode {
+  type: 'youtube';
+  url?: string;
+  videoId?: string;
+  title?: string;
+}
+
+export type ExportInlineNode =
+  | ExportTextNode
+  | ExportLinkNode
+  | ExportMathInlineNode
+  | ExportInputInlineNode
+  | ExportYoutubeInlineNode;
 
 export interface ExportParagraph {
   type: 'paragraph';

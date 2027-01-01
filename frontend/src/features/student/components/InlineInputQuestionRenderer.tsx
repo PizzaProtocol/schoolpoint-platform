@@ -7,6 +7,7 @@ import type {
   StudentInputDefinition,
 } from '../types/StudentQuestion';
 import { InlineInput } from './InlineInput';
+import { QuestionYouTubeReadOnly } from '@/shared/youtube/QuestionYouTubeReadOnly';
 
 interface InlineInputQuestionRendererProps {
   content: StudentContentElement[];
@@ -94,6 +95,18 @@ export const InlineInputQuestionRenderer: React.FC<InlineInputQuestionRendererPr
               appearance={inputAppearance}
               className={inputClassName}
             />
+          );
+        }
+
+        if (element.type === 'YOUTUBE' && element.data) {
+          return (
+            <Box
+              key={`youtube-${index}`}
+              data-testid="question-youtube-content"
+              sx={{ my: 1.5, lineHeight: 1.5 }}
+            >
+              <QuestionYouTubeReadOnly data={element.data} />
+            </Box>
           );
         }
 

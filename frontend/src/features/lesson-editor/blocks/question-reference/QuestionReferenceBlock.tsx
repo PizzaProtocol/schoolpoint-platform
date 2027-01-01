@@ -52,6 +52,7 @@ import type { InputCheckResult } from '@/features/question-player/lib/answerChec
 import { resolveFeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
 import type { FeedbackVisibility } from '@/features/question-player/lib/answerFeedback';
 import { InlineInputQuestionRenderer } from '../../../student/components/InlineInputQuestionRenderer';
+import { QuestionYouTubeReadOnly } from '@/shared/youtube/QuestionYouTubeReadOnly';
 import { LocalCheckFeedback } from './LocalCheckFeedback';
 import type { LocalCheckDetail } from './LocalCheckFeedback';
 
@@ -141,6 +142,13 @@ function QuestionDisplay({
       {parts.map((part, i) => {
         if (part.kind === 'blank') return <QuestionBlank key={i} />;
         if (part.kind === 'math') return <QuestionText key={i} text={`$${part.latex}$`} />;
+        if (part.kind === 'youtube') {
+          return (
+            <Box key={i} sx={{ my: 1.5, maxWidth: 640 }}>
+              <QuestionYouTubeReadOnly data={part.data} />
+            </Box>
+          );
+        }
         return <QuestionText key={i} text={part.text} />;
       })}
     </>
@@ -221,6 +229,7 @@ function QuestionCardShell({
   onMoveToTop,
   metadata,
   availableWidth,
+  widthOverride,
   children,
 }: {
   blockId: string;
@@ -233,12 +242,18 @@ function QuestionCardShell({
   metadata?: ReactNode;
   /** Canvas working-area width in flow units, or `null` outside the canvas. */
   availableWidth?: number | null;
+  /** Locked unscaled card width when the canvas card is proportionally scaled. */
+  widthOverride?: number | null;
   children: ReactNode;
 }): ReactNode {
   // The working area, capped to the comfortable measure; on a narrow pane the
   // card shrinks to the available width (its own padding/border are inside it).
   const cardWidth =
-    availableWidth != null ? Math.min(QUESTION_CARD_MAX_WIDTH, availableWidth) : null;
+    widthOverride != null && Number.isFinite(widthOverride) && widthOverride > 0
+      ? widthOverride
+      : availableWidth != null
+        ? Math.min(QUESTION_CARD_MAX_WIDTH, availableWidth)
+        : null;
   return (
     <Box
       data-testid="question-card"
@@ -729,11 +744,14 @@ export interface QuestionReferenceCardProps {
    * «не завершено» (fail-closed).
    */
   assignmentCompleted?: boolean;
+  /** Unscaled base width when the card is proportionally scaled on the canvas. */
+  widthOverride?: number | null;
 }
 
 export function QuestionReferenceCard({
   block,
   assignmentCompleted = false,
+  widthOverride,
 }: QuestionReferenceCardProps): ReactNode {
   const theme = useTheme();
   const { data: question, isLoading, error } = useQuestion(block.data.questionId);
@@ -1010,8 +1028,8 @@ export function QuestionReferenceCard({
         sx={{
           display: 'flex',
           flexDirection: 'column',
-          minWidth: 260,
-          width: 'min(640px, 92vw)',
+          minWidth: widthOverride != null ? Math.min(260, widthOverride) : 260,
+          width: widthOverride != null ? widthOverride : 'min(640px, 92vw)',
           maxWidth: 'none',
           p: '24px',
           borderRadius: '12px',
@@ -1220,6 +1238,7 @@ export function QuestionReferenceCard({
         onMoveToTop={handleMoveToTop}
         metadata={metadata}
         availableWidth={availableWidth}
+        widthOverride={widthOverride}
       >
         <LocalAnswerDraft
           content={contentElements}
@@ -1245,6 +1264,7 @@ export function QuestionReferenceCard({
       onMoveToTop={handleMoveToTop}
       metadata={metadata}
       availableWidth={availableWidth}
+      widthOverride={widthOverride}
     >
       <Typography component="div" sx={questionBodySx}>
         <QuestionDisplay version={version} />

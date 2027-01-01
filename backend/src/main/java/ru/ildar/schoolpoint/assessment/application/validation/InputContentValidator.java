@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -16,6 +17,8 @@ import ru.ildar.schoolpoint.assessment.application.dto.input.InputQuestionConten
 import ru.ildar.schoolpoint.assessment.domain.EvaluationMode;
 import ru.ildar.schoolpoint.assessment.domain.InputType;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
+import ru.ildar.schoolpoint.education.domain.document.BlockValidationException;
+import ru.ildar.schoolpoint.education.domain.document.YoutubeBlockValidator;
 
 /**
  * Единственный источник структурной валидации контента INPUT-вопроса.
@@ -45,6 +48,8 @@ public class InputContentValidator {
     private static final String ELEMENT_TYPE_TEXT = "TEXT";
     private static final String ELEMENT_TYPE_INPUT = "INPUT";
     private static final String ELEMENT_TYPE_MATH = "MATH";
+    private static final String ELEMENT_TYPE_YOUTUBE = "YOUTUBE";
+    private static final YoutubeBlockValidator YOUTUBE_VALIDATOR = new YoutubeBlockValidator();
 
     public void validate(InputQuestionContent content) {
         validate(content, false);
@@ -61,6 +66,8 @@ public class InputContentValidator {
         if (content == null) {
             throw new BusinessException("INPUT question must have content");
         }
+        QuestionContentSchemaValidator.validate(content);
+        validateYoutubeElements(content.content());
         if (content.content() == null || content.content().isEmpty()) {
             if (isDraft && isEmptyContent(content)) {
                 log.info("[TaskEditor][InputValidator] EMPTY DRAFT ALLOWED — content is empty");
@@ -72,8 +79,9 @@ public class InputContentValidator {
         if (content.inputs() == null || content.inputs().isEmpty()) {
             boolean hasInputElements = content.content().stream()
                     .anyMatch(e -> ELEMENT_TYPE_INPUT.equals(e.type()));
-            if (isDraft && !hasInputElements) {
-                log.info("[TaskEditor][InputValidator] DRAFT WITHOUT INPUTS ALLOWED — text-only content with {} elements", content.content().size());
+            if (isDraft) {
+                log.info("[TaskEditor][InputValidator] DRAFT WITHOUT DEFINITIONS ALLOWED — content.size={} hasInputElements={}",
+                        content.content().size(), hasInputElements);
                 return;
             }
             log.warn("[TaskEditor][InputValidator] EMPTY INPUTS — content.size={} inputs={}", content.content().size(), content.inputs());
@@ -105,6 +113,32 @@ public class InputContentValidator {
         boolean isContentEmpty = content.content() == null || content.content().isEmpty();
         boolean isInputsEmpty = content.inputs() == null || content.inputs().isEmpty();
         return isContentEmpty && isInputsEmpty;
+    }
+
+    private void validateYoutubeElements(List<InputContentElement> elements) {
+        if (elements == null) {
+            return;
+        }
+        for (InputContentElement element : elements) {
+            if (ELEMENT_TYPE_YOUTUBE.equals(element.type())) {
+                validateYoutubeElement(element);
+            }
+        }
+    }
+
+    private void validateYoutubeElement(InputContentElement element) {
+        if (element.position() != null) {
+            throw new BusinessException("YOUTUBE content element must not have position/x/y");
+        }
+        JsonNode data = element.data();
+        if (data == null || !data.isObject()) {
+            throw new BusinessException("YOUTUBE content element must have a data object");
+        }
+        try {
+            YOUTUBE_VALIDATOR.validateQuestionData(data);
+        } catch (BlockValidationException e) {
+            throw new BusinessException("Invalid YOUTUBE content element: " + e.getMessage(), e);
+        }
     }
 
     private List<String> validateElements(List<InputContentElement> elements) {
@@ -143,8 +177,9 @@ public class InputContentValidator {
                         throw new BusinessException("Duplicate input id in content: " + element.id());
                     }
                 }
+                case ELEMENT_TYPE_YOUTUBE -> validateYoutubeElement(element);
                 default -> throw new BusinessException(
-                        "Invalid content element type: " + element.type() + ". Allowed: TEXT, INPUT, MATH");
+                        "Invalid content element type: " + element.type() + ". Allowed: TEXT, INPUT, MATH, YOUTUBE");
             }
         }
 

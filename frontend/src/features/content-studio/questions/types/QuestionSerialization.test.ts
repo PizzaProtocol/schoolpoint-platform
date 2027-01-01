@@ -37,6 +37,85 @@ function defaultSettings(): PlaceholderSettings {
    A. FILL_GAPS + TEXT
    ═══════════════════════════════════════════════════════════════════════════ */
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   YOUTUBE question block serialization (linear flow, no position/isPlaying)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+describe('YOUTUBE question content serialization', () => {
+  const youtubeData = {
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    videoId: 'dQw4w9WgXcQ',
+    title: 'Учебное видео',
+    startTime: 42,
+    aspectRatio: '16:9' as const,
+    controls: false,
+    allowFullscreen: true,
+  };
+  const youtubeBlock: ContentBlock = {
+    type: 'YOUTUBE',
+    id: 'yt-block-1',
+    data: youtubeData,
+  };
+
+  it('serializes YOUTUBE as data element without id/position and keeps TEXT/INPUT order', () => {
+    const result = serializeContentBlocks([
+      makeTextBlock('Посмотрите: '),
+      youtubeBlock,
+      makePlaceholder('input_1', 'TEXT'),
+      makeTextBlock('.'),
+    ]);
+
+    expect(result.content[0]).toEqual({ type: 'TEXT', value: 'Посмотрите: ' });
+    expect(result.content[1]).toEqual({ type: 'YOUTUBE', data: youtubeData });
+    expect(result.content[1]).not.toHaveProperty('position');
+    expect(result.content[1]).not.toHaveProperty('id');
+    expect(result.content[2]).toEqual({ type: 'INPUT', id: 'input_1' });
+    expect(result.content[3]).toEqual({ type: 'TEXT', value: '.' });
+  });
+
+  it('deserializes YOUTUBE and ignores runtime isPlaying/position', () => {
+    const content = {
+      content: [
+        {
+          type: 'YOUTUBE',
+          position: { x: 10, y: 20 },
+          data: { ...youtubeData, isPlaying: true, position: { x: 1, y: 2 } },
+        },
+      ],
+      inputs: [],
+    } as unknown as InputQuestionContent;
+
+    const restored = deserializeContentBlocks(content);
+    expect(restored).toHaveLength(1);
+    const block = restored[0] as { type: string; id: string; data: Record<string, unknown> };
+    expect(block.type).toBe('YOUTUBE');
+    expect(block.id).toBeTruthy();
+    expect(block.data).toEqual(youtubeData);
+    expect(block.data).not.toHaveProperty('isPlaying');
+    expect(block.data).not.toHaveProperty('position');
+  });
+
+  it('falls back to videoId for missing title and rejects malformed youtube data on load', () => {
+    const restored = deserializeContentBlocks({
+      content: [
+        {
+          type: 'YOUTUBE',
+          data: {
+            url: 'https://youtu.be/dQw4w9WgXcQ',
+            videoId: 'dQw4w9WgXcQ',
+            aspectRatio: '16:9',
+          },
+        },
+        { type: 'YOUTUBE', data: { url: '', videoId: '' } },
+      ],
+      inputs: [],
+    } as unknown as InputQuestionContent);
+
+    expect(restored).toHaveLength(1);
+    expect((restored[0] as { data: { title: string } }).data.title).toBe('dQw4w9WgXcQ');
+  });
+});
+
 describe('FILL_GAPS + TEXT serialization', () => {
   it('serializes content block as INPUT with inputType TEXT', () => {
     const blocks: ContentBlock[] = [makeTextBlock('Answer: '), makePlaceholder('gap_1', 'TEXT')];

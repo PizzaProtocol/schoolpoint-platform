@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Question Content",
+  "description": "Линейный контент вопроса. YOUTUBE-блок хранит data без position/x/y; общие поля данных — в youtube-block-data.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["content"],
+  "properties": {
+    "content": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/contentElement" }
+    },
+    "inputs": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "definitions": {
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "contentElement": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "value"],
+          "properties": {
+            "type": { "const": "TEXT" },
+            "value": { "type": "string" },
+            "id": { "type": "string" },
+            "position": { "$ref": "#/definitions/position" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "value"],
+          "properties": {
+            "type": { "const": "MATH" },
+            "value": { "type": "string" },
+            "id": { "type": "string" },
+            "position": { "$ref": "#/definitions/position" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": { "const": "INPUT" },
+            "id": { "type": "string", "minLength": 1 },
+            "position": { "$ref": "#/definitions/position" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "data"],
+          "properties": {
+            "type": { "const": "YOUTUBE" },
+            "data": { "$ref": "youtube-block-data.schema.json" }
+          }
+        }
+      ]
+    }
+  }
+}

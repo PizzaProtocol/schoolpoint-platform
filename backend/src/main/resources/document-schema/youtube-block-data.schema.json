@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "YouTube Block Data",
+  "description": "Общие данные YouTube-блока для урока и вопроса. isPlaying — runtime UI-состояние и в данных не хранится. width/height используются холстовым блоком урока; вопрос хранит только aspectRatio и вычисляет размеры на клиенте.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["url", "videoId", "aspectRatio"],
+  "properties": {
+    "url": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^https?://" },
+    "videoId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{5,20}$" },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Отображаемое название YouTube-видео (до 255 символов). Для вопроса допускается отсутствие — клиент/нормализатор использует fallback videoId; явное пустое/null значение отклоняется."
+    },
+    "startTime": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Секунды от начала видео. Маппится в embed-URL как параметр start={startTime}."
+    },
+    "startAt": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Legacy-алиас startTime (секунды). При нормализации переносится в startTime и удаляется; при наличии обоих полей приоритет у startTime."
+    },
+    "aspectRatio": { "type": "string", "enum": ["16:9", "9:16"] },
+    "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 4000 },
+    "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 4000 },
+    "controls": { "type": "boolean", "default": true },
+    "allowFullscreen": { "type": "boolean", "default": true },
+    "embeddable": {
+      "type": "boolean",
+      "description": "Диагностический кэш, не источник истины; false даёт publish-warning/заглушку, но не блокирует сохранение или публикацию."
+    }
+  }
+}

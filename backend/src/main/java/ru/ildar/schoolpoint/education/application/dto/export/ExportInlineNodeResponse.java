@@ -12,7 +12,8 @@ import java.util.List;
         @JsonSubTypes.Type(value = ExportInlineNodeResponse.ExportLinkInline.class, name = "link"),
         @JsonSubTypes.Type(value = ExportInlineNodeResponse.ExportMathInline.class, name = "math"),
         @JsonSubTypes.Type(value = ExportInlineNodeResponse.ExportHighlightInline.class, name = "highlight"),
-        @JsonSubTypes.Type(value = ExportInlineNodeResponse.ExportInputInline.class, name = "input")
+        @JsonSubTypes.Type(value = ExportInlineNodeResponse.ExportInputInline.class, name = "input"),
+        @JsonSubTypes.Type(value = ExportInlineNodeResponse.ExportYoutubeInline.class, name = "youtube")
 })
 public sealed interface ExportInlineNodeResponse {
 
@@ -88,6 +89,25 @@ public sealed interface ExportInlineNodeResponse {
         public ExportInputInline(String inputId, String expectedType, String correctAnswer) {
             this("input", inputId, expectedType, correctAnswer);
         }
+    }
+
+    /**
+     * Safe print placeholder for a YouTube block in a question (no iframe;
+     * the HTML/PDF renderer prints title + link/cover placeholder).
+     */
+    record ExportYoutubeInline(
+            String type,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String url,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String videoId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String title
+    ) implements ExportInlineNodeResponse {
+        public ExportYoutubeInline(String url, String videoId, String title) {
+            this("youtube", url, videoId, title);
+        }
+    }
+
+    static ExportInlineNodeResponse youtube(String url, String videoId, String title) {
+        return new ExportYoutubeInline(url, videoId, title);
     }
 
     static ExportInlineNodeResponse text(String text) {

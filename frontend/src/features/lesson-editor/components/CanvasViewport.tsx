@@ -165,6 +165,8 @@ interface BlockClipboardEntry {
   block: LessonBlock;
   width?: number;
   height?: number;
+  scale?: number;
+  baseWidth?: number;
 }
 
 /**
@@ -473,6 +475,7 @@ export function deriveStableNodes(
   audioFlowWidthValue: number | null = null,
   expandedBlockId: string | null = null,
   textPaneWidth: number | null = null,
+  onQuestionReferenceResize?: (commit: import('../model/canvasAdapter').QuestionReferenceResizeCommit) => void,
 ): Node[] {
   const prevById = new Map(prev.map((node) => [node.id, node]));
   const selected = new Set(selectedIds);
@@ -484,6 +487,7 @@ export function deriveStableNodes(
     undefined,
     audioFlowWidthValue,
     textPaneWidth,
+    onQuestionReferenceResize,
   );
   for (const node of projected) {
     // While a MATH node is being edited (LaTeX editor), node drag is disabled
@@ -688,6 +692,37 @@ function CanvasContent(): ReactNode {
   useEffect(() => {
     layoutsRef.current = layouts;
   }, [layouts]);
+  const lessonIdRef = useRef(lessonId);
+  useEffect(() => {
+    lessonIdRef.current = lessonId;
+  }, [lessonId]);
+
+  /**
+   * QUESTION_REFERENCE proportional resize commit (from the node's custom
+   * corner handle). Updates both the live layout state (so projection,
+   * copy/paste and persistence see the scaled box) and localStorage.
+   */
+  const handleQuestionReferenceResizeCommit = useCallback(
+    (commit: import('../model/canvasAdapter').QuestionReferenceResizeCommit) => {
+      const current = layoutsRef.current.get(commit.blockId);
+      const next: BlockLayout = {
+        ...(current ?? { x: commit.x, y: commit.y }),
+        x: commit.x,
+        y: commit.y,
+        width: commit.width,
+        height: commit.height,
+        scale: commit.scale,
+        baseWidth: commit.baseWidth,
+      };
+      saveBlockLayout(lessonIdRef.current, commit.blockId, next);
+      setLayouts((prev) => {
+        const map = new Map(prev);
+        map.set(commit.blockId, next);
+        return map;
+      });
+    },
+    [],
+  );
   /**
    * Last known rendered footprint per block (flow units) — the geometry cache
    * that survives React Flow's measurement drop (see `measureBlock`).
@@ -1478,6 +1513,7 @@ function CanvasContent(): ReactNode {
       derivedAudioWidth,
       lockBlockId,
       paneWidth,
+      handleQuestionReferenceResizeCommit,
     );
 
     // RF-fresh selection merge (Maximum-update-depth fix, part 2): when
@@ -1557,6 +1593,7 @@ function CanvasContent(): ReactNode {
     storeApi,
     derivedAudioWidth,
     paneWidth,
+    handleQuestionReferenceResizeCommit,
   ]);
 
   /**
@@ -2197,6 +2234,8 @@ function CanvasContent(): ReactNode {
             block: cloneBlock(block),
             ...(layout?.width !== undefined && { width: layout.width }),
             ...(layout?.height !== undefined && { height: layout.height }),
+            ...(layout?.scale !== undefined && { scale: layout.scale }),
+            ...(layout?.baseWidth !== undefined && { baseWidth: layout.baseWidth }),
           });
         }
         if (entries.length > 0) {
@@ -2251,6 +2290,8 @@ function CanvasContent(): ReactNode {
               y: copy.position.y,
               ...(copiedWidth !== undefined && { width: copiedWidth }),
               ...(entry.height !== undefined && { height: entry.height }),
+              ...(entry.scale !== undefined && { scale: entry.scale }),
+              ...(entry.baseWidth !== undefined && { baseWidth: entry.baseWidth }),
             },
           ]);
         }
@@ -2803,6 +2844,8 @@ function CanvasContent(): ReactNode {
             y: flowPos.y,
             ...(existing?.width !== undefined && { width: existing.width }),
             ...(existing?.height !== undefined && { height: existing.height }),
+            ...(existing?.scale !== undefined && { scale: existing.scale }),
+            ...(existing?.baseWidth !== undefined && { baseWidth: existing.baseWidth }),
             insertion,
           });
           return next;
@@ -2815,6 +2858,8 @@ function CanvasContent(): ReactNode {
           y: flowPos.y,
           ...(existingLayout?.width !== undefined && { width: existingLayout.width }),
           ...(existingLayout?.height !== undefined && { height: existingLayout.height }),
+          ...(existingLayout?.scale !== undefined && { scale: existingLayout.scale }),
+          ...(existingLayout?.baseWidth !== undefined && { baseWidth: existingLayout.baseWidth }),
           insertion,
         });
 
@@ -2963,6 +3008,8 @@ function CanvasContent(): ReactNode {
               y: drop.y,
               ...(copiedWidth !== undefined && { width: copiedWidth }),
               ...(sourceLayout?.height !== undefined && { height: sourceLayout.height }),
+              ...(sourceLayout?.scale !== undefined && { scale: sourceLayout.scale }),
+              ...(sourceLayout?.baseWidth !== undefined && { baseWidth: sourceLayout.baseWidth }),
             },
           ]);
         }
@@ -2994,6 +3041,8 @@ function CanvasContent(): ReactNode {
           y: fp.y,
           ...(existing?.width !== undefined && { width: existing.width }),
           ...(existing?.height !== undefined && { height: existing.height }),
+          ...(existing?.scale !== undefined && { scale: existing.scale }),
+          ...(existing?.baseWidth !== undefined && { baseWidth: existing.baseWidth }),
         });
       }
 
@@ -3012,6 +3061,8 @@ function CanvasContent(): ReactNode {
             y: fp.y,
             ...(existing?.width !== undefined && { width: existing.width }),
             ...(existing?.height !== undefined && { height: existing.height }),
+            ...(existing?.scale !== undefined && { scale: existing.scale }),
+            ...(existing?.baseWidth !== undefined && { baseWidth: existing.baseWidth }),
           });
         }
         return next;

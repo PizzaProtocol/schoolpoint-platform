@@ -145,6 +145,7 @@ export function buildQuestionText(blocks: ContentBlock[]): string {
       if (b.type === 'math') return `$${b.latex}$`;
       if (b.type === 'answer_placeholder') return `[${b.id}]`;
       if (b.type === 'image') return b.caption ?? '';
+      if (b.type === 'YOUTUBE') return b.data.url || b.data.title || b.data.videoId;
       return '';
     })
     .join(' ')

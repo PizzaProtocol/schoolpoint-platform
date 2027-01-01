@@ -1,5 +1,19 @@
-import { useState, useEffect, useCallback, useMemo, useRef, forwardRef, useImperativeHandle, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, forwardRef, useImperativeHandle, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   Button, TextField, MenuItem, Box, Typography,
@@ -13,10 +27,14 @@ import {
   ExpandMore as ExpandMoreIcon,
   ExpandLess as ExpandLessIcon,
   ArrowBack as ArrowBackIcon,
+  ArrowUpward as ArrowUpwardIcon,
+  ArrowDownward as ArrowDownwardIcon,
+  DragIndicator as DragIndicatorIcon,
 } from '@mui/icons-material';
 import {
   Add as AddIcon, Delete as DeleteIcon,
   Code as MathIcon, Image as ImageIcon, Title as TextIcon,
+  SmartDisplay as YouTubeIcon,
   CheckBoxOutlineBlank as PlaceholderIcon, Visibility as PreviewOnIcon,
   VisibilityOff as PreviewOffIcon, RadioButtonChecked as RadioIcon,
   CheckBox as CheckboxIcon, Undo as UndoIcon, Redo as RedoIcon,
@@ -54,16 +72,28 @@ import type {
   QuestionType, QuestionResponse,
   CreateQuestionRequest, UpdateQuestionRequest,
   ContentBlock, TextContentBlock, AnswerPlaceholderContentBlock, ChoiceOption,
-  PlaceholderSettings, AnswerFeedbackMode,
+  PlaceholderSettings, AnswerFeedbackMode, YoutubeBlockData,
 } from '../../questions/types/Question';
 import {
   deserializeContentBlocks, deserializeChoiceOptions,
+  createYoutubeContentBlock,
   extractPlaceholderSettingsFromInputs,
   isChoiceType,
 } from '../../questions/types/Question';
+import { QuestionYouTubeBlock } from './youtube/QuestionYouTubeBlock';
+import { QuestionYouTubeAddDialog } from './youtube/QuestionYouTubeAddDialog';
 import { DIRECT_ANSWER_TYPES, isDirectAnswerType, isCanvasConditionType, buildQuestionPayloadFields, buildQuestionText, type QuestionPayloadFields } from './questionPayload';
 import { makeGap } from './makeGap';
 import { FillGapsInlineEditor, type FillGapsInlineEditorHandle } from './FillGapsInlineEditor';
+import {
+  moveBlock as moveBlockInList,
+  moveFlowSegment,
+  reorderBlocks,
+  splitBlockFlow,
+  type BlockFlowSegment,
+  type BlockMoveDirection,
+} from './blockOrder';
+export { moveBlock, reorderBlocks } from './blockOrder';
 import { SentenceBuilderEditor } from './SentenceBuilderEditor';
 import { PointsField, parsePointsInput, POINTS_FIELD_ERROR } from './PointsField';
 import type { SentenceToken } from '../../questions/types/Question';
@@ -744,13 +774,15 @@ interface MathSuggestion {
 
 interface BlockEditorProps {
   block: ContentBlock;
-  index: number;
-  total: number;
   questionType: QuestionType;
   onChange: (id: string, block: ContentBlock) => void;
   onRemove: (id: string) => void;
-  onMoveToTop: (blockId: string) => void;
+  onMoveUp: (blockId: string) => void;
   onMoveDown: (id: string) => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  dragHandleProps?: DragHandleProps;
+  isDragging?: boolean;
   isMathFocused: boolean;
   onFocusMathBlock: (id: string) => void;
   onBlurMathBlock: () => void;
@@ -775,8 +807,135 @@ interface BlockEditorProps {
   onMathEvaluationReset?: (blockId: string) => void;
 }
 
+type DragHandleProps = Record<string, unknown>;
+
+/**
+ * Sortable wrapper for one condition block/segment. Drag listeners are bound
+ * ONLY to the explicit handle inside the left gutter, never to the block body,
+ * so iframe/play/cover/gap-input clicks remain untouched.
+ */
+function SortableBlockRow({
+  id,
+  disabled = false,
+  children,
+}: {
+  id: string;
+  disabled?: boolean;
+  children: (state: { dragHandleProps: DragHandleProps; isDragging: boolean }) => ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled,
+  });
+  const style: CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    position: 'relative',
+    zIndex: isDragging ? 2 : undefined,
+  };
+  const dragHandleProps: DragHandleProps = {
+    ...attributes,
+    ...(listeners ?? {}),
+  };
+
+  return (
+    <Box ref={setNodeRef} style={style} data-sortable-id={id}>
+      {children({ dragHandleProps, isDragging })}
+    </Box>
+  );
+}
+
+function BlockOrderControls({
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
+  dragHandleProps,
+  isDragging = false,
+  testIdPrefix,
+}: {
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  dragHandleProps?: DragHandleProps;
+  isDragging?: boolean;
+  testIdPrefix?: string;
+}) {
+  return (
+    <Box
+      data-testid={testIdPrefix ? `${testIdPrefix}-gutter` : undefined}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        pt: 0.5,
+        gap: 0.25,
+        flexShrink: 0,
+      }}
+    >
+      {dragHandleProps && (
+        <Box
+          component="span"
+          {...dragHandleProps}
+          role="button"
+          aria-label="Перетащить блок"
+          title="Перетащить блок"
+          data-testid={testIdPrefix ? `${testIdPrefix}-drag-handle` : undefined}
+          className="content-block-drag-handle"
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            p: 0.25,
+            borderRadius: 1,
+            cursor: isDragging ? 'grabbing' : 'grab',
+            color: isDragging ? '#F8FAFC' : 'rgba(148,163,184,0.9)',
+            opacity: isDragging ? 1 : 0,
+            transition: 'opacity 120ms ease, color 120ms ease, background-color 120ms ease',
+            touchAction: 'none',
+            userSelect: 'none',
+            '@media (hover: none)': { opacity: 1 },
+            '&:hover': { color: '#F8FAFC', opacity: 1, bgcolor: 'rgba(148,163,184,0.14)' },
+            '&:focus-visible': { color: '#F8FAFC', opacity: 1, outline: '1px solid #10B981' },
+          }}
+        >
+          <DragIndicatorIcon fontSize="small" aria-hidden="true" />
+        </Box>
+      )}
+      <IconButton
+        type="button"
+        size="small"
+        aria-label="Переместить блок вверх"
+        title="Переместить вверх"
+        data-testid={testIdPrefix ? `${testIdPrefix}-move-up` : undefined}
+        disabled={!canMoveUp}
+        onClick={onMoveUp}
+        sx={{ p: 0.15, color: S.textMuted, '&:hover': { color: S.textPrimary } }}
+      >
+        <ArrowUpwardIcon sx={{ fontSize: 15 }} aria-hidden="true" />
+      </IconButton>
+      <IconButton
+        type="button"
+        size="small"
+        aria-label="Переместить блок вниз"
+        title="Переместить вниз"
+        data-testid={testIdPrefix ? `${testIdPrefix}-move-down` : undefined}
+        disabled={!canMoveDown}
+        onClick={onMoveDown}
+        sx={{ p: 0.15, color: S.textMuted, '&:hover': { color: S.textPrimary } }}
+      >
+        <ArrowDownwardIcon sx={{ fontSize: 15 }} aria-hidden="true" />
+      </IconButton>
+    </Box>
+  );
+}
+
 const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
-  block, index, total, questionType, onChange, onRemove, onMoveToTop, onMoveDown,
+  block, questionType, onChange, onRemove, onMoveUp, onMoveDown,
+  canMoveUp = false, canMoveDown = false,
+  dragHandleProps, isDragging = false,
   isMathFocused, onFocusMathBlock, onBlurMathBlock,
   focusedPlaceholderId, onFocusPlaceholder, readOnly,
   onTextSelection, placeholderIndex, onMathAnalysisChange, onMathEvaluationReset,
@@ -1034,6 +1193,8 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
 
   return (
     <Box
+      data-block-id={block.id}
+      data-block-type={block.type}
       sx={{
         display: 'flex',
         alignItems: 'flex-start',
@@ -1045,17 +1206,21 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
         bgcolor: S.bgSecondary,
         transition: 'border-color 200ms ease',
         '&:hover': { borderColor: S.borderStrong },
+        '&:hover .content-block-drag-handle, &:focus-within .content-block-drag-handle': {
+          opacity: 1,
+        },
       }}
     >
       {!readOnly && (
-        <Box sx={{ display: 'flex', flexDirection: 'column', pt: 0.5, gap: 0.25 }}>
-          <IconButton size="small" onClick={() => onMoveToTop(block.id)} sx={{ p: 0 }}>
-            <Typography variant="caption" sx={{ fontSize: 10, color: S.textMuted }}>▲</Typography>
-          </IconButton>
-          <IconButton size="small" disabled={index === total - 1} onClick={() => onMoveDown(block.id)} sx={{ p: 0 }}>
-            <Typography variant="caption" sx={{ fontSize: 10, color: S.textMuted }}>▼</Typography>
-          </IconButton>
-        </Box>
+        <BlockOrderControls
+          canMoveUp={canMoveUp}
+          canMoveDown={canMoveDown}
+          onMoveUp={() => onMoveUp(block.id)}
+          onMoveDown={() => onMoveDown(block.id)}
+          dragHandleProps={dragHandleProps}
+          isDragging={isDragging}
+          testIdPrefix={`block-order-${block.id}`}
+        />
       )}
 
       <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -1296,6 +1461,15 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
           </Box>
         )}
 
+        {/* ── YOUTUBE Block ── */}
+        {block.type === 'YOUTUBE' && (
+          <QuestionYouTubeBlock
+            block={block}
+            readOnly={readOnly}
+            onChange={onChange}
+          />
+        )}
+
         {/* ── IMAGE Block ── */}
         {block.type === 'image' && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -1322,6 +1496,7 @@ const BlockEditor = forwardRef<MathBlockHandle, BlockEditorProps>(({
         <IconButton
           size="small"
           color="error"
+          aria-label="Удалить блок"
           onClick={(e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -1776,6 +1951,37 @@ export const MathAnswerAssist: React.FC<{
 
 const FILL_GAPS_ALLOWED_TYPES: ReadonlySet<AnswerPlaceholderContentBlock['expectedType']> = new Set(['TEXT', 'NUMBER', 'DECIMAL']);
 
+/**
+ * Neutral media blocks in FILL_GAPS. Like IMAGE, YOUTUBE is a media block of
+ * the condition: it never participates in gap markers/counting, selection or
+ * answerPanel state. It must not enter `FillGapsInlineEditor` (its DOM only
+ * represents text/gaps/math), otherwise adding/removing media changes the
+ * rich-text structure key, recreates the inline editor and gets dropped on
+ * the next `onInput`.
+ */
+const FILL_GAPS_NEUTRAL_MEDIA_TYPES: ReadonlySet<ContentBlock['type']> = new Set(['YOUTUBE', 'image']);
+
+export function isFillGapsNeutralMediaBlock(block: ContentBlock): boolean {
+  return FILL_GAPS_NEUTRAL_MEDIA_TYPES.has(block.type);
+}
+
+/**
+ * Replace one editable flow segment's blocks inside the full ordered array.
+ * Neutral media segments before/after it keep their exact objects and order;
+ * ids/data of untouched blocks are preserved.
+ */
+export function replaceFlowSegmentBlocks(
+  allBlocks: ContentBlock[],
+  segment: BlockFlowSegment<ContentBlock>,
+  nextSegmentBlocks: ContentBlock[],
+): ContentBlock[] {
+  return [
+    ...allBlocks.slice(0, segment.startIndex),
+    ...nextSegmentBlocks,
+    ...allBlocks.slice(segment.endIndex + 1),
+  ];
+}
+
 const DEFAULT_PLACEHOLDER_SETTINGS: Readonly<PlaceholderSettings> = {
   caseSensitive: false,
   trimWhitespace: true,
@@ -1882,7 +2088,11 @@ export function removeBlockFromState(state: ComposerState, id: string): BlockRem
   const nextBlock = idx < blocks.length - 1 ? blocks[idx + 1] : null;
 
   let contentBlocks: ContentBlock[];
-  if (prevBlock?.type === 'text' && nextBlock?.type === 'text') {
+  if (removed.type !== 'answer_placeholder') {
+    // Neutral blocks (YOUTUBE/IMAGE/MATH/TEXT) are removed as-is: deleting
+    // media must never merge or rewrite neighbouring TEXT/gap blocks.
+    contentBlocks = [...blocks.slice(0, idx), ...blocks.slice(idx + 1)];
+  } else if (prevBlock?.type === 'text' && nextBlock?.type === 'text') {
     // Пропуск в середине: два текстовых блока склеиваются в один.
     contentBlocks = [
       ...blocks.slice(0, idx - 1),
@@ -1945,6 +2155,13 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
 
   const navigate = useNavigate();
   const [state, setState] = useState<ComposerState>(createEmptyState);
+  const fillGapsSegments = useMemo(
+    () => splitBlockFlow(state.contentBlocks, isFillGapsNeutralMediaBlock),
+    [state.contentBlocks],
+  );
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+  );
   const [previewMode, setPreviewMode] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [focusedPlaceholderId, setFocusedPlaceholderId] = useState<string | null>(null);
@@ -1961,10 +2178,29 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   const [textSelection, setTextSelection] = useState<TextSelection | null>(null);
   const savedTextSelectionRef = useRef<TextSelection | null>(null);
   const [mathToolbarExpanded, setMathToolbarExpanded] = useState(false);
+  const [youtubeDialogOpen, setYoutubeDialogOpen] = useState(false);
   const [showCorrectAnswers, setShowCorrectAnswers] = useState(true);
   const mathEditorRefs = useRef<Map<string, MathBlockHandle>>(new Map());
   const prevBlockCountRef = useRef(state.contentBlocks.length);
-  const fillGapsEditorRef = useRef<FillGapsInlineEditorHandle>(null);
+  const fillGapsEditorsRef = useRef<Map<string, FillGapsInlineEditorHandle>>(new Map());
+  const getFillGapsSavedRange = useCallback(() => {
+    for (const editor of fillGapsEditorsRef.current.values()) {
+      const range = editor.getSavedRange();
+      if (range) return range;
+    }
+    return null;
+  }, []);
+  const setFillGapsMakeGapPending = useCallback((pending: boolean) => {
+    for (const editor of fillGapsEditorsRef.current.values()) {
+      editor.setMakeGapPending(pending);
+    }
+  }, []);
+  const resetFillGapsEditors = useCallback(() => {
+    for (const editor of fillGapsEditorsRef.current.values()) {
+      editor.resetUserEdit();
+      editor.setMakeGapPending(false);
+    }
+  }, []);
   const gapCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   /** Флаг «сохранение уже выполняется» — защита от повторного запроса. */
   const saveInFlightRef = useRef(false);
@@ -2077,7 +2313,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   }, [state.contentBlocks]);
 
   useEffect(() => {
-    if (!open) { setSubmitError(null); setTextSelection(null); savedTextSelectionRef.current = null; setMathToolbarExpanded(false); setAnswerTargetNotice(null); return; }
+    if (!open) { setSubmitError(null); setTextSelection(null); savedTextSelectionRef.current = null; setMathToolbarExpanded(false); setAnswerTargetNotice(null); setYoutubeDialogOpen(false); return; }
     setSubmitError(null);
     setTextSelection(null);
     savedTextSelectionRef.current = null;
@@ -2152,6 +2388,14 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     });
   }, []);
 
+  const handleAddYoutubeBlock = useCallback((data: YoutubeBlockData) => {
+    setState((prev) => ({
+      ...prev,
+      contentBlocks: [...prev.contentBlocks, createYoutubeContentBlock(data)],
+    }));
+    setYoutubeDialogOpen(false);
+  }, []);
+
   const updateBlock = useCallback((id: string, block: ContentBlock) => {
     setState((prev) => ({
       ...prev,
@@ -2165,9 +2409,22 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     });
   }, []);
 
-  const handleFillGapsBlocksChange = useCallback((blocks: ContentBlock[]) => {
-    setState((p) => ({ ...p, contentBlocks: blocks }));
-  }, []);
+  const handleFillGapsSegmentChange = useCallback(
+    (segment: BlockFlowSegment<ContentBlock>, nextBlocks: ContentBlock[]) => {
+      setState((prev) => {
+        const segments = splitBlockFlow(prev.contentBlocks, isFillGapsNeutralMediaBlock);
+        // Resolve the current range by segment key (state may have changed
+        // since the render that produced the callback).
+        const currentSegment = segments.find((candidate) => candidate.key === segment.key)
+          ?? segment;
+        return {
+          ...prev,
+          contentBlocks: replaceFlowSegmentBlocks(prev.contentBlocks, currentSegment, nextBlocks),
+        };
+      });
+    },
+    [],
+  );
 
   const removeBlock = useCallback((id: string) => {
     // Drop the lifted math evaluation together with the block so a removed
@@ -2194,29 +2451,56 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     });
   }, [state, recordHistorySnapshot]);
 
-  const moveBlock = useCallback((fromId: string, toIndex: number) => {
+  const handleMoveBlock = useCallback((blockId: string, direction: BlockMoveDirection) => {
     setState((prev) => {
-      const fromIndex = prev.contentBlocks.findIndex((b) => b.id === fromId);
-      if (fromIndex === -1) return prev;
-      const blocks = [...prev.contentBlocks];
-      const [moved] = blocks.splice(fromIndex, 1);
-      blocks.splice(toIndex, 0, moved);
-      return { ...prev, contentBlocks: blocks };
+      const nextBlocks = moveBlockInList(prev.contentBlocks, blockId, direction);
+      if (nextBlocks === prev.contentBlocks) return prev;
+      return { ...prev, contentBlocks: nextBlocks };
     });
   }, []);
 
-  const handleMoveToTop = useCallback((blockId: string) => {
-    if (state.contentBlocks.length <= 1) return;
-    const blockIdx = state.contentBlocks.findIndex((b) => b.id === blockId);
-    if (blockIdx === -1) return;
-
+  const handleMoveFillGapsSegment = useCallback((segmentKey: string, direction: BlockMoveDirection) => {
     setState((prev) => {
-      const nextBlocks = [...prev.contentBlocks];
-      const [movedBlock] = nextBlocks.splice(blockIdx, 1);
-      nextBlocks.splice(0, 0, movedBlock);
+      const segments = splitBlockFlow(prev.contentBlocks, isFillGapsNeutralMediaBlock);
+      const nextBlocks = moveFlowSegment(prev.contentBlocks, segments, segmentKey, direction);
+      if (nextBlocks === prev.contentBlocks) return prev;
       return { ...prev, contentBlocks: nextBlocks };
     });
-  }, [state]);
+  }, []);
+
+  const handleBlocksDragEnd = useCallback((event: DragEndEvent) => {
+    const activeId = String(event.active.id);
+    const overId = event.over?.id != null ? String(event.over.id) : null;
+    if (!overId || activeId === overId) return;
+
+    setState((prev) => {
+      const fromIndex = prev.contentBlocks.findIndex((b) => b.id === activeId);
+      const toIndex = prev.contentBlocks.findIndex((b) => b.id === overId);
+      if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return prev;
+      const nextBlocks = reorderBlocks(prev.contentBlocks, fromIndex, toIndex);
+      if (nextBlocks === prev.contentBlocks) return prev;
+      return { ...prev, contentBlocks: nextBlocks };
+    });
+  }, []);
+
+  const handleFillGapsDragEnd = useCallback((event: DragEndEvent) => {
+    const activeId = String(event.active.id);
+    const overId = event.over?.id != null ? String(event.over.id) : null;
+    if (!overId || activeId === overId) return;
+
+    setState((prev) => {
+      const segments = splitBlockFlow(prev.contentBlocks, isFillGapsNeutralMediaBlock);
+      const fromIndex = segments.findIndex((segment) => segment.key === activeId);
+      const toIndex = segments.findIndex((segment) => segment.key === overId);
+      if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return prev;
+      const reorderedSegments = reorderBlocks(segments, fromIndex, toIndex);
+      if (reorderedSegments === segments) return prev;
+      return {
+        ...prev,
+        contentBlocks: reorderedSegments.flatMap((segment) => segment.blocks),
+      };
+    });
+  }, []);
 
   const handleMakeGap = useCallback(() => {
     if (state.questionType !== 'FILL_GAPS') return;
@@ -2225,7 +2509,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     // точные смещения внутри блока (их ведёт FillGapsInlineEditor).
     const savedRange = textSelection
       ?? savedTextSelectionRef.current
-      ?? fillGapsEditorRef.current?.getSavedRange()
+      ?? getFillGapsSavedRange()
       ?? null;
 
     // Текст текущего выделения: если автор поменял выделение после сохранения
@@ -2262,7 +2546,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
       }
     }
 
-    fillGapsEditorRef.current?.setMakeGapPending(true);
+    setFillGapsMakeGapPending(true);
 
     const result = makeGap(
       state.contentBlocks,
@@ -2271,7 +2555,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
       end,
     );
     if (!result) {
-      fillGapsEditorRef.current?.setMakeGapPending(false);
+      setFillGapsMakeGapPending(false);
       return;
     }
 
@@ -2296,9 +2580,9 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     window.getSelection()?.removeAllRanges();
 
     setTimeout(() => {
-      fillGapsEditorRef.current?.setMakeGapPending(false);
+      setFillGapsMakeGapPending(false);
     }, 50);
-  }, [textSelection, state.contentBlocks, state.questionType, state.correctAnswersByPlaceholder, state.placeholderSettings, recordHistorySnapshot]);
+  }, [textSelection, state.contentBlocks, state.questionType, state.correctAnswersByPlaceholder, state.placeholderSettings, recordHistorySnapshot, getFillGapsSavedRange, setFillGapsMakeGapPending]);
 
   const handleSelectionSaved = useCallback((selection: TextSelection | null) => {
     savedTextSelectionRef.current = selection;
@@ -2307,7 +2591,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
   const handleAnswerButtonClick = useCallback(() => {
     const hasSelection = textSelection
       || savedTextSelectionRef.current
-      || fillGapsEditorRef.current?.getSavedRange()
+      || getFillGapsSavedRange()
       || (window.getSelection()?.toString().trim().length ?? 0) > 0;
 
     if (state.questionType === 'FILL_GAPS' && hasSelection) {
@@ -2315,7 +2599,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     } else {
       addBlock('answer_placeholder');
     }
-  }, [textSelection, state.questionType, handleMakeGap, addBlock]);
+  }, [textSelection, state.questionType, handleMakeGap, addBlock, getFillGapsSavedRange]);
 
   const handleUndo = useCallback(() => {
     if (historyIndexRef.current <= 0) return;
@@ -2326,8 +2610,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     historyIndexRef.current = targetIndex;
     syncUndoRedoButtons();
 
-    fillGapsEditorRef.current?.resetUserEdit();
-    fillGapsEditorRef.current?.setMakeGapPending(false);
+    resetFillGapsEditors();
 
     setState((prev) => ({
       ...prev,
@@ -2337,7 +2620,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     }));
     setTextSelection(null);
     window.getSelection()?.removeAllRanges();
-  }, [syncUndoRedoButtons]);
+  }, [syncUndoRedoButtons, resetFillGapsEditors]);
 
   const handleRedo = useCallback(() => {
     if (historyIndexRef.current >= historyRef.current.length - 1) return;
@@ -2348,8 +2631,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     historyIndexRef.current = targetIndex;
     syncUndoRedoButtons();
 
-    fillGapsEditorRef.current?.resetUserEdit();
-    fillGapsEditorRef.current?.setMakeGapPending(false);
+    resetFillGapsEditors();
 
     setState((prev) => ({
       ...prev,
@@ -2359,7 +2641,7 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
     }));
     setTextSelection(null);
     window.getSelection()?.removeAllRanges();
-  }, [syncUndoRedoButtons]);
+  }, [syncUndoRedoButtons, resetFillGapsEditors]);
 
   /* ── Scroll to focused gap card on double-click navigation ── */
   useEffect(() => {
@@ -2927,17 +3209,100 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                       />
                     )
                   ) : state.questionType === 'FILL_GAPS' ? (
-                    <FillGapsInlineEditor
-                      ref={fillGapsEditorRef}
-                      contentBlocks={state.contentBlocks}
-                      focusedPlaceholderId={focusedPlaceholderId}
-                      onFocusPlaceholder={setFocusedPlaceholderId}
-                      onBlocksChange={handleFillGapsBlocksChange}
-                      onTextSelection={setTextSelection}
-                      onSelectionSaved={handleSelectionSaved}
-                      onMakeGap={handleMakeGap}
-                      readOnly={previewMode}
-                    />
+                    <DndContext
+                      sensors={dndSensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={handleFillGapsDragEnd}
+                    >
+                      <SortableContext
+                        items={fillGapsSegments.map((segment) => segment.key)}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        {fillGapsSegments.map((segment, segmentIndex) => {
+                          const canMoveUp = segmentIndex > 0;
+                          const canMoveDown = segmentIndex < fillGapsSegments.length - 1;
+
+                          return (
+                            <SortableBlockRow
+                              key={segment.key}
+                              id={segment.key}
+                              disabled={previewMode}
+                            >
+                              {({ dragHandleProps, isDragging }) => {
+                                if (segment.kind === 'media') {
+                                  const block = segment.blocks[0];
+                                  if (!block) return null;
+                                  return (
+                                    <BlockEditor
+                                      block={block}
+                                      questionType={state.questionType}
+                                      onChange={updateBlock}
+                                      onRemove={removeBlock}
+                                      onMoveUp={() => handleMoveFillGapsSegment(segment.key, 'up')}
+                                      onMoveDown={() => handleMoveFillGapsSegment(segment.key, 'down')}
+                                      canMoveUp={canMoveUp}
+                                      canMoveDown={canMoveDown}
+                                      dragHandleProps={dragHandleProps}
+                                      isDragging={isDragging}
+                                      isMathFocused={false}
+                                      onFocusMathBlock={setFocusedMathBlockId}
+                                      onBlurMathBlock={() => setFocusedMathBlockId(null)}
+                                      focusedPlaceholderId={focusedPlaceholderId}
+                                      onFocusPlaceholder={setFocusedPlaceholderId}
+                                      readOnly={previewMode}
+                                      onTextSelection={setTextSelection}
+                                    />
+                                  );
+                                }
+
+                                return (
+                                  <Box
+                                    data-testid="fill-gaps-text-block"
+                                    data-segment-key={segment.key}
+                                    sx={{
+                                      display: 'flex',
+                                      alignItems: 'flex-start',
+                                      gap: 0.5,
+                                      '&:hover .content-block-drag-handle, &:focus-within .content-block-drag-handle': {
+                                        opacity: 1,
+                                      },
+                                    }}
+                                  >
+                                    {!previewMode && (
+                                      <BlockOrderControls
+                                        canMoveUp={canMoveUp}
+                                        canMoveDown={canMoveDown}
+                                        onMoveUp={() => handleMoveFillGapsSegment(segment.key, 'up')}
+                                        onMoveDown={() => handleMoveFillGapsSegment(segment.key, 'down')}
+                                        dragHandleProps={dragHandleProps}
+                                        isDragging={isDragging}
+                                        testIdPrefix={`fill-gaps-order-${segment.blocks[0]?.id ?? segmentIndex}`}
+                                      />
+                                    )}
+                                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                                      <FillGapsInlineEditor
+                                        ref={(handle) => {
+                                          if (handle) fillGapsEditorsRef.current.set(segment.key, handle);
+                                          else fillGapsEditorsRef.current.delete(segment.key);
+                                        }}
+                                        contentBlocks={segment.blocks}
+                                        focusedPlaceholderId={focusedPlaceholderId}
+                                        onFocusPlaceholder={setFocusedPlaceholderId}
+                                        onBlocksChange={(nextBlocks) => handleFillGapsSegmentChange(segment, nextBlocks)}
+                                        onTextSelection={setTextSelection}
+                                        onSelectionSaved={handleSelectionSaved}
+                                        onMakeGap={handleMakeGap}
+                                        readOnly={previewMode}
+                                      />
+                                    </Box>
+                                  </Box>
+                                );
+                              }}
+                            </SortableBlockRow>
+                          );
+                        })}
+                      </SortableContext>
+                    </DndContext>
                   ) : state.contentBlocks.length === 0 ? (
                     <Box sx={{ py: 4, textAlign: 'center' }}>
                       <Typography variant="body2" sx={{ color: S.textMuted, fontSize: '0.85rem' }}>
@@ -2945,43 +3310,58 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                       </Typography>
                     </Box>
                   ) : (
-                    state.contentBlocks.map((block, idx) => (
-                      <BlockEditor
-                        key={block.id}
-                        ref={(el) => {
-                          if (block.type === 'math' && el) {
-                            mathEditorRefs.current.set(block.id, el);
-                          } else if (block.type === 'math') {
-                            mathEditorRefs.current.delete(block.id);
-                          }
-                        }}
-                        block={block}
-                        index={idx}
-                        total={state.contentBlocks.length}
-                        questionType={state.questionType}
-                        onChange={updateBlock}
-                        onRemove={removeBlock}
-                        onMoveToTop={(id) => {
-                          handleMoveToTop(id);
-                        }}
-                        onMoveDown={(id) => {
-                          const blockIdx = state.contentBlocks.findIndex((b) => b.id === id);
-                          if (blockIdx < state.contentBlocks.length - 1) moveBlock(id, blockIdx + 1);
-                        }}
-                        isMathFocused={focusedMathBlockId === block.id}
-                        onFocusMathBlock={setFocusedMathBlockId}
-                        onBlurMathBlock={() => setFocusedMathBlockId(null)}
-                        focusedPlaceholderId={focusedPlaceholderId}
-                        onFocusPlaceholder={setFocusedPlaceholderId}
-                        readOnly={previewMode}
-                        onTextSelection={setTextSelection}
-                        placeholderIndex={block.type === 'answer_placeholder'
-                          ? state.contentBlocks.filter((b) => b.type === 'answer_placeholder').indexOf(block) + 1
-                          : undefined}
-                        onMathAnalysisChange={handleMathAnalysisChange}
-                        onMathEvaluationReset={handleMathEvaluationReset}
-                      />
-                    ))
+                    <DndContext
+                      sensors={dndSensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={handleBlocksDragEnd}
+                    >
+                      <SortableContext
+                        items={state.contentBlocks.map((block) => block.id)}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        {state.contentBlocks.map((block, idx) => (
+                          <SortableBlockRow
+                            key={block.id}
+                            id={block.id}
+                            disabled={previewMode}
+                          >
+                            {({ dragHandleProps, isDragging }) => (
+                              <BlockEditor
+                                ref={(el) => {
+                                  if (block.type === 'math' && el) {
+                                    mathEditorRefs.current.set(block.id, el);
+                                  } else if (block.type === 'math') {
+                                    mathEditorRefs.current.delete(block.id);
+                                  }
+                                }}
+                                block={block}
+                                questionType={state.questionType}
+                                onChange={updateBlock}
+                                onRemove={removeBlock}
+                                onMoveUp={(id) => handleMoveBlock(id, 'up')}
+                                onMoveDown={(id) => handleMoveBlock(id, 'down')}
+                                canMoveUp={idx > 0}
+                                canMoveDown={idx < state.contentBlocks.length - 1}
+                                dragHandleProps={dragHandleProps}
+                                isDragging={isDragging}
+                                isMathFocused={focusedMathBlockId === block.id}
+                                onFocusMathBlock={setFocusedMathBlockId}
+                                onBlurMathBlock={() => setFocusedMathBlockId(null)}
+                                focusedPlaceholderId={focusedPlaceholderId}
+                                onFocusPlaceholder={setFocusedPlaceholderId}
+                                readOnly={previewMode}
+                                onTextSelection={setTextSelection}
+                                placeholderIndex={block.type === 'answer_placeholder'
+                                  ? state.contentBlocks.filter((b) => b.type === 'answer_placeholder').indexOf(block) + 1
+                                  : undefined}
+                                onMathAnalysisChange={handleMathAnalysisChange}
+                                onMathEvaluationReset={handleMathEvaluationReset}
+                              />
+                            )}
+                          </SortableBlockRow>
+                        ))}
+                      </SortableContext>
+                    </DndContext>
                   )}
                 </Box>
 
@@ -3013,6 +3393,9 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
                     )}
                     <Button size="small" startIcon={<ImageIcon />} onClick={() => addBlock('image')} onMouseDown={(e: React.MouseEvent) => e.preventDefault()} sx={{ textTransform: 'none', color: S.textSecondary, '&:hover': { bgcolor: S.hover } }}>
                       Картинка
+                    </Button>
+                    <Button size="small" startIcon={<YouTubeIcon />} onClick={() => setYoutubeDialogOpen(true)} onMouseDown={(e: React.MouseEvent) => e.preventDefault()} sx={{ textTransform: 'none', color: S.textSecondary, '&:hover': { bgcolor: S.hover } }}>
+                      Видео
                     </Button>
                   </Box>
                 )}
@@ -3296,6 +3679,12 @@ export const QuestionComposer: React.FC<QuestionComposerProps> = ({
         </Tooltip>
       </DialogActions>
     </Dialog>
+
+    <QuestionYouTubeAddDialog
+      open={youtubeDialogOpen}
+      onClose={() => setYoutubeDialogOpen(false)}
+      onAdd={handleAddYoutubeBlock}
+    />
 
     <DocumentPreview
       open={previewOpen}

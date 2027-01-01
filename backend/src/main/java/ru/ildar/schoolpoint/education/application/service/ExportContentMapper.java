@@ -1,5 +1,6 @@
 package ru.ildar.schoolpoint.education.application.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import ru.ildar.schoolpoint.assessment.application.dto.QuestionVersionResponse;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputContentElement;
 import ru.ildar.schoolpoint.assessment.application.dto.input.InputDefinition;
@@ -23,11 +24,12 @@ import java.util.List;
  *   <li>{@link LessonExportService} — the task text of a {@code QUESTION_REFERENCE}
  *       block embedded in a lesson.</li>
  * </ul>
- * The structured {@code content} document (TEXT / MATH / INPUT sequence) is the
+ * The structured {@code content} document (TEXT / MATH / INPUT / YOUTUBE sequence) is the
  * source of truth for the placeholder question types: the INPUT elements become
  * {@code input} inline nodes, which the renderer prints as answer lines
- * ({@code .answer-blank}). For the TEACHER audience the inline node also carries
- * the correct answer — it is never present for STUDENT.
+ * ({@code .answer-blank}). YOUTUBE becomes a safe print placeholder node (no iframe).
+ * For the TEACHER audience the inline node also carries the correct answer — it is
+ * never present for STUDENT.
  */
 public final class ExportContentMapper {
 
@@ -95,6 +97,12 @@ public final class ExportContentMapper {
                     }
                 }
                 nodes.add(ExportInlineNodeResponse.input(el.id(), expectedType, correctAnswer));
+            } else if ("YOUTUBE".equals(el.type()) && el.data() != null) {
+                JsonNode data = el.data();
+                String url = data.path("url").isTextual() ? data.path("url").asText() : null;
+                String videoId = data.path("videoId").isTextual() ? data.path("videoId").asText() : null;
+                String title = data.path("title").isTextual() ? data.path("title").asText() : null;
+                nodes.add(ExportInlineNodeResponse.youtube(url, videoId, title));
             }
         }
 

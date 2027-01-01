@@ -16,7 +16,31 @@ export type QuestionStatus = 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
 
 export type AnswerFeedbackMode = 'CREATOR_ONLY' | 'IMMEDIATE' | 'AFTER_COMPLETION';
 
-export type ContentBlockType = 'text' | 'math' | 'answer_placeholder' | 'image';
+export type ContentBlockType = 'text' | 'math' | 'answer_placeholder' | 'image' | 'YOUTUBE';
+
+export type YoutubeBlockAspectRatio = '16:9' | '9:16';
+
+/**
+ * Persisted YouTube block data inside a question content element.
+ * Intentionally has no `position`/`x`/`y` (question flow is linear, array
+ * order is the layout) and no `isPlaying` (runtime UI state only).
+ */
+export interface YoutubeBlockData {
+  url: string;
+  videoId: string;
+  title: string;
+  startTime?: number;
+  aspectRatio: YoutubeBlockAspectRatio;
+  controls?: boolean;
+  allowFullscreen?: boolean;
+  embeddable?: boolean;
+}
+
+export interface YoutubeContentBlock {
+  type: 'YOUTUBE';
+  id: string;
+  data: YoutubeBlockData;
+}
 
 export interface TextContentBlock {
   type: 'text';
@@ -57,12 +81,18 @@ export interface ImageContentBlock {
   caption?: string;
 }
 
-export type ContentBlock = TextContentBlock | MathContentBlock | AnswerPlaceholderContentBlock | ImageContentBlock;
+export type ContentBlock =
+  | TextContentBlock
+  | MathContentBlock
+  | AnswerPlaceholderContentBlock
+  | ImageContentBlock
+  | YoutubeContentBlock;
 
 export function isTextBlock(b: ContentBlock): b is TextContentBlock { return b.type === 'text'; }
 export function isMathBlock(b: ContentBlock): b is MathContentBlock { return b.type === 'math'; }
 export function isPlaceholderBlock(b: ContentBlock): b is AnswerPlaceholderContentBlock { return b.type === 'answer_placeholder'; }
 export function isImageBlock(b: ContentBlock): b is ImageContentBlock { return b.type === 'image'; }
+export function isYoutubeBlock(b: ContentBlock): b is YoutubeContentBlock { return b.type === 'YOUTUBE'; }
 
 export function isChoiceType(t: QuestionType): boolean {
   return t === 'SINGLE_CHOICE' || t === 'MULTIPLE_CHOICE' || t === 'TRUE_FALSE';
@@ -104,10 +134,12 @@ export interface ComposedQuestionContent {
 /* ── Legacy types (backend-compatible serialization) ── */
 
 export interface InputContentElement {
-  type: 'TEXT' | 'INPUT' | 'MATH';
+  type: 'TEXT' | 'INPUT' | 'MATH' | 'YOUTUBE';
   value?: string;
   id?: string;
   position?: { x: number; y: number };
+  /** YOUTUBE block data (no position; shared youtube-block-data contract). */
+  data?: YoutubeBlockData;
 }
 
 export interface InputDefinition {
@@ -295,10 +327,54 @@ export function serializeContentBlocks(
       case 'image':
         content.push({ type: 'TEXT', value: block.caption ? `[${block.caption}]` : '' });
         break;
+      case 'YOUTUBE': {
+        const data = sanitizeYoutubeBlockData(block.data);
+        if (data) content.push({ type: 'YOUTUBE', data });
+        break;
+      }
     }
   }
 
   return { content, inputs };
+}
+
+/**
+ * Whitelist persisted YouTube fields (no runtime `isPlaying`, no position).
+ * Shared by serialization and deserialization so the question JSON stays in
+ * sync with the backend shared youtube-block-data schema.
+ */
+export function sanitizeYoutubeBlockData(value: unknown): YoutubeBlockData | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.url !== 'string' || raw.url.trim().length === 0) return null;
+  if (typeof raw.videoId !== 'string' || raw.videoId.trim().length === 0) return null;
+  const videoId = raw.videoId.trim();
+  const title =
+    typeof raw.title === 'string' && raw.title.trim().length > 0
+      ? raw.title.slice(0, 255)
+      : videoId;
+  const aspectRatio: YoutubeBlockAspectRatio = raw.aspectRatio === '9:16' ? '9:16' : '16:9';
+  const data: YoutubeBlockData = {
+    url: raw.url.trim(),
+    videoId,
+    title,
+    aspectRatio,
+  };
+  if (typeof raw.startTime === 'number' && Number.isFinite(raw.startTime) && raw.startTime >= 0) {
+    data.startTime = raw.startTime;
+  }
+  if (typeof raw.controls === 'boolean') data.controls = raw.controls;
+  if (typeof raw.allowFullscreen === 'boolean') data.allowFullscreen = raw.allowFullscreen;
+  if (typeof raw.embeddable === 'boolean') data.embeddable = raw.embeddable;
+  return data;
+}
+
+export function createYoutubeContentBlock(data: YoutubeBlockData): YoutubeContentBlock {
+  return {
+    type: 'YOUTUBE',
+    id: crypto.randomUUID(),
+    data: sanitizeYoutubeBlockData(data) ?? data,
+  };
 }
 
 export function serializeChoiceOptions(options: ChoiceOption[]): { text: string; correct: boolean; orderNumber: number }[] {
@@ -318,7 +394,8 @@ export function deserializeContentBlocks(
 
   const inputDefs = new Map((content.inputs ?? []).map((inp) => [inp.id, inp]));
 
-  return content.content.map((el) => {
+  return content.content
+    .map((el): ContentBlock | null => {
     switch (el.type) {
       case 'TEXT':
         return { type: 'text', id: crypto.randomUUID(), value: el.value ?? '' } as TextContentBlock;
@@ -332,10 +409,16 @@ export function deserializeContentBlocks(
           expectedType: def?.inputType === 'NUMBER' ? 'NUMBER' : def?.inputType === 'DECIMAL' ? 'DECIMAL' : 'TEXT',
         } as AnswerPlaceholderContentBlock;
       }
+      case 'YOUTUBE': {
+        const data = sanitizeYoutubeBlockData(el.data);
+        if (!data) return null;
+        return { type: 'YOUTUBE', id: crypto.randomUUID(), data } as YoutubeContentBlock;
+      }
       default:
         return { type: 'text', id: crypto.randomUUID(), value: el.value ?? '' } as TextContentBlock;
     }
-  });
+  })
+    .filter((block): block is ContentBlock => block != null);
 }
 
 export function extractPlaceholderSettingsFromInputs(

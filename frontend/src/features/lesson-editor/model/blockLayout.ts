@@ -40,6 +40,17 @@ export interface BlockLayout {
   width?: number;
   height?: number;
   /**
+   * QUESTION_REFERENCE proportional scale (1 = natural card). Persisted in
+   * the client-side layout overlay only — never in the document block data.
+   */
+  scale?: number;
+  /**
+   * Unscaled natural width of the QUESTION_REFERENCE card captured when the
+   * proportional resize starts. Together with `scale` it yields the exact
+   * rendered (scaled) width/height stored in `width`/`height`.
+   */
+  baseWidth?: number;
+  /**
    * Persistent MATH insertion relation (spatial-only, never part of the
    * document): when a MATH block is dropped between paragraphs of a TEXT
    * block, this records WHERE it lives so the TEXT renderer can keep a
@@ -79,6 +90,8 @@ export function isSameBlockLayout(a: BlockLayout | undefined, b: BlockLayout | u
   if (a.x !== b.x || a.y !== b.y) return false;
   if ((a.width ?? undefined) !== (b.width ?? undefined)) return false;
   if ((a.height ?? undefined) !== (b.height ?? undefined)) return false;
+  if ((a.scale ?? undefined) !== (b.scale ?? undefined)) return false;
+  if ((a.baseWidth ?? undefined) !== (b.baseWidth ?? undefined)) return false;
   const ai = a.insertion;
   const bi = b.insertion;
   if (Object.is(ai, bi)) return true;
@@ -2205,7 +2218,7 @@ export function layoutStorageKey(lessonId: number | string): string {
 export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLayout> {
   const map = new Map<string, BlockLayout>();
   let needsCleanup = false;
-  let parsed: unknown = null;
+  let parsed: unknown;
   try {
     const raw = localStorage.getItem(layoutStorageKey(lessonId));
     if (raw == null) return map;
@@ -2217,11 +2230,13 @@ export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLa
         needsCleanup = true;
         continue;
       }
-      const { x, y, width, height, insertion } = value as {
+      const { x, y, width, height, scale, baseWidth, insertion } = value as {
         x?: unknown;
         y?: unknown;
         width?: unknown;
         height?: unknown;
+        scale?: unknown;
+        baseWidth?: unknown;
         insertion?: unknown;
       };
       // Строгая проверка конечности — NaN === NaN даёт false, поэтому
@@ -2240,6 +2255,8 @@ export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLa
         const layout: BlockLayout = { x, y };
         if (typeof width === 'number' && Number.isFinite(width) && width >= 0) layout.width = width;
         if (typeof height === 'number' && Number.isFinite(height) && height >= 0) layout.height = height;
+        if (typeof scale === 'number' && Number.isFinite(scale) && scale > 0) layout.scale = scale;
+        if (typeof baseWidth === 'number' && Number.isFinite(baseWidth) && baseWidth > 0) layout.baseWidth = baseWidth;
         if (
           typeof insertion === 'object' &&
           insertion != null &&
@@ -2289,11 +2306,21 @@ export function loadBlockLayouts(lessonId: number | string): Map<string, BlockLa
  */
 export function saveBlockLayout(lessonId: number | string, blockId: string, layout: BlockLayout): void {
   try {
+    const previous = loadBlockLayouts(lessonId);
+    const prevEntry = previous.get(blockId);
+    const scale = layout.scale !== undefined
+      ? (typeof layout.scale === 'number' && Number.isFinite(layout.scale) && layout.scale > 0 ? layout.scale : undefined)
+      : prevEntry?.scale;
+    const baseWidth = layout.baseWidth !== undefined
+      ? (typeof layout.baseWidth === 'number' && Number.isFinite(layout.baseWidth) && layout.baseWidth > 0 ? layout.baseWidth : undefined)
+      : prevEntry?.baseWidth;
     const sanitized: BlockLayout = {
       x: Number.isFinite(layout.x) ? layout.x : DEFAULT_BLOCK_POSITION.x,
       y: Number.isFinite(layout.y) ? layout.y : DEFAULT_BLOCK_POSITION.y,
       ...(typeof layout.width === 'number' && Number.isFinite(layout.width) && layout.width >= 0 ? { width: layout.width } : {}),
       ...(typeof layout.height === 'number' && Number.isFinite(layout.height) && layout.height >= 0 ? { height: layout.height } : {}),
+      ...(scale !== undefined ? { scale } : {}),
+      ...(baseWidth !== undefined ? { baseWidth } : {}),
       ...(layout.insertion !== undefined ? { insertion: layout.insertion } : {}),
     };
     // Дополнительная проверка на экстремальный дрейф
@@ -2301,7 +2328,6 @@ export function saveBlockLayout(lessonId: number | string, blockId: string, layo
       sanitized.x = DEFAULT_BLOCK_POSITION.x;
       sanitized.y = DEFAULT_BLOCK_POSITION.y;
     }
-    const previous = loadBlockLayouts(lessonId);
     const next = new Map(previous);
     next.set(blockId, sanitized);
     localStorage.setItem(layoutStorageKey(lessonId), JSON.stringify(Object.fromEntries(next)));

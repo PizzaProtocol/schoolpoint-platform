@@ -3,6 +3,8 @@ package ru.ildar.schoolpoint.assessment.application.validation;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,8 @@ import ru.ildar.schoolpoint.assessment.domain.InputType;
 import ru.ildar.schoolpoint.common.exception.BusinessException;
 
 class FillGapsDocumentValidatorTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private FillGapsDocumentValidator validator;
     private InputContentValidator inputContentValidator;
@@ -60,6 +64,55 @@ class FillGapsDocumentValidatorTest {
                 )
         );
         assertDoesNotThrow(() -> validator.validate(doc, false));
+    }
+
+    @Test
+    void validDocumentWithYoutubeNeutralBlock_passes() {
+        InputQuestionContent doc = new InputQuestionContent(
+                List.of(
+                        text("Столица Франции — "),
+                        input("gap_1"),
+                        text(". Посмотрите видео:"),
+                        youtube("""
+                                {"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                                 "videoId":"dQw4w9WgXcQ","title":"Учебное видео",
+                                 "startTime":12,"aspectRatio":"16:9",
+                                 "controls":true,"allowFullscreen":true}
+                                """)
+                ),
+                List.of(def("gap_1", InputType.TEXT, "Париж"))
+        );
+        assertDoesNotThrow(() -> validator.validate(doc, false));
+    }
+
+    @Test
+    void youtubeWithoutRequiredFieldsInFillGaps_isRejected() {
+        InputQuestionContent doc = new InputQuestionContent(
+                List.of(
+                        text("Текст "),
+                        input("gap_1"),
+                        youtube("{\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"}")
+                ),
+                List.of(def("gap_1", InputType.TEXT, "ответ"))
+        );
+        assertThrows(BusinessException.class, () -> validator.validate(doc, false));
+    }
+
+    @Test
+    void youtubeWithIsPlayingInFillGaps_isRejected() {
+        InputQuestionContent doc = new InputQuestionContent(
+                List.of(
+                        text("Текст "),
+                        input("gap_1"),
+                        youtube("""
+                                {"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                                 "videoId":"dQw4w9WgXcQ","title":"Видео",
+                                 "aspectRatio":"16:9","isPlaying":true}
+                                """)
+                ),
+                List.of(def("gap_1", InputType.TEXT, "ответ"))
+        );
+        assertThrows(BusinessException.class, () -> validator.validate(doc, false));
     }
 
     @Test
@@ -175,6 +228,15 @@ class FillGapsDocumentValidatorTest {
 
     private InputContentElement input(String id) {
         return new InputContentElement("INPUT", null, id, null);
+    }
+
+    private InputContentElement youtube(String dataJson) {
+        try {
+            JsonNode data = MAPPER.readTree(dataJson);
+            return new InputContentElement("YOUTUBE", null, null, null, data);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private InputDefinition def(String id, InputType type, String correctAnswer) {
